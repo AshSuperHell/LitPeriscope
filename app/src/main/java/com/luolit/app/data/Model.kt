@@ -1,0 +1,132 @@
+package com.luolit.app.data
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import java.time.LocalDate
+
+/** 课程表里的一节课。 */
+@Serializable
+data class Lesson(
+    val date: String,
+    val weekday: Int,
+    val startTime: String,
+    val endTime: String,
+    val startSection: Int,
+    val endSection: Int,
+    val periods: Int,
+    val course: String,
+    val teacher: String,
+    val place: String,
+    /** 教务给出的教学周序号，0 表示未知。 */
+    val week: Int = 0,
+) {
+    val startMinute: Int get() = minutesOf(startTime)
+    val endMinute: Int get() = minutesOf(endTime)
+    val dateLocal: LocalDate get() = LocalDate.parse(date)
+    val weekNumber: Int get() = week
+    val sectionLabel: String get() = "${startSection.toString().padStart(2, '0')}-${endSection.toString().padStart(2, '0')} 节"
+
+    val meta: String get() = listOf(teacher, place).filter { it.isNotBlank() }.joinToString(" · ")
+
+    companion object {
+        fun minutesOf(hhmm: String): Int {
+            val parts = hhmm.split(':')
+            if (parts.size < 2) return 0
+            val h = parts[0].toIntOrNull() ?: return 0
+            val m = parts[1].toIntOrNull() ?: return 0
+            return h * 60 + m
+        }
+    }
+}
+
+@Serializable
+data class WeekDay(
+    val date: String,
+    val weekday: Int,
+)
+
+@Serializable
+data class Week(
+    val no: Int,
+    val monday: String,
+    val sunday: String,
+    val days: List<WeekDay>,
+    val lessons: List<Lesson>,
+) {
+    fun lessonsOn(date: String): List<Lesson> = lessons.filter { it.date == date }.sortedBy { it.startMinute }
+}
+
+@Serializable
+data class Term(
+    val code: String = "",
+    val label: String = "",
+)
+
+@Serializable
+data class Span(
+    val start: String = "",
+    val end: String = "",
+)
+
+@Serializable
+data class GradeItem(
+    val course: String,
+    val credit: Double,
+    val score: Double? = null,
+    val scoreText: String = "",
+    val gp: Double? = null,
+)
+
+@Serializable
+data class Stat(
+    val courses: Int = 0,
+    val credit: Double = 0.0,
+    val avg: Double? = null,
+    val gpa: Double? = null,
+)
+
+@Serializable
+data class GradeTerm(
+    val name: String,
+    val label: String,
+    val items: List<GradeItem>,
+    val stat: Stat,
+)
+
+@Serializable
+data class Grades(
+    val terms: List<GradeTerm> = emptyList(),
+    val stat: Stat = Stat(),
+)
+
+@Serializable
+data class TimetableData(
+    val term: Term = Term(),
+    val currentWeek: Int = 0,
+    val today: String = "",
+    val span: Span = Span(),
+    val weeks: List<Week> = emptyList(),
+    val grades: Grades = Grades(),
+    val fetchedAt: String = "",
+    val source: String = "",
+)
+
+@Serializable
+data class User(
+    val name: String = "",
+    val id: String = "",
+)
+
+/** 一次成功拉取的结果。 */
+@Serializable
+data class Snapshot(
+    val data: TimetableData,
+    val user: User = User(),
+)
+
+/** 接口错误：auth=true 表示登录态失效。 */
+class ApiException(
+    val auth: Boolean,
+    message: String,
+    val raw: JsonElement? = null,
+) : Exception(message)

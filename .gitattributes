@@ -1,0 +1,20 @@
+# 统一换行符，避免 Windows/macOS/Linux 之间来回转换
+* text=auto eol=lf
+
+# 二进制文件不做转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.jar binary
+*.jks binary
+*.keystore binary
+*.apk binary
+
+# Windows 下需要用 CRLF 的脚本
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 保持 gradlew 的可执行位
+gradlew text eol=lf
