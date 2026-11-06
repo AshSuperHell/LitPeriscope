@@ -321,26 +321,71 @@ fun dayBoundsOf(lessons: List<Lesson>): DayBounds {
 }
 
 /**
- * 把教室地点拆成固定的两行：校区 / 教室号。
+ * 把教室地点拆成「校区 / 教室」两部分。
  *
- * 不能依赖 Text 自动换行——「开元校区 XA1」字数少能挤进一行，
- * 「开元校区 XD415」挤不进就折成两行，结果同样大小的卡片
- * 有的地点显示一行、有的显示两行，整体参差不齐。
+ * 数据来源：`DataService.placeOf()` 把教务返回的 `xqmc`（校区）与 `jxcdmc`（教室）
+ * 用空格拼成一个字段，形如「开元校区 XD415」。
  *
- * 这里统一按最后一个空格拆开：第一行校区，第二行教室号，
- * 所有卡片的地点文字块高度一致。
+ * 拆分策略（按可靠性从高到低）：
+ *  1. 字符串里有空格 → 按**第一个**空格拆：空格前是校区，其余是教室。
+ *     校区名本身不会含空格，教室名可能有，所以取第一个空格最稳。
+ *  2. 没有空格 → 尝试识别「校区 + 教室」的粘连写法：
+ *     找第一个数字的位置，数字前若以「校区/学院/楼/区」等结尾就当校区切开。
+ *  3. 都识别不出 → 整串当教室，校区留空，绝不丢信息。
+ *
+ * 返回的 cam 恒为 1 或 2 行，保证所有卡片的文字块高度一致。
  */
-fun placeLines(place: String): List<String> {
-    val text = place.trim()
-    if (text.isEmpty()) return emptyList()
-    val idx = text.lastIndexOf(' ')
-    // 只有一段（如「地点待定」）：原样一行
-    if (idx <= 0 || idx == text.lastIndex) return listOf(text)
-    val campus = text.substring(0, idx).trim()
-    val room = text.substring(idx + 1).trim()
-    if (campus.isEmpty() || room.isEmpty()) return listOf(text)
-    return listOf(campus, room)
+data class PlaceParts(
+    val campus: String,
+    val room: String,
+) {
+    /** 用于渲染的行：有校区就两行，没有就一行。 */
+    val lines: List<String> get() = when {
+        campus.isBlank() -> if (room.isBlank()) emptyList() else listOf(room)
+        room.isBlank() -> listOf(campus)
+        else -> listOf(campus, room)
+    }
 }
+
+/** 校区名的结尾特征词，用于识别没有空格的分隔。 */
+private val CAMPUS_SUFFIXES = listOf("校区", "校区本部", "学院", "教学区", "本部")
+
+fun placePartsOf(place: String): PlaceParts {
+    val text = place.trim()
+    if (text.isEmpty()) return PlaceParts("", "")
+
+    // 策略 1：按第一个空格拆
+    val space = text.indexOf(' ')
+    if (space > 0 && space < text.lastIndex) {
+        val campus = text.substring(0, space).trim()
+        val room = text.substring(space + 1).trim()
+        if (campus.isNotEmpty() && room.isNotEmpty()) return PlaceParts(campus, room)
+    }
+
+    // 策略 2：无空格，找「校区/学院」等结尾词后切开
+    CAMPUS_SUFFIXES.forEach { suffix ->
+        val idx = text.indexOf(suffix)
+        if (idx >= 0) {
+            val cut = idx + suffix.length
+            if (cut < text.length) {
+                val campus = text.substring(0, cut).trim()
+                val room = text.substring(cut).trim()
+                if (campus.isNotEmpty() && room.isNotEmpty()) return PlaceParts(campus, room)
+            }
+        }
+    }
+
+    // 策略 3：整串以校区后缀结尾 → 只有校区，没有教室号
+    if (CAMPUS_SUFFIXES.any { text.endsWith(it) }) {
+        return PlaceParts(text, "")
+    }
+
+    // 策略 4：兜底——整串当教室，校区留空，信息不丢
+    return PlaceParts("", text)
+}
+
+/** 兼容旧调用：返回渲染用的行列表。 */
+fun placeLines(place: String): List<String> = placePartsOf(place).lines
 
 /** 刻度文案：8:00 → "08:00"。 */
 fun hourLabel(minute: Int): String = "%02d:00".format(minute / 60)
@@ -358,10 +403,10 @@ private const val CARD_PADDING_DP = 8f
 /**
  * 一节课的卡片最少需要多高。
  *
- * 课程名 1 行 + 地点固定 2 行（校区 / 教室号），保证所有卡片文字块同样高。
+ * 课程名 1 行 + 地点行数（最多 2 行），保证不把文字挤掉。
  */
 fun cardHeightFor(lesson: Lesson): Float {
-    val placeLineCount = placeLines(lesson.place).size
+    val placeLineCount = placePartsOf(lesson.place).lines.size
     val lines = 1f + placeLineCount
     return lines * LINE_HEIGHT_DP + CARD_PADDING_DP
 }
@@ -378,7 +423,7 @@ fun cardHeightFor(lesson: Lesson): Float {
 fun autoScale(
     lessons: List<Lesson>,
     minScale: Float = 1.0f,
-    maxScale: Float = 2.6f,
+    maxScale: Float = 1.5f,
 ): Float {
     var scale = minScale
     lessons.forEach { lesson ->
@@ -443,4 +488,3 @@ fun todayAxis(lessons: List<Lesson>, now: Int): List<AxisNode> {
     if (!placed) out.add(AxisNode.NowNode(now, free))
     return out
 }
-

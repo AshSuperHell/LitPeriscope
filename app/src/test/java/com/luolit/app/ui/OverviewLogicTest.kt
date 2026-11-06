@@ -637,4 +637,70 @@ class OverviewLogicTest {
         val heights = places.map { cardHeightFor(lesson("08:00", "09:40", place = it)) }
         assertEquals(1, heights.distinct().size)
     }
+
+    // -- 地点拆分的兜底策略 ------------------------------------------------- //
+
+    @Test
+    fun `按第一个空格拆校区与教室`() {
+        val p = placePartsOf("开元校区 XD415")
+        assertEquals("开元校区", p.campus)
+        assertEquals("XD415", p.room)
+    }
+
+    @Test
+    fun `教室名自身含空格时仍能正确拆出校区`() {
+        // 取第一个空格，保证「校区 教室 编号」这类写法也能拆对
+        val p = placePartsOf("开元校区 实验楼 XD415")
+        assertEquals("开元校区", p.campus)
+        assertEquals("实验楼 XD415", p.room)
+    }
+
+    @Test
+    fun `没有空格时按校区后缀词兜底拆分`() {
+        val p = placePartsOf("开元校区XD415")
+        assertEquals("开元校区", p.campus)
+        assertEquals("XD415", p.room)
+    }
+
+    @Test
+    fun `学院后缀同样能识别`() {
+        val p = placePartsOf("机械学院B203")
+        assertEquals("机械学院", p.campus)
+        assertEquals("B203", p.room)
+    }
+
+    @Test
+    fun `完全识别不出时整串当教室不丢信息`() {
+        val p = placePartsOf("XG201")
+        assertEquals("", p.campus)
+        assertEquals("XG201", p.room)
+        assertEquals(listOf("XG201"), p.lines)
+    }
+
+    @Test
+    fun `只有校区时也能显示`() {
+        val p = placePartsOf("开元校区")
+        assertEquals("开元校区", p.campus)
+        assertEquals("", p.room)
+        assertEquals(listOf("开元校区"), p.lines)
+    }
+
+    @Test
+    fun `空地点不产生任何行`() {
+        assertTrue(placePartsOf("").lines.isEmpty())
+        assertTrue(placePartsOf("   ").lines.isEmpty())
+    }
+
+    @Test
+    fun `带校区的各种写法都能拆成两行`() {
+        listOf(
+            "开元校区 XD415",
+            "开元校区 XA1",
+            "开元校区XD507",
+            "开元校区 XB517",
+        ).forEach { place ->
+            val lines = placePartsOf(place).lines
+            assertEquals("$place 应拆成两行", 2, lines.size)
+        }
+    }
 }
