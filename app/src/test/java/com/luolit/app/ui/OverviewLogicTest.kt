@@ -530,4 +530,111 @@ class OverviewLogicTest {
         }
         assertEquals(minutes.sorted(), minutes)
     }
+
+    // -- 课表纵向缩放：按文字行数自动决定高度 ------------------------------ //
+
+    @Test
+    fun `课程卡高度按课程名加地点两行计算`() {
+        val withPlace = lesson("08:00", "09:40", place = "开元校区 XD415")
+        val withoutPlace = lesson("08:00", "09:40", place = "")
+        assertTrue(
+            "有地点时卡片要更高",
+            cardHeightFor(withPlace) > cardHeightFor(withoutPlace),
+        )
+    }
+
+    @Test
+    fun `最短的课也能装下两行文字`() {
+        // 1 大节 100 分钟是最短常见课时
+        val shortest = lesson("08:00", "09:40", place = "开元校区 XD415")
+        val scale = autoScale(listOf(shortest))
+        val slotHeight = (shortest.endMinute - shortest.startMinute) * scale
+        assertTrue(
+            "时间槽高度 ${slotHeight}dp 必须装得下卡片 ${cardHeightFor(shortest)}dp",
+            slotHeight >= cardHeightFor(shortest),
+        )
+    }
+
+    @Test
+    fun `缩放系数随最短课时自动放大`() {
+        val normal = listOf(lesson("08:00", "09:40", place = "开元校区 XD415"))
+        val veryShort = listOf(lesson("08:00", "08:45", place = "开元校区 XD415"))
+        assertTrue(
+            "课时越短，需要的缩放系数越大",
+            autoScale(veryShort) > autoScale(normal),
+        )
+    }
+
+    @Test
+    fun `缩放系数有上下限`() {
+        // 极端短的课不会把整张表拉成无限长
+        val tiny = listOf(lesson("08:00", "08:10", place = "开元校区 XD415"))
+        assertTrue(autoScale(tiny) <= 2.6f)
+        // 没有课时至少保持基准比例
+        assertEquals(1.0f, autoScale(emptyList()), 1e-4f)
+    }
+
+    @Test
+    fun `所有课程在自动缩放下都能装下文字`() {
+        val lessons = listOf(
+            lesson("08:00", "09:40", course = "A", place = "开元校区 XD415"),
+            lesson("10:00", "11:40", course = "B", place = "开元校区 XC207"),
+            lesson("14:30", "16:10", course = "C", place = "开元校区 XA1"),
+            lesson("16:30", "18:10", course = "D", place = "开元校区 XB517"),
+        )
+        val scale = autoScale(lessons)
+        lessons.forEach { l ->
+            val slotHeight = (l.endMinute - l.startMinute) * scale
+            assertTrue(
+                "${l.course} 的槽高 ${slotHeight} 应不小于卡片需求 ${cardHeightFor(l)}",
+                slotHeight >= cardHeightFor(l) - 0.01f,
+            )
+        }
+    }
+
+    // -- 地点统一两行渲染 --------------------------------------------------- //
+
+    @Test
+    fun `地点按校区和教室号拆成两行`() {
+        assertEquals(listOf("开元校区", "XD415"), placeLines("开元校区 XD415"))
+        assertEquals(listOf("开元校区", "XA1"), placeLines("开元校区 XA1"))
+        assertEquals(listOf("开元校区", "XB517"), placeLines("开元校区 XB517"))
+    }
+
+    @Test
+    fun `短教室号与长教室号行数一致`() {
+        // 之前交给 Text 自动换行：XA1 一行装得下，XD415 要折行，导致卡片参差不齐
+        val short = placeLines("开元校区 XA1")
+        val long = placeLines("开元校区 XD415")
+        assertEquals(
+            "无论教室号长短，行数必须一致",
+            long.size,
+            short.size,
+        )
+        assertEquals(2, short.size)
+    }
+
+    @Test
+    fun `没有空格的地点保持单行`() {
+        assertEquals(listOf("地点待定"), placeLines("地点待定"))
+        assertEquals(listOf("XG201"), placeLines("XG201"))
+    }
+
+    @Test
+    fun `空地点返回空列表`() {
+        assertTrue(placeLines("").isEmpty())
+        assertTrue(placeLines("   ").isEmpty())
+    }
+
+    @Test
+    fun `所有带校区的课程卡片文字块高度一致`() {
+        val places = listOf(
+            "开元校区 XD415",
+            "开元校区 XA1",
+            "开元校区 XC207",
+            "开元校区 XB517",
+        )
+        val heights = places.map { cardHeightFor(lesson("08:00", "09:40", place = it)) }
+        assertEquals(1, heights.distinct().size)
+    }
 }

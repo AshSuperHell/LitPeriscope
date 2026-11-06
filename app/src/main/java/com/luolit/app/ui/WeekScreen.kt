@@ -429,10 +429,14 @@ private fun WeekGrid(
             val bounds = remember(week) { dayBoundsOf(week.lessons) }
             val slots = remember(bounds, week) { timeSlotsOf(bounds, week.lessons) }
             val layout = remember(slots) { TimelineLayout(slots) }
+            // 按「课程名 1 行 + 教室地点 2 行」反推每分钟该占多少 dp，
+            // 保证再短的课也能把文字装下，不会把 XD415 这类教室号截掉
+            val scale = remember(week) { autoScale(week.lessons) }
             val scroll = rememberScrollState()
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 // 内容不足一屏时撑满可视区，避免底部留出一大片空白
-                val bodyHeight = maxOf(dpPerDay(layout), maxHeight)
+                val contentHeight = scale.dp * layout.effectiveMinutes
+                val bodyHeight = maxOf(contentHeight, maxHeight)
                 Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
                     Row(Modifier.fillMaxWidth().height(bodyHeight)) {
                         TimeColumn(
@@ -468,16 +472,6 @@ private fun WeekGrid(
     }
 }
 
-/**
- * 有效分钟 → dp 的换算比例。
- *
- * 课程卡改成按内容高度渲染后，不需要再为「撑满时间槽」留那么多空间，
- * 比例调小让整周更紧凑，一屏能看到更多课程。
- */
-private val DpPerEffectiveMinute = 1.15.dp
-
-private fun dpPerDay(layout: TimelineLayout): Dp =
-    DpPerEffectiveMinute * layout.effectiveMinutes
 private val TIME_COLUMN_WIDTH = 64.dp
 
 @Composable
@@ -523,20 +517,10 @@ private fun DayGridBody(
                     .placeFraction(topFraction = top, heightFraction = bottom - top)
                     .padding(1.dp),
             ) {
-                // 把实际拿到的高度告诉课程块，让它自己决定要不要显示地点
-                val density = LocalDensity.current
-                var cellHeight by remember { mutableStateOf(0.dp) }
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .onSizeChanged { cellHeight = with(density) { it.height.toDp() } },
-                ) {
-                    GridLessonBlock(
-                        lesson = lesson,
-                        availableHeight = cellHeight,
-                        onClick = { onLessonClick(lesson) },
-                    )
-                }
+                GridLessonBlock(
+                    lesson = lesson,
+                    onClick = { onLessonClick(lesson) },
+                )
             }
         }
     }
@@ -553,15 +537,16 @@ private fun Modifier.placeFraction(topFraction: Float, heightFraction: Float): M
         val width = constraints.maxWidth
         val parentHeight = constraints.maxHeight
         val top = (parentHeight * topFraction).toInt()
-        // 这一段最多能用多高
-        val slotHeight = (parentHeight * heightFraction).toInt()
+        val height = (parentHeight * heightFraction).toInt().coerceAtLeast(0)
+        // 卡片统一撑满自己的时间槽：同样时长的课卡片高度必然一致。
+        // 之前让卡片按内容收缩，导致地点换行 2 行的卡片比 1 行的高，整体参差不齐。
+        // 文字容量由 autoScale 保证（槽高一定装得下课程名 1 行 + 地点 2 行）。
         val placeable = measurable.measure(
             constraints.copy(
                 minWidth = width,
                 maxWidth = width,
-                // 允许内容比时间槽矮：卡片按自身内容收缩，不再硬撑满
-                minHeight = 0,
-                maxHeight = slotHeight.coerceAtLeast(0),
+                minHeight = height,
+                maxHeight = height,
             ),
         )
         layout(width, placeable.height) {
@@ -602,14 +587,14 @@ private fun BoxWithAfternoonLine(
 private const val AFTERNOON_START_TIME = 14 * 60
 
 @Composable
-private fun GridLessonBlock(lesson: Lesson, availableHeight: Dp, onClick: () -> Unit) {
+private fun GridLessonBlock(lesson: Lesson, onClick: () -> Unit) {
     val color = courseColor(lesson.course)
     val now = isOngoing(lesson)
     Column(
         Modifier
-            .fillMaxWidth()
-            // 内容决定高度，不拉伸填满整段时间槽——课程卡因此更扁，
-            // 课与课之间的空白留在下方，视觉上更紧凑
+            .fillMaxSize()
+            // 撑满时间槽：同样时长的课卡片高度一致，不会有的两行高、有的一行高。
+            // 内容固定顶部对齐，纵向排布统一。
             .clip(RoundedCornerShape(6.dp))
             .background(color.copy(alpha = 0.13f))
             .border(
@@ -629,11 +614,12 @@ private fun GridLessonBlock(lesson: Lesson, availableHeight: Dp, onClick: () -> 
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        // 只显示上课位置；教师等信息点开卡片再看
-        // 时间段不画在卡片里——由左侧时间轴统一标注，避免重复
-        if (availableHeight >= 34.dp && lesson.place.isNotBlank()) {
+        // 地点固定拆成「校区 / 教室号」两行渲染。
+        // 交给 Text 自动换行会导致短内容一行、长内容两行，卡片参差不齐。
+        // （教师等信息点开卡片再看；时间段由左侧时间轴统一标注）
+        placeLines(lesson.place).forEach { line ->
             Text(
-                lesson.place,
+                line,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                 maxLines = 1,
