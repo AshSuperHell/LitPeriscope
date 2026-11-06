@@ -15,8 +15,8 @@ android {
         applicationId = "com.luolit.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1-20261105"
+        versionCode = 5
+        versionName = "0.5-20261106"
     }
 
     /**
@@ -66,6 +66,8 @@ android {
 
     buildFeatures {
         compose = true
+        // 设置页要显示版本号，用 BuildConfig 统一来源，避免两处写死后不同步
+        buildConfig = true
     }
 
     testOptions {
