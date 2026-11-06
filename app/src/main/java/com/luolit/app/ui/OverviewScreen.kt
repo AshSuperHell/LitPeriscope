@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -154,25 +156,28 @@ private fun SemesterTimeline(
     val focusIndex = if (dragIndex in weeks.indices) dragIndex else progress.index
 
     Card(modifier = modifier.fillMaxWidth()) {
-        // 巨大的百分比数字作为卡片背景：粗体、极淡的主题色，铺在右下角，
-        // 内容叠在上面。字号直接用 dp 指定（displayLarge 才 57dp，不够夸张），
-        // 96dp 让数字占满卡片右下半区，成为整个卡片的视觉锚点。
-        Box {
-            // 背景数字层：不参与点击/拖动手势
-            Text(
-                "${progress.percent}%",
-                fontSize = 96.sp,
-                lineHeight = 96.sp,
-                fontWeight = FontWeight.Black,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(x = 4.dp, y = 18.dp),
-            )
+        // 巨大的百分比数字作为卡片背景：粗体、极淡的主题色，铺满整张卡片。
+        //
+        // 布局策略（防止数字把卡片撑大，也防止数字被裁剪）：
+        //  1. 前景 Column 正常排布，决定卡片大小（与无数字时一致）
+        //  2. Column 用 onSizeChanged 上报实际高度
+        //  3. 背景数字按「卡片宽 × 高」双方向自适应字号，取较小者，
+        //     保证数字完整画在卡片内；matchParentSize + clipToBounds 兜底
+        var cardHeightDp by remember { mutableStateOf(0.dp) }
+        BoxWithConstraints {
+            // 宽度方向：字符宽约为字号的 0.58 倍
+            val charCount = "${progress.percent}%".length
+            val byWidth = ((maxWidth / charCount) / 0.58f).coerceAtMost(260.dp)
+            // 高度方向：按前景实际高度算，行高约为字号的 1.0 倍
+            val byHeight = cardHeightDp.coerceAtLeast(64.dp)
+            val fittedDp = minOf(byWidth, byHeight)
+            val fontSize = with(density) { fittedDp.toSp() }
 
-            Column {
+            Column(
+                modifier = Modifier.onSizeChanged {
+                    cardHeightDp = with(density) { it.height.toDp() }
+                },
+            ) {
                 SectionHeader(
                     title = "学期进度",
                     subtitle = shortTermLabel(termLabel),
@@ -271,10 +276,25 @@ private fun SemesterTimeline(
                         .background(color),
                 )
             }
-        }
+            }
+            }
+
+            // 背景数字层：matchParentSize 跟随前景内容撑出的卡片大小，
+            // 超出部分裁掉，不影响测量——卡片保持原大小
+            Text(
+                "${progress.percent}%",
+                fontSize = fontSize,
+                lineHeight = fontSize,
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .matchParentSize()
+                    .clipToBounds(),
+            )
         }
     }
-}
 }
 
 /**
