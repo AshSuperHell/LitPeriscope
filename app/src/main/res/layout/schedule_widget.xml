@@ -1,29 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
+    android:id="@+id/widget_root_v2"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@drawable/widget_background"
-    android:paddingLeft="14dp" android:paddingRight="14dp"
-    android:paddingTop="12dp" android:paddingBottom="10dp">
+    android:background="@drawable/widget_background">
 
-    <!-- 头部：日期 + 星期 -->
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical">
-        <TextView android:id="@+id/widget_date" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:textColor="@android:color/primary_text_light"
-            android:textSize="20sp" android:textStyle="bold" />
-        <TextView android:id="@+id/widget_weekday" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:layout_marginLeft="8dp"
-            android:textColor="@android:color/secondary_text_light" android:textSize="12sp" />
+    <!-- 头部：点击切换到今天；整卡左右滑动切天（滑动区在 provider 里用两层
+         透明 View 的宽度动画实现，见 ScheduleWidget.buildViews） -->
+    <LinearLayout android:id="@+id/widget_header"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingLeft="14dp" android:paddingRight="14dp"
+        android:paddingTop="10dp" android:paddingBottom="4dp">
+        <TextView android:id="@+id/widget_date" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:textColor="@android:color/primary_text_light"
+            android:textSize="15sp" android:textStyle="bold" />
+        <TextView android:id="@+id/widget_hint" android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="左右滑动看其他天"
+            android:textColor="@android:color/secondary_text_light" android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- 今日课程列表（App 端组装，最多 6 条） -->
-    <LinearLayout android:id="@+id/widget_lessons"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:layout_marginTop="6dp" />
+    <!-- 滑动检测层：左半屏 = 上一页，右半屏 = 下一页（透明，叠在列表上） -->
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1">
+        <LinearLayout android:id="@+id/widget_lessons"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:paddingLeft="14dp" android:paddingRight="14dp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+            android:orientation="horizontal">
+            <View android:id="@+id/swipe_prev" android:layout_width="0dp"
+                android:layout_height="match_parent" android:layout_weight="1" />
+            <View android:id="@+id/swipe_next" android:layout_width="0dp"
+                android:layout_height="match_parent" android:layout_weight="1" />
+        </LinearLayout>
+    </FrameLayout>
 
     <TextView android:id="@+id/widget_empty" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:layout_marginTop="10dp"
-        android:textColor="@android:color/secondary_text_light" android:textSize="13sp" />
+        android:layout_height="wrap_content" android:padding="16dp"
+        android:gravity="center" android:text="打开应用登录并刷新课表"
+        android:textColor="@android:color/secondary_text_light" android:textSize="13sp"
+        android:visibility="gone" />
 </LinearLayout>
