@@ -623,22 +623,13 @@ private fun GridLessonBlock(lesson: Lesson, availableHeight: Dp, onClick: () -> 
             overflow = TextOverflow.Ellipsis,
         )
         // 只显示上课位置；教师等信息点开卡片再看
+        // 时间段不画在卡片里——由左侧时间轴统一标注，避免重复
         if (availableHeight >= 44.dp && lesson.place.isNotBlank()) {
             Text(
                 lesson.place,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                 maxLines = if (availableHeight < 72.dp) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        // 空间够时补上结束时间，和左侧时间列对得上
-        if (availableHeight >= 92.dp) {
-            Text(
-                "${lesson.startTime}–${lesson.endTime}",
-                style = MaterialTheme.typography.labelSmall,
-                color = LocalExtraColors.current.muted.copy(alpha = 0.7f),
-                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -719,19 +710,53 @@ private fun DetailLine(label: String, value: String) {
  * 文字向上偏移半个行高，让它以刻线为中心，而不是把刻线压在文字顶边。
  */
 /**
- * 左侧时间列：按当周课程的实际开始时间标注。
+ * 左侧时间轴：把每节课的开始与结束时间都标出来。
  *
- * 之前画整点刻度（8:00 / 9:00 / 10:00…），但课程是按真实分钟摆放的，
- * 整点刻度几乎不会和任何一节课的边界对齐，看起来就是整体错位。
- * 改成直接标每节课的开始时间，与该课程卡顶部严格对齐；结束时间画在卡片里。
+ * 开始时间对齐课程卡顶部，结束时间对齐卡片底部，所以卡片里不用再重复写时间段。
+ *
+ * 午休被压缩后，「上午最后一节的结束」和「下午第一节的开始」在视觉上会挨得很近，
+ * 两个标签直接按比例摆放会叠字。这里先算出所有标签的像素位置，
+ * 再按最小行距做一次向下推挤，放不下的直接丢弃，保证任何时候都不重叠。
  */
 @Composable
 private fun TimeColumn(bounds: DayBounds, layout: TimelineLayout, height: Dp, lessons: List<Lesson>) {
-    Box(Modifier.width(TIME_COLUMN_WIDTH).height(height)) {
-        val starts = lessons.map { it.startMinute to it.startTime }
+    val density = LocalDensity.current
+    val totalPx = with(density) { height.toPx() }
+    val minGapPx = with(density) { 15.dp.toPx() }
+
+    val labels = remember(lessons, layout, totalPx) {
+        // 同一时间点在一周里会出现多次（不同天的同一节课），先按分钟去重
+        val startMinutes = lessons.map { it.startMinute to it.startTime }
             .distinctBy { it.first }
             .sortedBy { it.first }
-        starts.forEach { (minute, label) ->
+        val endMinutes = lessons.map { it.endMinute to it.endTime }
+            .distinctBy { it.first }
+            .sortedBy { it.first }
+
+        // 结束时间若紧接下一节开始（<20 分钟），跳过以免和开始时间叠字
+        val candidates = ArrayList<Pair<Int, String>>()
+        startMinutes.forEach { candidates.add(it) }
+        endMinutes.forEach { (minute, label) ->
+            val nextStart = startMinutes.firstOrNull { it.first > minute }?.first
+            val tooClose = nextStart != null && nextStart - minute < 20
+            if (!tooClose) candidates.add(minute to label)
+        }
+
+        // 按位置排序后做碰撞消解：放不下就向下推，推过头就丢弃
+        val placed = ArrayList<Pair<Float, String>>()
+        var lastBottom = -Float.MAX_VALUE
+        candidates.sortedBy { it.first }.forEach { (minute, label) ->
+            val y = layout.fractionOf(minute) * totalPx
+            val top = maxOf(y - minGapPx / 2f, lastBottom)
+            if (top > totalPx - minGapPx) return@forEach
+            placed.add(top to label)
+            lastBottom = top + minGapPx
+        }
+        placed
+    }
+
+    Box(Modifier.width(TIME_COLUMN_WIDTH).height(height)) {
+        labels.forEach { (topPx, label) ->
             Text(
                 label,
                 style = MaterialTheme.typography.labelSmall,
@@ -739,10 +764,8 @@ private fun TimeColumn(bounds: DayBounds, layout: TimelineLayout, height: Dp, le
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier
-                    .alignTopFraction(layout.fractionOf(minute))
-                    .padding(start = 8.dp, end = 6.dp)
-                    // 文字垂直居中到课程卡顶部那条线
-                    .offset(y = (-7).dp),
+                    .offset(y = with(density) { topPx.toDp() })
+                    .padding(start = 8.dp, end = 4.dp),
             )
         }
     }
