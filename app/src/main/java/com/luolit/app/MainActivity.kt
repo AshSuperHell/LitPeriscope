@@ -17,6 +17,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val store = Store(applicationContext)
+        com.luolit.app.widget.ScheduleWidget.refresh(applicationContext)
 
         setContent {
             val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(store))
