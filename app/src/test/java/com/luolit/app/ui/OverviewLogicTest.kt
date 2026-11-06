@@ -196,6 +196,16 @@ class OverviewLogicTest {
     }
 
     @Test
+    fun `按今天日期优先定位当前周`() {
+        val weeks = sampleWeeks(20)
+        // 教务在周六就提前把 currentNo 切到下一周（10），但今天 11-06（周五）
+        // 实际还在第 9 周（周一 11-02 ~ 周日 11-08）。必须按日期定位，不能跳变。
+        val p = semesterProgress(weeks, 10, LocalDate.parse("2026-11-06"))!!
+        assertEquals(8, p.index)
+        assertEquals("周末还没过完，周次不能跳到第 10 周", 9, p.currentNo)
+    }
+
+    @Test
     fun `周序号失配时退回按今天日期匹配`() {
         val weeks = sampleWeeks(20)
         // 2026-10-05 落在第 5 周（周一 2026-09-07 + 4 周）
@@ -215,8 +225,9 @@ class OverviewLogicTest {
     @Test
     fun `进度百分比落在 1 到 100 之间`() {
         val weeks = sampleWeeks(20)
+        // 按日期定位：学期第一天 → 第 1 周；最后一天 → 第 20 周
         val first = semesterProgress(weeks, 1, LocalDate.parse("2026-09-07"))!!
-        val last = semesterProgress(weeks, 20, LocalDate.parse("2026-09-07"))!!
+        val last = semesterProgress(weeks, 1, LocalDate.parse("2027-01-24"))!!
         assertEquals(5, first.percent)
         assertEquals(100, last.percent)
     }

@@ -69,7 +69,9 @@ fun deltaLabel(targetMinute: Int, now: Int): String {
 /**
  * 学期进度。
  *
- * 优先按教务给出的 currentWeek 定位；找不到就退回「今天落在哪一周」；再不行取第一周。
+ * **优先按「今天落在哪一周」定位**——教务的 currentWeek 会在周末提前切到下一周
+ * （实测周六凌晨就 +1），导致周末还没过完周次就跳变，不可作为首选依据；
+ * 找不到时才退回教务值，再不行取第一周。
  * 空课表返回 null，调用方据此不渲染卡片。
  */
 fun semesterProgress(
@@ -78,11 +80,9 @@ fun semesterProgress(
     today: LocalDate = LocalDate.now(),
 ): SemesterProgress? {
     if (weeks.isEmpty()) return null
-    var index = weeks.indexOfFirst { it.no == currentNo }
-    if (index < 0) {
-        val iso = today.toString()
-        index = weeks.indexOfFirst { week -> week.days.any { it.date == iso } }
-    }
+    val iso = today.toString()
+    var index = weeks.indexOfFirst { week -> week.days.any { it.date == iso } }
+    if (index < 0) index = weeks.indexOfFirst { it.no == currentNo }
     if (index < 0) index = 0
     val total = weeks.size
     val percent = Math.round((index + 1) * 100f / total)
