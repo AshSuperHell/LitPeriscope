@@ -323,3 +323,57 @@ fun dayBoundsOf(lessons: List<Lesson>): DayBounds {
 /** 刻度文案：8:00 → "08:00"。 */
 fun hourLabel(minute: Int): String = "%02d:00".format(minute / 60)
 
+// ---------------------------------------------------------------------------
+// 今日课程导航轴（时间轴）的显示模型
+// ---------------------------------------------------------------------------
+
+/**
+ * 时间轴上的一个节点。
+ *
+ * 只有两种节点：课程、此刻。**空档不占节点**——没课就是没课，
+ * 不需要画一行东西占住位置。
+ */
+sealed interface AxisNode {
+    data class LessonNode(val entry: TimelineEntry) : AxisNode
+
+    /**
+     * 此刻。[free] 表示此刻没课（课间 / 饭点 / 今天课上完了）。
+     * FREE 是「此刻空闲」这个状态，永远跟着此刻走，不单独成行。
+     */
+    data class NowNode(val atMinute: Int, val free: Boolean) : AxisNode
+}
+
+/** 此刻是否空闲：不在任何一节课的时间区间内。 */
+fun isFreeNow(lessons: List<Lesson>, now: Int): Boolean =
+    lessons.none { now >= it.startMinute && now <= it.endMinute }
+
+/**
+ * 生成今日课程导航轴。
+ *
+ * 规则：
+ *  1. 课程按开始时间升序排列，每节课一个节点；
+ *  2. 全轴只有一个「此刻」节点，按时间顺序插入：
+ *     - 现在早于某节课 → 插在那节课之前；
+ *     - 现在在所有课之后 → 插在最后；
+ *  3. 「此刻」是否显示 FREE 由 [isFreeNow] 决定，与空档长度无关。
+ */
+fun todayAxis(lessons: List<Lesson>, now: Int): List<AxisNode> {
+    val entries = timelineOf(lessons, now)
+    if (entries.isEmpty()) {
+        // 今天没课：也只有一个「此刻」节点，且标记为空闲
+        return listOf(AxisNode.NowNode(now, free = true))
+    }
+    val free = isFreeNow(lessons, now)
+    val out = ArrayList<AxisNode>(entries.size + 1)
+    var placed = false
+    entries.forEach { entry ->
+        if (!placed && now < entry.lesson.startMinute) {
+            out.add(AxisNode.NowNode(now, free))
+            placed = true
+        }
+        out.add(AxisNode.LessonNode(entry))
+    }
+    if (!placed) out.add(AxisNode.NowNode(now, free))
+    return out
+}
+
