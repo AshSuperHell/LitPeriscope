@@ -39,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,14 +54,16 @@ import com.luolit.app.data.Lesson
 
 private sealed interface Row {
     data class Lesson(val entry: TimelineEntry) : Row
-    data class Free(val from: Int, val to: Int) : Row
 
-    /** 当前时刻。[free] 为真表示此刻正处于课间空档，FREE 就横排在这一行右侧。 */
+    /**
+     * 当前时刻。这是整条轴上唯一表示「此刻」的行。
+     *
+     * [free] 为真表示此刻没有课（在课间、饭点、或当天课已上完），
+     * 这时右侧除了「现在」还会显示 FREE——FREE 是「此刻空闲」的状态，
+     * 不是一段独立的空档占位。
+     */
     data class Now(val free: Boolean = false) : Row
 }
-
-/** 课间空档超过这个分钟数才值得画 FREE。 */
-private const val FREE_GAP_MINUTES = 25
 
 @Composable
 fun CourseTimelineCard(
@@ -153,49 +154,20 @@ fun CourseTimelineCard(
 }
 
 /**
- * 按时间顺序铺开：课程之间插入 FREE 空档，并把「现在」放到正确位置。
+ * 把当天课程铺成时间轴，并在正确位置插入唯一的「现在」。
  *
- * 注意：当「现在」正好落在某个空档里时，空档只用「现在」那一行 + 右侧 FREE 表示，
- * 不再重复插入一条独立的 FREE 行——之前两条都插，导致出现两个 FREE。
+ * 具体规则见 [todayAxis]，这里是它到 UI 行模型的映射。
+ * 关键点：空档不占行。之前给每个超过 25 分钟的空档插了一条独立的 FREE 行，
+ * 结果午休那段空档单独占了一行占位，看起来像是凭空多出来的东西。
  */
 private fun buildRows(entries: List<TimelineEntry>, now: Int): List<Row> {
-    if (entries.isEmpty()) return emptyList()
-    val rows = ArrayList<Row>()
-    var nowPlaced = false
-
-    entries.forEachIndexed { index, entry ->
-        val prev = entries.getOrNull(index - 1)
-        var nowIsFree = false
-
-        if (prev != null) {
-            val gapStart = prev.lesson.endMinute
-            val gapEnd = entry.lesson.startMinute
-            val gap = gapEnd - gapStart
-            val inGap = now >= gapStart && now < gapEnd
-
-            if (inGap) nowIsFree = true
-
-            if (gap >= FREE_GAP_MINUTES) {
-                if (!nowPlaced && inGap) {
-                    // 现在就在这段空档里：用这一行同时表达「现在」和「FREE」
-                    rows.add(Row.Now(free = true))
-                    nowPlaced = true
-                } else {
-                    rows.add(Row.Free(gapStart, gapEnd))
-                }
-            }
+    val lessons = entries.map { it.lesson }
+    return todayAxis(lessons, now).map { node ->
+        when (node) {
+            is AxisNode.LessonNode -> Row.Lesson(node.entry)
+            is AxisNode.NowNode -> Row.Now(free = node.free)
         }
-
-        if (!nowPlaced && now < entry.lesson.startMinute) {
-            rows.add(Row.Now(free = nowIsFree))
-            nowPlaced = true
-        }
-
-        rows.add(Row.Lesson(entry))
     }
-
-    if (!nowPlaced) rows.add(Row.Now())
-    return rows
 }
 
 @Composable
@@ -239,7 +211,6 @@ private fun TimelineRowView(row: Row, now: Int, first: Boolean, last: Boolean) {
                         softWrap = false,
                     )
                 }
-                is Row.Free -> Spacer(Modifier.height(1.dp))
                 is Row.Now -> Text(
                     clockLabel(now),
                     style = MaterialTheme.typography.titleMedium,
@@ -294,13 +265,6 @@ private fun TimelineRowView(row: Row, now: Int, first: Boolean, last: Boolean) {
                         }
                     }
                 }
-                is Row.Free -> {
-                    // 空档用虚线，视觉上「断开」
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 7.dp.toPx()))
-                    if (!first) drawLine(hairline, Offset(cx, 0f), Offset(cx, cy), stroke, pathEffect = dash)
-                    if (!last) drawLine(hairline, Offset(cx, cy), Offset(cx, size.height), stroke, pathEffect = dash)
-                    drawCircle(hairline, 3.5.dp.toPx(), Offset(cx, cy))
-                }
                 is Row.Now -> {
                     lineTop(primary.copy(alpha = 0.35f))
                     lineBottom(primary.copy(alpha = 0.35f))
@@ -323,13 +287,6 @@ private fun TimelineRowView(row: Row, now: Int, first: Boolean, last: Boolean) {
         ) {
             when (row) {
                 is Row.Lesson -> LessonCard(row.entry, now)
-                is Row.Free -> Text(
-                    "FREE",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = LocalExtraColors.current.muted.copy(alpha = 0.7f),
-                    letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified,
-                )
                 is Row.Now -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "现在",

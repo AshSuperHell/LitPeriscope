@@ -420,4 +420,114 @@ class OverviewLogicTest {
         assertEquals(0f, layout.fractionOf(minute(8, 0)))
         assertTrue(layout.effectiveMinutes > 0)
     }
+
+    // -- 今日课程导航轴：空档不占行，FREE 跟着「现在」走 --------------------- //
+
+    private fun axisLesson(start: String, end: String, course: String = "课") =
+        lesson(start, end, course = course)
+
+    @Test
+    fun `轴上的节点永远只有课程和现在两类`() {
+        val lessons = listOf(
+            axisLesson("08:00", "09:40", "A"),
+            axisLesson("10:00", "11:40", "B"),
+            axisLesson("14:30", "16:10", "C"),
+        )
+        val axis = todayAxis(lessons, minute(12, 30))
+        // 午休（11:40–14:30）不该单独成行，所以节点数 = 3 节课 + 1 个现在
+        assertEquals(4, axis.size)
+        assertEquals(1, axis.count { it is AxisNode.NowNode })
+        assertEquals(3, axis.count { it is AxisNode.LessonNode })
+    }
+
+    @Test
+    fun `午休时现在插在午休之后那节课之前`() {
+        val lessons = listOf(
+            axisLesson("08:00", "09:40", "A"),
+            axisLesson("14:30", "16:10", "C"),
+        )
+        val axis = todayAxis(lessons, minute(12, 30))
+        // 顺序应为：A 课 → 现在 → C 课
+        assertTrue(axis[0] is AxisNode.LessonNode)
+        assertTrue(axis[1] is AxisNode.NowNode)
+        assertTrue(axis[2] is AxisNode.LessonNode)
+    }
+
+    @Test
+    fun `午休时现在标记为空闲`() {
+        val lessons = listOf(
+            axisLesson("08:00", "09:40", "A"),
+            axisLesson("14:30", "16:10", "C"),
+        )
+        val axis = todayAxis(lessons, minute(12, 30))
+        val now = axis.filterIsInstance<AxisNode.NowNode>().single()
+        assertTrue("12:30 没课，应标记为 FREE", now.free)
+    }
+
+    @Test
+    fun `正在上课时不显示 FREE`() {
+        val lessons = listOf(axisLesson("14:30", "16:10", "C"))
+        val axis = todayAxis(lessons, minute(15, 0))
+        val now = axis.filterIsInstance<AxisNode.NowNode>().single()
+        assertTrue("上课中不该标空闲", !now.free)
+    }
+
+    @Test
+    fun `课上完之后现在在最后且标记空闲`() {
+        val lessons = listOf(
+            axisLesson("08:00", "09:40", "A"),
+            axisLesson("14:30", "16:10", "C"),
+        )
+        val axis = todayAxis(lessons, minute(18, 0))
+        // 现在应为最后一个节点
+        assertTrue(axis.last() is AxisNode.NowNode)
+        assertTrue((axis.last() as AxisNode.NowNode).free)
+        // 且中间没有额外的空档节点
+        assertEquals(3, axis.size)
+    }
+
+    @Test
+    fun `上课前现在在最前且标记空闲`() {
+        val lessons = listOf(axisLesson("14:30", "16:10", "C"))
+        val axis = todayAxis(lessons, minute(9, 0))
+        assertTrue(axis.first() is AxisNode.NowNode)
+        assertTrue((axis.first() as AxisNode.NowNode).free)
+    }
+
+    @Test
+    fun `今天没课时只有现在一个节点`() {
+        val axis = todayAxis(emptyList(), minute(12, 0))
+        assertEquals(1, axis.size)
+        val now = axis.single() as AxisNode.NowNode
+        assertTrue(now.free)
+    }
+
+    @Test
+    fun `紧挨着的两节课之间不产生空档节点`() {
+        val lessons = listOf(
+            axisLesson("08:00", "09:40", "A"),
+            axisLesson("09:50", "11:30", "B"),
+        )
+        val axis = todayAxis(lessons, minute(9, 45))
+        // A 课、现在、B 课，没有额外的空档行
+        assertEquals(3, axis.size)
+        assertTrue(axis[1] is AxisNode.NowNode)
+        assertTrue((axis[1] as AxisNode.NowNode).free)
+    }
+
+    @Test
+    fun `轴上的时刻按时间升序`() {
+        val lessons = listOf(
+            axisLesson("08:00", "09:40", "A"),
+            axisLesson("14:30", "16:10", "C"),
+        )
+        val axis = todayAxis(lessons, minute(12, 30))
+        val minutes = axis.map { node ->
+            when (node) {
+                is AxisNode.LessonNode -> node.entry.lesson.startMinute
+                is AxisNode.NowNode -> node.atMinute
+            }
+        }
+        assertEquals(minutes.sorted(), minutes)
+    }
 }
