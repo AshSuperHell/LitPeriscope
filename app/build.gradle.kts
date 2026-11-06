@@ -10,6 +10,7 @@ plugins {
 android {
     namespace = "com.luolit.app"
     compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.luolit.app"
@@ -87,6 +88,8 @@ android {
 }
 
 dependencies {
+    implementation("androidx.compose.remote:remote-core:1.0.0-alpha23")
+    implementation("androidx.compose.remote:remote-creation-core:1.0.0-alpha23")
     val composeBom = platform("androidx.compose:compose-bom:2025.04.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)

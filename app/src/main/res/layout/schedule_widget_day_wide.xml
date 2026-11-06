@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/day_root"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="#303437" android:orientation="vertical"
+    android:paddingLeft="14dp" android:paddingRight="14dp"
+    android:paddingTop="16dp" android:paddingBottom="18dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="top" android:orientation="horizontal">
+        <TextView android:id="@+id/day_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="#FFFFFF" android:textSize="28sp" android:textStyle="bold" />
+        <TextView android:id="@+id/day_info" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginLeft="12dp" android:gravity="end" android:textColor="#FFCF75" android:textSize="11sp" android:textStyle="bold" />
+    </LinearLayout>
+    <TextView android:id="@+id/day_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="#BFC1C2" android:textSize="10sp" />
+    <LinearLayout android:id="@+id/day_lessons" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingTop="8dp" />
+    <TextView android:id="@+id/day_empty" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingTop="14dp" android:text="当天没有课" android:textColor="#BFC1C2" android:textSize="12sp" />
+</LinearLayout>
