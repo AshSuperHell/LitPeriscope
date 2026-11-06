@@ -53,7 +53,6 @@ fun GradesScreen(state: UiState, vm: TaskViewModel, widthModifier: Modifier) {
 
     PageScaffold(
         title = "成绩",
-        subtitle = "${grades.stat.courses} 门 · ${grades.terms.size} 个学期 · 总学分 ${trimNum(grades.stat.credit)}",
         wide = false,
         actions = {
             RefreshAction(
