@@ -703,4 +703,39 @@ class OverviewLogicTest {
             assertEquals("$place 应拆成两行", 2, lines.size)
         }
     }
+
+    // -- 学期标签简写：学年必须是「起-止」两年 ----------------------------- //
+
+    @Test
+    fun `学期简写保留完整学年区间`() {
+        // 2026-2027 学年第一学期 → 2026-2027-S1
+        assertEquals("2026-2027-S1", shortTermLabel("2026-2027 学年第一学期"))
+        assertEquals("2026-2027-S2", shortTermLabel("2026-2027 学年第二学期"))
+    }
+
+    @Test
+    fun `学期简写不能只显示单个年份`() {
+        val label = shortTermLabel("2026-2027 学年第一学期")
+        // 必须同时含起始年与结束年
+        assertTrue("必须保留 2026", label.contains("2026"))
+        assertTrue("必须保留 2027", label.contains("2027"))
+    }
+
+    @Test
+    fun `各种学年分隔符都能识别`() {
+        assertEquals("2025-2026-S1", shortTermLabel("2025-2026学年第一学期"))
+        assertEquals("2025-2026-S2", shortTermLabel("2025–2026 学年第二学期"))
+    }
+
+    @Test
+    fun `上学期下学期写法也能识别`() {
+        assertEquals("2026-2027-S1", shortTermLabel("2026-2027 学年上学期"))
+        assertEquals("2026-2027-S2", shortTermLabel("2026-2027 学年下学期"))
+    }
+
+    @Test
+    fun `识别不出的学期原样返回不丢信息`() {
+        assertEquals("未知学期", shortTermLabel("未知学期"))
+        assertEquals("", shortTermLabel(""))
+    }
 }

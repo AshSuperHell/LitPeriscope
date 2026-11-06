@@ -102,6 +102,41 @@ fun progressLabel(termLabel: String, percent: Int): String {
     return "$term · 已过 $percent%"
 }
 
+/**
+ * 学期标签简写：「2026-2027 学年第一学期」→「2026-2027-S1」。
+ *
+ * 完整写法太长，在卡片标题栏里会和「学期进度」挤在一起。
+ * S1 = 第一学期，S2 = 第二学期。
+ * 识别不出格式时原样返回，不丢信息。
+ */
+fun shortTermLabel(termLabel: String): String {
+    val text = termLabel.trim()
+    if (text.isEmpty()) return ""
+
+    // 学年是「起-止」两年，形如 2026-2027 学年。两段都要保留，
+    // 只取第一个年份会丢掉结束年，显示成 2026-S1 是没有意义的写法。
+    val span = Regex("(\\d{4})\\s*[-–—~至]\\s*(\\d{4})").find(text)
+    val schoolYear = when {
+        span != null -> "${span.groupValues[1]}-${span.groupValues[2]}"
+        else -> Regex("(\\d{4})").find(text)?.groupValues?.get(1) ?: return text
+    }
+
+    val half = when {
+        text.contains("第一学期") || text.contains("上学期") -> "S1"
+        text.contains("第二学期") || text.contains("下学期") -> "S2"
+        else -> {
+            // 形如 2026-2027-1 的代码式写法：末位学期号
+            val tail = Regex("(\\d)\\s*$").find(text)
+            when (tail?.groupValues?.get(1)) {
+                "1" -> "S1"
+                "2" -> "S2"
+                else -> return text
+            }
+        }
+    }
+    return "$schoolYear-$half"
+}
+
 /** 顶部实时状态：替代原来那行展示「下一节 xxx · 几分钟后」的提示条。 */
 data class StatusHeadline(
     val title: String,

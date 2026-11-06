@@ -9,6 +9,9 @@ import com.luolit.app.data.Snapshot
 import com.luolit.app.data.Store
 import com.luolit.app.data.SyncCodec
 import com.luolit.app.data.SyncPayload
+import com.luolit.app.data.UpdateChecker
+import com.luolit.app.data.UpdateInfo
+import com.luolit.app.data.compareVersions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,7 +46,20 @@ data class UiState(
     val scanning: Boolean = false,
     /** 刷新按钮上的成功/失败标记。 */
     val refreshMark: RefreshMark = RefreshMark.None,
+    /** 检查更新的状态。 */
+    val updateState: UpdateState = UpdateState.Idle,
 )
+
+/** 检查更新的四种状态。 */
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    /** 已是最新版本。 */
+    data object UpToDate : UpdateState
+    /** 发现新版本。 */
+    data class Available(val info: UpdateInfo) : UpdateState
+    data class Failed(val message: String) : UpdateState
+}
 
 enum class Route(val label: String) {
     Overview("概览"),
@@ -169,6 +185,37 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
     }
 
     open fun consumeToast() = _state.update { it.copy(toast = null) }
+
+    /** 手动检查更新：拉 Gitee Releases，与当前版本比较。 */
+    open fun checkUpdate(currentVersion: String) {
+        _state.update { it.copy(updateState = UpdateState.Checking) }
+        viewModelScope.launch {
+            try {
+                val info = withContext(Dispatchers.IO) { UpdateChecker.latest() }
+                if (info == null) {
+                    _state.update {
+                        it.copy(updateState = UpdateState.Failed("还没有发布过版本"))
+                    }
+                    return@launch
+                }
+                _state.update {
+                    it.copy(
+                        updateState = if (compareVersions(info.version, currentVersion) > 0) {
+                            UpdateState.Available(info)
+                        } else {
+                            UpdateState.UpToDate
+                        },
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(updateState = UpdateState.Failed(e.message ?: "检查更新失败"))
+                }
+            }
+        }
+    }
+
+    open fun dismissUpdateState() = _state.update { it.copy(updateState = UpdateState.Idle) }
 
     open fun onLoginResult(cookie: String?) {
         if (cookie.isNullOrBlank() || !cookie.contains("JSESSIONID")) {

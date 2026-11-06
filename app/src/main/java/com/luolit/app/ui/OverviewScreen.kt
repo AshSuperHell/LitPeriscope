@@ -131,8 +131,9 @@ fun OverviewScreen(
 /**
  * 学期进度卡。
  *
- * 一排小竖条代表每周：长按任意一条后它会向上伸长、变成胖矩形，
- * 手指左右滑动切换选中的那一周，松手就跳到对应课表。
+ * 一排小竖条代表每周：
+ *  - 单击小条：不跳转（只作为视觉刻度，避免误触）
+ *  - 长按后拖动：选中的那周伸长成胖矩形跟随手指，松手才跳到对应周课表
  */
 @Composable
 private fun SemesterTimeline(
@@ -153,7 +154,7 @@ private fun SemesterTimeline(
     Card(modifier = modifier.fillMaxWidth()) {
         SectionHeader(
             title = "学期进度",
-            subtitle = progressLabel(termLabel, progress.percent),
+            subtitle = shortTermLabel(termLabel),
         )
         Spacer(Modifier.height(14.dp))
 
@@ -172,12 +173,6 @@ private fun SemesterTimeline(
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.weight(1f))
-            Text(
-                focusWeek?.let { LocalDate.parse(it.monday).mdLabel() }
-                    ?: "共 ${progress.total} 周",
-                style = MaterialTheme.typography.labelSmall,
-                color = LocalExtraColors.current.muted.copy(alpha = 0.85f),
-            )
         }
         Spacer(Modifier.height(6.dp))
 
@@ -195,11 +190,10 @@ private fun SemesterTimeline(
                         val startIndex = indexAt(down.position.x, stripWidth, weeks.size)
                             ?: return@awaitEachGesture
 
-                        // 按满 longPressTimeout 仍未抬手 → 进入拖动；提前抬手 → 当作点击
+                        // 按满 longPressTimeout 仍未抬手 → 进入拖动；提前抬手 → 单击，什么都不做
                         val longPressed = awaitLongPressOrCancellation(down.id)
                         if (longPressed == null) {
                             dragIndex = -1
-                            onJump(startIndex)
                             return@awaitEachGesture
                         }
 
@@ -208,6 +202,7 @@ private fun SemesterTimeline(
                             indexAt(change.position.x, stripWidth, weeks.size)?.let { dragIndex = it }
                             change.consume()
                         }
+                        // 只有长按拖动松手时才跳转
                         val target = dragIndex
                         dragIndex = -1
                         if (target in weeks.indices) onJump(target)
@@ -255,25 +250,6 @@ private fun SemesterTimeline(
                         .background(color),
                 )
             }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                LocalDate.parse(weeks.first().monday).mdLabel(),
-                style = MaterialTheme.typography.labelSmall,
-                color = LocalExtraColors.current.muted.copy(alpha = 0.8f),
-                fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.8f,
-                maxLines = 1,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                LocalDate.parse(weeks.last().sunday).mdLabel(),
-                style = MaterialTheme.typography.labelSmall,
-                color = LocalExtraColors.current.muted.copy(alpha = 0.8f),
-                fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.8f,
-                maxLines = 1,
-            )
         }
     }
 }

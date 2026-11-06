@@ -4,7 +4,13 @@ import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,19 +52,27 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.journeyapps.barcodescanner.ScanContract
 import com.luolit.app.login.LoginActivity
 import com.luolit.app.scan.buildScanOptions
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 
 private data class NavItem(val route: Route, val icon: ImageVector)
 
@@ -122,6 +136,8 @@ fun LitKbApp(state: UiState, vm: TaskViewModel) {
                     FloatingTabBar(
                         current = state.route,
                         onSelect = { vm.setRoute(it) },
+                        state = state,
+                        vm = vm,
                     )
                 },
             ) { inner ->
@@ -332,41 +348,108 @@ private fun SideInfoRow(label: String, value: String) {
     }
 }
 
-/** 竖屏底部标签栏：悬浮胶囊。 */
+/** 竖屏底部标签栏：悬浮胶囊。长按「课表」原地展开成周次轴。 */
 @Composable
-private fun FloatingTabBar(current: Route, onSelect: (Route) -> Unit) {
-    Row(
+private fun FloatingTabBar(
+    current: Route,
+    onSelect: (Route) -> Unit,
+    state: UiState,
+    vm: TaskViewModel,
+) {
+    // 长按「课表」展开的周次轴
+    var weekPickerOpen by rememberSaveable { mutableStateOf(false) }
+    val weeks = state.snapshot?.data?.weeks.orEmpty()
+
+    // 展开/收起动画：高度与透明度联动
+    val animatedHeight by animateDpAsState(
+        targetValue = if (weekPickerOpen) 116.dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "pickerHeight",
+    )
+    val pickerAlpha by animateFloatAsState(
+        targetValue = if (weekPickerOpen) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "pickerAlpha",
+    )
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 10.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(LocalExtraColors.current.card)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .background(LocalExtraColors.current.card),
     ) {
-        navItems.forEach { item ->
-            val selected = current == item.route
-            Column(
+        // 周次轴：高度从 0 展开，内部内容用透明度淡入
+        if (weeks.isNotEmpty() && animatedHeight > 0.dp) {
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable { onSelect(item.route) }
-                    .padding(vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .fillMaxWidth()
+                    .height(animatedHeight)
+                    .graphicsLayer { alpha = pickerAlpha }
+                    .clipToBounds(),
             ) {
-                Icon(
-                    item.icon,
-                    contentDescription = item.route.label,
-                    modifier = Modifier.size(20.dp),
-                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                WeekPickerBar(
+                    weeks = weeks,
+                    currentIndex = state.weekIndex.coerceIn(0, weeks.lastIndex),
+                    today = LocalDate.now(),
+                    onPick = { index ->
+                        vm.onWeek(index)
+                        vm.onRoute(Route.Week)
+                    },
+                    onCollapse = { weekPickerOpen = false },
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    item.route.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(LocalExtraColors.current.hairline),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            navItems.forEach { item ->
+                val selected = current == item.route
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
+                        .combinedClickable(
+                            onClick = { onSelect(item.route) },
+                            onLongClick = if (item.route == Route.Week) {
+                                { weekPickerOpen = true }
+                            } else {
+                                null
+                            },
+                        )
+                        .padding(vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        item.icon,
+                        contentDescription = item.route.label,
+                        modifier = Modifier.size(20.dp),
+                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        item.route.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

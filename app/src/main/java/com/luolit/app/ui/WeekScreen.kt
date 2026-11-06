@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -146,10 +148,7 @@ private fun WeekHeader(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NavButton(enabled = index > 0, forward = false, onClick = onPrev)
-        Spacer(Modifier.width(6.dp))
-        NavButton(enabled = index < lastIndex, forward = true, onClick = onNext)
-        Spacer(Modifier.width(12.dp))
+        // 不画左右翻周大箭头：切周改为长按底部导航「课表」呼出日期轴
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("第 ${week.no} 周", style = MaterialTheme.typography.headlineSmall)
@@ -158,13 +157,32 @@ private fun WeekHeader(
                     Pill("本周", MaterialTheme.colorScheme.primary)
                 }
             }
-            Text(
-                "${LocalDate.parse(week.monday).mdLabel()} – ${LocalDate.parse(week.sunday).mdLabel()}" +
-                    " · ${week.lessons.size} 次课 · ${week.lessons.map { it.course }.distinct().size} 门",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-            )
+            // 窄屏（手机）上日期 + 课时 + 门数一行放不下，会把「门」字挤到单独一行。
+            // 这里按屏宽决定是否拆成两行显示。
+            val narrow = LocalConfiguration.current.screenWidthDp < 420
+            val range = "${LocalDate.parse(week.monday).mdLabel()} – ${LocalDate.parse(week.sunday).mdLabel()}"
+            val counts = "${week.lessons.size} 次课 · ${week.lessons.map { it.course }.distinct().size} 门"
+            if (narrow) {
+                Text(
+                    range,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Text(
+                    counts,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            } else {
+                Text(
+                    "$range · $counts",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
         if (week.no != currentWeek) {
             TextButton(onClick = onNow) { Text("回到本周") }
@@ -274,7 +292,12 @@ private fun TimelineRow(lesson: Lesson, showAfternoonDivider: Boolean) {
         AfternoonRule()
         Spacer(Modifier.height(8.dp))
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+    // 用 IntrinsicSize.Min 让竖条高度跟随右侧卡片实际高度，
+    // 之前给竖条写 heightIn(min=56dp)，卡片矮时竖条就比卡片长，看着错位
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.Top,
+    ) {
         Column(
             modifier = Modifier.width(58.dp),
             horizontalAlignment = Alignment.End,
@@ -291,26 +314,17 @@ private fun TimelineRow(lesson: Lesson, showAfternoonDivider: Boolean) {
             )
         }
         Spacer(Modifier.width(10.dp))
-        // 时间轴的竖线 + 圆点
-        Column(
-            modifier = Modifier.width(14.dp).heightIn(min = timelineMinHeight),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val color = courseColor(lesson.course)
-            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-            Box(
-                Modifier
-                    .width(2.dp)
-                    .fillMaxHeight()
-                    .background(color.copy(alpha = 0.22f)),
-            )
-        }
+        // 竖条与右侧卡片等高，视觉上完全对齐
+        Box(
+            modifier = Modifier
+                .width(2.dp)
+                .fillMaxHeight()
+                .background(courseColor(lesson.course).copy(alpha = 0.22f)),
+        )
         Spacer(Modifier.width(10.dp))
         LessonBlock(lesson = lesson, modifier = Modifier.weight(1f))
     }
 }
-
-private val timelineMinHeight = 56.dp
 
 /** 右侧课程块：色块底 + 课程名 + 教师地点 + 节次。 */
 @Composable
