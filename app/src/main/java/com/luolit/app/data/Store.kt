@@ -11,7 +11,7 @@ import java.io.File
  * 登录态 Cookie 单独放在一个不是备份范围内的文件里；课表快照可能有几十 KB，
  * 用文件存而不是 SharedPreferences，避免在主线程做一次大字符串解析。
  */
-class Store(context: Context) {
+class Store(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("litkb", Context.MODE_PRIVATE)
     private val dataFile = File(context.filesDir, "snapshot.json")
@@ -53,11 +53,13 @@ class Store(context: Context) {
         dataAt = System.currentTimeMillis()
         userName = snapshot.user.name
         userId = snapshot.user.id
+        com.luolit.app.widget.ScheduleWidget.refresh(context)
     }
 
     fun clearData() {
         runCatching { dataFile.delete() }
         prefs.edit { remove(KEY_AT) }
+        com.luolit.app.widget.ScheduleWidget.refresh(context)
     }
 
     fun clearCookie() {

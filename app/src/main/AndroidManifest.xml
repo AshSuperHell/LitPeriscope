@@ -41,5 +41,14 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:windowSoftInputMode="adjustResize" />
+        <receiver android:name="com.luolit.app.widget.ScheduleWidget" android:exported="true" android:label="洛lit课表 2×3">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_info" />
+        </receiver>
+        <receiver android:name="com.luolit.app.widget.WideScheduleWidget" android:exported="true" android:label="洛lit课表 4×3">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_wide_info" />
+        </receiver>
+        <service android:name="com.luolit.app.widget.ScheduleWidgetService" android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false" />
     </application>
 </manifest>
