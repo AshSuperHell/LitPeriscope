@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -130,14 +131,18 @@ fun LitKbApp(state: UiState, vm: TaskViewModel) {
 
         if (portrait) {
             // 手机 / 竖屏平板：底部标签栏
-            // 底部导航栏高度会随周次轴展开/收起变化，Scaffold 的 innerPadding 会跟着更新，
-            // 内容区因此始终不会被压在导航栏下面。
-            // contentWindowInsets 只去掉顶部（状态栏由各页面自己处理），保留底部安全区。
+            //
+            // 布局分三层，各管一段安全区，避免互相打架：
+            //   Scaffold 负责「状态栏 + 导航栏」两侧的系统 inset，
+            //   底栏自己额外吃掉底部手势条 inset，
+            //   内容区拿 Scaffold 给的 innerPadding（含底栏高度 + 状态栏高度）。
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbar) },
-                contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                // 默认 safeDrawing 会把上下都算进来；这里保留它，
+                // 让内容区自动避开状态栏与底栏，不再自己手算。
+                contentWindowInsets = WindowInsets.safeDrawing,
                 bottomBar = {
                     FloatingTabBar(
                         current = state.route,
@@ -394,11 +399,14 @@ private fun FloatingTabBar(
 
     // 底栏通栏铺满，四周不留缝：不再做成悬浮胶囊——
     // 悬浮时周围会露出一圈页面背景色（浅黄），看起来就像导航栏有淡黄色边框。
-    // 现在直接铺到屏幕底边，纯白背景 + 顶部一条细分隔线。
+    // 底部额外加上手势条安全区，否则按钮会贴到系统手势条上。
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(LocalExtraColors.current.card),
+            .background(LocalExtraColors.current.card)
+            .padding(bottom = bottomInset),
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(LocalExtraColors.current.hairline))
         Box(

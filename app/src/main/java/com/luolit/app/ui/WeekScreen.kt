@@ -184,8 +184,21 @@ private fun WeekHeader(
                 )
             }
         }
-        if (week.no != currentWeek) {
-            TextButton(onClick = onNow) { Text("回到本周") }
+        // 右上角：始终显示长按提示；不在本周时额外给「回到本周」入口
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                "长按课表按钮",
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalExtraColors.current.muted.copy(alpha = 0.75f),
+                maxLines = 1,
+                softWrap = false,
+            )
+            if (week.no != currentWeek) {
+                TextButton(
+                    onClick = onNow,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                ) { Text("回到本周", style = MaterialTheme.typography.labelSmall) }
+            }
         }
     }
 }
