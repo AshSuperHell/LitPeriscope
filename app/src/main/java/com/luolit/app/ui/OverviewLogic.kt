@@ -239,8 +239,13 @@ private fun gapSlot(from: Int, to: Int): TimeSlot {
     return TimeSlot(from, to, collapsed = span >= COLLAPSE_MIN_GAP)
 }
 
-/** 折叠空档固定占多少分钟的高度当量（仅用于换算，不是真实时间）。 */
-private const val COLLAPSED_GAP_HEIGHT_MINUTES = 8
+/**
+ * 折叠空档固定占多少分钟的高度当量（仅用于换算，不是真实时间）。
+ *
+ * 取 22 而不是极小值：午休那一段要留出可见的间距，
+ * 否则上午最后一节的结束时间和下午第一节的开始时间会挤在一起。
+ */
+private const val COLLAPSED_GAP_HEIGHT_MINUTES = 22
 
 /**
  * 时间轴布局：把分钟映射成纵向位置。
