@@ -16,8 +16,8 @@ android {
         applicationId = "com.luolit.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.9-20261106"
+        versionCode = 10
+        versionName = "1.0-20261106"
     }
 
     /**
