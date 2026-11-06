@@ -437,24 +437,29 @@ private fun FloatingTabBar(
         if (current != Route.Week) weekPickerOpen = false
     }
 
-    // 展开时整个导航栏高度平滑增长（单个 spring，不加淡入淡出，避免「套框」感）
+    // 展开时整个导航栏高度平滑增长。
+    // 收起动效之前太生硬：LowBouncy + MediumLow 刚度高，收起时「啪」一下弹回去。
+    // 改为：低刚度让高度变化全程柔和，收起方向不回弹（LowBouncy 只在逼近目标时轻缓，
+    // 这里统一用 NoBouncy + 低刚度，展开与收起都是同一套缓动，手感一致）。
     val barHeight by animateDpAsState(
         targetValue = if (weekPickerOpen) 96.dp else 62.dp,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            // 刚度越低动画越长越柔；50f 约给 400-500ms 的缓动
+            stiffness = 50f,
         ),
         label = "barHeight",
     )
-    // 普通按钮的淡出 / 周次轴的淡入，二者交叉进行
+    // 普通按钮的淡出 / 周次轴的淡入，二者交叉进行；
+    // 透明度同样放慢（刚度 120f），避免收起瞬间内容「闪没」
     val tabsAlpha by animateFloatAsState(
         targetValue = if (weekPickerOpen) 0f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 120f),
         label = "tabsAlpha",
     )
     val pickerAlpha by animateFloatAsState(
         targetValue = if (weekPickerOpen) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 120f),
         label = "pickerAlpha",
     )
 
