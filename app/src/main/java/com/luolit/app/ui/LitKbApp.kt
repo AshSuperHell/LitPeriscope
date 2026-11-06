@@ -177,6 +177,7 @@ fun LitKbApp(state: UiState, vm: TaskViewModel) {
                         current = state.route,
                         onSelect = { vm.setRoute(it) },
                         state = state,
+                        vm = vm,
                     )
                     Spacer(Modifier.width(14.dp))
                     Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -205,6 +206,7 @@ private fun FloatingSidePanel(
     current: Route,
     onSelect: (Route) -> Unit,
     state: UiState,
+    vm: TaskViewModel,
 ) {
     Column(
         modifier = Modifier
@@ -214,6 +216,13 @@ private fun FloatingSidePanel(
             .background(LocalExtraColors.current.card)
             .padding(horizontal = 10.dp, vertical = 14.dp),
     ) {
+        // 长按「课表」呼出周次轴：横屏下导航区原地变为纵向周次带
+        var weekPickerOpen by rememberSaveable { mutableStateOf(false) }
+        val weeks = state.snapshot?.data?.weeks.orEmpty()
+        val canOpenPicker = current == Route.Week && weeks.isNotEmpty()
+        LaunchedEffect(current) {
+            if (current != Route.Week) weekPickerOpen = false
+        }
         // 品牌
         Row(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
@@ -247,13 +256,56 @@ private fun FloatingSidePanel(
         }
 
         Spacer(Modifier.height(18.dp))
-        SideSectionLabel("导航")
-        navItems.forEach { item ->
-            SideNavRow(
-                item = item,
-                selected = current == item.route,
-                onClick = { onSelect(item.route) },
+        if (weekPickerOpen && canOpenPicker) {
+            // 纵向周次轴：上下滚动浏览整学期，点选即切周；标题行右侧可收起
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "选择周次",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "收起",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { weekPickerOpen = false }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            VerticalWeekPicker(
+                weeks = weeks,
+                currentIndex = state.weekIndex.coerceIn(0, weeks.lastIndex),
+                today = LocalDate.now(),
+                onPick = { index ->
+                    vm.onWeek(index)
+                    weekPickerOpen = false
+                },
+                modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.weight(0.4f))
+        } else {
+            SideSectionLabel("导航")
+            navItems.forEach { item ->
+                SideNavRow(
+                    item = item,
+                    selected = current == item.route,
+                    onClick = { onSelect(item.route) },
+                    // 长按「课表」呼出周次轴；其他项无长按行为
+                    onLongClick = if (item.route == Route.Week && canOpenPicker) {
+                        { weekPickerOpen = true }
+                    } else {
+                        null
+                    },
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -317,13 +369,22 @@ private fun SideSectionLabel(text: String) {
 }
 
 @Composable
-private fun SideNavRow(item: NavItem, selected: Boolean, onClick: () -> Unit) {
+private fun SideNavRow(
+    item: NavItem,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                // 横屏下长按「课表」同样呼出周次轴（无 onLongClick 时普通点击）
+                onLongClick = onLongClick,
+            )
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

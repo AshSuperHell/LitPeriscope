@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -152,29 +153,46 @@ private fun SemesterTimeline(
     val focusIndex = if (dragIndex in weeks.indices) dragIndex else progress.index
 
     Card(modifier = modifier.fillMaxWidth()) {
-        SectionHeader(
-            title = "学期进度",
-            subtitle = shortTermLabel(termLabel),
-        )
-        Spacer(Modifier.height(14.dp))
-
-        // 这行周次：平时显示当前周，拖动时实时跟随手指指向的那一周。
-        // 手指按住进度条时下方会被手挡住，所以周次必须放在上面。
-        val focusWeek = weeks.getOrNull(focusIndex)
-        val dragging = dragIndex >= 0
-        Row(
-            modifier = Modifier.fillMaxWidth().height(30.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // 巨大的百分比数字作为卡片背景：粗体、极淡的主题色，铺在右下角，
+        // 内容叠在上面。之前这片区域是空的，显得卡片下半部空白很多。
+        Box {
+            // 背景数字层：不参与点击/拖动手势
             Text(
-                "第 ${focusWeek?.no ?: progress.currentNo} 周",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
+                "${progress.percent}%",
+                style = MaterialTheme.typography.displayLarge,
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 6.dp, y = 10.dp),
             )
-            Spacer(Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(6.dp))
+
+            Column {
+                SectionHeader(
+                    title = "学期进度",
+                    subtitle = shortTermLabel(termLabel),
+                )
+                Spacer(Modifier.height(14.dp))
+
+                // 这行周次：平时显示当前周，拖动时实时跟随手指指向的那一周。
+                // 手指按住进度条时下方会被手挡住，所以周次必须放在上面。
+                val focusWeek = weeks.getOrNull(focusIndex)
+                val dragging = dragIndex >= 0
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(30.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "第 ${focusWeek?.no ?: progress.currentNo} 周",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(6.dp))
 
         val barHeight = 44.dp
         Row(
@@ -251,7 +269,9 @@ private fun SemesterTimeline(
                 )
             }
         }
+        }
     }
+}
 }
 
 /**
