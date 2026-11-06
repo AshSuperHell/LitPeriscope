@@ -49,17 +49,57 @@ object UpdateChecker {
      *
      * 返回 null 表示「没有发布过任何 release」；网络/解析失败抛异常由调用方提示。
      */
+    /**
+     * 拉取最新 release。
+     *
+     * 「最新」的判定：**优先按发行时间**，版本号只作兜底。
+     *
+     * 为什么时间优先：
+     *  - `created_at` 是 Gitee 服务器的时间戳，格式统一、无歧义，
+     *    不受 tag 写法影响（`v0.6-20261106` / `0.6` / `release-1.0` 都能比）。
+     *  - 版本号是人手填的，格式五花八门；一旦哪天填错（漏了段、换了写法），
+     *    按版本号比较就会出错，而时间戳不会。
+     *
+     * 为什么还要版本号兜底：
+     *  用户实际用的版本比较（决定「是否提示更新」）仍然是版本号语义——
+     *  热修复场景下，可能把旧 release 删了重发、或者调整时间，此时
+     *  「发行时间最新」的那条未必是版本号最高的那条。所以：
+     *    1. 先按 created_at 选出发行时间最新的 release（它的 APK 就是「最新版」）；
+     *    2. 「是否提示更新」用它和本地版本的版本号比较来决定。
+     *  两个角色分开，各自取长。
+     *
+     * 返回 null 表示「没有发布过任何 release」；网络/解析失败抛异常由调用方提示。
+     */
     suspend fun latest(): UpdateInfo? = withContext(Dispatchers.IO) {
         val body = get(API)
         val arr = runCatching { json.parseToJsonElement(body) as JsonArray }.getOrNull()
             ?: return@withContext null
-        val first = arr.firstOrNull() as? JsonObject ?: return@withContext null
+
+        val items = arr.mapNotNull { it as? JsonObject }
+        if (items.isEmpty()) return@withContext null
+
+        fun tagOf(obj: JsonObject): String =
+            runCatching {
+                obj["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    .ifBlank { obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty() }
+            }.getOrDefault("")
+
+        fun createdAtOf(obj: JsonObject): Long = runCatching {
+            // Gitee 返回 ISO8601，如 2026-11-06T18:44:34+08:00
+            java.time.OffsetDateTime.parse(
+                obj["created_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            ).toInstant().toEpochMilli()
+        }.getOrDefault(0L)
+
+        // 1. 按发行时间选最新的 release
+        val newest = items.maxWithOrNull { a, b -> createdAtOf(a).compareTo(createdAtOf(b)) }
+            ?: items.first()
 
         fun s(key: String): String =
-            runCatching { first[key]?.jsonPrimitive?.contentOrNull.orEmpty() }.getOrDefault("")
+            runCatching { newest[key]?.jsonPrimitive?.contentOrNull.orEmpty() }.getOrDefault("")
 
         val tag = s("tag_name").ifBlank { s("name") }
-        val assets = first["assets"] as? JsonArray
+        val assets = newest["assets"] as? JsonArray
         val apk = assets?.mapNotNull { it as? JsonObject }
             ?.firstOrNull { (it["name"]?.jsonPrimitive?.contentOrNull ?: "").endsWith(".apk") }
             ?.let { it["browser_download_url"]?.jsonPrimitive?.contentOrNull }
@@ -73,6 +113,7 @@ object UpdateChecker {
             publishedAt = s("created_at"),
         )
     }
+
 
     private fun get(url: String): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -102,13 +143,21 @@ object UpdateChecker {
 /**
  * 比较两个版本号，返回 >0 表示 [a] 比 [b] 新。
  *
- * 本项目版本形如 `0.1-20261105`（主版本 + 日期），也兼容 `1.2.3` 这种点分写法。
- * 规则：先按 `.` 和 `-` 切成若干段，逐段比较；
- * 纯数字段按数值比，非数字段按字符串比。
+ * 本项目版本形如 `0.6-20261106`（主版本 + 日期），也兼容 `1.2.3` 这种点分写法。
+ *
+ * 处理规则：
+ *  1. 先剥掉开头的 `v` / `V` 前缀 —— tag 常写成 `v0.6-20261106`，
+ *     而 BuildConfig 里是 `0.6-20261106`，不剥的话首段会拿 "v0" 和 "0" 做字符串比较。
+ *  2. 按 `.` `-` `_` 切段，逐段比较：纯数字按数值比，非数字按字符串比。
+ *  3. 段数不同时，短的一方视为更旧（`0.6` < `0.6.1`）。
  */
 fun compareVersions(a: String, b: String): Int {
     fun parts(v: String): List<String> =
-        v.trim().split('.', '-', '_').filter { it.isNotEmpty() }
+        v.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .split('.', '-', '_')
+            .filter { it.isNotEmpty() }
 
     val pa = parts(a)
     val pb = parts(b)
