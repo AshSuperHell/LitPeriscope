@@ -9,10 +9,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -40,6 +46,28 @@ fun greeting(): String = when (LocalTime.now().hour) {
 }
 
 fun nowMinute(): Int = LocalTime.now().let { it.hour * 60 + it.minute }
+
+/**
+ * 每分钟自动更新的「当前分钟数」。
+ *
+ * 之前页面只在进入时算一次 nowMinute()，此后不再重组，
+ * 时间轴上的「现在」就一直停在打开页面的那一刻。
+ * 这里对齐到整分钟轮询，让时间线、状态胶囊、倒计时都跟着走。
+ */
+@Composable
+fun rememberNowMinute(): Int {
+    var minute by remember { mutableStateOf(nowMinute()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = LocalTime.now()
+            // 睡到下一个整分钟，避免 60 秒固定轮询带来的漂移
+            val millisToNextMinute = (60L - now.second) * 1000L - now.nano / 1_000_000L
+            delay(millisToNextMinute.coerceAtLeast(200L))
+            minute = nowMinute()
+        }
+    }
+    return minute
+}
 
 /** 「35 分钟后」「2 小时 10 分后」；纯函数实现见 [deltaLabel]。 */
 fun humanDelta(targetMinute: Int): String = deltaLabel(targetMinute, nowMinute())

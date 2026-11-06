@@ -266,4 +266,158 @@ class OverviewLogicTest {
         assertEquals("14:30", clockLabel(minute(14, 30)))
         assertEquals("0:00", clockLabel(0))
     }
+
+    // -- 课表时间范围（不能硬裁 8:00–18:00）--------------------------------- //
+
+    @Test
+    fun `没课时使用默认作息范围`() {
+        val b = dayBoundsOf(emptyList())
+        assertEquals(minute(8, 0), b.startMinute)
+        assertEquals(minute(18, 10), b.endMinute)
+    }
+
+    @Test
+    fun `晚于 18 点的课不会被裁掉`() {
+        val night = lesson("19:00", "20:40", course = "夜间实验")
+        val b = dayBoundsOf(listOf(night))
+        assertTrue("结束时间必须覆盖到 20:40 之后", b.endMinute > minute(20, 40))
+        // 该课完整落在范围内，且占满整段课程时长
+        val span = b.fractionOf(night.endMinute) - b.fractionOf(night.startMinute)
+        val expected = (night.endMinute - night.startMinute).toFloat() / b.totalMinutes
+        assertEquals(expected, span, 1e-4f)
+        assertTrue(b.fractionOf(night.startMinute) > 0f)
+        assertTrue(b.fractionOf(night.endMinute) < 1f)
+    }
+
+    @Test
+    fun `早于 8 点的课不会被裁掉`() {
+        val early = lesson("07:00", "08:40", course = "晨读")
+        val b = dayBoundsOf(listOf(early))
+        assertTrue("开始时间必须早于 07:00", b.startMinute < minute(7, 0))
+        // 课程起点落在范围内部而不是被夹到 0
+        assertTrue(b.fractionOf(early.startMinute) > 0f)
+        val span = b.fractionOf(early.endMinute) - b.fractionOf(early.startMinute)
+        val expected = (early.endMinute - early.startMinute).toFloat() / b.totalMinutes
+        assertEquals(expected, span, 1e-4f)
+    }
+
+    @Test
+    fun `22 点的晚课同样能完整落入范围`() {
+        val late = lesson("22:00", "23:30", course = "深夜课")
+        val b = dayBoundsOf(listOf(late))
+        assertTrue(b.endMinute >= minute(23, 30))
+        // 不能被裁到边界上
+        assertTrue(b.fractionOf(late.startMinute) > 0f)
+        assertTrue(b.fractionOf(late.endMinute) < 1f)
+    }
+
+    @Test
+    fun `刻度只列出范围内的整点`() {
+        val b = DayBounds(minute(7, 40), minute(19, 20))
+        val marks = b.hourMarks()
+        assertEquals(minute(8, 0), marks.first())
+        assertEquals(minute(19, 0), marks.last())
+        assertTrue(marks.none { it < b.startMinute || it > b.endMinute })
+    }
+
+    @Test
+    fun `极窄范围不会产生除零`() {
+        val zero = DayBounds(minute(8, 0), minute(8, 0))
+        assertEquals(0f, zero.fractionOf(minute(8, 0)))
+        assertEquals(0f, zero.fractionOf(minute(12, 0)))
+        // 范围为零时只有起点这一刻有效，不应死循环或抛异常
+        assertTrue(zero.hourMarks().size <= 1)
+
+        val inverted = DayBounds(minute(10, 0), minute(9, 0))
+        assertEquals(0f, inverted.fractionOf(minute(9, 30)))
+        assertTrue(inverted.hourMarks().isEmpty())
+    }
+
+    @Test
+    fun `刻度文案补零`() {
+        assertEquals("08:00", hourLabel(minute(8, 0)))
+        assertEquals("19:00", hourLabel(minute(19, 0)))
+        assertEquals("00:00", hourLabel(0))
+    }
+
+    // -- 空档压缩：午休不能撑出大片空白 ------------------------------------- //
+
+    @Test
+    fun `午休大空档被标记为折叠`() {
+        val bounds = DayBounds(minute(8, 0), minute(18, 0))
+        val lessons = listOf(
+            lesson("08:00", "09:40", course = "A"),
+            lesson("10:00", "11:30", course = "B"),
+            lesson("14:30", "16:10", course = "C"),
+        )
+        val slots = timeSlotsOf(bounds, lessons)
+        val noon = slots.firstOrNull { it.from == minute(11, 30) && it.to == minute(14, 30) }
+        assertTrue("应该切出 11:30–14:30 这一段", noon != null)
+        assertTrue("午休超过 40 分钟，应被折叠", noon!!.collapsed)
+    }
+
+    @Test
+    fun `短空档不折叠`() {
+        val bounds = DayBounds(minute(8, 0), minute(12, 0))
+        val lessons = listOf(
+            lesson("08:00", "09:40", course = "A"),
+            lesson("09:50", "11:30", course = "B"),
+        )
+        val slots = timeSlotsOf(bounds, lessons)
+        val gap = slots.firstOrNull { it.from == minute(9, 40) && it.to == minute(9, 50) }
+        assertTrue("10 分钟空档不该折叠", gap != null && !gap.collapsed)
+    }
+
+    @Test
+    fun `重叠课程不会切出负数空档`() {
+        val bounds = DayBounds(minute(8, 0), minute(12, 0))
+        val lessons = listOf(
+            lesson("08:00", "10:00", course = "A"),
+            lesson("09:00", "11:00", course = "B"),
+        )
+        val slots = timeSlotsOf(bounds, lessons)
+        assertTrue(slots.all { it.to > it.from })
+        // 两节课重叠应合并成一段
+        assertEquals(1, slots.count { !it.collapsed && it.from < minute(11, 0) && it.to > minute(9, 0) })
+    }
+
+    @Test
+    fun `折叠后时间轴长度显著缩短`() {
+        val bounds = DayBounds(minute(8, 0), minute(18, 0))
+        val lessons = listOf(
+            lesson("08:00", "11:30", course = "A"),
+            lesson("14:30", "18:00", course = "B"),
+        )
+        val slots = timeSlotsOf(bounds, lessons)
+        val layout = TimelineLayout(slots)
+        // 上午 3.5h + 下午 3.5h = 420 分钟有课，真空间是 180 分钟；折叠后应接近「只有课时长」
+        assertTrue(
+            "折叠后有效长度应接近只算课时，实际 ${layout.effectiveMinutes}",
+            layout.effectiveMinutes < 460,
+        )
+        assertTrue("折叠必须真的缩短，实际 ${layout.effectiveMinutes}", layout.effectiveMinutes < bounds.totalMinutes)
+        // 但仍要覆盖全部课程，不能把课吃掉
+        assertTrue(layout.fractionOf(minute(8, 0)) < 0.01f)
+        assertTrue(layout.fractionOf(minute(18, 0)) > 0.99f)
+    }
+
+    @Test
+    fun `折叠区内不画刻度`() {
+        val bounds = DayBounds(minute(8, 0), minute(18, 0))
+        val lessons = listOf(
+            lesson("08:00", "11:30", course = "A"),
+            lesson("14:30", "18:00", course = "B"),
+        )
+        val layout = TimelineLayout(timeSlotsOf(bounds, lessons))
+        assertTrue("12 点落在午休里，不该画刻度", layout.isCollapsedAt(minute(12, 0)))
+        assertTrue("下午有课，15 点应该画刻度", !layout.isCollapsedAt(minute(15, 0)))
+    }
+
+    @Test
+    fun `空课表时布局不崩`() {
+        val bounds = DayBounds(minute(8, 0), minute(18, 0))
+        val layout = TimelineLayout(timeSlotsOf(bounds, emptyList()))
+        assertEquals(0f, layout.fractionOf(minute(8, 0)))
+        assertTrue(layout.effectiveMinutes > 0)
+    }
 }

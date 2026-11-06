@@ -55,7 +55,13 @@ fun GradesScreen(state: UiState, vm: TaskViewModel, widthModifier: Modifier) {
         title = "成绩",
         subtitle = "${grades.stat.courses} 门 · ${grades.terms.size} 个学期 · 总学分 ${trimNum(grades.stat.credit)}",
         wide = false,
-        actions = { RefreshAction(busy = state.refreshing, onClick = { vm.refresh() }) },
+        actions = {
+            RefreshAction(
+                busy = state.refreshing,
+                mark = state.refreshMark,
+                onClick = { vm.refresh() },
+            )
+        },
     ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

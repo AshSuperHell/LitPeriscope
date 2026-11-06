@@ -120,10 +120,9 @@ fun LessonTile(
     }
 }
 
-fun isOngoing(lesson: Lesson): Boolean {
+fun isOngoing(lesson: Lesson, now: Int = nowMinute()): Boolean {
     val today = LocalDate.now().toString()
     if (lesson.date != today) return false
-    val now = nowMinute()
     return now in lesson.startMinute..lesson.endMinute
 }
 
