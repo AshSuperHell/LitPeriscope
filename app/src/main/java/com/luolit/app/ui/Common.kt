@@ -41,15 +41,8 @@ fun greeting(): String = when (LocalTime.now().hour) {
 
 fun nowMinute(): Int = LocalTime.now().let { it.hour * 60 + it.minute }
 
-/** 「35 分钟后」「2 小时 10 分后」 */
-fun humanDelta(targetMinute: Int): String {
-    val diff = targetMinute - nowMinute()
-    if (diff <= 0) return "即将开始"
-    if (diff < 60) return "$diff 分钟后"
-    val h = diff / 60
-    val m = diff % 60
-    return if (m > 0) "$h 小时 $m 分后" else "$h 小时后"
-}
+/** 「35 分钟后」「2 小时 10 分后」；纯函数实现见 [deltaLabel]。 */
+fun humanDelta(targetMinute: Int): String = deltaLabel(targetMinute, nowMinute())
 
 fun trimNum(value: Double): String =
     if (value == value.toLong().toDouble()) value.toLong().toString() else String.format("%.1f", value)
