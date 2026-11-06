@@ -320,8 +320,75 @@ fun dayBoundsOf(lessons: List<Lesson>): DayBounds {
     return DayBounds(start, end)
 }
 
+/**
+ * 把教室地点拆成固定的两行：校区 / 教室号。
+ *
+ * 不能依赖 Text 自动换行——「开元校区 XA1」字数少能挤进一行，
+ * 「开元校区 XD415」挤不进就折成两行，结果同样大小的卡片
+ * 有的地点显示一行、有的显示两行，整体参差不齐。
+ *
+ * 这里统一按最后一个空格拆开：第一行校区，第二行教室号，
+ * 所有卡片的地点文字块高度一致。
+ */
+fun placeLines(place: String): List<String> {
+    val text = place.trim()
+    if (text.isEmpty()) return emptyList()
+    val idx = text.lastIndexOf(' ')
+    // 只有一段（如「地点待定」）：原样一行
+    if (idx <= 0 || idx == text.lastIndex) return listOf(text)
+    val campus = text.substring(0, idx).trim()
+    val room = text.substring(idx + 1).trim()
+    if (campus.isEmpty() || room.isEmpty()) return listOf(text)
+    return listOf(campus, room)
+}
+
 /** 刻度文案：8:00 → "08:00"。 */
 fun hourLabel(minute: Int): String = "%02d:00".format(minute / 60)
+
+// ---------------------------------------------------------------------------
+// 课表纵向缩放：按文字行数自动决定每分钟占多少 dp
+// ---------------------------------------------------------------------------
+
+/** 课程卡里一行文字的高度估算（labelSmall 行高约 17dp，留一点余量）。 */
+private const val LINE_HEIGHT_DP = 18f
+
+/** 课程卡上下内边距合计。 */
+private const val CARD_PADDING_DP = 8f
+
+/**
+ * 一节课的卡片最少需要多高。
+ *
+ * 课程名 1 行 + 地点固定 2 行（校区 / 教室号），保证所有卡片文字块同样高。
+ */
+fun cardHeightFor(lesson: Lesson): Float {
+    val placeLineCount = placeLines(lesson.place).size
+    val lines = 1f + placeLineCount
+    return lines * LINE_HEIGHT_DP + CARD_PADDING_DP
+}
+
+/**
+ * 按文字行数反推「有效分钟 → dp」的缩放系数。
+ *
+ * 思路：每节课的纵向高度 = 课程时长 × 缩放系数，这个高度必须装得下它的文字。
+ * 于是对每节课算出 `需要的高度 / 时长`，取最大值作为缩放系数——
+ * 这样最短的那节课也不会把文字挤掉，长的课自然更宽松。
+ *
+ * [minScale] 是最紧凑时的基准，[maxScale] 防止课特别短时把整张表拉得过长。
+ */
+fun autoScale(
+    lessons: List<Lesson>,
+    minScale: Float = 1.0f,
+    maxScale: Float = 2.6f,
+): Float {
+    var scale = minScale
+    lessons.forEach { lesson ->
+        val duration = lesson.endMinute - lesson.startMinute
+        if (duration <= 0) return@forEach
+        val required = cardHeightFor(lesson) / duration
+        if (required > scale) scale = required
+    }
+    return scale.coerceAtMost(maxScale)
+}
 
 // ---------------------------------------------------------------------------
 // 今日课程导航轴（时间轴）的显示模型
