@@ -430,32 +430,36 @@ private fun WeekGrid(
             val slots = remember(bounds, week) { timeSlotsOf(bounds, week.lessons) }
             val layout = remember(slots) { TimelineLayout(slots) }
             val scroll = rememberScrollState()
-            Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
-                Row(Modifier.fillMaxWidth().height(dpPerDay(layout))) {
-                    TimeColumn(
-                        bounds = bounds,
-                        layout = layout,
-                        height = dpPerDay(layout),
-                        lessons = week.lessons,
-                    )
-                    week.days.forEach { day ->
-                        val isToday = day.date == today
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .background(
-                                    if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f)
-                                    else Color.Transparent,
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                // 内容不足一屏时撑满可视区，避免底部留出一大片空白
+                val bodyHeight = maxOf(dpPerDay(layout), maxHeight)
+                Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                    Row(Modifier.fillMaxWidth().height(bodyHeight)) {
+                        TimeColumn(
+                            bounds = bounds,
+                            layout = layout,
+                            height = bodyHeight,
+                            lessons = week.lessons,
+                        )
+                        week.days.forEach { day ->
+                            val isToday = day.date == today
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .background(
+                                        if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f)
+                                        else Color.Transparent,
+                                    )
+                                    .padding(horizontal = 3.dp),
+                            ) {
+                                DayGridBody(
+                                    bounds = bounds,
+                                    layout = layout,
+                                    lessons = week.lessonsOn(day.date),
+                                    onLessonClick = { detail = it },
                                 )
-                                .padding(horizontal = 3.dp),
-                        ) {
-                            DayGridBody(
-                                bounds = bounds,
-                                layout = layout,
-                                lessons = week.lessonsOn(day.date),
-                                onLessonClick = { detail = it },
-                            )
+                            }
                         }
                     }
                 }
@@ -467,10 +471,10 @@ private fun WeekGrid(
 /**
  * 有效分钟 → dp 的换算比例。
  *
- * 折叠后的整条轴大约 10 小时量级，按每分钟 1.35dp 计算，一屏就能看到大部分课程，
- * 还剩余量给晚课滚动查看。
+ * 课程卡改成按内容高度渲染后，不需要再为「撑满时间槽」留那么多空间，
+ * 比例调小让整周更紧凑，一屏能看到更多课程。
  */
-private val DpPerEffectiveMinute = 1.35.dp
+private val DpPerEffectiveMinute = 1.15.dp
 
 private fun dpPerDay(layout: TimelineLayout): Dp =
     DpPerEffectiveMinute * layout.effectiveMinutes
@@ -507,7 +511,8 @@ private fun DayGridBody(
     lessons: List<Lesson>,
     onLessonClick: (Lesson) -> Unit,
 ) {
-    BoxWithAfternoonLine(bounds, layout) {        lessons.forEach { lesson ->
+    BoxWithAfternoonLine(bounds, layout) {
+        lessons.forEach { lesson ->
             val (top, bottom) = layout.rangeOf(
                 lesson.startMinute.coerceIn(bounds.startMinute, bounds.endMinute),
                 lesson.endMinute.coerceIn(bounds.startMinute, bounds.endMinute),
@@ -548,15 +553,15 @@ private fun Modifier.placeFraction(topFraction: Float, heightFraction: Float): M
         val width = constraints.maxWidth
         val parentHeight = constraints.maxHeight
         val top = (parentHeight * topFraction).toInt()
-        // 短课时（1 大节）也要放得下课程名 + 教师，给足最小高度
-        val minHeight = (60 * density).toInt()
-        val height = (parentHeight * heightFraction).toInt().coerceAtLeast(minHeight)
+        // 这一段最多能用多高
+        val slotHeight = (parentHeight * heightFraction).toInt()
         val placeable = measurable.measure(
             constraints.copy(
                 minWidth = width,
                 maxWidth = width,
-                minHeight = height,
-                maxHeight = height,
+                // 允许内容比时间槽矮：卡片按自身内容收缩，不再硬撑满
+                minHeight = 0,
+                maxHeight = slotHeight.coerceAtLeast(0),
             ),
         )
         layout(width, placeable.height) {
@@ -602,7 +607,9 @@ private fun GridLessonBlock(lesson: Lesson, availableHeight: Dp, onClick: () -> 
     val now = isOngoing(lesson)
     Column(
         Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            // 内容决定高度，不拉伸填满整段时间槽——课程卡因此更扁，
+            // 课与课之间的空白留在下方，视觉上更紧凑
             .clip(RoundedCornerShape(6.dp))
             .background(color.copy(alpha = 0.13f))
             .border(
@@ -611,7 +618,7 @@ private fun GridLessonBlock(lesson: Lesson, availableHeight: Dp, onClick: () -> 
                 shape = RoundedCornerShape(6.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 3.dp),
+            .padding(horizontal = 5.dp, vertical = 3.dp),
     ) {
         // 课程名固定一行，超出截断
         Text(
@@ -624,12 +631,12 @@ private fun GridLessonBlock(lesson: Lesson, availableHeight: Dp, onClick: () -> 
         )
         // 只显示上课位置；教师等信息点开卡片再看
         // 时间段不画在卡片里——由左侧时间轴统一标注，避免重复
-        if (availableHeight >= 44.dp && lesson.place.isNotBlank()) {
+        if (availableHeight >= 34.dp && lesson.place.isNotBlank()) {
             Text(
                 lesson.place,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                maxLines = if (availableHeight < 72.dp) 1 else 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
