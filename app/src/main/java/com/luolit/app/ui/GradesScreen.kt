@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.luolit.app.data.GradeItem
 import com.luolit.app.data.GradeTerm
@@ -165,18 +166,33 @@ private fun StatBox(label: String, value: String, modifier: Modifier = Modifier)
 
 @Composable
 private fun TermCard(term: GradeTerm, showStats: Boolean, modifier: Modifier = Modifier) {
+    // 窄屏（手机）列宽要收窄，否则课程名被挤到只剩几个字就截断
+    val narrow = LocalConfiguration.current.screenWidthDp < 420
+    val creditW = if (narrow) 40.dp else 52.dp
+    val scoreW = if (narrow) 44.dp else 52.dp
+    val gpW = if (narrow) 40.dp else 46.dp
+
     Card(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(term.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(
+                // 手机上「2025-2026 学年第二学期」这类完整写法会折成两行，
+                // 用紧凑写法「2025-2026-S2」，一行放得下且信息不丢
+                if (narrow) shortTermLabel(term.label) else term.label,
+                style = if (narrow) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
             Text(
                 buildString {
                     append("${term.items.size} 门")
-                    if (showStats) {
-                        append(" · ${trimNum(term.items.sumOf { it.credit })} 学分")
-                    }
+                    if (showStats) append(" · ${trimNum(term.items.sumOf { it.credit })} 学分")
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
             )
         }
         if (showStats && (term.stat.avg != null || term.stat.gpa != null)) {
@@ -188,13 +204,14 @@ private fun TermCard(term: GradeTerm, showStats: Boolean, modifier: Modifier = M
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
             )
         }
         Spacer(Modifier.height(10.dp))
-        HeaderRow()
+        HeaderRow(creditW, scoreW, gpW)
         Spacer(Modifier.height(4.dp))
         term.items.forEach { item ->
-            GradeRow(item)
+            GradeRow(item, creditW, scoreW, gpW)
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -206,7 +223,7 @@ private fun TermCard(term: GradeTerm, showStats: Boolean, modifier: Modifier = M
 }
 
 @Composable
-private fun HeaderRow() {
+private fun HeaderRow(creditW: Dp, scoreW: Dp, gpW: Dp) {
     Row(Modifier.fillMaxWidth()) {
         Text(
             "课程",
@@ -214,20 +231,21 @@ private fun HeaderRow() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        listOf("学分" to 52.dp, "成绩" to 52.dp, "绩点" to 46.dp).forEach { (label, width) ->
+        listOf("学分" to creditW, "成绩" to scoreW, "绩点" to gpW).forEach { (label, width) ->
             Text(
                 label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(width),
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }
 }
 
 @Composable
-private fun GradeRow(item: GradeItem) {
+private fun GradeRow(item: GradeItem, creditW: Dp, scoreW: Dp, gpW: Dp) {
     val scoreColor = when {
         item.score == null -> MaterialTheme.colorScheme.onSurface
         item.score < 60 -> MaterialTheme.colorScheme.error
@@ -249,20 +267,26 @@ private fun GradeRow(item: GradeItem) {
             if (item.credit > 0) trimNum(item.credit) else "—",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(52.dp),
+            modifier = Modifier.width(creditW),
+            maxLines = 1,
+            softWrap = false,
         )
         Text(
             item.score?.let { trimNum(it) } ?: item.scoreText.ifBlank { "—" },
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = scoreColor,
-            modifier = Modifier.width(52.dp),
+            modifier = Modifier.width(scoreW),
+            maxLines = 1,
+            softWrap = false,
         )
         Text(
             item.gp?.let { String.format("%.1f", it) } ?: "—",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(46.dp),
+            modifier = Modifier.width(gpW),
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

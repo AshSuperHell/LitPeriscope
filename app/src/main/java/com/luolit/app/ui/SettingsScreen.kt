@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,8 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -52,6 +57,7 @@ fun SettingsScreen(
     val user = snapshot?.user
     var confirmLogout by remember { mutableStateOf(false) }
     var showSyncConfirm by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -194,6 +200,42 @@ fun SettingsScreen(
                 SettingRow(title = "Luo-lit · 洛lit", description = "洛阳理工学院教务查询 · 只读，不改动任何教务数据") {
                     Text(APP_VERSION, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+
+                // ---- 检查更新 ----
+                val update = state.updateState
+                SettingRow(
+                    title = "检查更新",
+                    description = when (update) {
+                        is UpdateState.Checking -> "正在连接 Gitee…"
+                        is UpdateState.UpToDate -> "已经是最新版本"
+                        is UpdateState.Available -> "发现新版本 ${update.info.version}"
+                        is UpdateState.Failed -> update.message
+                        else -> "从 Gitee Releases 获取最新版本"
+                    },
+                ) {
+                    when (update) {
+                        is UpdateState.Checking -> {
+                            Text(
+                                "检查中…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        is UpdateState.Available -> {
+                            Button(
+                                onClick = { openUrl(context, update.info.apkUrl ?: update.info.pageUrl) },
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            ) { Text("下载", style = MaterialTheme.typography.labelSmall) }
+                        }
+                        else -> {
+                            OutlinedButton(
+                                onClick = { vm.checkUpdate(APP_VERSION) },
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            ) { Text("检查", style = MaterialTheme.typography.labelSmall) }
+                        }
+                    }
+                }
+
                 SettingRow(title = "数据来源", description = "lljw.lit.edu.cn 官方接口")
                 SettingRow(title = "技术栈", description = "Kotlin + Jetpack Compose · 无第三方 SDK")
             }
@@ -282,6 +324,17 @@ private fun Segmented(
 
 private fun formatTime(millis: Long): String =
     TIME_FMT.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
+
+/** 用系统浏览器/下载器打开链接。APK 由用户手动确认安装，不申请安装权限。 */
+private fun openUrl(context: Context, url: String) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
+    }
+}
 
 private fun mdSafe(iso: String): String =
     runCatching { java.time.LocalDate.parse(iso).mdLabel() }.getOrDefault("—")
