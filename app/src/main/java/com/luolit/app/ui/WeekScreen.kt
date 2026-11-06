@@ -537,16 +537,17 @@ private fun Modifier.placeFraction(topFraction: Float, heightFraction: Float): M
         val width = constraints.maxWidth
         val parentHeight = constraints.maxHeight
         val top = (parentHeight * topFraction).toInt()
-        val height = (parentHeight * heightFraction).toInt().coerceAtLeast(0)
-        // 卡片统一撑满自己的时间槽：同样时长的课卡片高度必然一致。
-        // 之前让卡片按内容收缩，导致地点换行 2 行的卡片比 1 行的高，整体参差不齐。
-        // 文字容量由 autoScale 保证（槽高一定装得下课程名 1 行 + 地点 2 行）。
+        val maxHeight = (parentHeight * heightFraction).toInt().coerceAtLeast(0)
+        // 卡片高度 = 内容高度（上限是时间槽高度）。
+        // 之前强制撑满时间槽，短内容就在卡片里留下一大片空白；
+        // 现在收窄到贴合文字，同时因为地点固定两行、时间槽按 autoScale 算过，
+        // 同时长课程的卡片高度依然一致。
         val placeable = measurable.measure(
             constraints.copy(
                 minWidth = width,
                 maxWidth = width,
-                minHeight = height,
-                maxHeight = height,
+                minHeight = 0,
+                maxHeight = maxHeight,
             ),
         )
         layout(width, placeable.height) {
@@ -592,9 +593,9 @@ private fun GridLessonBlock(lesson: Lesson, onClick: () -> Unit) {
     val now = isOngoing(lesson)
     Column(
         Modifier
-            .fillMaxSize()
-            // 撑满时间槽：同样时长的课卡片高度一致，不会有的两行高、有的一行高。
-            // 内容固定顶部对齐，纵向排布统一。
+            .fillMaxWidth()
+            // 高度贴合内容：课程名 1 行 + 地点 2 行，不留多余空白。
+            // 时间槽只作为上限（见 placeFraction），不会把卡片拉高。
             .clip(RoundedCornerShape(6.dp))
             .background(color.copy(alpha = 0.13f))
             .border(
@@ -614,10 +615,10 @@ private fun GridLessonBlock(lesson: Lesson, onClick: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        // 地点固定拆成「校区 / 教室号」两行渲染。
-        // 交给 Text 自动换行会导致短内容一行、长内容两行，卡片参差不齐。
-        // （教师等信息点开卡片再看；时间段由左侧时间轴统一标注）
-        placeLines(lesson.place).forEach { line ->
+        // 地点按「校区 / 教室」两行渲染，行数恒定，所有卡片高度一致。
+        // 拆分规则见 placePartsOf：空格 → 校区后缀词 → 整串兜底，不会丢信息。
+        val parts = placePartsOf(lesson.place)
+        parts.lines.forEach { line ->
             Text(
                 line,
                 style = MaterialTheme.typography.labelSmall,
@@ -696,70 +697,68 @@ private fun DetailLine(label: String, value: String) {
 }
 
 /**
- * 左侧时间刻度。
+ * 左侧时间轴：每节课标注「开始时间（上）」与「结束时间（下）」两行。
  *
- * 刻度由 [DayBounds.hourMarks] 生成，只画真正落在时间范围内的整点，
- * 所以早于 8 点、晚于 18 点的课也能正常显示和被看到。
- * 文字向上偏移半个行高，让它以刻线为中心，而不是把刻线压在文字顶边。
- */
-/**
- * 左侧时间轴：把每节课的开始与结束时间都标出来。
+ * 关键：两行都锚定在**课程卡顶部**，因为卡片已经收窄成内容高度、不再撑满时间槽，
+ * 结束时间若按时间槽底部定位就会悬在卡片下方的空白里，看着完全错位。
  *
- * 开始时间对齐课程卡顶部，结束时间对齐卡片底部，所以卡片里不用再重复写时间段。
- *
- * 午休被压缩后，「上午最后一节的结束」和「下午第一节的开始」在视觉上会挨得很近，
- * 两个标签直接按比例摆放会叠字。这里先算出所有标签的像素位置，
- * 再按最小行距做一次向下推挤，放不下的直接丢弃，保证任何时候都不重叠。
+ * 所以这里对每节课生成一个「时间块」：
+ *   第 1 行 = 开始时间（与卡片标题同高）
+ *   第 2 行 = 结束时间（紧贴其下）
+ * 块与块之间按最小行距做碰撞消解，重叠时向下推，推过头才丢弃。
  */
 @Composable
 private fun TimeColumn(bounds: DayBounds, layout: TimelineLayout, height: Dp, lessons: List<Lesson>) {
     val density = LocalDensity.current
     val totalPx = with(density) { height.toPx() }
-    val minGapPx = with(density) { 15.dp.toPx() }
+    val blockGapPx = with(density) { 26.dp.toPx() }  // 一个时间块（两行）的高度
+    val minSpacingPx = with(density) { 8.dp.toPx() } // 块与块之间的最小间隔
 
-    val labels = remember(lessons, layout, totalPx) {
-        // 同一时间点在一周里会出现多次（不同天的同一节课），先按分钟去重
-        val startMinutes = lessons.map { it.startMinute to it.startTime }
-            .distinctBy { it.first }
-            .sortedBy { it.first }
-        val endMinutes = lessons.map { it.endMinute to it.endTime }
-            .distinctBy { it.first }
-            .sortedBy { it.first }
+    val blocks = remember(lessons, layout, totalPx) {
+        // 同一开始时间在一周里会出现多次（不同天的同一节课），按分钟去重
+        val starts = lessons.groupBy { it.startMinute }
+            .toSortedMap()
+            .map { (minute, list) ->
+                val first = list.minByOrNull { it.endMinute }!!
+                Triple(minute, first.startTime, first.endTime)
+            }
 
-        // 结束时间若紧接下一节开始（<20 分钟），跳过以免和开始时间叠字
-        val candidates = ArrayList<Pair<Int, String>>()
-        startMinutes.forEach { candidates.add(it) }
-        endMinutes.forEach { (minute, label) ->
-            val nextStart = startMinutes.firstOrNull { it.first > minute }?.first
-            val tooClose = nextStart != null && nextStart - minute < 20
-            if (!tooClose) candidates.add(minute to label)
-        }
-
-        // 按位置排序后做碰撞消解：放不下就向下推，推过头就丢弃
-        val placed = ArrayList<Pair<Float, String>>()
+        val placed = ArrayList<Triple<Float, String, String>>()
         var lastBottom = -Float.MAX_VALUE
-        candidates.sortedBy { it.first }.forEach { (minute, label) ->
+        starts.forEach { (minute, startLabel, endLabel) ->
             val y = layout.fractionOf(minute) * totalPx
-            val top = maxOf(y - minGapPx / 2f, lastBottom)
-            if (top > totalPx - minGapPx) return@forEach
-            placed.add(top to label)
-            lastBottom = top + minGapPx
+            // 让时间块的首行与课程卡首行对齐
+            val top = maxOf(y, lastBottom + minSpacingPx)
+            if (top + blockGapPx > totalPx) return@forEach
+            placed.add(Triple(top, startLabel, endLabel))
+            lastBottom = top + blockGapPx
         }
         placed
     }
 
     Box(Modifier.width(TIME_COLUMN_WIDTH).height(height)) {
-        labels.forEach { (topPx, label) ->
-            Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                maxLines = 1,
-                softWrap = false,
+        blocks.forEach { (topPx, startLabel, endLabel) ->
+            Column(
                 modifier = Modifier
                     .offset(y = with(density) { topPx.toDp() })
                     .padding(start = 8.dp, end = 4.dp),
-            )
+            ) {
+                Text(
+                    startLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    endLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalExtraColors.current.muted.copy(alpha = 0.62f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
