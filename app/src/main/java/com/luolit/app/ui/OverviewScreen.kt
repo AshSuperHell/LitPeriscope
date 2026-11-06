@@ -1,7 +1,6 @@
 package com.luolit.app.ui
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.background
@@ -58,13 +57,19 @@ fun OverviewScreen(
     val lessons = week?.lessonsOn(todayIso).orEmpty()
     val name = state.snapshot?.user?.name?.ifBlank { "同学" } ?: "同学"
     val stats = data.grades.stat
-    val now = nowMinute()
+    val now = rememberNowMinute()
 
     PageScaffold(
         title = "${greeting()}，$name",
         subtitle = today.fullLabel(),
         wide = wide,
-        actions = { RefreshAction(busy = state.refreshing, onClick = { vm.refresh() }) },
+        actions = {
+            RefreshAction(
+                busy = state.refreshing,
+                mark = state.refreshMark,
+                onClick = { vm.refresh() },
+            )
+        },
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -73,11 +78,7 @@ fun OverviewScreen(
         ) {
             // 顶部：课程状态时间轴（默认折叠）
             item {
-                CourseTimelineCard(
-                    lessons = lessons,
-                    now = now,
-                    onOpenWeek = { vm.onRoute(Route.Week) },
-                )
+                CourseTimelineCard(lessons = lessons, now = now)
             }
 
             // 其下：学期进度
@@ -154,13 +155,37 @@ private fun SemesterTimeline(
             title = "学期进度",
             subtitle = progressLabel(termLabel, progress.percent),
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
-        val barHeight = 30.dp
+        // 这行周次：平时显示当前周，拖动时实时跟随手指指向的那一周。
+        // 手指按住进度条时下方会被手挡住，所以周次必须放在上面。
+        val focusWeek = weeks.getOrNull(focusIndex)
+        val dragging = dragIndex >= 0
+        Row(
+            modifier = Modifier.fillMaxWidth().height(30.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "第 ${focusWeek?.no ?: progress.currentNo} 周",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                focusWeek?.let { LocalDate.parse(it.monday).mdLabel() }
+                    ?: "共 ${progress.total} 周",
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalExtraColors.current.muted.copy(alpha = 0.85f),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+
+        val barHeight = 44.dp
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(barHeight + 8.dp)
+                .height(barHeight + 10.dp)
                 .onSizeChanged { stripWidth = it.width.toFloat() }
                 // 点击与长按拖动只能挂一个 pointerInput：两个并存时点击检测会先吃掉 down 事件，
                 // 长按永远等不到超时。这里用一个状态机，两种手势共用同一套事件。
@@ -195,28 +220,27 @@ private fun SemesterTimeline(
                 val selected = i == focusIndex
                 val isPast = i < progress.index
                 val isCurrent = i == progress.index
+                // 默认全部统一大小；拖动时选中的那条明显拉长
                 val restHeight = 7.dp
                 val height by animateDpAsState(
-                    targetValue = if (selected && dragIndex >= 0) {
-                        barHeight
-                    } else if (isCurrent) {
-                        restHeight + 5.dp
-                    } else {
-                        restHeight
-                    },
+                    targetValue = if (selected && dragging) barHeight else restHeight,
+                    // 弹性弱化：不要回弹，接近线性跟进手指
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium,
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = 8000f,
                     ),
                     label = "barHeight",
                 )
                 val inset by animateDpAsState(
-                    targetValue = if (selected && dragIndex >= 0) 0.dp else 1.2.dp,
-                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                    targetValue = if (selected && dragging) 0.dp else 1.4.dp,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessHigh,
+                    ),
                     label = "barInset",
                 )
                 val color = when {
-                    selected && dragIndex >= 0 -> MaterialTheme.colorScheme.primary
+                    selected && dragging -> MaterialTheme.colorScheme.primary
                     isCurrent -> MaterialTheme.colorScheme.primary
                     isPast -> MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
                     else -> LocalExtraColors.current.hairline
@@ -226,64 +250,31 @@ private fun SemesterTimeline(
                         .weight(1f)
                         .padding(horizontal = inset)
                         .height(height)
-                        .clip(RoundedCornerShape(percent = 50))
+                        // 圆角只留一点点，不要胶囊
+                        .clip(RoundedCornerShape(3.dp))
                         .background(color),
                 )
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 LocalDate.parse(weeks.first().monday).mdLabel(),
                 style = MaterialTheme.typography.labelSmall,
-                color = LocalExtraColors.current.muted.copy(alpha = 0.85f),
+                color = LocalExtraColors.current.muted.copy(alpha = 0.8f),
                 fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.8f,
-                maxLines = 1,
-            )
-            Spacer(Modifier.weight(1f))
-            val focusWeek = weeks.getOrNull(focusIndex)
-            Text(
-                if (dragIndex >= 0 && focusWeek != null) {
-                    "第 ${focusWeek.no} 周"
-                } else {
-                    "第 ${progress.currentNo} 周"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.9f,
                 maxLines = 1,
             )
             Spacer(Modifier.weight(1f))
             Text(
                 LocalDate.parse(weeks.last().sunday).mdLabel(),
                 style = MaterialTheme.typography.labelSmall,
-                color = LocalExtraColors.current.muted.copy(alpha = 0.85f),
+                color = LocalExtraColors.current.muted.copy(alpha = 0.8f),
                 fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.8f,
                 maxLines = 1,
             )
         }
-        Spacer(Modifier.height(6.dp))
-        val hintAlpha by animateFloatAsState(
-            targetValue = if (dragIndex >= 0) 1f else 0f,
-            animationSpec = spring(stiffness = Spring.StiffnessLow),
-            label = "hint",
-        )
-        Text(
-            if (dragIndex >= 0) {
-                "松手跳到第 ${weeks.getOrNull(dragIndex)?.no ?: "-"} 周课表"
-            } else {
-                "长按小条并左右滑动，可直接跳到某一周"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = if (dragIndex >= 0) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
-            } else {
-                LocalExtraColors.current.muted.copy(alpha = 0.65f + 0.35f * (1f - hintAlpha))
-            },
-            fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.78f,
-        )
     }
 }
 

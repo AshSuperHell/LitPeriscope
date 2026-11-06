@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,10 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,14 +33,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.luolit.app.data.Lesson
 import com.luolit.app.data.Week
 import java.time.LocalDate
@@ -379,6 +391,10 @@ private fun WeekGrid(
     widthModifier: Modifier,
     header: @Composable () -> Unit,
 ) {
+    // 点击课程卡后放大显示的详情
+    var detail by remember { mutableStateOf<Lesson?>(null) }
+    detail?.let { LessonDetailDialog(lesson = it, onDismiss = { detail = null }) }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -388,32 +404,59 @@ private fun WeekGrid(
             EmptyWeekNotice(widthModifier)
             return@Column
         }
-        Row(
+        Column(
             modifier = widthModifier
                 .weight(1f)
                 .clip(RoundedCornerShape(16.dp))
                 .background(cardBackground())
                 .border(1.dp, LocalExtraColors.current.hairline, RoundedCornerShape(16.dp)),
         ) {
-            // 左侧时间刻度
-            TimeColumn(week = week)
-            // 7 天
-            week.days.forEach { day ->
-                val isToday = day.date == today
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f) else Color.Transparent),
-                ) {
-                    DayHeader(day = day, isToday = isToday)
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .padding(horizontal = 3.dp, vertical = 4.dp),
-                    ) {
-                        DayGridBody(lessons = week.lessonsOn(day.date))
+            // 固定表头：左侧留出时间列的宽度
+            Row(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.width(TIME_COLUMN_WIDTH))
+                week.days.forEach { day ->
+                    DayHeader(
+                        day = day,
+                        isToday = day.date == today,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(LocalExtraColors.current.hairline))
+
+            // 时间轴主体：按「有效分钟」排布，午休等大空档被压缩成一小截，
+            // 课程之间不再有大片空白；内容仍超出时整体可上下滑动。
+            val bounds = remember(week) { dayBoundsOf(week.lessons) }
+            val slots = remember(bounds, week) { timeSlotsOf(bounds, week.lessons) }
+            val layout = remember(slots) { TimelineLayout(slots) }
+            val scroll = rememberScrollState()
+            Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
+                Row(Modifier.fillMaxWidth().height(dpPerDay(layout))) {
+                    TimeColumn(
+                        bounds = bounds,
+                        layout = layout,
+                        height = dpPerDay(layout),
+                        lessons = week.lessons,
+                    )
+                    week.days.forEach { day ->
+                        val isToday = day.date == today
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(
+                                    if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f)
+                                    else Color.Transparent,
+                                )
+                                .padding(horizontal = 3.dp),
+                        ) {
+                            DayGridBody(
+                                bounds = bounds,
+                                layout = layout,
+                                lessons = week.lessonsOn(day.date),
+                                onLessonClick = { detail = it },
+                            )
+                        }
                     }
                 }
             }
@@ -421,10 +464,26 @@ private fun WeekGrid(
     }
 }
 
+/**
+ * 有效分钟 → dp 的换算比例。
+ *
+ * 折叠后的整条轴大约 10 小时量级，按每分钟 1.35dp 计算，一屏就能看到大部分课程，
+ * 还剩余量给晚课滚动查看。
+ */
+private val DpPerEffectiveMinute = 1.35.dp
+
+private fun dpPerDay(layout: TimelineLayout): Dp =
+    DpPerEffectiveMinute * layout.effectiveMinutes
+private val TIME_COLUMN_WIDTH = 64.dp
+
 @Composable
-private fun DayHeader(day: com.luolit.app.data.WeekDay, isToday: Boolean) {
+private fun DayHeader(
+    day: com.luolit.app.data.WeekDay,
+    isToday: Boolean,
+    modifier: Modifier = Modifier,
+) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -441,24 +500,38 @@ private fun DayHeader(day: com.luolit.app.data.WeekDay, isToday: Boolean) {
     }
 }
 
-/** 课程按 08:00–18:10 的线性时间轴摆放。 */
-private const val DAY_START_MINUTE = 8 * 60
-private const val DAY_END_MINUTE = 18 * 60 + 10
-
 @Composable
-private fun DayGridBody(lessons: List<Lesson>) {
-    val total = (DAY_END_MINUTE - DAY_START_MINUTE).toFloat()
-    BoxWithAfternoonLine(total) {
-        lessons.forEach { lesson ->
-            val startFraction = ((lesson.startMinute - DAY_START_MINUTE) / total).coerceIn(0f, 1f)
-            val endFraction = ((lesson.endMinute - DAY_START_MINUTE) / total).coerceIn(0f, 1f)
+private fun DayGridBody(
+    bounds: DayBounds,
+    layout: TimelineLayout,
+    lessons: List<Lesson>,
+    onLessonClick: (Lesson) -> Unit,
+) {
+    BoxWithAfternoonLine(bounds, layout) {        lessons.forEach { lesson ->
+            val (top, bottom) = layout.rangeOf(
+                lesson.startMinute.coerceIn(bounds.startMinute, bounds.endMinute),
+                lesson.endMinute.coerceIn(bounds.startMinute, bounds.endMinute),
+            )
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .placeFraction(topFraction = startFraction, heightFraction = endFraction - startFraction)
+                    .placeFraction(topFraction = top, heightFraction = bottom - top)
                     .padding(1.dp),
             ) {
-                GridLessonBlock(lesson)
+                // 把实际拿到的高度告诉课程块，让它自己决定要不要显示地点
+                val density = LocalDensity.current
+                var cellHeight by remember { mutableStateOf(0.dp) }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { cellHeight = with(density) { it.height.toDp() } },
+                ) {
+                    GridLessonBlock(
+                        lesson = lesson,
+                        availableHeight = cellHeight,
+                        onClick = { onLessonClick(lesson) },
+                    )
+                }
             }
         }
     }
@@ -475,8 +548,8 @@ private fun Modifier.placeFraction(topFraction: Float, heightFraction: Float): M
         val width = constraints.maxWidth
         val parentHeight = constraints.maxHeight
         val top = (parentHeight * topFraction).toInt()
-        // 至少给 28dp 的高度，避免短课时被压成一条线
-        val minHeight = (28 * density).toInt()
+        // 短课时（1 大节）也要放得下课程名 + 教师，给足最小高度
+        val minHeight = (60 * density).toInt()
         val height = (parentHeight * heightFraction).toInt().coerceAtLeast(minHeight)
         val placeable = measurable.measure(
             constraints.copy(
@@ -501,19 +574,22 @@ private fun Modifier.alignTopFraction(fraction: Float): Modifier = this.layout {
 
 @Composable
 private fun BoxWithAfternoonLine(
-    totalMinutes: Float,
+    bounds: DayBounds,
+    layout: TimelineLayout,
     content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-        // 上午 / 下午分界
-        val afternoonFraction = ((AFTERNOON_START_TIME - DAY_START_MINUTE) / totalMinutes).coerceIn(0f, 1f)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .alignTopFraction(afternoonFraction)
-                .background(LocalExtraColors.current.hairline),
-        )
+        // 上午 / 下午分界（只有确实落在这段范围内才画）
+        val afternoon = AFTERNOON_START_TIME
+        if (afternoon > bounds.startMinute && afternoon < bounds.endMinute) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .alignTopFraction(layout.fractionOf(afternoon))
+                    .background(LocalExtraColors.current.hairline),
+            )
+        }
         content()
     }
 }
@@ -521,67 +597,177 @@ private fun BoxWithAfternoonLine(
 private const val AFTERNOON_START_TIME = 14 * 60
 
 @Composable
-private fun GridLessonBlock(lesson: Lesson) {
+private fun GridLessonBlock(lesson: Lesson, availableHeight: Dp, onClick: () -> Unit) {
     val color = courseColor(lesson.course)
+    val now = isOngoing(lesson)
     Column(
         Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(6.dp))
             .background(color.copy(alpha = 0.13f))
-            .border(1.dp, color.copy(alpha = 0.26f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 5.dp, vertical = 4.dp),
+            .border(
+                width = if (now) 1.5.dp else 1.dp,
+                color = color.copy(alpha = if (now) 0.7f else 0.26f),
+                shape = RoundedCornerShape(6.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 3.dp),
     ) {
+        // 课程名固定一行，超出截断
         Text(
             lesson.course,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = color,
-            maxLines = 3,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (lesson.teacher.isNotBlank()) {
+        // 只显示上课位置；教师等信息点开卡片再看
+        if (availableHeight >= 44.dp && lesson.place.isNotBlank()) {
             Text(
-                lesson.teacher,
+                lesson.place,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                maxLines = if (availableHeight < 72.dp) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // 空间够时补上结束时间，和左侧时间列对得上
+        if (availableHeight >= 92.dp) {
+            Text(
+                "${lesson.startTime}–${lesson.endTime}",
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalExtraColors.current.muted.copy(alpha = 0.7f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/** 点击课程卡后的详情弹窗：放大显示全部信息。 */
+@Composable
+private fun LessonDetailDialog(lesson: Lesson, onDismiss: () -> Unit) {
+    val color = courseColor(lesson.course)
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(cardBackground())
+                .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(22.dp))
+                .padding(22.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(color),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    LocalDate.parse(lesson.date).mdLabel() + " " + weekdayLabel(lesson.weekday - 1),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                if (isOngoing(lesson)) Pill("正在上课", color)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                lesson.course,
+                style = MaterialTheme.typography.headlineSmall,
+                color = color,
+            )
+            Spacer(Modifier.height(16.dp))
+            DetailLine("时间", "${lesson.startTime} – ${lesson.endTime}")
+            DetailLine("节次", lesson.sectionLabel)
+            if (lesson.teacher.isNotBlank()) DetailLine("教师", lesson.teacher)
+            DetailLine("地点", lesson.place.ifBlank { "地点待定" })
+            if (lesson.weekNumber > 0) DetailLine("教学周", "第 ${lesson.weekNumber} 周")
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("关闭") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
         Text(
-            lesson.place,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(64.dp),
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
 
-/** 左侧时间刻度。 */
+/**
+ * 左侧时间刻度。
+ *
+ * 刻度由 [DayBounds.hourMarks] 生成，只画真正落在时间范围内的整点，
+ * 所以早于 8 点、晚于 18 点的课也能正常显示和被看到。
+ * 文字向上偏移半个行高，让它以刻线为中心，而不是把刻线压在文字顶边。
+ */
+/**
+ * 左侧时间列：按当周课程的实际开始时间标注。
+ *
+ * 之前画整点刻度（8:00 / 9:00 / 10:00…），但课程是按真实分钟摆放的，
+ * 整点刻度几乎不会和任何一节课的边界对齐，看起来就是整体错位。
+ * 改成直接标每节课的开始时间，与该课程卡顶部严格对齐；结束时间画在卡片里。
+ */
 @Composable
-private fun TimeColumn(week: Week) {
-    val marks = listOf(8 to "08:00", 10 to "10:00", 12 to "12:00", 14 to "14:00", 16 to "16:00", 18 to "18:00")
-    Column(
-        modifier = Modifier
-            .width(56.dp)
-            .fillMaxHeight()
-            .padding(vertical = 4.dp),
-    ) {
-        Spacer(Modifier.height(52.dp)) // 与 DayHeader 对齐
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            marks.forEach { (hour, label) ->
-                val fraction = ((hour * 60 - DAY_START_MINUTE).toFloat() / (DAY_END_MINUTE - DAY_START_MINUTE))
-                    .coerceIn(0f, 1f)
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier
-                        .alignTopFraction(fraction)
-                        .padding(start = 8.dp),
-                )
-            }
+private fun TimeColumn(bounds: DayBounds, layout: TimelineLayout, height: Dp, lessons: List<Lesson>) {
+    Box(Modifier.width(TIME_COLUMN_WIDTH).height(height)) {
+        val starts = lessons.map { it.startMinute to it.startTime }
+            .distinctBy { it.first }
+            .sortedBy { it.first }
+        starts.forEach { (minute, label) ->
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .alignTopFraction(layout.fractionOf(minute))
+                    .padding(start = 8.dp, end = 6.dp)
+                    // 文字垂直居中到课程卡顶部那条线
+                    .offset(y = (-7).dp),
+            )
         }
+    }
+}
+
+/** 折叠空档的分隔标记：一条虚线 + 「···」，提示这里省略了一段时间。 */
+@Composable
+private fun CollapsedGapMarker(height: Dp) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .padding(vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(LocalExtraColors.current.hairline.copy(alpha = 0.5f)),
+        )
+        Text(
+            "···",
+            style = MaterialTheme.typography.labelSmall,
+            color = LocalExtraColors.current.muted.copy(alpha = 0.5f),
+        )
     }
 }
