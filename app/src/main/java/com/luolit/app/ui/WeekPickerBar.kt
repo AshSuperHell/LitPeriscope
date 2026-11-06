@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -156,6 +157,83 @@ fun WeekPickerBar(
                                 .background(MaterialTheme.colorScheme.primary),
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 纵向周次轴：横屏侧栏里长按「课表」后，导航区原地变成这条可上下滑动的周次带。
+ *
+ * 与横向 WeekPickerBar 同一套交互：上下滑动浏览、点选切周、当前周高亮带圆点。
+ * 横屏侧栏高度有限，纵向排布一屏能看到更多周，符合「横屏纵向波动时间轴」的设计。
+ */
+@Composable
+fun VerticalWeekPicker(
+    weeks: List<Week>,
+    currentIndex: Int,
+    today: LocalDate,
+    onPick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    val todayIso = today.toString()
+
+    LaunchedEffect(currentIndex, weeks.size) {
+        if (weeks.isNotEmpty()) {
+            listState.animateScrollToItem(currentIndex.coerceIn(0, weeks.lastIndex))
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(weeks.size) { i ->
+            val week = weeks[i]
+            val selected = i == currentIndex
+            val isTodayWeek = week.days.any { it.date == todayIso }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        else LocalExtraColors.current.cardAlt,
+                    )
+                    .clickable { onPick(i) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "${week.no}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.width(28.dp),
+                )
+                Text(
+                    LocalDate.parse(week.monday).mdLabel(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    } else {
+                        LocalExtraColors.current.muted.copy(alpha = 0.8f)
+                    },
+                    maxLines = 1,
+                )
+                Spacer(Modifier.weight(1f))
+                if (isTodayWeek) {
+                    Box(
+                        Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
                 }
             }
         }
