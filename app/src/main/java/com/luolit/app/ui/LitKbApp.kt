@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -128,10 +130,14 @@ fun LitKbApp(state: UiState, vm: TaskViewModel) {
 
         if (portrait) {
             // 手机 / 竖屏平板：底部标签栏
+            // 底部导航栏高度会随周次轴展开/收起变化，Scaffold 的 innerPadding 会跟着更新，
+            // 内容区因此始终不会被压在导航栏下面。
+            // contentWindowInsets 只去掉顶部（状态栏由各页面自己处理），保留底部安全区。
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbar) },
+                contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
                 bottomBar = {
                     FloatingTabBar(
                         current = state.route,
@@ -348,7 +354,7 @@ private fun SideInfoRow(label: String, value: String) {
     }
 }
 
-/** 竖屏底部标签栏：悬浮胶囊。长按「课表」原地展开成周次轴。 */
+/** 竖屏底部标签栏：悬浮胶囊。在课表页长按「课表」→ 整条导航栏变成周次轴。 */
 @Composable
 private fun FloatingTabBar(
     current: Route,
@@ -356,102 +362,113 @@ private fun FloatingTabBar(
     state: UiState,
     vm: TaskViewModel,
 ) {
-    // 长按「课表」展开的周次轴
     var weekPickerOpen by rememberSaveable { mutableStateOf(false) }
     val weeks = state.snapshot?.data?.weeks.orEmpty()
+    // 只有当前就在课表页时，长按才展开周次轴；在别的页面长按无反应
+    val canOpenPicker = current == Route.Week && weeks.isNotEmpty()
+    // 离开课表页时自动收起
+    LaunchedEffect(current) {
+        if (current != Route.Week) weekPickerOpen = false
+    }
 
-    // 展开/收起动画：高度与透明度联动
-    val animatedHeight by animateDpAsState(
-        targetValue = if (weekPickerOpen) 116.dp else 0.dp,
+    // 展开时整个导航栏高度平滑增长（单个 spring，不加淡入淡出，避免「套框」感）
+    val barHeight by animateDpAsState(
+        targetValue = if (weekPickerOpen) 96.dp else 62.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
             stiffness = Spring.StiffnessMediumLow,
         ),
-        label = "pickerHeight",
+        label = "barHeight",
+    )
+    // 普通按钮的淡出 / 周次轴的淡入，二者交叉进行
+    val tabsAlpha by animateFloatAsState(
+        targetValue = if (weekPickerOpen) 0f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
+        label = "tabsAlpha",
     )
     val pickerAlpha by animateFloatAsState(
         targetValue = if (weekPickerOpen) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
         label = "pickerAlpha",
     )
 
+    // 底栏通栏铺满，四周不留缝：不再做成悬浮胶囊——
+    // 悬浮时周围会露出一圈页面背景色（浅黄），看起来就像导航栏有淡黄色边框。
+    // 现在直接铺到屏幕底边，纯白背景 + 顶部一条细分隔线。
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
-            .clip(RoundedCornerShape(20.dp))
             .background(LocalExtraColors.current.card),
     ) {
-        // 周次轴：高度从 0 展开，内部内容用透明度淡入
-        if (weeks.isNotEmpty() && animatedHeight > 0.dp) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(animatedHeight)
-                    .graphicsLayer { alpha = pickerAlpha }
-                    .clipToBounds(),
-            ) {
-                WeekPickerBar(
-                    weeks = weeks,
-                    currentIndex = state.weekIndex.coerceIn(0, weeks.lastIndex),
-                    today = LocalDate.now(),
-                    onPick = { index ->
-                        vm.onWeek(index)
-                        vm.onRoute(Route.Week)
-                    },
-                    onCollapse = { weekPickerOpen = false },
-                )
-            }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(LocalExtraColors.current.hairline),
-            )
-        }
-
-        Row(
+        Box(Modifier.fillMaxWidth().height(1.dp).background(LocalExtraColors.current.hairline))
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .height(barHeight),
         ) {
-            navItems.forEach { item ->
-                val selected = current == item.route
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
-                        .combinedClickable(
-                            onClick = { onSelect(item.route) },
-                            onLongClick = if (item.route == Route.Week) {
-                                { weekPickerOpen = true }
-                            } else {
-                                null
-                            },
-                        )
-                        .padding(vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        item.icon,
-                        contentDescription = item.route.label,
-                        modifier = Modifier.size(20.dp),
-                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        item.route.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            if (weekPickerOpen && canOpenPicker) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = pickerAlpha }) {
+                    WeekPickerBar(
+                        weeks = weeks,
+                        currentIndex = state.weekIndex.coerceIn(0, weeks.lastIndex),
+                        today = LocalDate.now(),
+                        onPick = { index ->
+                            vm.onWeek(index)
+                            weekPickerOpen = false
+                        },
+                        onCollapse = { weekPickerOpen = false },
                     )
                 }
             }
+
+            if (!weekPickerOpen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = tabsAlpha }
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                navItems.forEach { item ->
+                    val selected = current == item.route
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                else androidx.compose.ui.graphics.Color.Transparent,
+                            )
+                            .combinedClickable(
+                                onClick = { onSelect(item.route) },
+                                // 只有当前已在该 tab（课表页）时，长按才唤起周次轴
+                                onLongClick = if (item.route == Route.Week && canOpenPicker) {
+                                    { weekPickerOpen = true }
+                                } else {
+                                    null
+                                },
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            item.icon,
+                            contentDescription = item.route.label,
+                            modifier = Modifier.size(20.dp),
+                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            item.route.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
+    }
     }
 }
 

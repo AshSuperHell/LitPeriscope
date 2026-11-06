@@ -40,7 +40,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private const val APP_VERSION = "0.1-20261105"
+// 版本号统一从 BuildConfig 读，避免和 build.gradle.kts 里的 versionName 不同步
+private val APP_VERSION: String = "v" + com.luolit.app.BuildConfig.VERSION_NAME
 
 private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
