@@ -4,10 +4,13 @@ import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -256,55 +259,68 @@ private fun FloatingSidePanel(
         }
 
         Spacer(Modifier.height(18.dp))
-        if (weekPickerOpen && canOpenPicker) {
-            // 纵向周次轴：上下滚动浏览整学期，点选即切周；标题行右侧可收起
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "选择周次",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "收起",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { weekPickerOpen = false }
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            VerticalWeekPicker(
-                weeks = weeks,
-                currentIndex = state.weekIndex.coerceIn(0, weeks.lastIndex),
-                today = LocalDate.now(),
-                onPick = { index ->
-                    vm.onWeek(index)
-                    weekPickerOpen = false
-                },
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.weight(0.4f))
-        } else {
-            SideSectionLabel("导航")
-            navItems.forEach { item ->
-                SideNavRow(
-                    item = item,
-                    selected = current == item.route,
-                    onClick = { onSelect(item.route) },
-                    // 长按「课表」呼出周次轴；其他项无长按行为
-                    onLongClick = if (item.route == Route.Week && canOpenPicker) {
-                        { weekPickerOpen = true }
-                    } else {
-                        null
-                    },
-                )
+        // 导航区 / 周次轴交叉淡入淡出：
+        // 之前是 if/else 硬切，收起时内容「闪没」，动效生硬。
+        // Crossfade 500ms 让两块内容交叉过渡，与竖屏底栏的弹簧节奏一致。
+        Crossfade(
+            targetState = weekPickerOpen && canOpenPicker,
+            animationSpec = tween(500, easing = FastOutSlowInEasing),
+            label = "sideNavCrossfade",
+        ) { showPicker ->
+            if (showPicker) {
+                // 纵向周次轴：上下滚动浏览整学期，点选即切周；标题行右侧可收起
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "选择周次",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "收起",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { weekPickerOpen = false }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    VerticalWeekPicker(
+                        weeks = weeks,
+                        currentIndex = state.weekIndex.coerceIn(0, weeks.lastIndex),
+                        today = LocalDate.now(),
+                        onPick = { index ->
+                            vm.onWeek(index)
+                            weekPickerOpen = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                // 普通导航项
+                Column {
+                    SideSectionLabel("导航")
+                    navItems.forEach { item ->
+                        SideNavRow(
+                            item = item,
+                            selected = current == item.route,
+                            onClick = { onSelect(item.route) },
+                            // 长按「课表」呼出周次轴；其他项无长按行为
+                            onLongClick = if (item.route == Route.Week && canOpenPicker) {
+                                { weekPickerOpen = true }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
             }
         }
 
