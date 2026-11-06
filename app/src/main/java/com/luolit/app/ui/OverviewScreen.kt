@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.luolit.app.data.Week
 import java.time.LocalDate
 
@@ -154,19 +155,21 @@ private fun SemesterTimeline(
 
     Card(modifier = modifier.fillMaxWidth()) {
         // 巨大的百分比数字作为卡片背景：粗体、极淡的主题色，铺在右下角，
-        // 内容叠在上面。之前这片区域是空的，显得卡片下半部空白很多。
+        // 内容叠在上面。字号直接用 dp 指定（displayLarge 才 57dp，不够夸张），
+        // 96dp 让数字占满卡片右下半区，成为整个卡片的视觉锚点。
         Box {
             // 背景数字层：不参与点击/拖动手势
             Text(
                 "${progress.percent}%",
-                style = MaterialTheme.typography.displayLarge,
+                fontSize = 96.sp,
+                lineHeight = 96.sp,
                 fontWeight = FontWeight.Black,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                 maxLines = 1,
                 softWrap = false,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = 6.dp, y = 10.dp),
+                    .offset(x = 4.dp, y = 18.dp),
             )
 
             Column {
