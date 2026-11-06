@@ -219,7 +219,8 @@ private fun everforestExtra() = ExtraColors(
     cardAlt = Everforest.Bg2,
     hairline = Everforest.Bg3,
     muted = Everforest.Grey1,
-    success = Everforest.Green,
+    // Everforest 的 Green (0xFF8DA101) 偏黄，做「成功」不够醒目，改用更正的青绿
+    success = Everforest.Aqua,
     palette = listOf(
         Everforest.Green,
         Everforest.Blue,

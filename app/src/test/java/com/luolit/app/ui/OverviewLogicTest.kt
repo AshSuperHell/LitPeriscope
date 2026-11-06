@@ -1,0 +1,423 @@
+package com.luolit.app.ui
+
+import com.luolit.app.data.Lesson
+import com.luolit.app.data.Week
+import com.luolit.app.data.WeekDay
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+/**
+ * 概览页逻辑的单元测试。
+ *
+ * 覆盖三块：课时状态判定、学期进度计算、以及进度条触点 → 周下标的换算。
+ * 这些是不依赖 Android 的纯函数，跑在 JVM 上，改 UI 时能第一时间发现算错。
+ */
+class OverviewLogicTest {
+
+    private fun lesson(
+        start: String,
+        end: String,
+        course: String = "高等数学",
+        place: String = "教学楼 A101",
+        startSection: Int = 1,
+        endSection: Int = 2,
+        date: String = "2026-11-06",
+    ) = Lesson(
+        date = date,
+        weekday = 5,
+        startTime = start,
+        endTime = end,
+        startSection = startSection,
+        endSection = endSection,
+        periods = endSection - startSection + 1,
+        course = course,
+        teacher = "张老师",
+        place = place,
+        week = 10,
+    )
+
+    private fun minute(hh: Int, mm: Int) = hh * 60 + mm
+
+    // -- 课时状态 --------------------------------------------------------- //
+
+    @Test
+    fun `未开始是 Upcoming`() {
+        val l = lesson("14:30", "16:10")
+        assertEquals(LessonPhase.Upcoming, phaseOf(l, minute(13, 0)))
+    }
+
+    @Test
+    fun `开始时刻算 Ongoing`() {
+        val l = lesson("14:30", "16:10")
+        assertEquals(LessonPhase.Ongoing, phaseOf(l, minute(14, 30)))
+    }
+
+    @Test
+    fun `结束时刻仍算 Ongoing`() {
+        val l = lesson("14:30", "16:10")
+        assertEquals(LessonPhase.Ongoing, phaseOf(l, minute(16, 10)))
+    }
+
+    @Test
+    fun `结束之后是 Done`() {
+        val l = lesson("14:30", "16:10")
+        assertEquals(LessonPhase.Done, phaseOf(l, minute(16, 11)))
+    }
+
+    @Test
+    fun `相邻两节的边界互不重叠`() {
+        val first = lesson("08:00", "09:40", course = "线代")
+        val second = lesson("10:00", "11:40", course = "大物")
+        // 09:40 属于第一节，09:41 到 09:59 两节都不算
+        assertEquals(LessonPhase.Ongoing, phaseOf(first, minute(9, 40)))
+        assertEquals(LessonPhase.Done, phaseOf(first, minute(9, 41)))
+        assertEquals(LessonPhase.Upcoming, phaseOf(second, minute(9, 41)))
+    }
+
+    // -- 时间轴排序与标记 -------------------------------------------------- //
+
+    @Test
+    fun `时间轴按开始时间升序`() {
+        val list = listOf(
+            lesson("14:30", "16:10", course = "C"),
+            lesson("08:00", "09:40", course = "A"),
+            lesson("10:00", "11:40", course = "B"),
+        )
+        val names = timelineOf(list, minute(9, 0)).map { it.lesson.course }
+        assertEquals(listOf("A", "B", "C"), names)
+    }
+
+    @Test
+    fun `时间轴标记各节状态`() {
+        val list = listOf(
+            lesson("08:00", "09:40", course = "A"),
+            lesson("10:00", "11:40", course = "B"),
+            lesson("14:30", "16:10", course = "C"),
+        )
+        val entries = timelineOf(list, minute(10, 30))
+        assertEquals(
+            listOf(LessonPhase.Done, LessonPhase.Ongoing, LessonPhase.Upcoming),
+            entries.map { it.phase },
+        )
+    }
+
+    @Test
+    fun `没课时时间轴为空且没有正在上的课`() {
+        assertTrue(timelineOf(emptyList(), minute(10, 0)).isEmpty())
+        assertNull(ongoingLesson(emptyList(), minute(10, 0)))
+        assertNull(nextLesson(emptyList(), minute(10, 0)))
+    }
+
+    @Test
+    fun `下一节取的是还没开始的第一节`() {
+        val list = listOf(
+            lesson("08:00", "09:40", course = "A"),
+            lesson("10:00", "11:40", course = "B"),
+        )
+        assertEquals("B", nextLesson(list, minute(9, 50))?.course)
+        assertNull(nextLesson(list, minute(12, 0)))
+    }
+
+    // -- 相对时间文案 ------------------------------------------------------- //
+
+    @Test
+    fun `相对时间分钟与小时分流`() {
+        assertEquals("25 分钟后", deltaLabel(minute(14, 0), minute(13, 35)))
+        assertEquals("1 小时后", deltaLabel(minute(14, 0), minute(13, 0)))
+        assertEquals("1 小时 30 分后", deltaLabel(minute(14, 30), minute(13, 0)))
+        assertEquals("即将开始", deltaLabel(minute(13, 0), minute(13, 0)))
+        assertEquals("即将开始", deltaLabel(minute(12, 0), minute(13, 0)))
+    }
+
+    // -- 顶部结论 ----------------------------------------------------------- //
+
+    @Test
+    fun `正在上课时结论给出剩余分钟`() {
+        val list = listOf(lesson("14:30", "16:10", course = "编译原理", place = "九都 B203"))
+        val head = headlineOf(list, minute(15, 30))
+        assertTrue(head.title.contains("正在上课"))
+        assertTrue(head.title.contains("编译原理"))
+        assertTrue(head.detail.contains("还有 40 分钟下课"))
+    }
+
+    @Test
+    fun `下一节时结论给出相对时间`() {
+        val list = listOf(lesson("14:30", "16:10", course = "操作系统"))
+        val head = headlineOf(list, minute(13, 50))
+        assertTrue(head.title.contains("下一节"))
+        assertTrue(head.detail.contains("40 分钟后"))
+    }
+
+    @Test
+    fun `全部上完与整天没课是两种结论`() {
+        val done = headlineOf(listOf(lesson("08:00", "09:40")), minute(18, 0))
+        assertEquals("今天的课已上完", done.title)
+        assertEquals(1, done.tone)
+
+        val none = headlineOf(emptyList(), minute(10, 0))
+        assertEquals("今天没有课", none.title)
+        assertEquals(2, none.tone)
+    }
+
+    // -- 学期进度 ----------------------------------------------------------- //
+
+    private fun week(no: Int, monday: String) = Week(
+        no = no,
+        monday = monday,
+        sunday = LocalDate.parse(monday).plusDays(6).toString(),
+        days = (0 until 7).map { i ->
+            WeekDay(LocalDate.parse(monday).plusDays(i.toLong()).toString(), i + 1)
+        },
+        lessons = emptyList(),
+    )
+
+    private fun sampleWeeks(count: Int = 20, firstMonday: String = "2026-09-07"): List<Week> {
+        val start = LocalDate.parse(firstMonday)
+        return (1..count).map { week(it, start.plusWeeks((it - 1).toLong()).toString()) }
+    }
+
+    @Test
+    fun `空课表没有学期进度`() {
+        assertNull(semesterProgress(emptyList(), 1, LocalDate.parse("2026-11-06")))
+    }
+
+    @Test
+    fun `按教务周序号定位当前周`() {
+        val weeks = sampleWeeks(20)
+        val p = semesterProgress(weeks, 9, LocalDate.parse("2026-11-06"))!!
+        assertEquals(8, p.index)
+        assertEquals(9, p.currentNo)
+        assertEquals(20, p.total)
+        assertEquals(45, p.percent)
+        assertEquals(9, p.elapsedWeeks)
+    }
+
+    @Test
+    fun `周序号失配时退回按今天日期匹配`() {
+        val weeks = sampleWeeks(20)
+        // 2026-10-05 落在第 5 周（周一 2026-09-07 + 4 周）
+        val p = semesterProgress(weeks, 0, LocalDate.parse("2026-10-05"))!!
+        assertEquals(4, p.index)
+        assertEquals(5, p.currentNo)
+    }
+
+    @Test
+    fun `完全对不上时落到第一周`() {
+        val weeks = sampleWeeks(20)
+        val p = semesterProgress(weeks, 0, LocalDate.parse("2030-01-01"))!!
+        assertEquals(0, p.index)
+        assertEquals(5, p.percent)
+    }
+
+    @Test
+    fun `进度百分比落在 1 到 100 之间`() {
+        val weeks = sampleWeeks(20)
+        val first = semesterProgress(weeks, 1, LocalDate.parse("2026-09-07"))!!
+        val last = semesterProgress(weeks, 20, LocalDate.parse("2026-09-07"))!!
+        assertEquals(5, first.percent)
+        assertEquals(100, last.percent)
+    }
+
+    @Test
+    fun `进度首尾日期取整学期的首尾`() {
+        val weeks = sampleWeeks(20)
+        val p = semesterProgress(weeks, 3, LocalDate.parse("2026-09-07"))!!
+        assertEquals("2026-09-07", p.firstDate)
+        // 第 20 周周日 = 2026-09-07 + 19 周 + 6 天
+        assertEquals("2027-01-24", p.lastDate)
+    }
+
+    @Test
+    fun `进度文案含学期名与百分比`() {
+        assertEquals("2026-2027 学年第一学期 · 已过 45%", progressLabel("2026-2027 学年第一学期", 45))
+        assertEquals("本学期 · 已过 10%", progressLabel("", 10))
+    }
+
+    // -- 进度条触点换算 ------------------------------------------------------ //
+
+    @Test
+    fun `触点换算到合法周下标`() {
+        assertEquals(0, indexAt(0f, 700f, 20))
+        assertEquals(0, indexAt(17f, 700f, 20))
+        assertEquals(10, indexAt(368f, 700f, 20))
+        assertEquals(19, indexAt(699f, 700f, 20))
+    }
+
+    @Test
+    fun `触点越界时夹紧`() {
+        assertEquals(0, indexAt(-50f, 700f, 20))
+        assertEquals(19, indexAt(5000f, 700f, 20))
+    }
+
+    @Test
+    fun `宽度或周数非法时返回 null`() {
+        assertNull(indexAt(10f, 0f, 20))
+        assertNull(indexAt(10f, 700f, 0))
+    }
+
+    // -- 时钟文案 ----------------------------------------------------------- //
+
+    @Test
+    fun `时钟文案补零`() {
+        assertEquals("8:05", clockLabel(minute(8, 5)))
+        assertEquals("14:30", clockLabel(minute(14, 30)))
+        assertEquals("0:00", clockLabel(0))
+    }
+
+    // -- 课表时间范围（不能硬裁 8:00–18:00）--------------------------------- //
+
+    @Test
+    fun `没课时使用默认作息范围`() {
+        val b = dayBoundsOf(emptyList())
+        assertEquals(minute(8, 0), b.startMinute)
+        assertEquals(minute(18, 10), b.endMinute)
+    }
+
+    @Test
+    fun `晚于 18 点的课不会被裁掉`() {
+        val night = lesson("19:00", "20:40", course = "夜间实验")
+        val b = dayBoundsOf(listOf(night))
+        assertTrue("结束时间必须覆盖到 20:40 之后", b.endMinute > minute(20, 40))
+        // 该课完整落在范围内，且占满整段课程时长
+        val span = b.fractionOf(night.endMinute) - b.fractionOf(night.startMinute)
+        val expected = (night.endMinute - night.startMinute).toFloat() / b.totalMinutes
+        assertEquals(expected, span, 1e-4f)
+        assertTrue(b.fractionOf(night.startMinute) > 0f)
+        assertTrue(b.fractionOf(night.endMinute) < 1f)
+    }
+
+    @Test
+    fun `早于 8 点的课不会被裁掉`() {
+        val early = lesson("07:00", "08:40", course = "晨读")
+        val b = dayBoundsOf(listOf(early))
+        assertTrue("开始时间必须早于 07:00", b.startMinute < minute(7, 0))
+        // 课程起点落在范围内部而不是被夹到 0
+        assertTrue(b.fractionOf(early.startMinute) > 0f)
+        val span = b.fractionOf(early.endMinute) - b.fractionOf(early.startMinute)
+        val expected = (early.endMinute - early.startMinute).toFloat() / b.totalMinutes
+        assertEquals(expected, span, 1e-4f)
+    }
+
+    @Test
+    fun `22 点的晚课同样能完整落入范围`() {
+        val late = lesson("22:00", "23:30", course = "深夜课")
+        val b = dayBoundsOf(listOf(late))
+        assertTrue(b.endMinute >= minute(23, 30))
+        // 不能被裁到边界上
+        assertTrue(b.fractionOf(late.startMinute) > 0f)
+        assertTrue(b.fractionOf(late.endMinute) < 1f)
+    }
+
+    @Test
+    fun `刻度只列出范围内的整点`() {
+        val b = DayBounds(minute(7, 40), minute(19, 20))
+        val marks = b.hourMarks()
+        assertEquals(minute(8, 0), marks.first())
+        assertEquals(minute(19, 0), marks.last())
+        assertTrue(marks.none { it < b.startMinute || it > b.endMinute })
+    }
+
+    @Test
+    fun `极窄范围不会产生除零`() {
+        val zero = DayBounds(minute(8, 0), minute(8, 0))
+        assertEquals(0f, zero.fractionOf(minute(8, 0)))
+        assertEquals(0f, zero.fractionOf(minute(12, 0)))
+        // 范围为零时只有起点这一刻有效，不应死循环或抛异常
+        assertTrue(zero.hourMarks().size <= 1)
+
+        val inverted = DayBounds(minute(10, 0), minute(9, 0))
+        assertEquals(0f, inverted.fractionOf(minute(9, 30)))
+        assertTrue(inverted.hourMarks().isEmpty())
+    }
+
+    @Test
+    fun `刻度文案补零`() {
+        assertEquals("08:00", hourLabel(minute(8, 0)))
+        assertEquals("19:00", hourLabel(minute(19, 0)))
+        assertEquals("00:00", hourLabel(0))
+    }
+
+    // -- 空档压缩：午休不能撑出大片空白 ------------------------------------- //
+
+    @Test
+    fun `午休大空档被标记为折叠`() {
+        val bounds = DayBounds(minute(8, 0), minute(18, 0))
+        val lessons = listOf(
+            lesson("08:00", "09:40", course = "A"),
+            lesson("10:00", "11:30", course = "B"),
+            lesson("14:30", "16:10", course = "C"),
+        )
+        val slots = timeSlotsOf(bounds, lessons)
+        val noon = slots.firstOrNull { it.from == minute(11, 30) && it.to == minute(14, 30) }
+        assertTrue("应该切出 11:30–14:30 这一段", noon != null)
+        assertTrue("午休超过 40 分钟，应被折叠", noon!!.collapsed)
+    }
+
+    @Test
+    fun `短空档不折叠`() {
+        val bounds = DayBounds(minute(8, 0), minute(12, 0))
+        val lessons = listOf(
+            lesson("08:00", "09:40", course = "A"),
+            lesson("09:50", "11:30", course = "B"),
+        )
+        val slots = timeSlotsOf(bounds, lessons)
+        val gap = slots.firstOrNull { it.from == minute(9, 40) && it.to == minute(9, 50) }
+        assertTrue("10 分钟空档不该折叠", gap != null && !gap.collapsed)
+    }
+
+    @Test
+    fun `重叠课程不会切出负数空档`() {
+        val bounds = DayBounds(minute(8, 0), minute(12, 0))
+        val lessons = listOf(
+            lesson("08:00", "10:00", course = "A"),
+            lesson("09:00", "11:00", course = "B"),
+        )
+        val slots = timeSlotsOf(bounds, lessons)
+        assertTrue(slots.all { it.to > it.from })
+        // 两节课重叠应合并成一段
+        assertEquals(1, slots.count { !it.collapsed && it.from < minute(11, 0) && it.to > minute(9, 0) })
+    }
+
+    @Test
+    fun `折叠后时间轴长度显著缩短`() {
+        val bounds = DayBounds(minute(8, 0), minute(18, 0))
+        val lessons = listOf(
+            lesson("08:00", "11:30", course = "A"),
+            lesson("14:30", "18:00", course = "B"),
+        )
+        val slots = timeSlotsOf(bounds, lessons)
+        val layout = TimelineLayout(slots)
+        // 上午 3.5h + 下午 3.5h = 420 分钟有课，真空间是 180 分钟；折叠后应接近「只有课时长」
+        assertTrue(
+            "折叠后有效长度应接近只算课时，实际 ${layout.effectiveMinutes}",
+            layout.effectiveMinutes < 460,
+        )
+        assertTrue("折叠必须真的缩短，实际 ${layout.effectiveMinutes}", layout.effectiveMinutes < bounds.totalMinutes)
+        // 但仍要覆盖全部课程，不能把课吃掉
+        assertTrue(layout.fractionOf(minute(8, 0)) < 0.01f)
+        assertTrue(layout.fractionOf(minute(18, 0)) > 0.99f)
+    }
+
+    @Test
+    fun `折叠区内不画刻度`() {
+        val bounds = DayBounds(minute(8, 0), minute(18, 0))
+        val lessons = listOf(
+            lesson("08:00", "11:30", course = "A"),
+            lesson("14:30", "18:00", course = "B"),
+        )
+        val layout = TimelineLayout(timeSlotsOf(bounds, lessons))
+        assertTrue("12 点落在午休里，不该画刻度", layout.isCollapsedAt(minute(12, 0)))
+        assertTrue("下午有课，15 点应该画刻度", !layout.isCollapsedAt(minute(15, 0)))
+    }
+
+    @Test
+    fun `空课表时布局不崩`() {
+        val bounds = DayBounds(minute(8, 0), minute(18, 0))
+        val layout = TimelineLayout(timeSlotsOf(bounds, emptyList()))
+        assertEquals(0f, layout.fractionOf(minute(8, 0)))
+        assertTrue(layout.effectiveMinutes > 0)
+    }
+}

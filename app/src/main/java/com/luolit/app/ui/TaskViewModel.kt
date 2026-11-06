@@ -10,6 +10,7 @@ import com.luolit.app.data.Store
 import com.luolit.app.data.SyncCodec
 import com.luolit.app.data.SyncPayload
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +20,9 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 enum class Phase { Boot, NeedLogin, Loading, Ready, Failed }
+
+/** 刷新按钮的瞬时反馈：空闲 / 成功 / 失败。 */
+enum class RefreshMark { None, Success, Failure }
 
 data class UiState(
     val phase: Phase = Phase.Boot,
@@ -37,6 +41,8 @@ data class UiState(
     /** 扫码导入的结果提示。 */
     val scanMessage: String? = null,
     val scanning: Boolean = false,
+    /** 刷新按钮上的成功/失败标记。 */
+    val refreshMark: RefreshMark = RefreshMark.None,
 )
 
 enum class Route(val label: String) {
@@ -188,7 +194,7 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
             _state.update { it.copy(phase = Phase.NeedLogin, refreshing = false) }
             return
         }
-        _state.update { it.copy(refreshing = true, error = null) }
+        _state.update { it.copy(refreshing = true, error = null, refreshMark = RefreshMark.None) }
         viewModelScope.launch {
             try {
                 val snapshot = withContext(Dispatchers.IO) { DataService.build(cookie) }
@@ -201,9 +207,11 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
                         error = null,
                         lastSyncAt = System.currentTimeMillis(),
                         weekIndex = weekIndexOfToday(snapshot),
-                        toast = if (silent) it.toast else "已更新",
+                        // 成功不再弹 snackbar，按钮自己变对号
+                        refreshMark = RefreshMark.Success,
                     )
                 }
+                clearMarkLater()
             } catch (e: ApiException) {
                 if (e.auth) {
                     store.clearCookie()
@@ -214,6 +222,7 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
                             snapshot = null,
                             refreshing = false,
                             error = null,
+                            refreshMark = RefreshMark.Failure,
                             toast = e.message ?: "登录态已失效，请重新登录",
                         )
                     }
@@ -223,20 +232,30 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
                             phase = if (it.snapshot != null) Phase.Ready else Phase.Failed,
                             refreshing = false,
                             error = e.message,
-                            toast = if (silent) it.toast else "刷新失败：${e.message}",
+                            refreshMark = RefreshMark.Failure,
                         )
                     }
                 }
+                clearMarkLater()
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
                         phase = if (it.snapshot != null) Phase.Ready else Phase.Failed,
                         refreshing = false,
                         error = e.message ?: "未知错误",
-                        toast = if (silent) it.toast else "刷新失败：${e.message}",
+                        refreshMark = RefreshMark.Failure,
                     )
                 }
+                clearMarkLater()
             }
+        }
+    }
+
+    /** 成功/失败标记停留 2 秒后自动回到普通图标。 */
+    private fun clearMarkLater() {
+        viewModelScope.launch {
+            delay(2000)
+            _state.update { it.copy(refreshMark = RefreshMark.None) }
         }
     }
 

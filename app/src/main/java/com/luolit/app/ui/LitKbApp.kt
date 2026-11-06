@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Refresh
@@ -430,9 +432,22 @@ private fun ContentArea(
     }
 }
 
-/** 刷新按钮：页面右上角统一用它。 */
+/**
+ * 刷新按钮：转圈 → 对号 / 叉。
+ *
+ * 结果直接画在按钮上，不再弹「已更新」那种 snackbar 黑条。
+ */
 @Composable
-fun RefreshAction(busy: Boolean, onClick: () -> Unit) {
+fun RefreshAction(
+    busy: Boolean,
+    mark: RefreshMark = RefreshMark.None,
+    onClick: () -> Unit,
+) {
+    val accent = when (mark) {
+        RefreshMark.Success -> LocalExtraColors.current.success
+        RefreshMark.Failure -> MaterialTheme.colorScheme.error
+        RefreshMark.None -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Box(
         modifier = Modifier
             .size(40.dp)
@@ -441,14 +456,28 @@ fun RefreshAction(busy: Boolean, onClick: () -> Unit) {
             .clickable(enabled = !busy, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (busy) {
-            CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
-        } else {
-            Icon(
+        when {
+            busy -> CircularProgressIndicator(
+                modifier = Modifier.size(17.dp),
+                strokeWidth = 2.dp,
+            )
+            mark == RefreshMark.Success -> Icon(
+                Icons.Filled.Check,
+                contentDescription = "已更新",
+                modifier = Modifier.size(20.dp),
+                tint = accent,
+            )
+            mark == RefreshMark.Failure -> Icon(
+                Icons.Filled.Close,
+                contentDescription = "刷新失败",
+                modifier = Modifier.size(20.dp),
+                tint = accent,
+            )
+            else -> Icon(
                 Icons.Filled.Refresh,
                 contentDescription = "刷新数据",
                 modifier = Modifier.size(19.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = accent,
             )
         }
     }
