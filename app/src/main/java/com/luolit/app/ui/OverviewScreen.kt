@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +41,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.luolit.app.data.Week
@@ -280,7 +282,8 @@ private fun SemesterTimeline(
             }
 
             // 背景数字层：matchParentSize 跟随前景内容撑出的卡片大小，
-            // 超出部分裁掉，不影响测量——卡片保持原大小
+            // 超出部分裁掉，不影响测量——卡片保持原大小。
+            // 数字靠右下：整卡宽度装不下时，右侧截断的是「%」，数字主体仍完整
             Text(
                 "${progress.percent}%",
                 fontSize = fontSize,
@@ -289,8 +292,10 @@ private fun SemesterTimeline(
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                 maxLines = 1,
                 softWrap = false,
+                textAlign = TextAlign.End,
                 modifier = Modifier
                     .matchParentSize()
+                    .wrapContentHeight(Alignment.CenterVertically)
                     .clipToBounds(),
             )
         }
