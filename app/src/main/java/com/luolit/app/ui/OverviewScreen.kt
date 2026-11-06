@@ -1,37 +1,44 @@
 package com.luolit.app.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.luolit.app.data.Lesson
 import com.luolit.app.data.Week
 import java.time.LocalDate
 
@@ -41,47 +48,47 @@ fun OverviewScreen(
     vm: TaskViewModel,
     wide: Boolean,
 ) {
-    val dark = isSystemInDarkTheme()
     val data = state.snapshot?.data ?: return
     val weeks = data.weeks
-    val today = LocalDate.now().toString()
-    val week = weeks.firstOrNull { w -> w.days.any { it.date == today } }
+    val today = LocalDate.now()
+    val todayIso = today.toString()
+    val week = weeks.firstOrNull { w -> w.days.any { it.date == todayIso } }
         ?: weeks.firstOrNull { it.no == data.currentWeek }
         ?: weeks.firstOrNull()
-    val lessons = week?.lessonsOn(today).orEmpty()
+    val lessons = week?.lessonsOn(todayIso).orEmpty()
     val name = state.snapshot?.user?.name?.ifBlank { "同学" } ?: "同学"
     val stats = data.grades.stat
-    val widthModifier = Modifier
+    val now = nowMinute()
 
     PageScaffold(
         title = "${greeting()}，$name",
-        subtitle = "今天是 ${LocalDate.now().fullLabel()} · 本周 ${week?.lessons?.size ?: 0} 节课 · " +
-            "${week?.lessons?.map { it.course }?.distinct()?.size ?: 0} 门课程",
+        subtitle = today.fullLabel(),
         wide = wide,
         actions = { RefreshAction(busy = state.refreshing, onClick = { vm.refresh() }) },
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
+            contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 顶部：课程状态时间轴（默认折叠）
             item {
-                Text(
-                    "${data.term.label.ifBlank { "学期未知" }} · 第 ${week?.no ?: "-"} 周",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                CourseTimelineCard(
+                    lessons = lessons,
+                    now = now,
+                    onOpenWeek = { vm.onRoute(Route.Week) },
                 )
-                Spacer(Modifier.height(8.dp))
-                LivePill(week = week)
             }
 
+            // 其下：学期进度
             if (weeks.isNotEmpty()) {
                 item {
                     SemesterTimeline(
                         weeks = weeks,
+                        termLabel = data.term.label,
                         currentNo = data.currentWeek,
+                        today = today,
                         onJump = { index -> vm.onWeek(index); vm.onRoute(Route.Week) },
-                        modifier = widthModifier,
                     )
                 }
             }
@@ -89,15 +96,13 @@ fun OverviewScreen(
             item {
                 if (wide) {
                     Row(
-                        modifier = widthModifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            TodayCard(lessons = lessons, dark = dark, onOpenWeek = { vm.onRoute(Route.Week) })
-                            UpcomingCard(weeks = weeks, week = week, onOpenWeek = { vm.onRoute(Route.Week) })
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
                             WeekGlanceCard(week = week, onOpenWeek = { vm.onRoute(Route.Week) })
+                        }
+                        Column(Modifier.weight(1f)) {
                             GradesSummaryCard(
                                 gpa = stats.gpa,
                                 avg = stats.avg,
@@ -108,9 +113,7 @@ fun OverviewScreen(
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TodayCard(lessons = lessons, dark = dark, onOpenWeek = { vm.onRoute(Route.Week) })
                         WeekGlanceCard(week = week, onOpenWeek = { vm.onRoute(Route.Week) })
-                        UpcomingCard(weeks = weeks, week = week, onOpenWeek = { vm.onRoute(Route.Week) })
                         GradesSummaryCard(
                             gpa = stats.gpa,
                             avg = stats.avg,
@@ -124,148 +127,176 @@ fun OverviewScreen(
     }
 }
 
+/**
+ * 学期进度卡。
+ *
+ * 一排小竖条代表每周：长按任意一条后它会向上伸长、变成胖矩形，
+ * 手指左右滑动切换选中的那一周，松手就跳到对应课表。
+ */
 @Composable
 private fun SemesterTimeline(
     weeks: List<Week>,
+    termLabel: String,
     currentNo: Int,
+    today: LocalDate,
     onJump: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var index = weeks.indexOfFirst { it.no == currentNo }
-    if (index < 0) {
-        val today = LocalDate.now().toString()
-        index = weeks.indexOfFirst { week -> week.days.any { it.date == today } }
-    }
-    if (index < 0) index = 0
-    val current = weeks[index]
-    val total = weeks.size
-    val elapsed = ((index + 1) * 100 / total)
+    val progress = semesterProgress(weeks, currentNo, today) ?: return
+    var stripWidth by remember { mutableStateOf(0f) }
+    var dragIndex by remember { mutableIntStateOf(-1) }
+    val density = LocalDensity.current
+
+    val focusIndex = if (dragIndex in weeks.indices) dragIndex else progress.index
 
     Card(modifier = modifier.fillMaxWidth()) {
         SectionHeader(
             title = "学期进度",
-            subtitle = "共 $total 周 · 已过 $elapsed%",
+            subtitle = progressLabel(termLabel, progress.percent),
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
+
+        val barHeight = 30.dp
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(barHeight + 8.dp)
+                .onSizeChanged { stripWidth = it.width.toFloat() }
+                // 点击与长按拖动只能挂一个 pointerInput：两个并存时点击检测会先吃掉 down 事件，
+                // 长按永远等不到超时。这里用一个状态机，两种手势共用同一套事件。
+                .pointerInput(weeks.size) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startIndex = indexAt(down.position.x, stripWidth, weeks.size)
+                            ?: return@awaitEachGesture
+
+                        // 按满 longPressTimeout 仍未抬手 → 进入拖动；提前抬手 → 当作点击
+                        val longPressed = awaitLongPressOrCancellation(down.id)
+                        if (longPressed == null) {
+                            dragIndex = -1
+                            onJump(startIndex)
+                            return@awaitEachGesture
+                        }
+
+                        dragIndex = startIndex
+                        drag(longPressed.id) { change ->
+                            indexAt(change.position.x, stripWidth, weeks.size)?.let { dragIndex = it }
+                            change.consume()
+                        }
+                        val target = dragIndex
+                        dragIndex = -1
+                        if (target in weeks.indices) onJump(target)
+                    }
+                },
             horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom,
         ) {
-            weeks.forEachIndexed { i, w ->
-                val state = when {
-                    i < index -> "done"
-                    i == index -> "now"
-                    else -> "future"
+            weeks.forEachIndexed { i, _ ->
+                val selected = i == focusIndex
+                val isPast = i < progress.index
+                val isCurrent = i == progress.index
+                val restHeight = 7.dp
+                val height by animateDpAsState(
+                    targetValue = if (selected && dragIndex >= 0) {
+                        barHeight
+                    } else if (isCurrent) {
+                        restHeight + 5.dp
+                    } else {
+                        restHeight
+                    },
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                    label = "barHeight",
+                )
+                val inset by animateDpAsState(
+                    targetValue = if (selected && dragIndex >= 0) 0.dp else 1.2.dp,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                    label = "barInset",
+                )
+                val color = when {
+                    selected && dragIndex >= 0 -> MaterialTheme.colorScheme.primary
+                    isCurrent -> MaterialTheme.colorScheme.primary
+                    isPast -> MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+                    else -> LocalExtraColors.current.hairline
                 }
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(7.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when (state) {
-                                "now" -> MaterialTheme.colorScheme.primary
-                                "done" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                else -> LocalExtraColors.current.hairline
-                            },
-                        )
-                        .clickable { onJump(i) },
+                        .padding(horizontal = inset)
+                        .height(height)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(color),
                 )
             }
         }
+
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "第 1 周 · ${LocalDate.parse(weeks.first().monday).mdLabel()}",
+                LocalDate.parse(weeks.first().monday).mdLabel(),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = LocalExtraColors.current.muted.copy(alpha = 0.85f),
+                fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.8f,
+                maxLines = 1,
             )
             Spacer(Modifier.weight(1f))
+            val focusWeek = weeks.getOrNull(focusIndex)
             Text(
-                "第 ${current.no} 周",
+                if (dragIndex >= 0 && focusWeek != null) {
+                    "第 ${focusWeek.no} 周"
+                } else {
+                    "第 ${progress.currentNo} 周"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
+                fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.9f,
+                maxLines = 1,
             )
             Spacer(Modifier.weight(1f))
             Text(
-                "第 ${weeks.last().no} 周 · ${LocalDate.parse(weeks.last().monday).plusDays(6).mdLabel()}",
+                LocalDate.parse(weeks.last().sunday).mdLabel(),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TodayCard(lessons: List<Lesson>, dark: Boolean, onOpenWeek: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        SectionHeader(
-            title = "今天的课",
-            action = { TextButton(onClick = onOpenWeek, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("本周课表 ›") } },
-        )
-        Spacer(Modifier.height(8.dp))
-        if (lessons.isEmpty()) {
-            Text(
-                "今天没有课",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-        } else {
-            val now = nowMinute()
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                lessons.forEach { lesson ->
-                    TodayRow(lesson = lesson, dark = dark, now = now)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TodayRow(lesson: Lesson, dark: Boolean, now: Int) {
-    val color = courseColor(lesson.course)
-    val isNow = now in lesson.startMinute..lesson.endMinute
-    val passed = now > lesson.endMinute
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.width(56.dp)) {
-            Text(lesson.startTime, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                lesson.endTime,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.width(3.dp).height(34.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(lesson.course, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
-            Text(
-                lesson.meta,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = LocalExtraColors.current.muted.copy(alpha = 0.85f),
+                fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.8f,
                 maxLines = 1,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Pill(
-            text = when {
-                isNow -> "正在上课"
-                passed -> "已结束"
-                else -> humanDelta(lesson.startMinute)
+        Spacer(Modifier.height(6.dp))
+        val hintAlpha by animateFloatAsState(
+            targetValue = if (dragIndex >= 0) 1f else 0f,
+            animationSpec = spring(stiffness = Spring.StiffnessLow),
+            label = "hint",
+        )
+        Text(
+            if (dragIndex >= 0) {
+                "松手跳到第 ${weeks.getOrNull(dragIndex)?.no ?: "-"} 周课表"
+            } else {
+                "长按小条并左右滑动，可直接跳到某一周"
             },
-            color = when {
-                isNow -> color
-                passed -> LocalExtraColors.current.muted
-                else -> MaterialTheme.colorScheme.primary
+            style = MaterialTheme.typography.labelSmall,
+            color = if (dragIndex >= 0) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+            } else {
+                LocalExtraColors.current.muted.copy(alpha = 0.65f + 0.35f * (1f - hintAlpha))
             },
+            fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.78f,
         )
     }
+}
+
+/**
+ * 触点 x 坐标 → 周下标。
+ *
+ * 竖条按 weight 均分宽度、间距 3dp，这里按「格宽」折算；
+ * 换算不精确到像素也没关系，落点始终夹在合法区间内。
+ */
+internal fun indexAt(x: Float, stripWidth: Float, count: Int): Int? {
+    if (count <= 0 || stripWidth <= 0f) return null
+    val cell = stripWidth / count
+    return ((x / cell).toInt()).coerceIn(0, count - 1)
 }
 
 @Composable
@@ -286,7 +317,7 @@ private fun WeekGlanceCard(week: Week?, onOpenWeek: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onOpenWeek, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                TextButton(onClick = onOpenWeek, contentPadding = PaddingValues(0.dp)) {
                     Text("查看课表 ›")
                 }
             }
@@ -303,13 +334,10 @@ private fun WeekGlanceCard(week: Week?, onOpenWeek: () -> Unit) {
 @Composable
 private fun MiniWeekGrid(week: Week) {
     val today = LocalDate.now().toString()
-    // 每天按大节归并：第 1-2 节、第 3-4 节、第 5-6 节、第 7 节以后
     val slotRanges = listOf(1..2, 3..4, 5..6, 7..12)
 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        // 表头：周几
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Spacer(Modifier.width(0.dp))
             week.days.forEachIndexed { i, day ->
                 val isToday = day.date == today
                 Text(
@@ -353,7 +381,6 @@ private fun MiniWeekGrid(week: Week) {
                     }
                 }
             }
-            // 第 2 大节之后画一条上午/下午分隔
             if (slotIndex == 1) {
                 Box(
                     Modifier
@@ -367,63 +394,11 @@ private fun MiniWeekGrid(week: Week) {
 }
 
 @Composable
-private fun UpcomingCard(weeks: List<Week>, week: Week?, onOpenWeek: () -> Unit) {
-    val upcoming = remember(weeks, week) {
-        val today = LocalDate.now().toString()
-        val startIndex = if (week != null) weeks.indexOf(week).coerceAtLeast(0) else 0
-        weeks.drop(startIndex)
-            .flatMap { it.lessons }
-            .filter { it.date > today }
-            .sortedWith(compareBy({ it.date }, { it.startMinute }))
-            .take(3)
-    }
-    Card(Modifier.fillMaxWidth()) {
-        SectionHeader(title = "接下来", subtitle = if (upcoming.isEmpty()) null else "未来 ${upcoming.size} 节")
-        Spacer(Modifier.height(8.dp))
-        if (upcoming.isEmpty()) {
-            Text(
-                "本周没有更多课了",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 10.dp),
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                upcoming.forEach { lesson ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.width(62.dp)) {
-                            Text(
-                                LocalDate.parse(lesson.date).mdLabel(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(lesson.startTime, style = MaterialTheme.typography.titleSmall)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(lesson.course, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                            Text(
-                                lesson.place,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        TextButton(onClick = onOpenWeek, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                            Text("›")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun GradesSummaryCard(gpa: Double?, avg: Double?, credit: Double, onOpen: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         SectionHeader(
             title = "学业",
-            action = { TextButton(onClick = onOpen, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("全部成绩 ›") } },
+            action = { TextButton(onClick = onOpen, contentPadding = PaddingValues(0.dp)) { Text("全部成绩 ›") } },
         )
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth()) {

@@ -127,41 +127,6 @@ fun isOngoing(lesson: Lesson): Boolean {
     return now in lesson.startMinute..lesson.endMinute
 }
 
-/** 实时状态条：正在上课 / 下一节 / 今天没课。 */
-@Composable
-fun LivePill(week: Week?, modifier: Modifier = Modifier) {
-    val lessons = week?.lessonsOn(LocalDate.now().toString()).orEmpty()
-    val now = nowMinute()
-    val ongoing = lessons.firstOrNull { now in it.startMinute..it.endMinute }
-    val next = lessons.firstOrNull { it.startMinute > now }
-
-    val text = when {
-        ongoing != null -> "正在上课  ${ongoing.course} · ${ongoing.endTime} 下课 · ${ongoing.place}"
-        next != null -> "下一节  ${next.course} · ${next.startTime} · ${next.place} · ${humanDelta(next.startMinute)}"
-        lessons.isNotEmpty() -> "今天的课都上完了"
-        else -> "今天没有课"
-    }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(LocalExtraColors.current.cardAlt)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val dotColor = if (ongoing != null) courseColor(ongoing.course) else MaterialTheme.colorScheme.primary
-        Box(Modifier.size(7.dp).background(dotColor, CircleShape))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
 /** 一行「标签 — 值」。 */
 @Composable
 fun SettingRow(
