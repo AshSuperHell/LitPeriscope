@@ -1,4 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#303437" />
-    <corners android:radius="24dp" />
+    <!-- 白色为主：Android 12+ 可被系统动态取色替换（values-v31 覆盖），
+         低版本直接用白色，圆角跟随系统卡片风格 -->
+    <solid android:color="#FFFFFF" />
+    <corners android:radius="18dp" />
 </shape>

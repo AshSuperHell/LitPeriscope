@@ -90,8 +90,6 @@ android {
 }
 
 dependencies {
-    implementation("androidx.compose.remote:remote-core:1.0.0-alpha23")
-    implementation("androidx.compose.remote:remote-creation-core:1.0.0-alpha23")
     val composeBom = platform("androidx.compose:compose-bom:2025.04.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
