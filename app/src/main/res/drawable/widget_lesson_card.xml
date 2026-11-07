@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 课程行的小卡片底托：极浅灰圆角，不割裂白底 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 切换按钮底色：极浅的灰，白卡上低调不割裂；按下时系统自动加遮罩 -->
-    <solid android:color="#0F000000" />
+    <solid android:color="#0C3D9A6C" />
     <corners android:radius="7dp" />
 </shape>

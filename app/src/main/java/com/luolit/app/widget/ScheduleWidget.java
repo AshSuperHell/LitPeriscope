@@ -1,7 +1,6 @@
 package com.luolit.app.widget;
 
 import com.luolit.app.R;
-import com.luolit.app.MainActivity;
 
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
@@ -9,8 +8,11 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
 import android.os.Bundle;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
+import android.graphics.Typeface;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -26,21 +28,26 @@ import java.util.Locale;
 /**
  * 桌面课表小组件（2×3 / 4×3）。
  *
- * 显示某一天的课程，默认今天：
- *  - 整卡左右滑动（点卡片左半 / 右半）切换前一天 / 后一天
- *  - 点头部回到今天
- *  - 选中天存在 prefs（每个实例独立），跨天自动归位到今天
- *
- * 实现：普通 LinearLayout 的 RemoteViews。滑动手势用「左右两个透明点击区」
- * 的经典方案——这是 RemoteViews 里唯一可靠且全桌面兼容的滑动近似，
- * 不用 StackView / RemoteCompose（渲染在不同桌面上表现不可控）。
+ * 交互：点整张卡片 = 循环切换本周 7 天（周一→周日→周一…），默认落在今天。
+ *  - 今天显示「今日」胶囊；非今天不显示
+ *  - 日期用 serif 大号艺术字
+ *  - 课程用固定 6/7 行 TextView，只改文本与可见性，
+ *    不用 removeAllViews/addView —— 桌面会缓存动态子视图，导致日期变了课程不动
  */
 public class ScheduleWidget extends AppWidgetProvider {
 
-    /** 一次最多能看多远：前后各 7 天。 */
-    private static final int WINDOW_DAYS = 7;
+    private static final String PREF = "widget_day";
+    private static final String KEY_DATE = "date_";
+    private static final String ACTION_NEXT = "com.luolit.app.widget.NEXT_DAY";
 
-    static final String ACTION_SHIFT = "com.luolit.app.widget.SHIFT_DAY";
+    /** 本周 7 天（周一为起点）。 */
+    private static List<LocalDate> weekDays() {
+        LocalDate today = LocalDate.now();
+        LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1L);
+        List<LocalDate> out = new ArrayList<>();
+        for (int i = 0; i < 7; i++) out.add(monday.plusDays(i));
+        return out;
+    }
 
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
@@ -50,6 +57,9 @@ public class ScheduleWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         for (int id : ids) {
+            // 刷新时归位到今天
+            context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                    .edit().remove(KEY_DATE + id).apply();
             manager.updateAppWidget(id, buildViews(context, id));
         }
     }
@@ -59,104 +69,102 @@ public class ScheduleWidget extends AppWidgetProvider {
         RemoteViews views = new RemoteViews(context.getPackageName(),
                 wide ? R.layout.schedule_widget_wide : R.layout.schedule_widget);
 
-        int offset = readOffset(context, appWidgetId);
+        List<LocalDate> days = weekDays();
         LocalDate today = LocalDate.now();
-        LocalDate day = today.plusDays(offset);
+        String saved = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                .getString(KEY_DATE + appWidgetId, "");
+        LocalDate day = today;
+        for (LocalDate d : days) {
+            if (d.toString().equals(saved)) { day = d; break; }
+        }
+        boolean isToday = day.equals(today);
 
-        // 头部：日期 + 星期 +（今天时显示「今日」）
-        String dateLabel = day.getMonthValue() + "月" + day.getDayOfMonth() + "日";
-        String weekday = day.format(DateTimeFormatter.ofPattern("EEEE", Locale.CHINA));
-        views.setTextViewText(R.id.widget_date,
-                dateLabel + "  " + weekday + (offset == 0 ? " · 今日" : ""));
+        // 艺术字日期：X/Y 周Z 形式（如 11/7 周六）
+        String weekCn = "周" + "一二三四五六日".charAt(day.getDayOfWeek().getValue() - 1);
+        views.setTextViewText(R.id.widget_date_big,
+                day.getMonthValue() + "/" + day.getDayOfMonth() + "  " + weekCn);
+        views.setViewVisibility(R.id.widget_today_badge, isToday ? View.VISIBLE : View.GONE);
 
-        // 左右滑动：点左半屏 = 前一天，点右半屏 = 后一天。
-        // 广播带 offset 增量，onReceive 里累加并重绘。
-        views.setOnClickPendingIntent(R.id.swipe_prev,
-                shiftPendingIntent(context, appWidgetId, -1));
-        views.setOnClickPendingIntent(R.id.swipe_next,
-                shiftPendingIntent(context, appWidgetId, +1));
+        // 点整张卡片 = 切到下一天（循环本周 7 天）；不跳转 App
+        Intent next = new Intent(context, ScheduleWidget.class);
+        next.setAction(ACTION_NEXT);
+        next.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        PendingIntent pi = PendingIntent.getBroadcast(context, appWidgetId, next,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        views.setOnClickPendingIntent(R.id.widget_root_v2, pi);
 
-        // 课程列表
-        views.removeAllViews(R.id.widget_lessons);
+        // 课程：固定行，只改文本/可见性
+        int[] rowIds = wide
+                ? new int[]{R.id.widget_lesson_0, R.id.widget_lesson_1, R.id.widget_lesson_2,
+                           R.id.widget_lesson_3, R.id.widget_lesson_4, R.id.widget_lesson_5,
+                           R.id.widget_lesson_6}
+                : new int[]{R.id.widget_lesson_0, R.id.widget_lesson_1, R.id.widget_lesson_2,
+                           R.id.widget_lesson_3, R.id.widget_lesson_4, R.id.widget_lesson_5};
         List<JSONObject> items = lessonsOn(context, day);
+        int n = rowIds.length;
+        for (int i = 0; i < n; i++) {
+            if (i < items.size()) {
+                JSONObject lesson = items.get(i);
+                String course = lesson.optString("course", "课程");
+                String time = lesson.optString("startTime", "") + "–" + lesson.optString("endTime", "");
+                String place = lesson.optString("place", "");
+                String detail = place.isEmpty() ? time : time + "   " + place;
+                // 卡片内：课程名加粗，下一行时间·教室；不用黑圆点，靠卡片底托区分
+                SpannableString sp = new SpannableString(course + "\n" + detail);
+                sp.setSpan(new StyleSpan(Typeface.BOLD), 0, course.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                views.setTextViewText(rowIds[i], sp);
+                views.setViewVisibility(rowIds[i], View.VISIBLE);
+            } else if (i == items.size() && items.size() >= n) {
+                views.setTextViewText(rowIds[i], "还有更多课程…");
+                views.setViewVisibility(rowIds[i], View.VISIBLE);
+            } else {
+                views.setViewVisibility(rowIds[i], View.GONE);
+            }
+        }
         if (items.isEmpty()) {
-            views.setViewVisibility(R.id.widget_empty, View.VISIBLE);
-            views.setTextViewText(R.id.widget_empty,
-                    offset == 0 ? "今天没有课" : "这天没有课");
-            return views;
-        }
-        views.setViewVisibility(R.id.widget_empty, View.GONE);
-        int[] dotColors = {0xFF3D9A6C, 0xFFD95C5C, 0xFF3E7FC1, 0xFFDD9528, 0xFF8E5BB8, 0xFF2B9AA0};
-        int shown = Math.min(items.size(), wide ? 7 : 5);
-        for (int i = 0; i < shown; i++) {
-            JSONObject lesson = items.get(i);
-            RemoteViews item = new RemoteViews(context.getPackageName(), R.layout.schedule_widget_lesson);
-            item.setTextViewText(R.id.lesson_name, lesson.optString("course", "课程"));
-            String time = lesson.optString("startTime", "") + "–" + lesson.optString("endTime", "");
-            String place = lesson.optString("place", "");
-            String details = place.isEmpty() ? time : time + " · " + place;
-            item.setTextViewText(R.id.lesson_details, details);
-            item.setTextColor(R.id.lesson_dot, ensureReadable(dotColors[i % dotColors.length]));
-            views.addView(R.id.widget_lessons, item);
-        }
-        if (items.size() > shown) {
-            RemoteViews more = new RemoteViews(context.getPackageName(), R.layout.schedule_widget_lesson);
-            more.setTextViewText(R.id.lesson_name, "还有 " + (items.size() - shown) + " 节课");
-            more.setTextViewText(R.id.lesson_details, "");
-            more.setTextColor(R.id.lesson_dot, Color.TRANSPARENT);
-            views.addView(R.id.widget_lessons, more);
+            // 无课：大字 FREE 铺满整个组件做背景。
+            // 用 setTextViewTextSize 直接给超大字号（XML 的 autoSize 在部分
+            // 桌面的 RemoteViews 里不生效），四周溢出由卡片圆角自然裁掉。
+            views.setViewVisibility(R.id.widget_free_bg, View.VISIBLE);
+            views.setTextViewTextSize(R.id.widget_free_bg,
+                    android.util.TypedValue.COMPLEX_UNIT_SP, wide ? 190f : 130f);
+            views.setViewVisibility(R.id.widget_empty, View.GONE);
+            for (int id2 : rowIds) views.setViewVisibility(id2, View.GONE);
+        } else {
+            views.setViewVisibility(R.id.widget_free_bg, View.GONE);
+            views.setViewVisibility(R.id.widget_empty, View.GONE);
         }
         return views;
     }
 
-    /** 广播：携带要叠加的 offset 增量与目标 widget id。 */
-    private static PendingIntent shiftPendingIntent(Context context, int appWidgetId, int delta) {
-        Intent intent = new Intent(context, ScheduleWidget.class);
-        intent.setAction(ACTION_SHIFT);
-        intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-        intent.putExtra("delta", delta);
-        int requestCode = appWidgetId * 10 + (delta > 0 ? 1 : 2);
-        return PendingIntent.getBroadcast(context, requestCode, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-    }
-
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (ACTION_SHIFT.equals(intent.getAction())) {
+        if (ACTION_NEXT.equals(intent.getAction())) {
             int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
                     AppWidgetManager.INVALID_APPWIDGET_ID);
-            int delta = intent.getIntExtra("delta", 0);
-            int offset = readOffset(context, id) + delta;
-            offset = Math.max(-WINDOW_DAYS, Math.min(WINDOW_DAYS, offset));
-            writeOffset(context, id, offset);
-            AppWidgetManager manager = AppWidgetManager.getInstance(context);
-            manager.updateAppWidget(id, buildViews(context, id));
+            List<LocalDate> days = weekDays();
+            LocalDate today = LocalDate.now();
+            String saved = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                    .getString(KEY_DATE + id, "");
+            int idx = 0;
+            for (int i = 0; i < days.size(); i++) {
+                if (days.get(i).toString().equals(saved) || (saved.isEmpty() && days.get(i).equals(today))) {
+                    idx = i; break;
+                }
+            }
+            String nextDate = days.get((idx + 1) % days.size()).toString();
+            context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_DATE + id, nextDate).apply();
+            AppWidgetManager.getInstance(context).updateAppWidget(id, buildViews(context, id));
             return;
         }
         super.onReceive(context, intent);
     }
 
-    /** 读取某实例当前偏移；跨天自动归位到今天。 */
-    private static int readOffset(Context context, int appWidgetId) {
-        android.content.SharedPreferences prefs =
-                context.getSharedPreferences("widget_offset", Context.MODE_PRIVATE);
-        String key = "offset_" + appWidgetId;
-        int offset = prefs.getInt(key, 0);
-        long savedDay = prefs.getLong("day_" + appWidgetId, 0L);
-        long todayEpoch = LocalDate.now().toEpochDay();
-        if (savedDay != todayEpoch) {
-            prefs.edit().putInt(key, 0).putLong("day_" + appWidgetId, todayEpoch).apply();
-            return 0;
-        }
-        return offset;
-    }
-
-    private static void writeOffset(Context context, int appWidgetId, int offset) {
-        context.getSharedPreferences("widget_offset", Context.MODE_PRIVATE)
-                .edit()
-                .putInt("offset_" + appWidgetId, offset)
-                .putLong("day_" + appWidgetId, LocalDate.now().toEpochDay())
-                .apply();
+    private static int dotColor(int i) {
+        int[] c = {0xFF3D9A6C, 0xFFD95C5C, 0xFF3E7FC1, 0xFFDD9528, 0xFF8E5BB8, 0xFF2B9AA0, 0xFF3D9A6C};
+        return c[i % c.length];
     }
 
     private static boolean isWide(Context context, int appWidgetId) {
@@ -188,17 +196,6 @@ public class ScheduleWidget extends AppWidgetProvider {
         } catch (Exception ignored) {
         }
         return out;
-    }
-
-    /** 深色色值直接用；过浅的色值压深，保证在白底上可读。 */
-    private static int ensureReadable(int color) {
-        int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
-        double luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-        if (luminance > 160) {
-            r = (int) (r * 0.55); g = (int) (g * 0.55); b = (int) (b * 0.55);
-            return 0xFF000000 | (r << 16) | (g << 8) | b;
-        }
-        return color;
     }
 
     public static void refresh(Context context) {
