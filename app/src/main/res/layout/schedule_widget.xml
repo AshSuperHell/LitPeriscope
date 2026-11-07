@@ -1,46 +1,94 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root_v2"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="@drawable/widget_background">
 
-    <!-- 头部：点击切换到今天；整卡左右滑动切天（滑动区在 provider 里用两层
-         透明 View 的宽度动画实现，见 ScheduleWidget.buildViews） -->
-    <LinearLayout android:id="@+id/widget_header"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical"
-        android:paddingLeft="14dp" android:paddingRight="14dp"
-        android:paddingTop="10dp" android:paddingBottom="4dp">
-        <TextView android:id="@+id/widget_date" android:layout_width="0dp"
-            android:layout_height="wrap_content" android:layout_weight="1"
-            android:textColor="@android:color/primary_text_light"
-            android:textSize="15sp" android:textStyle="bold" />
-        <TextView android:id="@+id/widget_hint" android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="左右滑动看其他天"
-            android:textColor="@android:color/secondary_text_light" android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- 滑动检测层：左半屏 = 上一页，右半屏 = 下一页（透明，叠在列表上） -->
-    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1">
-        <LinearLayout android:id="@+id/widget_lessons"
-            android:layout_width="match_parent" android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:paddingLeft="14dp" android:paddingRight="14dp" />
-        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
-            android:orientation="horizontal">
-            <View android:id="@+id/swipe_prev" android:layout_width="0dp"
-                android:layout_height="match_parent" android:layout_weight="1" />
-            <View android:id="@+id/swipe_next" android:layout_width="0dp"
-                android:layout_height="match_parent" android:layout_weight="1" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <TextView android:id="@+id/widget_empty" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:padding="16dp"
-        android:gravity="center" android:text="打开应用登录并刷新课表"
-        android:textColor="@android:color/secondary_text_light" android:textSize="13sp"
+    <!-- 无课时的 FREE 大字背景层：字号按 2×3 卡片宽度撑满，四周略溢出裁掉，
+         淡色铺满整个组件，作为艺术化底纹 -->
+    <TextView android:id="@+id/widget_free_bg" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:gravity="center"
+        android:text="FREE" android:fontFamily="serif" android:textStyle="bold"
+        android:textSize="130sp" android:letterSpacing="0.02"
+        android:singleLine="true" android:maxLines="1"
+        android:textColor="#243D9A6C" android:includeFontPadding="false"
         android:visibility="gone" />
-</LinearLayout>
+
+    <!-- 前景内容 -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingLeft="14dp" android:paddingRight="14dp"
+        android:paddingTop="12dp" android:paddingBottom="10dp">
+
+        <!-- 头部：X/Y 周Z（艺术字）+ 今日胶囊 -->
+        <LinearLayout android:id="@+id/widget_header"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical"
+            android:paddingBottom="8dp">
+            <TextView android:id="@+id/widget_date_big" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1"
+                android:fontFamily="serif" android:textStyle="bold"
+                android:textSize="30sp" android:letterSpacing="-0.02"
+                android:textColor="#3D9A6C" android:includeFontPadding="false" />
+            <TextView android:id="@+id/widget_today_badge" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginLeft="8dp"
+                android:text="今 日" android:textColor="#FFFFFF" android:textSize="9sp"
+                android:textStyle="bold" android:letterSpacing="0.12"
+                android:background="@drawable/widget_today_badge"
+                android:paddingLeft="7dp" android:paddingRight="7dp"
+                android:paddingTop="1dp" android:paddingBottom="1dp" />
+        </LinearLayout>
+
+        <!-- 固定 6 行，每行一张小卡片；只改文本与可见性 -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/widget_lesson_0" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginBottom="5dp"
+                android:background="@drawable/widget_lesson_card"
+                android:paddingLeft="9dp" android:paddingRight="9dp"
+                android:paddingTop="5dp" android:paddingBottom="5dp"
+                android:textColor="@android:color/primary_text_light" android:textSize="11sp"
+                android:lineSpacingExtra="2dp" />
+            <TextView android:id="@+id/widget_lesson_1" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginBottom="5dp"
+                android:background="@drawable/widget_lesson_card"
+                android:paddingLeft="9dp" android:paddingRight="9dp"
+                android:paddingTop="5dp" android:paddingBottom="5dp"
+                android:textColor="@android:color/primary_text_light" android:textSize="11sp"
+                android:lineSpacingExtra="2dp" />
+            <TextView android:id="@+id/widget_lesson_2" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginBottom="5dp"
+                android:background="@drawable/widget_lesson_card"
+                android:paddingLeft="9dp" android:paddingRight="9dp"
+                android:paddingTop="5dp" android:paddingBottom="5dp"
+                android:textColor="@android:color/primary_text_light" android:textSize="11sp"
+                android:lineSpacingExtra="2dp" />
+            <TextView android:id="@+id/widget_lesson_3" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginBottom="5dp"
+                android:background="@drawable/widget_lesson_card"
+                android:paddingLeft="9dp" android:paddingRight="9dp"
+                android:paddingTop="5dp" android:paddingBottom="5dp"
+                android:textColor="@android:color/primary_text_light" android:textSize="11sp"
+                android:lineSpacingExtra="2dp" />
+            <TextView android:id="@+id/widget_lesson_4" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginBottom="5dp"
+                android:background="@drawable/widget_lesson_card"
+                android:paddingLeft="9dp" android:paddingRight="9dp"
+                android:paddingTop="5dp" android:paddingBottom="5dp"
+                android:textColor="@android:color/primary_text_light" android:textSize="11sp"
+                android:lineSpacingExtra="2dp" />
+            <TextView android:id="@+id/widget_lesson_5" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginBottom="5dp"
+                android:background="@drawable/widget_lesson_card"
+                android:paddingLeft="9dp" android:paddingRight="9dp"
+                android:paddingTop="5dp" android:paddingBottom="5dp"
+                android:textColor="@android:color/primary_text_light" android:textSize="11sp"
+                android:lineSpacingExtra="2dp" />
+        </LinearLayout>
+
+        <TextView android:id="@+id/widget_empty" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:padding="6dp"
+            android:gravity="center" android:textColor="@android:color/secondary_text_light"
+            android:textSize="11sp" android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>
