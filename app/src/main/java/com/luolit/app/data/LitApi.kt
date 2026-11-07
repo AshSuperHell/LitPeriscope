@@ -131,6 +131,55 @@ class LitApi(private val cookie: String) {
         out
     }
 
+    /**
+     * 枚举教务里存在的学期代码（xnxqdm）。
+     *
+     * 通过 curMonthXnxq 逐月回溯统计出现过的学期，覆盖最近约 3 年。
+     * 用于「考试」页按学期切换查看历史考试安排。
+     */
+    suspend fun terms(months: Int = 36): List<String> = withContext(Dispatchers.IO) {
+        val out = LinkedHashSet<String>()
+        var month = LocalDate.now().withDayOfMonth(1)
+        repeat(months) {
+            val parsed = runCatching {
+                parse(get("/new/curMonthXnxq", "month=%04d-%02d".format(month.year, month.monthValue)))
+            }.getOrNull()
+            val rows: JsonArray? = when (parsed) {
+                is JsonArray -> parsed
+                is JsonObject -> parsed["data"] as? JsonArray
+                else -> null
+            }
+            rows?.forEach { row ->
+                val code = str(row as? JsonObject ?: return@forEach, "xnxqdm")
+                if (code.isNotBlank()) out.add(code)
+            }
+            month = month.minusMonths(1)
+        }
+        out.sortedDescending()
+    }
+
+    /**
+     * 考试安排：日历接口里 lx=ks 的事件。
+     *
+     * 教务没有单独的考试接口，主页 /new/desktop 的日历 JS 明确定义了
+     * `lx:'ks'` = 考试任务，并渲染考试时间/考场/座位号/考试人数等字段。
+     * 这里按学期区间拉取，筛出 ks 事件交给 DataService 转模型。
+     */
+    suspend fun examEvents(start: LocalDate, end: LocalDate): List<JsonObject> = withContext(Dispatchers.IO) {
+        val form = linkedMapOf(
+            "d1" to start.atStartOfDay().format(FMT),
+            "d2" to end.atTime(23, 59, 59).format(FMT),
+        )
+        val parsed = parse(post("/new/desktop/getCalendar", form))
+        val rows: JsonArray? = when (parsed) {
+            is JsonArray -> parsed
+            is JsonObject -> parsed["data"] as? JsonArray
+            else -> null
+        }
+        (rows?.mapNotNull { it as? JsonObject } ?: emptyList())
+            .filter { str(it, "lx") == "ks" }
+    }
+
     /** 历史成绩。 */
     suspend fun grades(): List<JsonObject> = withContext(Dispatchers.IO) {
         val form = linkedMapOf(

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
@@ -85,6 +86,7 @@ private data class NavItem(val route: Route, val icon: ImageVector)
 private val navItems = listOf(
     NavItem(Route.Overview, Icons.Filled.Dashboard),
     NavItem(Route.Week, Icons.Filled.DateRange),
+    NavItem(Route.Exam, Icons.Filled.EventNote),
     NavItem(Route.Grades, Icons.Filled.BarChart),
     NavItem(Route.Settings, Icons.Filled.Settings),
 )
@@ -219,12 +221,29 @@ private fun FloatingSidePanel(
             .background(LocalExtraColors.current.card)
             .padding(horizontal = 10.dp, vertical = 14.dp),
     ) {
-        // 长按「课表」呼出周次轴：横屏下导航区原地变为纵向周次带
+        // 长按「课表」呼出周次轴、长按「考试」呼出学期轴：横屏下导航区原地变形
         var weekPickerOpen by rememberSaveable { mutableStateOf(false) }
+        var examPickerOpen by rememberSaveable { mutableStateOf(false) }
         val weeks = state.snapshot?.data?.weeks.orEmpty()
-        val canOpenPicker = current == Route.Week && weeks.isNotEmpty()
+        val examTerms = remember(state.snapshot) {
+            val d = state.snapshot?.data
+            // 三个来源都要算：考试里出现过的学期 + 成绩里的学期 +
+            // 当前学期（可能还没发布考试，不能漏）
+            mergeTerms(
+                d?.exams.orEmpty().map { it.term } + listOf(d?.term?.code.orEmpty()),
+                d?.grades?.terms.orEmpty().map { it.name },
+            )
+        }
+        val canOpenWeek = current == Route.Week && weeks.isNotEmpty()
+        val canOpenExam = current == Route.Exam && examTerms.isNotEmpty()
+        val pickerState = when {
+            weekPickerOpen && canOpenWeek -> 1
+            examPickerOpen && canOpenExam -> 2
+            else -> 0
+        }
         LaunchedEffect(current) {
             if (current != Route.Week) weekPickerOpen = false
+            if (current != Route.Exam) examPickerOpen = false
         }
         // 品牌
         Row(
@@ -263,62 +282,100 @@ private fun FloatingSidePanel(
         // 之前是 if/else 硬切，收起时内容「闪没」，动效生硬。
         // Crossfade 500ms 让两块内容交叉过渡，与竖屏底栏的弹簧节奏一致。
         Crossfade(
-            targetState = weekPickerOpen && canOpenPicker,
+            targetState = pickerState,
             animationSpec = tween(500, easing = FastOutSlowInEasing),
             label = "sideNavCrossfade",
-        ) { showPicker ->
-            if (showPicker) {
-                // 纵向周次轴：上下滚动浏览整学期，点选即切周；标题行右侧可收起
-                Column(Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "选择周次",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "收起",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { weekPickerOpen = false }
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) { mode ->
+            when (mode) {
+                1 -> {
+                    // 纵向周次轴：上下滚动浏览整学期，点选即切周；标题行右侧可收起
+                    Column(Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "选择周次",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "收起",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { weekPickerOpen = false }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        VerticalWeekPicker(
+                            weeks = weeks,
+                            currentIndex = state.weekIndex.coerceIn(0, weeks.lastIndex),
+                            today = LocalDate.now(),
+                            onPick = { index ->
+                                vm.onWeek(index)
+                                weekPickerOpen = false
+                            },
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    VerticalWeekPicker(
-                        weeks = weeks,
-                        currentIndex = state.weekIndex.coerceIn(0, weeks.lastIndex),
-                        today = LocalDate.now(),
-                        onPick = { index ->
-                            vm.onWeek(index)
-                            weekPickerOpen = false
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
                 }
-            } else {
-                // 普通导航项
-                Column {
-                    SideSectionLabel("导航")
-                    navItems.forEach { item ->
-                        SideNavRow(
-                            item = item,
-                            selected = current == item.route,
-                            onClick = { onSelect(item.route) },
-                            // 长按「课表」呼出周次轴；其他项无长按行为
-                            onLongClick = if (item.route == Route.Week && canOpenPicker) {
-                                { weekPickerOpen = true }
-                            } else {
-                                null
+                2 -> {
+                    // 纵向学期轴：横屏侧栏里用同一条带，点击切学期
+                    Column(Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "选择学期",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "收起",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { examPickerOpen = false }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        VerticalTermPicker(
+                            terms = examTerms,
+                            selected = state.examTerm,
+                            onPick = { code ->
+                                vm.onExamTerm(code)
+                                examPickerOpen = false
                             },
+                            modifier = Modifier.weight(1f),
                         )
+                    }
+                }
+                else -> {
+                    // 普通导航项
+                    Column {
+                        SideSectionLabel("导航")
+                        navItems.forEach { item ->
+                            SideNavRow(
+                                item = item,
+                                selected = current == item.route,
+                                onClick = { onSelect(item.route) },
+                                onLongClick = when {
+                                    item.route == Route.Week && canOpenWeek -> { { weekPickerOpen = true } }
+                                    item.route == Route.Exam && canOpenExam -> { { examPickerOpen = true } }
+                                    else -> null
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -445,12 +502,24 @@ private fun FloatingTabBar(
     vm: TaskViewModel,
 ) {
     var weekPickerOpen by rememberSaveable { mutableStateOf(false) }
+    var examPickerOpen by rememberSaveable { mutableStateOf(false) }
     val weeks = state.snapshot?.data?.weeks.orEmpty()
-    // 只有当前就在课表页时，长按才展开周次轴；在别的页面长按无反应
-    val canOpenPicker = current == Route.Week && weeks.isNotEmpty()
-    // 离开课表页时自动收起
+    // 学期列表：考试数据里出现过的学期 + 成绩学期，倒序
+    val examTerms = remember(state.snapshot) {
+        val d = state.snapshot?.data
+        // 考试学期 + 成绩学期 + 当前学期（可能尚未发布考试，不能漏）
+        mergeTerms(
+            d?.exams.orEmpty().map { it.term } + listOf(d?.term?.code.orEmpty()),
+            d?.grades?.terms.orEmpty().map { it.name },
+        )
+    }
+    val canOpenWeek = current == Route.Week && weeks.isNotEmpty()
+    val canOpenExam = current == Route.Exam && examTerms.isNotEmpty()
+    val pickerOpen = (weekPickerOpen && canOpenWeek) || (examPickerOpen && canOpenExam)
+    // 离开对应页面时自动收起
     LaunchedEffect(current) {
         if (current != Route.Week) weekPickerOpen = false
+        if (current != Route.Exam) examPickerOpen = false
     }
 
     // 展开时整个导航栏高度平滑增长。
@@ -458,7 +527,7 @@ private fun FloatingTabBar(
     // 改为：低刚度让高度变化全程柔和，收起方向不回弹（LowBouncy 只在逼近目标时轻缓，
     // 这里统一用 NoBouncy + 低刚度，展开与收起都是同一套缓动，手感一致）。
     val barHeight by animateDpAsState(
-        targetValue = if (weekPickerOpen) 96.dp else 62.dp,
+        targetValue = if (pickerOpen) 96.dp else 62.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             // 刚度越低动画越长越柔；50f 约给 400-500ms 的缓动
@@ -469,12 +538,12 @@ private fun FloatingTabBar(
     // 普通按钮的淡出 / 周次轴的淡入，二者交叉进行；
     // 透明度同样放慢（刚度 120f），避免收起瞬间内容「闪没」
     val tabsAlpha by animateFloatAsState(
-        targetValue = if (weekPickerOpen) 0f else 1f,
+        targetValue = if (pickerOpen) 0f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 120f),
         label = "tabsAlpha",
     )
     val pickerAlpha by animateFloatAsState(
-        targetValue = if (weekPickerOpen) 1f else 0f,
+        targetValue = if (pickerOpen) 1f else 0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 120f),
         label = "pickerAlpha",
     )
@@ -496,7 +565,7 @@ private fun FloatingTabBar(
                 .fillMaxWidth()
                 .height(barHeight),
         ) {
-            if (weekPickerOpen && canOpenPicker) {
+            if (weekPickerOpen && canOpenWeek) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = pickerAlpha }) {
                     WeekPickerBar(
                         weeks = weeks,
@@ -509,9 +578,21 @@ private fun FloatingTabBar(
                         onCollapse = { weekPickerOpen = false },
                     )
                 }
+            } else if (examPickerOpen && canOpenExam) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = pickerAlpha }) {
+                    TermPickerBar(
+                        terms = examTerms,
+                        selected = state.examTerm,
+                        onPick = { code ->
+                            vm.onExamTerm(code)
+                            examPickerOpen = false
+                        },
+                        onCollapse = { examPickerOpen = false },
+                    )
+                }
             }
 
-            if (!weekPickerOpen) {
+            if (!pickerOpen) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -532,11 +613,11 @@ private fun FloatingTabBar(
                             )
                             .combinedClickable(
                                 onClick = { onSelect(item.route) },
-                                // 只有当前已在该 tab（课表页）时，长按才唤起周次轴
-                                onLongClick = if (item.route == Route.Week && canOpenPicker) {
-                                    { weekPickerOpen = true }
-                                } else {
-                                    null
+                                // 课表 → 周次轴；考试 → 学期轴；均需当前已在该页
+                                onLongClick = when {
+                                    item.route == Route.Week && canOpenWeek -> { { weekPickerOpen = true } }
+                                    item.route == Route.Exam && canOpenExam -> { { examPickerOpen = true } }
+                                    else -> null
                                 },
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -616,6 +697,7 @@ private fun ContentArea(
         Phase.Ready -> when (state.route) {
             Route.Overview -> OverviewScreen(state, vm, grid)
             Route.Week -> WeekScreen(state, vm, grid, Modifier.fillMaxWidth())
+            Route.Exam -> ExamScreen(state, vm)
             Route.Grades -> GradesScreen(state, vm, Modifier.fillMaxWidth())
             Route.Settings -> SettingsScreen(state, vm, onLogin, onScan, Modifier.fillMaxWidth())
         }

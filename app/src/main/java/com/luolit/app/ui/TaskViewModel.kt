@@ -37,6 +37,8 @@ data class UiState(
     val toast: String? = null,
     val weekIndex: Int = 0,
     val route: Route = Route.Overview,
+    /** 「考试」页当前选中的学期代码，空串 = 全部学期。 */
+    val examTerm: String = "",
     val gradeQuery: String = "",
     val lastSyncAt: Long = 0L,
     /** 待展示的同步二维码；非空时弹窗。 */
@@ -64,6 +66,7 @@ sealed interface UpdateState {
 enum class Route(val label: String) {
     Overview("概览"),
     Week("课表"),
+    Exam("考试"),
     Grades("成绩"),
     Settings("设置"),
 }
@@ -115,6 +118,9 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
     open fun onRoute(route: Route) = _state.update { it.copy(route = route) }
 
     open fun onGradeQuery(query: String) = _state.update { it.copy(gradeQuery = query) }
+
+    /** 「考试」页切换学期：code 为空串表示全部学期。 */
+    open fun onExamTerm(code: String) = _state.update { it.copy(examTerm = code) }
 
     open fun onWeek(index: Int) = _state.update {
         val size = it.snapshot?.data?.weeks?.size ?: 0
