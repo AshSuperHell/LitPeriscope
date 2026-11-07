@@ -426,6 +426,56 @@ fun placeLines(place: String): List<String> = placePartsOf(place).lines
 fun hourLabel(minute: Int): String = "%02d:00".format(minute / 60)
 
 // ---------------------------------------------------------------------------
+// 学期代码规范化
+// ---------------------------------------------------------------------------
+
+/**
+ * 教务里两种学期代码混用，归一成 `起始年-S学期` 形式：
+ *  - 日历/考试：纯数字 `YYYYH`（202601 → 2026-2027-S1）
+ *  - 成绩：`YYYY-YYYY-H`（2025-2026-2 → 2025-2026-S2）
+ *
+ * 归一后两种写法指向同一个键，排序也按数值而非字符串。
+ * 无法识别时原样返回，保证不丢数据。
+ */
+fun termKey(code: String): String {
+    val c = code.trim()
+    if (c.isEmpty()) return ""
+    val p = c.split("-")
+    return when {
+        // 纯数字 6 位：202601
+        p.size == 1 && c.length == 6 && c.all { it.isDigit() } -> {
+            val y = c.substring(0, 4).toInt()
+            val h = c[5].digitToIntOrNull()
+            if (h == 1 || h == 2) "$y-${y + 1}-S$h" else c
+        }
+        // 2025-2026-2
+        p.size == 3 && p[2] == "1" || p.size == 3 && p[2] == "2" -> "${p[0]}-${p[1]}-S${p[2]}"
+        else -> c
+    }
+}
+
+/** 学期代码 → 显示用的短标签；无法识别则原样返回。 */
+fun termDisplay(code: String): String = termKey(code)
+
+/**
+ * 合并「考试出现的学期」与「成绩出现的学期」，归一化去重后按学年/学期倒序。
+ * 两个来源都不能漏：有的学期只有考试、有的只有成绩。
+ */
+fun mergeTerms(examCodes: List<String>, gradeCodes: List<String>): List<String> {
+    fun order(k: String): Long {
+        val m = Regex("(\\d{4})-(\\d{4})-S([12])").matchEntire(k)
+            ?: return Long.MIN_VALUE  // 无法识别的排最后
+        val (y1, _, h) = m.destructured
+        return y1.toLong() * 10 + h.toLong()
+    }
+    return (examCodes + gradeCodes)
+        .map { termKey(it) }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sortedWith(compareByDescending<String> { order(it) }.thenBy { it })
+}
+
+// ---------------------------------------------------------------------------
 // 课表纵向缩放：按文字行数自动决定每分钟占多少 dp
 // ---------------------------------------------------------------------------
 

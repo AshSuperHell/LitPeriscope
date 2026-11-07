@@ -65,6 +65,21 @@ object DataService {
         val weeks = buildWeeks(lessons, monday0, weekNo)
         val gradeRows = api.grades()
 
+        // 考试：当前学期 + 历史学期一起拉，支持「考试」页按学期切换。
+        // 每个学期用它自己的起止区间调日历接口，筛 lx=ks 事件。
+        val examList = ArrayList<Exam>()
+        val termCodes = LinkedHashSet<String>().apply {
+            add(termCode)
+            runCatching { api.terms(24) }.getOrNull()?.let { addAll(it) }
+        }
+        for (code in termCodes) {
+            if (code.isBlank()) continue
+            val s = termStart(code) ?: continue
+            val e = s.plusMonths(6)
+            val rows = runCatching { api.examEvents(s, e) }.getOrNull().orEmpty()
+            examList.addAll(rows.map { toExam(it, code) })
+        }
+
         val data = TimetableData(
             term = Term(termCode, termLabel(termCode)),
             currentWeek = weekNo,
@@ -72,6 +87,9 @@ object DataService {
             span = Span(spanStart.toString(), spanEnd.toString()),
             weeks = weeks,
             grades = buildGrades(gradeRows),
+            exams = examList.distinctBy { listOf(it.date, it.startTime, it.course) }.sortedWith(
+                compareBy({ it.date }, { it.startMinute }, { it.course })
+            ),
             fetchedAt = LocalDateTime.now().format(FMT),
             source = "app",
         )
@@ -190,6 +208,22 @@ object DataService {
             out.add(Week(w, monday.toString(), monday.plusDays(6).toString(), days, items))
         }
         return out
+    }
+
+    /** 日历 lx=ks 事件 → 考试模型。 */
+    private fun toExam(row: JsonObject, termCode: String): Exam {
+        val date = LitApi.str(row, "qsrq").take(10).ifBlank { LitApi.str(row, "jsrq").take(10) }
+        return Exam(
+            date = date,
+            startTime = shorten(LitApi.str(row, "qssj")),
+            endTime = shorten(LitApi.str(row, "jssj")),
+            course = LitApi.str(row, "kcmc").ifBlank { "-" },
+            place = LitApi.str(row, "jxcdmc").ifBlank { "待定" },
+            seat = LitApi.str(row, "zwh").takeIf { it != "0" && it.isNotBlank() }?.let { "座位 $it" }.orEmpty(),
+            week = LitApi.str(row, "zc").takeIf { it.isNotBlank() }?.let { "第 $it 周" }.orEmpty(),
+            teacher = LitApi.str(row, "teaxms"),
+            term = termCode,
+        )
     }
 
     private fun toLesson(row: JsonObject): Lesson? {

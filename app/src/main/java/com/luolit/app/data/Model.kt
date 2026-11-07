@@ -93,6 +93,24 @@ data class GradeTerm(
     val stat: Stat,
 )
 
+/** 一条考试安排。数据来自日历接口的 lx=ks 事件。 */
+@Serializable
+data class Exam(
+    val date: String,
+    val startTime: String,
+    val endTime: String,
+    val course: String,
+    val place: String,
+    val seat: String = "",
+    val week: String = "",
+    val teacher: String = "",
+    val term: String = "",
+) {
+    val startMinute: Int get() = Lesson.minutesOf(startTime)
+    val endMinute: Int get() = Lesson.minutesOf(endTime)
+    val dateLocal: LocalDate get() = LocalDate.parse(date)
+}
+
 @Serializable
 data class Grades(
     val terms: List<GradeTerm> = emptyList(),
@@ -107,6 +125,7 @@ data class TimetableData(
     val span: Span = Span(),
     val weeks: List<Week> = emptyList(),
     val grades: Grades = Grades(),
+    val exams: List<Exam> = emptyList(),
     val fetchedAt: String = "",
     val source: String = "",
 )
