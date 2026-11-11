@@ -1,8 +1,12 @@
 package com.luolit.app.ui
 
+import com.luolit.app.ui.theme.Dim
+import com.luolit.app.ui.theme.LocalExtraColors
+import com.luolit.app.ui.theme.cardBackground
+import com.luolit.app.ui.theme.courseColor
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,13 +30,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,12 +59,14 @@ import java.time.LocalDate
 private const val AFTERNOON_START = 5
 
 @Composable
-fun WeekScreen(state: UiState, vm: TaskViewModel, grid: Boolean, widthModifier: Modifier) {
+fun WeekScreen(state: UiState, vm: TaskViewModel, grid: Boolean, wide: Boolean, widthModifier: Modifier) {
     val data = state.snapshot?.data ?: return
     val weeks = data.weeks
     if (weeks.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("没有课表数据，试着刷新一次", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        PageScaffold(title = "课表", wide = wide) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("没有课表数据，试着刷新一次", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         return
     }
@@ -72,163 +74,76 @@ fun WeekScreen(state: UiState, vm: TaskViewModel, grid: Boolean, widthModifier: 
     val week = weeks[index]
     val today = LocalDate.now().toString()
 
-    if (grid) {
-        WeekGrid(week = week, today = today, widthModifier = widthModifier, header = {
-            WeekHeader(
-                week = week,
-                currentWeek = data.currentWeek,
-                index = index,
-                lastIndex = weeks.lastIndex,
-                onPrev = { vm.onWeek(index - 1) },
-                onNext = { vm.onWeek(index + 1) },
-                onNow = { vm.jumpToWeekOfToday() },
-                modifier = widthModifier,
-            )
-        })
-        return
+    // 周次入口固定在内容之上，不跟随列表滚走：
+    // 切到第 15 周后想回第 3 周，不用先滚回顶部。
+    val header: @Composable () -> Unit = {
+        WeekSelector(
+            weeks = weeks,
+            index = index,
+            currentWeek = data.currentWeek,
+            onPick = { vm.onWeek(it) },
+            onNow = { vm.jumpToWeekOfToday() },
+            modifier = widthModifier,
+        )
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    PageScaffold(
+        title = "课表",
+        subtitle = shortTermLabel(data.term.label).ifBlank { null },
+        wide = wide,
+        actions = {
+            RefreshAction(
+                busy = state.refreshing,
+                mark = state.refreshMark,
+                onClick = { vm.refresh() },
+            )
+        },
     ) {
-        item {
-            WeekHeader(
-                week = week,
-                currentWeek = data.currentWeek,
-                index = index,
-                lastIndex = weeks.lastIndex,
-                onPrev = { vm.onWeek(index - 1) },
-                onNext = { vm.onWeek(index + 1) },
-                onNow = { vm.jumpToWeekOfToday() },
-                modifier = widthModifier,
-            )
-        }
-        if (week.lessons.isEmpty()) {
-            item {
-                EmptyWeekNotice(widthModifier)
+        if (grid) {
+            WeekGrid(week = week, today = today, widthModifier = widthModifier, header = header)
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.padding(bottom = Dim.md)) { header() }
+                if (week.lessons.isEmpty()) {
+                    // 整周没课时给一句空状态，而不是铺开 7 张「没有课」的日卡：
+                    // 七张空卡看起来像数据丢了，其实只是这一周放假
+                    EmptyHint(
+                        title = "这一周没有排课",
+                        hint = "可能放假，或课表还没下发",
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        // 左右留白交给 PageScaffold，这里只补列表自身的上下间距
+                        contentPadding = PaddingValues(
+                            bottom = Dim.listBottom + LocalDockSpace.current,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(Dim.gap),
+                    ) {
+                        items(week.days.size) { dayIndex ->
+                            val day = week.days[dayIndex]
+                            DayCard(
+                                day = day,
+                                isToday = day.date == today,
+                                lessons = week.lessonsOn(day.date),
+                                modifier = widthModifier,
+                            )
+                        }
+                    }
+                }
             }
-        }
-        items(week.days.size) { dayIndex ->
-            val day = week.days[dayIndex]
-            DayCard(
-                day = day,
-                isToday = day.date == today,
-                lessons = week.lessonsOn(day.date),
-                modifier = widthModifier,
-            )
         }
     }
 }
 
 @Composable
 private fun EmptyWeekNotice(modifier: Modifier) {
-    Text(
-        "这一周没有排课（可能放假，或课表还没下发）",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    EmptyHint(
+        title = "这一周没有排课",
+        hint = "可能放假，或课表还没下发",
         modifier = modifier,
+        fill = false,
     )
-}
-
-/** 周标题 + 翻周。 */
-@Composable
-private fun WeekHeader(
-    week: Week,
-    currentWeek: Int,
-    index: Int,
-    lastIndex: Int,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onNow: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 不画左右翻周大箭头：切周改为长按底部导航「课表」呼出日期轴
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("第 ${week.no} 周", style = MaterialTheme.typography.headlineSmall)
-                if (week.no == currentWeek) {
-                    Spacer(Modifier.width(8.dp))
-                    Pill("本周", MaterialTheme.colorScheme.primary)
-                }
-            }
-            // 窄屏（手机）上日期 + 课时 + 门数一行放不下，会把「门」字挤到单独一行。
-            // 这里按屏宽决定是否拆成两行显示。
-            val narrow = LocalConfiguration.current.screenWidthDp < 420
-            val range = "${LocalDate.parse(week.monday).mdLabel()} – ${LocalDate.parse(week.sunday).mdLabel()}"
-            val counts = "${week.lessons.size} 次课 · ${week.lessons.map { it.course }.distinct().size} 门"
-            if (narrow) {
-                Text(
-                    range,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                Text(
-                    counts,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            } else {
-                Text(
-                    "$range · $counts",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-        }
-        // 右上角：始终显示长按提示；不在本周时额外给「回到本周」入口
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                "长按课表按钮",
-                style = MaterialTheme.typography.labelSmall,
-                color = LocalExtraColors.current.muted.copy(alpha = 0.75f),
-                maxLines = 1,
-                softWrap = false,
-            )
-            if (week.no != currentWeek) {
-                TextButton(
-                    onClick = onNow,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                ) { Text("回到本周", style = MaterialTheme.typography.labelSmall) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NavButton(enabled: Boolean, forward: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(if (enabled) LocalExtraColors.current.cardAlt else Color.Transparent)
-            .border(
-                1.dp,
-                if (enabled) LocalExtraColors.current.hairline else LocalExtraColors.current.hairline.copy(alpha = 0.4f),
-                CircleShape,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(40.dp)) {
-            Icon(
-                if (forward) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft,
-                contentDescription = if (forward) "下一周" else "上一周",
-                tint = if (enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                },
-            )
-        }
-    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -246,10 +161,10 @@ private fun DayCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(Dim.cardShape)
             .background(if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f) else cardBackground())
-            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
-            .padding(14.dp),
+            .border(1.dp, borderColor, Dim.cardShape)
+            .padding(Dim.cardPad),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -257,14 +172,14 @@ private fun DayCard(
                 style = MaterialTheme.typography.titleMedium,
                 color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Dim.md))
             Text(
                 LocalDate.parse(day.date).mdLabel(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (isToday) {
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(Dim.md))
                 Pill("今天", MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.weight(1f))
@@ -278,7 +193,7 @@ private fun DayCard(
         }
 
         if (lessons.isEmpty()) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Dim.md))
             Text(
                 "没有课",
                 style = MaterialTheme.typography.bodySmall,
@@ -287,10 +202,10 @@ private fun DayCard(
             return@Column
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Dim.md))
         lessons.forEachIndexed { i, lesson ->
             if (i > 0) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Dim.md))
             }
             TimelineRow(lesson = lesson, showAfternoonDivider = i > 0 && lesson.startSection >= AFTERNOON_START &&
                 lessons[i - 1].startSection < AFTERNOON_START)
@@ -303,7 +218,7 @@ private fun DayCard(
 private fun TimelineRow(lesson: Lesson, showAfternoonDivider: Boolean) {
     if (showAfternoonDivider) {
         AfternoonRule()
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Dim.md))
     }
     // 用 IntrinsicSize.Min 让竖条高度跟随右侧卡片实际高度，
     // 之前给竖条写 heightIn(min=56dp)，卡片矮时竖条就比卡片长，看着错位
@@ -326,7 +241,7 @@ private fun TimelineRow(lesson: Lesson, showAfternoonDivider: Boolean) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(Dim.md))
         // 竖条与右侧卡片等高，视觉上完全对齐
         Box(
             modifier = Modifier
@@ -334,7 +249,7 @@ private fun TimelineRow(lesson: Lesson, showAfternoonDivider: Boolean) {
                 .fillMaxHeight()
                 .background(courseColor(lesson.course).copy(alpha = 0.22f)),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(Dim.md))
         LessonBlock(lesson = lesson, modifier = Modifier.weight(1f))
     }
 }
@@ -346,14 +261,14 @@ private fun LessonBlock(lesson: Lesson, modifier: Modifier = Modifier) {
     val now = isOngoing(lesson)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(Dim.innerShape)
             .background(color.copy(alpha = 0.14f))
             .border(
                 1.dp,
                 if (now) color else color.copy(alpha = 0.25f),
-                RoundedCornerShape(10.dp),
+                Dim.innerShape,
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = Dim.md, vertical = Dim.md),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -364,7 +279,7 @@ private fun LessonBlock(lesson: Lesson, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Dim.md))
             Text(
                 lesson.sectionLabel,
                 style = MaterialTheme.typography.labelSmall,
@@ -373,7 +288,7 @@ private fun LessonBlock(lesson: Lesson, modifier: Modifier = Modifier) {
             )
         }
         if (lesson.meta.isNotBlank()) {
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(Dim.hair))
             Text(
                 lesson.meta,
                 style = MaterialTheme.typography.labelSmall,
@@ -383,10 +298,10 @@ private fun LessonBlock(lesson: Lesson, modifier: Modifier = Modifier) {
             )
         }
         if (now) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(Dim.xs))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(color))
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(Dim.xs))
                 Text("正在上课", style = MaterialTheme.typography.labelSmall, color = color)
             }
         }
@@ -395,13 +310,13 @@ private fun LessonBlock(lesson: Lesson, modifier: Modifier = Modifier) {
 
 @Composable
 private fun AfternoonRule() {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = Dim.hair), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).height(1.dp).background(LocalExtraColors.current.hairline))
         Text(
             "下午",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = Dim.md),
         )
         Box(Modifier.weight(1f).height(1.dp).background(LocalExtraColors.current.hairline))
     }
@@ -423,8 +338,8 @@ private fun WeekGrid(
     detail?.let { LessonDetailDialog(lesson = it, onDismiss = { detail = null }) }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(Dim.gap),
     ) {
         header()
         if (week.lessons.isEmpty()) {
@@ -434,9 +349,9 @@ private fun WeekGrid(
         Column(
             modifier = widthModifier
                 .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(Dim.cardShape)
                 .background(cardBackground())
-                .border(1.dp, LocalExtraColors.current.hairline, RoundedCornerShape(16.dp)),
+                .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape),
         ) {
             // 固定表头：左侧留出时间列的宽度
             Row(Modifier.fillMaxWidth()) {
@@ -482,6 +397,7 @@ private fun WeekGrid(
                                         if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f)
                                         else Color.Transparent,
                                     )
+                                    // 3dp 是网格列之间的固定缝，跟着格子宽度算的，不走间距刻度
                                     .padding(horizontal = 3.dp),
                             ) {
                                 DayGridBody(
@@ -508,7 +424,7 @@ private fun DayHeader(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = Dim.md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -542,6 +458,7 @@ private fun DayGridBody(
                 Modifier
                     .fillMaxWidth()
                     .placeFraction(topFraction = top, heightFraction = bottom - top)
+                    // 格子之间留 1dp：这是网格描边，不是块间距
                     .padding(1.dp),
             ) {
                 GridLessonBlock(
@@ -630,7 +547,8 @@ private fun GridLessonBlock(lesson: Lesson, onClick: () -> Unit) {
                 color = color.copy(alpha = if (now) 0.7f else 0.26f),
                 shape = RoundedCornerShape(6.dp),
             )
-            .clickable(onClick = onClick)
+            .hapticClickable(onClick = onClick)
+            // 格子只有一两行字，内边跟着格子尺寸走；用 12dp 那档会把课名挤成两个字
             .padding(horizontal = 5.dp, vertical = 3.dp),
     ) {
         // 课程名固定一行，超出截断
@@ -665,10 +583,10 @@ private fun LessonDetailDialog(lesson: Lesson, onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(Dim.dialogShape)
                 .background(cardBackground())
-                .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(22.dp))
-                .padding(22.dp),
+                .border(1.dp, color.copy(alpha = 0.3f), Dim.dialogShape)
+                .padding(Dim.dialogPad),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -677,7 +595,7 @@ private fun LessonDetailDialog(lesson: Lesson, onDismiss: () -> Unit) {
                         .clip(CircleShape)
                         .background(color),
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(Dim.md))
                 Text(
                     LocalDate.parse(lesson.date).mdLabel() + " " + weekdayLabel(lesson.weekday - 1),
                     style = MaterialTheme.typography.labelMedium,
@@ -686,21 +604,21 @@ private fun LessonDetailDialog(lesson: Lesson, onDismiss: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 if (isOngoing(lesson)) Pill("正在上课", color)
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Dim.gap))
             Text(
                 lesson.course,
                 style = MaterialTheme.typography.headlineSmall,
                 color = color,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Dim.section))
             DetailLine("时间", "${lesson.startTime} – ${lesson.endTime}")
             DetailLine("节次", lesson.sectionLabel)
             if (lesson.teacher.isNotBlank()) DetailLine("教师", lesson.teacher)
             DetailLine("地点", lesson.place.ifBlank { "地点待定" })
             if (lesson.weekNumber > 0) DetailLine("教学周", "第 ${lesson.weekNumber} 周")
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(Dim.section))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("关闭") }
+                ActionButton(text = "关闭", onClick = onDismiss)
             }
         }
     }
@@ -708,7 +626,7 @@ private fun LessonDetailDialog(lesson: Lesson, onDismiss: () -> Unit) {
 
 @Composable
 private fun DetailLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+    Row(Modifier.fillMaxWidth().padding(vertical = Dim.xs)) {
         Text(
             label,
             style = MaterialTheme.typography.bodySmall,
@@ -768,7 +686,7 @@ private fun TimeColumn(bounds: DayBounds, layout: TimelineLayout, height: Dp, le
             Column(
                 modifier = Modifier
                     .offset(y = with(density) { topPx.toDp() })
-                    .padding(start = 8.dp, end = 4.dp),
+                    .padding(start = Dim.md, end = Dim.xs),
             ) {
                 Text(
                     startLabel,
@@ -797,7 +715,7 @@ private fun CollapsedGapMarker(height: Dp) {
         Modifier
             .fillMaxWidth()
             .height(height)
-            .padding(vertical = 2.dp),
+            .padding(vertical = Dim.hair),
         contentAlignment = Alignment.Center,
     ) {
         Box(

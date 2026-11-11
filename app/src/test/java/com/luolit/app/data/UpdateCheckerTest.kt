@@ -1,6 +1,7 @@
 package com.luolit.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,70 +61,119 @@ class UpdateCheckerTest {
         assertTrue(compareVersions("0.6-20261105", "0.6-20261106") < 0)
     }
 
-    // -- 选最新 release：发行时间优先，版本号兜底 --------------------------- //
+    // -- 语义化三段式（v1.1.1 起的版本规范） -------------------------------- //
+
+    @Test
+    fun `三段式按 大-次-修订 逐段比较`() {
+        assertTrue("修订号变大要能识别", compareVersions("1.1.2", "1.1.1") > 0)
+        assertTrue("次版本优先于修订号", compareVersions("1.2.0", "1.1.9") > 0)
+        assertTrue("大版本优先于次版本", compareVersions("2.0.0", "1.9.9") > 0)
+        assertEquals(0, compareVersions("1.1.1", "1.1.1"))
+    }
+
+    @Test
+    fun `tag 带 v 与包内不带 v 视为同一版本`() {
+        // 发布时 tag 写 v1.1.1，BuildConfig 里是 1.1.1；不剥前缀就会永远提示更新
+        assertEquals(0, compareVersions("v1.1.1", "1.1.1"))
+        assertTrue(compareVersions("v1.1.2", "1.1.1") > 0)
+    }
+
+    @Test
+    fun `老用户带着日期版本升级上来要能判定新版更新`() {
+        // 1.0-20261107 是历史 tag；新版 1.1.1 必须被判为更新，否则老包永远收不到提示
+        assertTrue(compareVersions("1.1.1", "1.0-20261107") > 0)
+        assertTrue(compareVersions("v1.1.1", "1.2-20261110") < 0)
+    }
+
+    // -- 选最新 release：直接测真实解析逻辑 --------------------------------- //
 
     /**
-     * 复刻 Gitee 实际返回的顺序：旧版在前、新版在后。
-     * 修复前取 firstOrNull 会选中 0.1，误报「已是最新」。
+     * 之前的测试是自己复刻了一份「选最新」的逻辑，等于测了个副本，
+     * 于线上 tag 与包内 versionName 不一致时没人发现。这里改成直接喂 JSON
+     * 给 [UpdateChecker.parseReleases]。
      */
-
-    /** 模拟 ViewModel 的两步逻辑：① 按 created_at 选最新 release；② 按版本号判断是否更新。 */
-    private fun pickLatest(
-        releases: List<Pair<String, String>>, // (tag, created_at)
-    ): Pair<String, Boolean> {
-        fun ts(iso: String): Long = runCatching {
-            java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli()
-        }.getOrDefault(0L)
-
-        val newest = releases.maxByOrNull { (_, iso) -> ts(iso) }!!.first
-        val hasUpdate = compareVersions(newest, "0.6-20261106") > 0
-        return newest to hasUpdate
+    private fun release(
+        tag: String,
+        createdAt: String,
+        prerelease: Boolean = false,
+        apk: String? = null,
+    ): String {
+        val assets = if (apk == null) {
+            "[]"
+        } else {
+            """[{"name":"$apk","browser_download_url":"https://gitee.com/x/releases/download/$tag/$apk"}]"""
+        }
+        return """{"tag_name":"$tag","name":"$tag","body":"说明","prerelease":$prerelease,
+            "created_at":"$createdAt","assets":$assets}"""
     }
 
-    private val T1 = "2026-11-06T00:03:32+08:00"
-    private val T2 = "2026-11-06T18:44:34+08:00"
-    private val T3 = "2026-11-07T10:00:00+08:00"
+    private fun pick(vararg items: String) =
+        UpdateChecker.parseReleases(items.joinToString(",", "[", "]"))
 
     @Test
-    fun `接口顺序不可靠时按发行时间选中真正的最新`() {
-        // Gitee 实测返回顺序：旧版在前
-        val (tag, hasUpdate) = pickLatest(
-            listOf("0.1-20261105" to T1, "v0.6-20261106" to T2),
+    fun `按发行时间选最新而不是数组顺序`() {
+        // Gitee 实测顺序：旧版在前
+        val info = pick(
+            release("0.1-20261105", "2026-11-06T00:03:32+08:00", prerelease = true),
+            release("0.8-20261106", "2026-11-06T18:44:34+08:00"),
+            release("1.0-20261107", "2026-11-07T16:00:27+08:00"),
         )
-        assertEquals("v0.6-20261106", tag)
-        assertTrue("本地是 0.6，发行时间更新但版本相同，不提示更新", !hasUpdate)
+        assertEquals("1.0-20261107", info?.version)
     }
 
     @Test
-    fun `发行了更新的版本时提示更新`() {
-        val (tag, hasUpdate) = pickLatest(
-            listOf("0.1-20261105" to T1, "v0.6-20261106" to T2, "v0.7-20261106" to T3),
+    fun `预发布不会推荐给正式用户`() {
+        // 0.1 的 created_at 若意外比正式版还新，也不能推给用户
+        val info = pick(
+            release("1.0-20261107", "2026-11-07T16:00:27+08:00"),
+            release("1.1-beta", "2026-11-09T10:00:00+08:00", prerelease = true),
         )
-        assertEquals("v0.7-20261106", tag)
-        assertTrue("远端 0.7 比本地 0.6 新，应提示更新", hasUpdate)
+        assertEquals("1.0-20261107", info?.version)
     }
 
     @Test
-    fun `热修复重发旧 release 时按时间选出的仍是最新那条`() {
-        // 场景：删掉 v0.6 重发，created_at 会更新
-        val (tag, _) = pickLatest(
-            listOf("0.1-20261105" to T1, "v0.6-20261106" to T3),
+    fun `全是预发布时没有可推荐版本`() {
+        assertNull(pick(release("0.1-20261105", "2026-11-06T00:03:32+08:00", prerelease = true)))
+    }
+
+    @Test
+    fun `取出 apk 直链而不是源码包`() {
+        val json = """[{"tag_name":"1.0-20261107","name":"1.0-20261107","prerelease":false,
+            "created_at":"2026-11-07T16:00:27+08:00","assets":[
+              {"name":"1.0-20261107.zip","browser_download_url":"https://gitee.com/x.zip"},
+              {"name":"luo-lit-v1.0-20261106.apk","browser_download_url":"https://gitee.com/x.apk"}
+            ]}]"""
+        assertEquals("https://gitee.com/x.apk", UpdateChecker.parseReleases(json)?.apkUrl)
+    }
+
+    @Test
+    fun `响应不是数组时返回空而不是崩溃`() {
+        assertNull(UpdateChecker.parseReleases("""{"code":-401,"message":"尚未登录"}"""))
+        assertNull(UpdateChecker.parseReleases("[]"))
+        assertNull(UpdateChecker.parseReleases("not json"))
+    }
+
+    @Test
+    fun `tag 与包内版本差一天会误报更新`() {
+        // v1.0 线上真实情况：release tag 是 1.0-20261107，包内 versionName 是 1.0-20261106，
+        // 于是已装 1.0 的用户永远被告知有新版本，下载的还是同一个包。
+        // 这条断言就是 checkVersionTag 存在的理由：发布时 tag 必须等于 versionName。
+        assertTrue(compareVersions("1.0-20261107", "1.0-20261106") > 0)
+    }
+
+    @Test
+    fun `本地 1_1 面对线上最新 1_0 不提示更新`() {
+        // 线上 v1.0 的真实快照：tag 1.0-20261107，资源里的 APK 名却写着 20261106
+        val info = pick(
+            release("0.1-20261105", "2026-11-06T00:03:32+08:00", prerelease = true),
+            release("0.8-20261106", "2026-11-06T18:44:34+08:00"),
+            release("0.9-20261106", "2026-11-06T22:07:48+08:00"),
+            release("1.0-20261107", "2026-11-07T16:00:27+08:00", apk = "luo-lit-v1.0-20261106.apk"),
         )
-        assertEquals("v0.6-20261106", tag)
-    }
-
-    @Test
-    fun `v前缀与无前缀的tag都能比较`() {
-        assertEquals(0, compareVersions("v0.6-20261106", "0.6-20261106"))
-        assertTrue(compareVersions("v0.7-20261106", "0.6-20261106") > 0)
-        assertTrue(compareVersions("0.1-20261105", "0.6-20261106") < 0)
-    }
-
-    @Test
-    fun `版本比较按数值逐段进行`() {
-        assertTrue(compareVersions("1.10.0", "1.9.0") > 0)
-        assertTrue(compareVersions("1.2.3", "1.2.10") < 0)
-        assertTrue(compareVersions("0.6.1", "0.6") > 0)
-        assertTrue(compareVersions("0.6-20261107", "0.6-20261106") > 0)
+        assertEquals("1.0-20261107", info?.version)
+        assertTrue(
+            "1.1-20261110 应判定为已是最新",
+            compareVersions(info!!.version, "1.1-20261110") < 0,
+        )
     }
 }

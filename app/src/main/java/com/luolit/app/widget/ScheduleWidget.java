@@ -40,10 +40,15 @@ public class ScheduleWidget extends AppWidgetProvider {
     private static final String KEY_DATE = "date_";
     private static final String ACTION_NEXT = "com.luolit.app.widget.NEXT_DAY";
 
-    /** 本周 7 天（周一为起点）。 */
+    /**
+     * 本周 7 天（周一为起点）。
+     *
+     * 周一算法与主界面共用 {@link com.luolit.app.data.WeekAnchor#mondayOf}，
+     * 但这里取的是自然周 —— 小组件按「点一下翻一天」浏览固定的一周，
+     * 不像主界面那样周末自动跳到下周。
+     */
     private static List<LocalDate> weekDays() {
-        LocalDate today = LocalDate.now();
-        LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1L);
+        LocalDate monday = com.luolit.app.data.WeekAnchor.mondayOf(LocalDate.now());
         List<LocalDate> out = new ArrayList<>();
         for (int i = 0; i < 7; i++) out.add(monday.plusDays(i));
         return out;

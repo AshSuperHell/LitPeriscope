@@ -75,4 +75,15 @@ class TermLogicTest {
         assertEquals("", termDisplay(""))
         assertEquals(listOf("未知"), mergeTerms(listOf("未知"), emptyList()))
     }
+
+    @Test
+    fun `顶部筛选条用极简学期标签`() {
+        // 考试页顶部一行要放下 4~6 个学期，全称会把整行撑爆
+        assertEquals("25–26 秋", termChipLabel("202501"))
+        assertEquals("25–26 春", termChipLabel("202502"))
+        assertEquals("25–26 春", termChipLabel("2025-2026-2"))
+        assertEquals("26–27 秋", termChipLabel("202601"))
+        // 无法识别的原样返回，不吞掉信息
+        assertEquals("未知", termChipLabel("未知"))
+    }
 }

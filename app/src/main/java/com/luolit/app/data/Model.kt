@@ -93,7 +93,7 @@ data class GradeTerm(
     val stat: Stat,
 )
 
-/** 一条考试安排。数据来自日历接口的 lx=ks 事件。 */
+/** 一条考试安排。教务 lx=ks 事件，或者用户手动添加（见 [ManualExam]）。 */
 @Serializable
 data class Exam(
     val date: String,
@@ -105,6 +105,12 @@ data class Exam(
     val week: String = "",
     val teacher: String = "",
     val term: String = "",
+    /** 手动添加的记录：教务只发布公共课考试，专业课的期末只能自己记。 */
+    val manual: Boolean = false,
+    /** 手动记录在本地的标识；教务来的考试为空串。 */
+    val id: String = "",
+    /** 手动记录的备注（期中 / 期末 / 补考）：同一门课有多场考试时用来区分。 */
+    val note: String = "",
 ) {
     val startMinute: Int get() = Lesson.minutesOf(startTime)
     val endMinute: Int get() = Lesson.minutesOf(endTime)

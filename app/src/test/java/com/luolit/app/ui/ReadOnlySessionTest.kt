@@ -1,0 +1,119 @@
+package com.luolit.app.ui
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.data.Exam
+import com.luolit.app.data.Snapshot
+import com.luolit.app.data.Store
+import com.luolit.app.data.Term
+import com.luolit.app.data.TimetableData
+import com.luolit.app.data.User
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * 登录态失效后的兜底：**能看，不能改**。
+ *
+ * 这条链路的取舍是「缓存比登录门重要」：教务返回未登录时，旧实现是
+ * `clearCookie + clearData + 跳登录门`，用户一觉醒来打开 App 只剩一个登录页；
+ * 现在保留快照进只读态，写操作被拦下并引导重新登录。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ReadOnlySessionTest {
+
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private val store by lazy { Store(context) }
+
+    @Before
+    fun clearPrefs() {
+        context.getSharedPreferences("litkb", Context.MODE_PRIVATE).edit().clear().commit()
+        store.clearAll()
+    }
+
+    /** 造一份「有缓存 + 失效标记 + 没有 cookie」的现场，即 401 之后的真实状态。 */
+    private fun expiredWithCache(): TaskViewModel {
+        store.writeSnapshot(
+            Snapshot(
+                data = TimetableData(term = Term("202602", "2025-2026 学年第二学期")),
+                user = User("李小明", "B24000001"),
+            ),
+        )
+        store.clearCookie()
+        store.sessionExpired = true
+        return TaskViewModel(store)
+    }
+
+    @Test
+    fun `登录态失效但有缓存时进只读而不是登录门`() {
+        val vm = expiredWithCache()
+        val state = vm.state.value
+        assertEquals(Phase.Ready, state.phase)
+        assertTrue("有缓存就该只读浏览", state.readOnly)
+        assertNotNull("缓存必须留着", state.snapshot)
+        assertTrue("结算时间要能显示给用户", state.lastSyncAt > 0L)
+    }
+
+    @Test
+    fun `从没登录过也没有缓存时仍然回登录门`() {
+        val vm = TaskViewModel(store)
+        assertEquals(Phase.NeedLogin, vm.state.value.phase)
+        assertFalse(vm.state.value.readOnly)
+    }
+
+    @Test
+    fun `只读态下加考试被拦下并给出原因`() {
+        val vm = expiredWithCache()
+        vm.saveManualExam(
+            Exam(
+                date = "2026-11-20",
+                startTime = "09:00",
+                endTime = "11:00",
+                course = "编译原理",
+                place = "A101",
+                manual = true,
+            ),
+        )
+        assertTrue("只读态不该写进列表", vm.state.value.manualExams.isEmpty())
+        assertTrue(vm.state.value.toast.orEmpty().contains("只读"))
+        assertTrue("也不该落盘", store.readManualExams().isEmpty())
+    }
+
+    @Test
+    fun `只读态点刷新改为拉起登录而不是发请求`() {
+        val vm = expiredWithCache()
+        val before = vm.state.value.loginRequest
+        vm.refresh()
+        assertEquals("一次点击对应一次登录请求", before + 1, vm.state.value.loginRequest)
+        assertFalse("没有 cookie 不该进入转圈", vm.state.value.refreshing)
+        assertTrue(vm.state.value.readOnly)
+    }
+
+    @Test
+    fun `退出登录会清掉只读标记与缓存`() {
+        val vm = expiredWithCache()
+        vm.logout()
+        assertEquals(Phase.NeedLogin, vm.state.value.phase)
+        assertFalse(vm.state.value.readOnly)
+        assertFalse(store.sessionExpired)
+        assertNull(store.readSnapshot())
+    }
+
+    @Test
+    fun `只读标记跟着缓存走 没有缓存就不算只读`() {
+        // 失效标记还在，但缓存被清掉了（比如用户清过数据）：等于从没登录过
+        store.sessionExpired = true
+        store.clearData()
+        val vm = TaskViewModel(store)
+        assertEquals(Phase.NeedLogin, vm.state.value.phase)
+        assertFalse(vm.state.value.readOnly)
+    }
+}

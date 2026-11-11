@@ -140,7 +140,20 @@ class OverviewLogicTest {
         val head = headlineOf(list, minute(15, 30))
         assertTrue(head.title.contains("正在上课"))
         assertTrue(head.title.contains("编译原理"))
-        assertTrue(head.detail.contains("还有 40 分钟下课"))
+        // 剩余时间放在右侧徽标里，不再拼在第二行末尾（那样会被省略号吃掉）
+        assertEquals("还剩 40 分", head.badge)
+        // 第二行只留时间与地点
+        assertTrue(head.detail.contains("14:30–16:10"))
+        assertTrue(head.detail.contains("九都 B203"))
+    }
+
+    @Test
+    fun `剩余时间跨过一小时换一种说法`() {
+        assertEquals("还剩 40 分", remainingLabel(40))
+        assertEquals("还剩 1 小时 5 分", remainingLabel(65))
+        assertEquals("还剩 2 小时", remainingLabel(120))
+        assertEquals("即将下课", remainingLabel(0))
+        assertEquals("即将下课", remainingLabel(-3))
     }
 
     @Test
@@ -148,7 +161,8 @@ class OverviewLogicTest {
         val list = listOf(lesson("14:30", "16:10", course = "操作系统"))
         val head = headlineOf(list, minute(13, 50))
         assertTrue(head.title.contains("下一节"))
-        assertTrue(head.detail.contains("40 分钟后"))
+        assertEquals("40 分钟后", head.badge)
+        assertTrue(head.detail.contains("14:30–16:10"))
     }
 
     @Test
@@ -247,6 +261,63 @@ class OverviewLogicTest {
         assertEquals("本学期 · 已过 10%", progressLabel("", 10))
     }
 
+    // -- 每周课量 → 竖条高度 -------------------------------------------------- //
+
+    /** 按给定课量造几周，用来验证高度比例的折算。 */
+    private fun loadsOf(vararg counts: Int): List<WeekLoad> {
+        val start = LocalDate.parse("2026-09-07")
+        val weeks = counts.mapIndexed { i, n ->
+            val monday = start.plusWeeks(i.toLong()).toString()
+            week(i + 1, monday).copy(
+                lessons = List(n) { lesson("08:00", "09:40", date = monday) },
+            )
+        }
+        return weekLoads(weeks)
+    }
+
+    @Test
+    fun `空课表没有周课量`() {
+        assertTrue(weekLoads(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `最忙的一周占满高度 最闲的一周留一小截`() {
+        val loads = loadsOf(22, 26, 24)
+        assertEquals(22, loads[0].lessons)
+        assertEquals(0.18f, loads[0].ratio, 1e-4f)
+        assertEquals(1f, loads[1].ratio, 1e-4f)
+    }
+
+    @Test
+    fun `中间课量按比例插值`() {
+        // 课量 20 / 25 / 30 → 0.18 / 0.59 / 1.00
+        val loads = loadsOf(20, 25, 30)
+        assertEquals(0.18f, loads[0].ratio, 1e-4f)
+        assertEquals(0.59f, loads[1].ratio, 1e-4f)
+        assertEquals(1f, loads[2].ratio, 1e-4f)
+    }
+
+    @Test
+    fun `没课的那周也留刻度不消失`() {
+        val loads = loadsOf(0, 24)
+        assertEquals(0, loads[0].lessons)
+        assertTrue("没课的一周仍需可见的一小截", loads[0].ratio > 0f)
+        assertEquals(1f, loads[1].ratio, 1e-4f)
+    }
+
+    @Test
+    fun `全学期课量一致时竖条等高`() {
+        val loads = loadsOf(24, 24, 24, 24)
+        assertTrue(loads.all { it.ratio == 1f })
+    }
+
+    @Test
+    fun `单周课表也能给出高度`() {
+        val loads = loadsOf(18)
+        assertEquals(1, loads.size)
+        assertEquals(1f, loads[0].ratio, 1e-4f)
+    }
+
     // -- 进度条触点换算 ------------------------------------------------------ //
 
     @Test
@@ -342,13 +413,6 @@ class OverviewLogicTest {
         val inverted = DayBounds(minute(10, 0), minute(9, 0))
         assertEquals(0f, inverted.fractionOf(minute(9, 30)))
         assertTrue(inverted.hourMarks().isEmpty())
-    }
-
-    @Test
-    fun `刻度文案补零`() {
-        assertEquals("08:00", hourLabel(minute(8, 0)))
-        assertEquals("19:00", hourLabel(minute(19, 0)))
-        assertEquals("00:00", hourLabel(0))
     }
 
     // -- 空档压缩：午休不能撑出大片空白 ------------------------------------- //
@@ -476,11 +540,31 @@ class OverviewLogicTest {
     }
 
     @Test
-    fun `正在上课时不显示 FREE`() {
-        val lessons = listOf(axisLesson("14:30", "16:10", "C"))
-        val axis = todayAxis(lessons, minute(15, 0))
+    fun `正在上课时不再单独插一行现在`() {
+        val lessons = listOf(
+            axisLesson("10:00", "11:40", "B"),
+            axisLesson("14:30", "16:10", "C"),
+        )
+        val axis = todayAxis(lessons, minute(10, 35))
+        // 之前「现在」按时间顺序插在这节课之后，看起来像「这节课已经下课了」。
+        // 上课中只保留课程节点，此刻由那节课自身承载。
+        assertEquals(2, axis.size)
+        assertEquals(0, axis.count { it is AxisNode.NowNode })
+        val ongoing = axis.first() as AxisNode.LessonNode
+        assertEquals(LessonPhase.Ongoing, ongoing.entry.phase)
+    }
+
+    @Test
+    fun `课间仍保留一行现在`() {
+        val lessons = listOf(
+            axisLesson("10:00", "11:40", "B"),
+            axisLesson("14:30", "16:10", "C"),
+        )
+        val axis = todayAxis(lessons, minute(12, 0))
         val now = axis.filterIsInstance<AxisNode.NowNode>().single()
-        assertTrue("上课中不该标空闲", !now.free)
+        assertTrue(now.free)
+        // A 课已结束 → 现在 → C 课
+        assertEquals(1, axis.indexOfFirst { it is AxisNode.NowNode })
     }
 
     @Test
@@ -607,16 +691,16 @@ class OverviewLogicTest {
 
     @Test
     fun `地点按校区和教室号拆成两行`() {
-        assertEquals(listOf("开元校区", "XD415"), placeLines("开元校区 XD415"))
-        assertEquals(listOf("开元校区", "XA1"), placeLines("开元校区 XA1"))
-        assertEquals(listOf("开元校区", "XB517"), placeLines("开元校区 XB517"))
+        assertEquals(listOf("开元校区", "XD415"), placePartsOf("开元校区 XD415").lines)
+        assertEquals(listOf("开元校区", "XA1"), placePartsOf("开元校区 XA1").lines)
+        assertEquals(listOf("开元校区", "XB517"), placePartsOf("开元校区 XB517").lines)
     }
 
     @Test
     fun `短教室号与长教室号行数一致`() {
         // 之前交给 Text 自动换行：XA1 一行装得下，XD415 要折行，导致卡片参差不齐
-        val short = placeLines("开元校区 XA1")
-        val long = placeLines("开元校区 XD415")
+        val short = placePartsOf("开元校区 XA1").lines
+        val long = placePartsOf("开元校区 XD415").lines
         assertEquals(
             "无论教室号长短，行数必须一致",
             long.size,
@@ -627,14 +711,14 @@ class OverviewLogicTest {
 
     @Test
     fun `没有空格的地点保持单行`() {
-        assertEquals(listOf("地点待定"), placeLines("地点待定"))
-        assertEquals(listOf("XG201"), placeLines("XG201"))
+        assertEquals(listOf("地点待定"), placePartsOf("地点待定").lines)
+        assertEquals(listOf("XG201"), placePartsOf("XG201").lines)
     }
 
     @Test
     fun `空地点返回空列表`() {
-        assertTrue(placeLines("").isEmpty())
-        assertTrue(placeLines("   ").isEmpty())
+        assertTrue(placePartsOf("").lines.isEmpty())
+        assertTrue(placePartsOf("   ").lines.isEmpty())
     }
 
     @Test
@@ -748,5 +832,131 @@ class OverviewLogicTest {
     fun `识别不出的学期原样返回不丢信息`() {
         assertEquals("未知学期", shortTermLabel("未知学期"))
         assertEquals("", shortTermLabel(""))
+    }
+
+    // -- 下次上课：FREE 状态下要展示的内容 ---------------------------------- //
+
+    private fun weekWith(no: Int, monday: String, lessons: List<Lesson>): Week {
+        val start = LocalDate.parse(monday)
+        return Week(
+            no = no,
+            monday = monday,
+            sunday = start.plusDays(6).toString(),
+            days = (0 until 7).map { i -> WeekDay(start.plusDays(i.toLong()).toString(), i + 1) },
+            lessons = lessons,
+        )
+    }
+
+    @Test
+    fun `今天的课上完后下次落在明天`() {
+        // 2026-11-10 是周二
+        val today = LocalDate.parse("2026-11-10")
+        val weeks = listOf(
+            weekWith(
+                11, "2026-11-09",
+                listOf(
+                    lesson("08:00", "09:40", date = "2026-11-10"),
+                    lesson("10:00", "11:40", course = "线代", date = "2026-11-11"),
+                ),
+            ),
+        )
+        val next = nextClassDay(weeks, today, minute(18, 0))!!
+        assertEquals("2026-11-11", next.date.toString())
+        assertEquals(1, next.daysAhead)
+        assertEquals("线代", next.first.course)
+    }
+
+    @Test
+    fun `今天没课时下次是最近有课的那天`() {
+        val today = LocalDate.parse("2026-11-10")
+        val weeks = listOf(
+            weekWith(
+                11, "2026-11-09",
+                listOf(
+                    lesson("08:00", "09:40", course = "线代", date = "2026-11-12"),
+                    lesson("14:30", "16:10", course = "大物", date = "2026-11-13"),
+                ),
+            ),
+        )
+        val next = nextClassDay(weeks, today, minute(9, 0))!!
+        assertEquals("2026-11-12", next.date.toString())
+        assertEquals(2, next.daysAhead)
+        assertEquals(listOf("线代"), next.lessons.map { it.course })
+    }
+
+    @Test
+    fun `越过整周空档找到下一周的课`() {
+        // 周五晚上：本周已上完，下次是下周一
+        val today = LocalDate.parse("2026-11-13")
+        val weeks = listOf(
+            weekWith(11, "2026-11-09", listOf(lesson("08:00", "09:40", course = "A", date = "2026-11-13"))),
+            weekWith(12, "2026-11-16", listOf(lesson("08:00", "09:40", course = "B", date = "2026-11-16"))),
+        )
+        val next = nextClassDay(weeks, today, minute(20, 0))!!
+        assertEquals("B", next.first.course)
+        assertEquals(3, next.daysAhead)
+    }
+
+    @Test
+    fun `今天还有没开始的课时下次就是今天`() {
+        val today = LocalDate.parse("2026-11-10")
+        val weeks = listOf(
+            weekWith(11, "2026-11-09", listOf(lesson("14:30", "16:10", course = "C", date = "2026-11-10"))),
+        )
+        val next = nextClassDay(weeks, today, minute(9, 0))!!
+        assertEquals(0, next.daysAhead)
+        assertEquals(minute(14, 30), next.first.startMinute)
+    }
+
+    @Test
+    fun `那天有多节课时按开始时间排好`() {
+        val today = LocalDate.parse("2026-11-13")
+        val weeks = listOf(
+            weekWith(
+                12, "2026-11-16",
+                listOf(
+                    lesson("14:30", "16:10", course = "下午的课", date = "2026-11-16"),
+                    lesson("08:00", "09:40", course = "早上的课", date = "2026-11-16"),
+                ),
+            ),
+        )
+        val next = nextClassDay(weeks, today, minute(20, 0))!!
+        assertEquals(listOf("早上的课", "下午的课"), next.lessons.map { it.course })
+        assertEquals(3, next.daysAhead)
+    }
+
+    @Test
+    fun `学期课表走完返回 null`() {
+        val today = LocalDate.parse("2026-11-20")
+        val weeks = listOf(
+            weekWith(12, "2026-11-16", listOf(lesson("08:00", "09:40", date = "2026-11-16"))),
+        )
+        assertNull(nextClassDay(weeks, today, minute(9, 0)))
+        assertNull(nextClassDay(emptyList(), today, minute(9, 0)))
+    }
+
+    @Test
+    fun `下次日期标签用今天明天后天与周几`() {
+        val today = LocalDate.parse("2026-11-10")
+        assertEquals("今天 11月10日", nextDayLabel(today, today))
+        assertEquals("明天 11月11日", nextDayLabel(today.plusDays(1), today))
+        assertEquals("后天 11月12日", nextDayLabel(today.plusDays(2), today))
+        // 三天以后不再用「N 天后」这种要心算的说法，直接给周几 + 日期
+        assertEquals("周五 11月13日", nextDayLabel(today.plusDays(3), today))
+    }
+
+    @Test
+    fun `折叠态的提示语含日期时间与课名`() {
+        val today = LocalDate.parse("2026-11-10")
+        val day = NextClassDay(
+            date = today.plusDays(1),
+            lessons = listOf(lesson("08:00", "09:40", course = "线代", date = "2026-11-11")),
+            daysAhead = 1,
+        )
+        val hint = nextHint(day, today)
+        assertTrue(hint.contains("明天"))
+        assertTrue(hint.contains("08:00"))
+        assertTrue(hint.contains("线代"))
+        assertTrue(nextHint(null, today).contains("没有更晚"))
     }
 }

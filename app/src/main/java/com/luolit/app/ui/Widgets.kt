@@ -1,8 +1,12 @@
 package com.luolit.app.ui
 
+import com.luolit.app.ui.theme.Dim
+import com.luolit.app.ui.theme.LocalExtraColors
+import com.luolit.app.ui.theme.cardBackground
+import com.luolit.app.ui.theme.courseColor
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +36,7 @@ import com.luolit.app.data.Lesson
 import com.luolit.app.data.Week
 import java.time.LocalDate
 
-/** 统一卡片：圆角 + 细描边，不堆阴影。 */
+/** 统一卡片：圆角 + 细描边，不堆阴影。几何尺寸全部走 [Dim]。 */
 @Composable
 fun Card(
     modifier: Modifier = Modifier,
@@ -40,10 +44,10 @@ fun Card(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(Dim.cardShape)
             .background(cardBackground())
-            .border(1.dp, LocalExtraColors.current.hairline, RoundedCornerShape(18.dp))
-            .padding(16.dp),
+            .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape)
+            .padding(Dim.cardPad),
         content = content,
     )
 }
@@ -62,9 +66,9 @@ fun LessonTile(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(Dim.innerShape)
             .background(color.copy(alpha = if (dark) 0.14f else 0.08f))
-            .border(1.dp, color.copy(alpha = 0.22f), RoundedCornerShape(12.dp)),
+            .border(1.dp, color.copy(alpha = 0.22f), Dim.innerShape),
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
             Box(
@@ -73,7 +77,7 @@ fun LessonTile(
                     .fillMaxHeight()
                     .background(color, RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)),
             )
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(horizontal = Dim.innerPad, vertical = Dim.md)) {
                 if (showTime) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -81,14 +85,14 @@ fun LessonTile(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(Dim.sm))
                         Text(
                             lesson.sectionLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(Dim.hair))
                 }
                 Text(
                     lesson.course,
@@ -108,10 +112,10 @@ fun LessonTile(
                     )
                 }
                 if (isNow) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(Dim.xs))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(6.dp).background(color, CircleShape))
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(Dim.xs))
                         Text("正在上课", style = MaterialTheme.typography.labelSmall, color = color)
                     }
                 }
@@ -126,7 +130,7 @@ fun isOngoing(lesson: Lesson, now: Int = nowMinute()): Boolean {
     return now in lesson.startMinute..lesson.endMinute
 }
 
-/** 一行「标签 — 值」。 */
+/** 一行「标签 — 值」。设置页用，行高收紧到 8dp，避免整页被拉得太长。 */
 @Composable
 fun SettingRow(
     title: String,
@@ -135,7 +139,7 @@ fun SettingRow(
     trailing: @Composable (() -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = Dim.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -149,7 +153,7 @@ fun SettingRow(
             }
         }
         if (trailing != null) {
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(Dim.gap))
             trailing()
         }
     }
@@ -167,12 +171,13 @@ fun Pill(
         color = color.copy(alpha = 0.12f),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = Dim.md, vertical = Dim.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(6.dp).background(color, CircleShape))
-            Spacer(Modifier.width(6.dp))
-            Text(text, style = MaterialTheme.typography.labelSmall, color = color)
+            Spacer(Modifier.width(Dim.sm))
+            // 不换行：窄处（设置页「固定」那一格）若允许折行，两个字会竖排成两行
+            Text(text, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -203,30 +208,4 @@ fun slotsFor(weeks: List<Week>): List<Slot> {
     return (base + extra)
         .sortedBy { it.start }
         .mapIndexed { index, slot -> slot.copy(label = "第 ${index + 1} 大节") }
-}
-
-@Composable
-fun StepProgress(current: Int, total: Int, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        repeat(total) { index ->
-            val done = index < current
-            val now = index == current
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(6.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            now -> MaterialTheme.colorScheme.primary
-                            done -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                            else -> LocalExtraColors.current.hairline
-                        },
-                    ),
-            )
-        }
-    }
 }

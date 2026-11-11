@@ -8,7 +8,7 @@ import com.journeyapps.barcodescanner.ScanOptions
  */
 fun buildScanOptions(): ScanOptions = ScanOptions().apply {
     setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-    setPrompt("对准另一台设备上的洛lit二维码")
+    setPrompt("对准另一台设备上的洛理Lite二维码")
     setBeepEnabled(false)
     setOrientationLocked(false)
     setBarcodeImageEnabled(false)

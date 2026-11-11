@@ -1,10 +1,22 @@
 import java.util.Properties
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+/**
+ * 本地工具链目录（JDK / Android SDK / Gradle 缓存）。
+ *
+ * 约定放在工作区根的 `tools/`，可用 `-Plit.tools.dir=...` 覆盖。
+ * 目录不存在时**不写死任何绝对路径**，让 Robolectric 退回自己的默认缓存，
+ * 这样别人 clone 下来即使没有这套工具链也能构建与跑单测。
+ */
+val litToolsDir: File? = run {
+    val configured = (findProperty("lit.tools.dir") as String?)?.let { rootProject.file(it) }
+    (configured ?: rootProject.file("../tools")).takeIf { it.isDirectory }
 }
 
 android {
@@ -13,11 +25,15 @@ android {
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.luolit.app"
+        // 包名与 namespace 解耦：namespace 决定 R / BuildConfig 的包路径（代码里的
+        // `com.luolit.app`），applicationId 只决定安装后的身份。改名不需要动代码，
+        // 也不需要为老用户做数据迁移——旧包保持原样，新包是全新安装。
+        applicationId = "com.luolit.lite"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.0-20261106"
+        // 版本号只在 gradle.properties 里定义一次，发布 tag 必须与之相同
+        versionCode = providers.gradleProperty("luolit.versionCode").getOrElse("10101").toInt()
+        versionName = providers.gradleProperty("luolit.versionName").getOrElse("1.1.1")
     }
 
     /**
@@ -49,7 +65,13 @@ android {
             // debug 用系统默认调试密钥即可，不需要私有 keystore
         }
         release {
-            isMinifyEnabled = false
+            // 开 R8：包体约省一半，顺带做标识符混淆；规则见 proguard-rules.pro
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             if (hasKeystore) {
                 signingConfig = signingConfigs.getByName("local")
             }
@@ -76,10 +98,15 @@ android {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
             all {
-                it.systemProperty("robolectric.dependency.dir", "D:/Projects/Luo-lit/tools/.robolectric")
-                it.systemProperty("robolectric.cache.dir", "D:/Projects/Luo-lit/tools/.robolectric/cache")
-                it.systemProperty("user.home", "D:/Projects/Luo-lit/tools/.robolectric/home")
                 it.maxHeapSize = "2g"
+                // Robolectric 的依赖与缓存默认下到用户目录；有本地工具链时全部指到工作区内，
+                // 既离线可用，也不往系统盘写东西。
+                litToolsDir?.let { tools ->
+                    val root = tools.resolve(".robolectric")
+                    it.systemProperty("robolectric.dependency.dir", root.absolutePath)
+                    it.systemProperty("robolectric.cache.dir", root.resolve("cache").absolutePath)
+                    it.systemProperty("user.home", root.resolve("home").absolutePath)
+                }
             }
         }
     }
@@ -90,35 +117,42 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.04.01")
+    val composeBom = platform(libs.compose.bom)
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
-    implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
 
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-text-google-fonts")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.animation:animation")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material3:material3-window-size-class")
-    implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.compose.material3.adaptive:adaptive:1.1.0")
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.text.google.fonts)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.animation)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material3.window.size)
+    implementation(libs.compose.material.icons.core)
+    implementation(libs.compose.material.icons.extended)
+    implementation(libs.compose.adaptive)
 
-    implementation("androidx.webkit:webkit:1.13.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    implementation("com.google.zxing:core:3.5.3")
+    implementation(libs.androidx.webkit)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.zxing.android.embedded)
+    implementation(libs.zxing.core)
 
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("androidx.compose.ui:ui-test-junit4")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
-    testImplementation("org.robolectric:robolectric:4.16.1")
-    testImplementation("androidx.test.ext:junit:1.3.0")
-    testImplementation("androidx.test:core:1.7.0")
+    testImplementation(libs.junit)
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.androidx.test.core)
+}
+
+/**
+ * 打 release 包前先校验 tag 与 versionName 同源，避免发布后用户反复收到同一个版本。
+ */
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    dependsOn(rootProject.tasks.named("checkVersionTag"))
 }

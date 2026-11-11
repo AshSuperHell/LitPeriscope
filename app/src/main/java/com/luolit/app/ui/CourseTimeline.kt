@@ -1,5 +1,10 @@
 package com.luolit.app.ui
 
+import com.luolit.app.ui.theme.Dim
+import com.luolit.app.ui.theme.LocalExtraColors
+import com.luolit.app.ui.theme.cardBackground
+import com.luolit.app.ui.theme.courseColor
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -10,7 +15,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -23,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -33,48 +36,67 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luolit.app.data.Lesson
+import java.time.LocalDate
 
 /**
- * 课程状态卡：仿高德地图地铁线路图的纵向时间轴。
+ * 课程状态卡。
  *
- * 折叠时一行结论；展开后每节课是一张独立小卡，课与课之间的空档标 FREE，
- * 当前时刻用一枚明显更大的圆环定位。
+ * 折叠态回答「我现在该干什么」：一行结论（在上什么 / 下一节是什么）+ 一个徽标
+ * （还剩多久 / 还有多久开始）；空闲时换成彩色 FREE 与「下次什么时候有课」。
+ *
+ * 展开态是一张当天的行程表：
+ *  - 有课时按时间列出今天的全部课程，**正在上的那节课就是「现在」**，
+ *    在它的卡片里直接写「现在 10:35 · 还剩 65 分」，不再额外插一行把这些信息说反；
+ *  - 课间与课前用一行虚线标记「现在 · FREE」，位置就在下一节课之前；
+ *  - 空闲时展开看的是「下次上课」那天的课表，行式与今天这一支完全一致。
+ *
+ * 两支分支共用 [ScheduleRow]，所以文案位置、时间列宽、卡片圆角、状态胶囊都不会
+ * 各写一份——以前它们是两套独立实现，改一处就漏一处。
  */
+
+/** 时间列宽度：两支分支共用，保证展开后左右对齐一致。 */
+private val TIME_COLUMN = 56.dp
+
+/** 线路列宽度。 */
+private val RAIL_COLUMN = 22.dp
 
 private sealed interface Row {
     data class Lesson(val entry: TimelineEntry) : Row
 
-    /**
-     * 当前时刻。这是整条轴上唯一表示「此刻」的行。
-     *
-     * [free] 为真表示此刻没有课（在课间、饭点、或当天课已上完），
-     * 这时右侧除了「现在」还会显示 FREE——FREE 是「此刻空闲」的状态，
-     * 不是一段独立的空档占位。
-     */
-    data class Now(val free: Boolean = false) : Row
+    /** 此刻：只在空闲（课间 / 课前）出现，上课中由那节课自身承载。 */
+    data class Now(val atMinute: Int, val free: Boolean) : Row
 }
 
 @Composable
 fun CourseTimelineCard(
     lessons: List<Lesson>,
     now: Int,
+    /** 下次上课；null = 本学期课表里没有更晚的课。 */
+    nextDay: NextClassDay?,
+    today: LocalDate = LocalDate.now(),
     modifier: Modifier = Modifier,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val headline = headlineOf(lessons, now)
-    val entries = timelineOf(lessons, now)
+    val entries = remember(lessons, now) { timelineOf(lessons, now) }
     val hasOngoing = entries.any { it.phase == LessonPhase.Ongoing }
+    // tone 1 = 今天的课已上完，2 = 今天没有课。两种都是「此刻彻底空闲」。
+    val free = headline.tone != 0
+    val canExpand = !free || nextDay != null
 
     val accent = when {
         headline.tone != 0 -> LocalExtraColors.current.muted
@@ -87,36 +109,65 @@ fun CourseTimelineCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(enabled = lessons.isNotEmpty()) { expanded = !expanded }
-                .padding(vertical = 2.dp),
+                .clip(Dim.innerShape)
+                .hapticClickable(enabled = canExpand) { expanded = !expanded }
+                .padding(vertical = Dim.hair),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(9.dp)
-                    .background(accent.copy(alpha = if (hasOngoing) 1f else 0.55f), CircleShape),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    headline.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            if (free) {
+                // FREE 用四个主题色字母拼成，比一枚灰点更像「状态」本身
+                FreeWordmark()
+                Spacer(Modifier.width(Dim.gap))
+            } else {
+                Box(
+                    Modifier
+                        .size(9.dp)
+                        .background(accent.copy(alpha = if (hasOngoing) 1f else 0.55f), CircleShape),
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.width(Dim.md))
+            }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        headline.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    // 徽标跟标题同一行：结论不再拼在第二行末尾（会被省略号吃掉），
+                    // 同时也把第二行的整行宽度让给时间与地点
+                    if (headline.badge.isNotBlank()) {
+                        Spacer(Modifier.width(Dim.md))
+                        Box(
+                            modifier = Modifier
+                                .clip(Dim.pillShape)
+                                .background(accent.copy(alpha = if (hasOngoing) 0.16f else 0.10f))
+                                .padding(horizontal = Dim.md, vertical = Dim.hair),
+                        ) {
+                            Text(
+                                headline.badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(Dim.hair))
                 Text(
-                    headline.detail,
+                    if (free) nextHint(nextDay, today) else headline.detail,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (lessons.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
+            if (canExpand) {
+                Spacer(Modifier.width(Dim.sm))
                 Icon(
                     if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                     contentDescription = if (expanded) "收起" else "展开",
@@ -127,10 +178,10 @@ fun CourseTimelineCard(
         }
 
         AnimatedVisibility(
-            visible = expanded && lessons.isNotEmpty(),
+            visible = expanded && canExpand,
             enter = expandVertically(
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow,
                 ),
             ) + fadeIn(),
@@ -138,14 +189,426 @@ fun CourseTimelineCard(
                 animationSpec = spring(stiffness = Spring.StiffnessMedium),
             ) + fadeOut(),
         ) {
-            Column(Modifier.padding(top = 14.dp)) {
-                val rows = buildRows(entries, now)
-                rows.forEachIndexed { i, row ->
-                    TimelineRowView(
-                        row = row,
-                        now = now,
-                        first = i == 0,
-                        last = i == rows.lastIndex,
+            if (free) {
+                // 下拉看的是「下次什么时候上课」，不是今天已经结束的流水账
+                NextDayPanel(nextDay, today)
+            } else {
+                TodayPanel(entries = entries, now = now)
+            }
+        }
+    }
+}
+
+/**
+ * 折叠态第二行：下次什么时候、上什么。
+ *
+ * 课名紧跟时间，不放在最后：这一行在窄屏上会被省略号截断，把课名排在
+ * 「等 N 节」这类可有可无的尾巴前面，截掉的才是尾巴而不是课名。
+ */
+internal fun nextHint(nextDay: NextClassDay?, today: LocalDate): String {
+    if (nextDay == null) return "本学期没有更晚的课了"
+    val lesson = nextDay.first
+    val more = if (nextDay.lessons.size > 1) " 等 ${nextDay.lessons.size} 节" else ""
+    return "${nextDayLabel(nextDay.date, today)} ${lesson.startTime} · ${lesson.course}$more"
+}
+
+/**
+ * 彩色 FREE 字标。
+ *
+ * 用课程色相环的前四个色给字母上色：不需要渐变 API，任何主题下都自动协调，
+ * 也不会像纯色徽章那样在浅色主题里糊成一片。
+ */
+@Composable
+private fun FreeWordmark(modifier: Modifier = Modifier) {
+    val colors = LocalExtraColors.current.palette
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        "FREE".forEachIndexed { i, letter ->
+            Text(
+                letter.toString(),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Black,
+                color = colors[i % colors.size],
+            )
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* 展开分区头                                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 展开区顶部：一句话说明「这是哪一天 / 现在几点了」，右侧是当日进度。
+ *
+ * 进度用一条 3dp 的细线而不是百分比数字：这一支里已经有一个徽标在讲时间，
+ * 再放一个大数字会和左边的「今天」抢注意力。
+ */
+@Composable
+private fun PanelHeader(
+    title: String,
+    meta: String,
+    progress: Float? = null,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(Dim.md))
+            Text(
+                meta,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (progress != null) {
+            Spacer(Modifier.height(Dim.md))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(Dim.pillShape)
+                    .background(LocalExtraColors.current.hairline),
+            ) {
+                if (progress > 0f) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(progress.coerceIn(0f, 1f))
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* 今天：时间轴                                                        */
+/* ------------------------------------------------------------------ */
+
+@Composable
+private fun TodayPanel(entries: List<TimelineEntry>, now: Int) {
+    val rows = remember(entries, now) { buildRows(entries, now) }
+    val done = entries.count { it.phase == LessonPhase.Done }
+    val total = entries.size
+
+    Column(Modifier.padding(top = Dim.gap)) {
+        PanelHeader(
+            title = "今天",
+            meta = "$total 节 · 已完成 $done",
+            progress = if (total == 0) null else done / total.toFloat(),
+        )
+        Spacer(Modifier.height(Dim.gap))
+        rows.forEachIndexed { i, row ->
+            when (row) {
+                is Row.Lesson -> {
+                    val entry = row.entry
+                    val lesson = entry.lesson
+                    val color = courseColor(lesson.course)
+                    val ongoing = entry.phase == LessonPhase.Ongoing
+                    val doneRow = entry.phase == LessonPhase.Done
+                    ScheduleRow(
+                        startTime = lesson.startTime,
+                        endTime = lesson.endTime,
+                        rail = when (entry.phase) {
+                            LessonPhase.Ongoing -> Rail.Now
+                            LessonPhase.Done -> Rail.Past
+                            LessonPhase.Upcoming -> Rail.Next
+                        },
+                        railColor = color,
+                        railTop = i > 0,
+                        railBottom = i < rows.lastIndex,
+                        title = lesson.course,
+                        titleColor = when {
+                            ongoing -> color
+                            doneRow -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        pill = when (entry.phase) {
+                            LessonPhase.Ongoing -> "上课中"
+                            LessonPhase.Done -> "已结束"
+                            LessonPhase.Upcoming -> deltaLabel(lesson.startMinute, now)
+                        },
+                        pillColor = when (entry.phase) {
+                            LessonPhase.Ongoing -> color
+                            LessonPhase.Done -> LocalExtraColors.current.muted
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        meta = buildString {
+                            append(lesson.sectionLabel)
+                            if (lesson.place.isNotBlank()) append(" · ").append(lesson.place)
+                        },
+                        // 上课中：这一行就是「现在」。剩余时间在标题行的徽标里，
+                        // 这里只标出时刻，避免同一件事写两遍
+                        footer = if (ongoing) "现在 ${clockLabel(now)}" else null,
+                        highlight = ongoing,
+                    )
+                }
+                is Row.Now -> NowRow(now = row.atMinute, free = row.free, first = i == 0)
+            }
+        }
+    }
+}
+
+/**
+ * 「现在」分隔行：一条虚线 + 小圆环。
+ *
+ * 之前这一行是整张卡里最重的元素（20sp 的时间 + 14dp 的大圆环），课间时看着像
+ * 又一节课；现在压成一条分隔线，只负责标记位置。
+ */
+@Composable
+private fun NowRow(now: Int, free: Boolean, first: Boolean) {
+    val primary = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            clockLabel(now),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = primary,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(TIME_COLUMN),
+        )
+        Canvas(Modifier.width(RAIL_COLUMN).fillMaxHeight()) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+            drawLine(
+                primary.copy(alpha = 0.45f),
+                Offset(cx, if (first) cy else 0f),
+                Offset(cx, size.height),
+                strokeWidth = 1.6.dp.toPx(),
+                pathEffect = dash,
+            )
+            drawCircle(primary.copy(alpha = 0.16f), 7.dp.toPx(), Offset(cx, cy))
+            drawCircle(primary, 3.2.dp.toPx(), Offset(cx, cy), style = Stroke(2.dp.toPx()))
+        }
+        Spacer(Modifier.width(Dim.md))
+        Row(
+            modifier = Modifier.weight(1f).padding(vertical = Dim.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "现在",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = primary,
+            )
+            if (free) {
+                Spacer(Modifier.width(Dim.sm))
+                Text(
+                    "· FREE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalExtraColors.current.muted,
+                )
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* 下次上课                                                            */
+/* ------------------------------------------------------------------ */
+
+@Composable
+private fun NextDayPanel(day: NextClassDay?, today: LocalDate) {
+    Column(Modifier.padding(top = Dim.gap)) {
+        PanelHeader(
+            title = "下次上课",
+            meta = if (day == null) {
+                "本学期没有更晚的课"
+            } else {
+                "${nextDayLabel(day.date, today)} · 共 ${day.lessons.size} 节"
+            },
+        )
+        Spacer(Modifier.height(Dim.gap))
+        if (day == null) {
+            Text(
+                "本学期的课表里没有更晚的课了，等下学期开学吧",
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalExtraColors.current.muted,
+            )
+            return@Column
+        }
+        // 最多铺 5 节：再多的日子塞进一张卡片会把概览页撑得很长，
+        // 剩下的交给「课表」页去看。
+        val shown = day.lessons.take(5)
+        shown.forEachIndexed { i, lesson ->
+            val color = courseColor(lesson.course)
+            val primary = i == 0
+            ScheduleRow(
+                startTime = lesson.startTime,
+                endTime = lesson.endTime,
+                rail = Rail.Next,
+                railColor = color,
+                railTop = i > 0,
+                railBottom = i < shown.lastIndex,
+                title = lesson.course,
+                titleColor = if (primary) color else MaterialTheme.colorScheme.onSurface,
+                pill = null,
+                pillColor = color,
+                meta = buildString {
+                    append(lesson.sectionLabel)
+                    if (lesson.place.isNotBlank()) append(" · ").append(lesson.place)
+                },
+                highlight = primary,
+            )
+        }
+        if (day.lessons.size > 5) {
+            Text(
+                "…还有 ${day.lessons.size - 5} 节，去课表看",
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalExtraColors.current.muted,
+                modifier = Modifier.padding(top = Dim.md),
+            )
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* 行                                                                  */
+/* ------------------------------------------------------------------ */
+
+/** 线路上的圆点样式：已过去 / 此刻 / 还没到。 */
+private enum class Rail { Past, Now, Next }
+
+/**
+ * 行程表的一行：时间列 + 线路 + 课程卡。
+ *
+ * 今天与下次上课两支共用这里，所以两处的行高、圆角、状态胶囊、meta 行位置天然一致。
+ */
+@Composable
+private fun ScheduleRow(
+    startTime: String,
+    endTime: String,
+    rail: Rail,
+    railColor: Color,
+    railTop: Boolean,
+    railBottom: Boolean,
+    title: String,
+    titleColor: Color,
+    pill: String?,
+    pillColor: Color,
+    meta: String,
+    highlight: Boolean = false,
+    footer: String? = null,
+) {
+    val surface = cardBackground()
+    val muted = LocalExtraColors.current.muted
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.width(TIME_COLUMN).padding(top = Dim.controlPadV)) {
+            Text(
+                startTime,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                // 还没到的课时间压淡；被高亮的那一行（上课中 / 下次首节）照常提亮
+                color = if (rail == Rail.Next && !highlight) muted else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(
+                endTime,
+                style = MaterialTheme.typography.labelSmall,
+                color = muted.copy(alpha = 0.7f),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+
+        // 线路：圆点锚定在卡片标题的中线上（卡片内边距 9dp + 首行半高约 10dp）
+        Canvas(Modifier.width(RAIL_COLUMN).fillMaxHeight()) {
+            val cx = size.width / 2f
+            val cy = 19.dp.toPx()
+            val line = railColor.copy(alpha = if (rail == Rail.Past) 0.45f else 0.9f)
+            if (railTop) drawLine(line, Offset(cx, 0f), Offset(cx, cy), 3.dp.toPx())
+            if (railBottom) drawLine(line, Offset(cx, cy), Offset(cx, size.height), 3.dp.toPx())
+            when (rail) {
+                // 上课中：明显更大的圆环，标出「此刻就在这一节」
+                Rail.Now -> {
+                    drawCircle(railColor.copy(alpha = 0.18f), 9.dp.toPx(), Offset(cx, cy))
+                    drawCircle(railColor, 5.dp.toPx(), Offset(cx, cy))
+                    drawCircle(surface, 2.dp.toPx(), Offset(cx, cy))
+                }
+                Rail.Past -> {
+                    drawCircle(line, 4.dp.toPx(), Offset(cx, cy))
+                    drawCircle(surface.copy(alpha = 0.85f), 1.6.dp.toPx(), Offset(cx, cy))
+                }
+                Rail.Next -> {
+                    drawCircle(surface, 5.dp.toPx(), Offset(cx, cy))
+                    drawCircle(railColor.copy(alpha = 0.55f), 5.dp.toPx(), Offset(cx, cy), style = Stroke(2.dp.toPx()))
+                }
+            }
+        }
+
+        Spacer(Modifier.width(Dim.md))
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(bottom = Dim.md)
+                .clip(Dim.innerShape)
+                .background(railColor.copy(alpha = if (highlight) 0.13f else 0.05f))
+                .border(
+                    width = if (highlight) 1.5.dp else 1.dp,
+                    color = railColor.copy(alpha = if (highlight) 0.5f else 0.16f),
+                    shape = Dim.innerShape,
+                )
+                .padding(horizontal = Dim.controlPadH, vertical = Dim.controlPadV),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = titleColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!pill.isNullOrBlank()) {
+                    Spacer(Modifier.width(Dim.md))
+                    Box(
+                        modifier = Modifier
+                            .clip(Dim.pillShape)
+                            .background(pillColor.copy(alpha = 0.13f))
+                            .padding(horizontal = Dim.md, vertical = Dim.hair),
+                    ) {
+                        Text(pill, style = MaterialTheme.typography.labelSmall, color = pillColor, maxLines = 1)
+                    }
+                }
+            }
+            Spacer(Modifier.height(Dim.hair))
+            Text(
+                meta,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (footer != null) {
+                Spacer(Modifier.height(Dim.xs))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(5.dp).background(railColor, CircleShape))
+                    Spacer(Modifier.width(Dim.xs))
+                    Text(
+                        footer,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = railColor,
+                        maxLines = 1,
                     )
                 }
             }
@@ -154,226 +617,16 @@ fun CourseTimelineCard(
 }
 
 /**
- * 把当天课程铺成时间轴，并在正确位置插入唯一的「现在」。
+ * 把当天课程铺成时间轴，并在正确位置插入「现在」。
  *
- * 具体规则见 [todayAxis]，这里是它到 UI 行模型的映射。
- * 关键点：空档不占行。之前给每个超过 25 分钟的空档插了一条独立的 FREE 行，
- * 结果午休那段空档单独占了一行占位，看起来像是凭空多出来的东西。
+ * 具体规则见 [todayAxis]，这里只做节点 → 行模型的映射。
  */
 private fun buildRows(entries: List<TimelineEntry>, now: Int): List<Row> {
     val lessons = entries.map { it.lesson }
     return todayAxis(lessons, now).map { node ->
         when (node) {
             is AxisNode.LessonNode -> Row.Lesson(node.entry)
-            is AxisNode.NowNode -> Row.Now(free = node.free)
+            is AxisNode.NowNode -> Row.Now(node.atMinute, node.free)
         }
-    }
-}
-
-@Composable
-private fun TimelineRowView(row: Row, now: Int, first: Boolean, last: Boolean) {
-    val hairline = LocalExtraColors.current.hairline
-    val primary = MaterialTheme.colorScheme.primary
-    val surface = cardBackground()
-    // courseColor 是 @Composable，必须在进入 Canvas 绘制作用域之前取好
-    val lessonAccent = if (row is Row.Lesson) courseColor(row.entry.lesson.course) else null
-
-    /**
-     * 三列共用同一条基准线。
-     *
-     * 右侧课程卡有 8dp 纵向内边距，标题首行（bodyMedium，行高约 23dp）的
-     * 垂直中线在卡片顶部下方 8 + 11.5 ≈ 19.5dp 处；
-     * 左侧时间首行（titleSmall，行高约 21dp）中线约在 10.5dp。
-     * 取两者折中的锚点，让圆点同时压在时间与课程名的视觉中线上。
-     */
-    val anchorCenter = 16.dp
-
-    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        // 左：时间（顶部对齐到和卡片标题同一行）
-        Column(modifier = Modifier.width(58.dp).padding(top = 10.dp)) {
-            when (row) {
-                is Row.Lesson -> {
-                    val entry = row.entry
-                    val done = entry.phase == LessonPhase.Done
-                    Text(
-                        entry.lesson.startTime,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (done) LocalExtraColors.current.muted else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Text(
-                        entry.lesson.endTime,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LocalExtraColors.current.muted.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                is Row.Now -> Text(
-                    clockLabel(now),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = primary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-
-        // 中：线路
-        Canvas(modifier = Modifier.width(26.dp).fillMaxHeight()) {
-            val cx = size.width / 2f
-            // 圆点锚定在首行文字的中线上，与左侧时间、右侧卡片标题同高。
-            // 之前固定在行顶 10dp，卡片换行时就会看着对不上。
-            val cy = anchorCenter.toPx()
-            val stroke = 3.dp.toPx()
-
-            fun lineTop(color: androidx.compose.ui.graphics.Color) {
-                if (!first) drawLine(color, Offset(cx, 0f), Offset(cx, cy), stroke)
-            }
-            fun lineBottom(color: androidx.compose.ui.graphics.Color) {
-                if (!last) drawLine(color, Offset(cx, cy), Offset(cx, size.height), stroke)
-            }
-
-            when (row) {
-                is Row.Lesson -> {
-                    val phase = row.entry.phase
-                    val accent = lessonAccent!!
-                    val line = accent.copy(alpha = if (phase == LessonPhase.Done) 0.4f else 0.95f)
-                    lineTop(line)
-                    lineBottom(line)
-                    when (phase) {
-                        LessonPhase.Ongoing -> {
-                            drawCircle(accent.copy(alpha = 0.18f), 11.dp.toPx(), Offset(cx, cy))
-                            drawCircle(accent, 6.dp.toPx(), Offset(cx, cy))
-                            drawCircle(surface, 2.2f.dp.toPx(), Offset(cx, cy))
-                        }
-                        LessonPhase.Done -> {
-                            drawCircle(line, 5.dp.toPx(), Offset(cx, cy))
-                            drawCircle(surface.copy(alpha = 0.85f), 1.8f.dp.toPx(), Offset(cx, cy))
-                        }
-                        LessonPhase.Upcoming -> {
-                            drawCircle(surface, 5.5.dp.toPx(), Offset(cx, cy))
-                            drawCircle(
-                                accent.copy(alpha = 0.5f),
-                                5.5.dp.toPx(),
-                                Offset(cx, cy),
-                                style = Stroke(2.dp.toPx()),
-                            )
-                        }
-                    }
-                }
-                is Row.Now -> {
-                    lineTop(primary.copy(alpha = 0.35f))
-                    lineBottom(primary.copy(alpha = 0.35f))
-                    // 当前时刻：明显更大的一枚圆环
-                    drawCircle(primary.copy(alpha = 0.14f), 14.dp.toPx(), Offset(cx, cy))
-                    drawCircle(surface, 8.dp.toPx(), Offset(cx, cy))
-                    drawCircle(primary, 8.dp.toPx(), Offset(cx, cy), style = Stroke(3.dp.toPx()))
-                    drawCircle(primary, 3.dp.toPx(), Offset(cx, cy))
-                }
-            }
-        }
-
-        Spacer(Modifier.width(8.dp))
-
-        // 右：内容
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(bottom = if (last) 0.dp else 12.dp),
-        ) {
-            when (row) {
-                is Row.Lesson -> LessonCard(row.entry, now)
-                is Row.Now -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "现在",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = primary,
-                    )
-                    if (row.free) {
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            "FREE",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = LocalExtraColors.current.muted.copy(alpha = 0.75f),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 每节课一张小卡：课程名、节次、教室收在一起，成为一个整体。 */
-@Composable
-private fun LessonCard(entry: TimelineEntry, now: Int) {
-    val lesson = entry.lesson
-    val color = courseColor(lesson.course)
-    val ongoing = entry.phase == LessonPhase.Ongoing
-    val done = entry.phase == LessonPhase.Done
-    val titleColor = when {
-        ongoing -> color
-        done -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(color.copy(alpha = if (ongoing) 0.14f else 0.06f))
-            .border(
-                width = if (ongoing) 1.5.dp else 1.dp,
-                color = color.copy(alpha = if (ongoing) 0.55f else 0.18f),
-                shape = RoundedCornerShape(12.dp),
-            )
-            .padding(horizontal = 11.dp, vertical = 8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                lesson.course,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = titleColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            val pillText = when (entry.phase) {
-                LessonPhase.Ongoing -> "上课中"
-                LessonPhase.Done -> "已结束"
-                LessonPhase.Upcoming -> deltaLabel(lesson.startMinute, now)
-            }
-            val pillColor = when (entry.phase) {
-                LessonPhase.Ongoing -> color
-                LessonPhase.Done -> LocalExtraColors.current.muted
-                else -> MaterialTheme.colorScheme.primary
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(pillColor.copy(alpha = if (done) 0.07f else 0.13f))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-            ) {
-                Text(pillText, style = MaterialTheme.typography.labelSmall, color = pillColor)
-            }
-        }
-        Spacer(Modifier.height(3.dp))
-        Text(
-            buildString {
-                append(lesson.sectionLabel)
-                if (lesson.place.isNotBlank()) append(" · ").append(lesson.place)
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

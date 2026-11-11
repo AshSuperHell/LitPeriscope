@@ -1,10 +1,15 @@
 package com.luolit.app.ui
 
+import com.luolit.app.ui.theme.Dim
+import com.luolit.app.ui.theme.LocalExtraColors
+import com.luolit.app.ui.theme.cardBackground
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,35 +31,97 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.luolit.app.data.Gpa
 import com.luolit.app.data.GradeItem
 import com.luolit.app.data.GradeTerm
+import com.luolit.app.data.Stat
+import java.util.Locale
+
+/**
+ * 成绩页的显示范围，只有一个状态：当前选了哪个学期。
+ *
+ * 空串 = 全部学期。这里不再有「全部学期 / 单学期」两段式模式 —— 两段式要先切模式
+ * 再挑学期，多一次点击，而且「模式」与「学期」两个状态并存时容易各说各话
+ * （模式是单学期、筛的却是上一次留下的学期）。现在收成一个下拉框：默认「全部学期」，
+ * 展开就是各学期，点哪个就是哪个。
+ */
+
+/**
+ * 归一后真正生效的学期键。
+ *
+ * 存下来的选择可能已经不存在了（换账号、教务补了/撤了学期），
+ * 此时回落到「全部」而不是最近的学期：默认视图是全貌，不该悄悄缩成一个学期。
+ */
+fun activeGradeTerm(termKeys: List<String>, picked: String): String =
+    if (picked in termKeys) picked else ""
+
+/**
+ * 按显示范围与搜索词筛出要展示的学期。
+ *
+ * 空串原样返回全部；否则只留命中的那个。有关键词时再按课程名过滤，
+ * 某个学期一门都没命中就整块不显示（不留一个空壳卡片）。
+ */
+fun visibleGradeTerms(
+    terms: List<GradeTerm>,
+    activeTerm: String,
+    query: String,
+): List<GradeTerm> {
+    val scoped = if (activeTerm.isBlank()) {
+        terms
+    } else {
+        terms.filter { termKey(it.name) == activeTerm }
+    }
+    if (query.isBlank()) return scoped
+    return scoped.mapNotNull { term ->
+        val items = term.items.filter { it.course.contains(query, ignoreCase = true) }
+        if (items.isEmpty()) null else term.copy(items = items)
+    }
+}
+
+/**
+ * 顶部四宫格该显示的统计。
+ *
+ * 「全部学期」用教务给的累计口径；选了某一学期就改用该学期自己的 stat，
+ * 否则会出现四宫格写着累计 108.5 学分、下面一行写「13 门 · 28 学分」这种自相矛盾。
+ * 学期不在列表里（换账号、教务删了数据）时返回 null，界面显示占位符而不是乱给数。
+ */
+fun gradeStatFor(terms: List<GradeTerm>, activeTerm: String, overall: Stat): Stat? =
+    if (activeTerm.isBlank()) {
+        overall
+    } else {
+        terms.firstOrNull { termKey(it.name) == activeTerm }?.stat
+    }
+
+/** 学分标签：全部学期是累计的「总学分」，只看一个学期时就是这学期的「学分」。 */
+fun creditLabelFor(activeTerm: String): String = if (activeTerm.isBlank()) "总学分" else "学分"
 
 @Composable
-fun GradesScreen(state: UiState, vm: TaskViewModel, widthModifier: Modifier) {
+fun GradesScreen(state: UiState, vm: TaskViewModel, wide: Boolean, widthModifier: Modifier) {
     val grades = state.snapshot?.data?.grades ?: return
     val query = state.gradeQuery.trim()
-    val filtered = remember(grades, query) {
-        if (query.isEmpty()) {
-            grades.terms
-        } else {
-            grades.terms.mapNotNull { term ->
-                val items = term.items.filter { it.course.contains(query, ignoreCase = true) }
-                if (items.isEmpty()) null else term.copy(items = items)
-            }
-        }
+
+    // 学期键倒序（最近在前），胶囊与过滤都用同一份归一化结果
+    val termKeys = remember(grades) { mergeTerms(emptyList(), grades.terms.map { it.name }) }
+    val activeTerm = activeGradeTerm(termKeys, state.gradeTerm)
+    val single = activeTerm.isNotBlank()
+
+    val filtered = remember(grades, query, activeTerm) {
+        visibleGradeTerms(grades.terms, activeTerm, query)
     }
     val totalShown = filtered.sumOf { it.items.size }
 
+    // 四个统计框跟着显示范围走（口径见 [gradeStatFor]）
+    val scopedStat = gradeStatFor(grades.terms, activeTerm, grades.stat)
+
     PageScaffold(
         title = "成绩",
-        wide = false,
+        wide = wide,
         actions = {
             RefreshAction(
                 busy = state.refreshing,
@@ -65,33 +132,51 @@ fun GradesScreen(state: UiState, vm: TaskViewModel, widthModifier: Modifier) {
     ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        // 左右留白由 PageScaffold 统一给，这里再加一层会让成绩卡片比别的页窄一截
+        contentPadding = PaddingValues(bottom = Dim.listBottom + LocalDockSpace.current),
+        verticalArrangement = Arrangement.spacedBy(Dim.gap),
     ) {
         item {
             // 窄屏一行放不下四个，改成 2×2，避免每个框都被挤到折行
             val compact = LocalConfiguration.current.screenWidthDp < 700
+            val gpa = scopedStat?.gpa?.let { two(it) } ?: "—"
+            val avg = scopedStat?.avg?.let { two(it) } ?: "—"
+            val credit = scopedStat?.let { trimNum(it.credit) } ?: "—"
+            val count = scopedStat?.courses?.toString() ?: "—"
+            val creditLabel = creditLabelFor(activeTerm)
             if (compact) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatBox("GPA", grades.stat.gpa?.let { two(it) } ?: "—", Modifier.weight(1f))
-                        StatBox("加权均分", grades.stat.avg?.let { two(it) } ?: "—", Modifier.weight(1f))
+                Column(verticalArrangement = Arrangement.spacedBy(Dim.md)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Dim.md)) {
+                        StatBox("GPA", gpa, Modifier.weight(1f))
+                        StatBox("加权均分", avg, Modifier.weight(1f))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatBox("总学分", trimNum(grades.stat.credit), Modifier.weight(1f))
-                        StatBox("课程数", grades.stat.courses.toString(), Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(Dim.md)) {
+                        StatBox(creditLabel, credit, Modifier.weight(1f))
+                        StatBox("课程数", count, Modifier.weight(1f))
                     }
                 }
             } else {
                 Row(modifier = widthModifier.fillMaxWidth()) {
-                    StatBox("GPA", grades.stat.gpa?.let { two(it) } ?: "—", Modifier.weight(1f))
-                    Spacer(Modifier.width(10.dp))
-                    StatBox("加权均分", grades.stat.avg?.let { two(it) } ?: "—", Modifier.weight(1f))
-                    Spacer(Modifier.width(10.dp))
-                    StatBox("总学分", trimNum(grades.stat.credit), Modifier.weight(1f))
-                    Spacer(Modifier.width(10.dp))
-                    StatBox("课程数", grades.stat.courses.toString(), Modifier.weight(1f))
+                    StatBox("GPA", gpa, Modifier.weight(1f))
+                    Spacer(Modifier.width(Dim.md))
+                    StatBox("加权均分", avg, Modifier.weight(1f))
+                    Spacer(Modifier.width(Dim.md))
+                    StatBox(creditLabel, credit, Modifier.weight(1f))
+                    Spacer(Modifier.width(Dim.md))
+                    StatBox("课程数", count, Modifier.weight(1f))
                 }
+            }
+        }
+        // 学期改成下拉选择：原来是一排胶囊横向排，学期一多就要左右滑，
+        // 滑到哪个点哪个全凭手感；下拉点开就是全部学期，一步到位
+        if (termKeys.isNotEmpty()) {
+            item {
+                TermSelect(
+                    terms = termKeys,
+                    selected = activeTerm,
+                    onPick = vm::onGradeTerm,
+                    modifier = widthModifier,
+                )
             }
         }
         item {
@@ -102,16 +187,17 @@ fun GradesScreen(state: UiState, vm: TaskViewModel, widthModifier: Modifier) {
                 placeholder = { Text("搜索课程") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = Dim.innerShape,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             )
         }
         item {
             Text(
-                if (query.isEmpty()) {
-                    "${grades.stat.courses} 门 · ${grades.terms.size} 个学期"
-                } else {
-                    "筛选出 $totalShown 门"
+                when {
+                    query.isNotEmpty() -> "筛选出 $totalShown 门"
+                    // 学分与门数已经在上面四宫格里了，这行只交代看的是哪个范围
+                    single -> "${termChipLabel(activeTerm)} · 共 $totalShown 门"
+                    else -> "${grades.stat.courses} 门 · ${grades.terms.size} 个学期 · GPA 按教务口径，不含通识选修"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -120,11 +206,11 @@ fun GradesScreen(state: UiState, vm: TaskViewModel, widthModifier: Modifier) {
         }
         if (filtered.isEmpty()) {
             item {
-                Text(
-                    "没找到相关课程",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = widthModifier,
+                val scoped = single && query.isEmpty()
+                EmptyHint(
+                    title = if (scoped) "这个学期还没有成绩" else "没找到相关课程",
+                    hint = if (scoped) "在上方选「全部学期」看看其他学期" else "换个关键词试试",
+                    fill = false,
                 )
             }
         }
@@ -139,10 +225,10 @@ fun GradesScreen(state: UiState, vm: TaskViewModel, widthModifier: Modifier) {
 private fun StatBox(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(Dim.cardShape)
             .background(cardBackground())
-            .border(1.dp, LocalExtraColors.current.hairline, RoundedCornerShape(14.dp))
-            .padding(vertical = 12.dp, horizontal = 12.dp),
+            .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape)
+            .padding(vertical = Dim.innerPad, horizontal = Dim.innerPad),
     ) {
         // 标签与数值都强制单行，框高靠内容固定，不再因为折行而参差
         Text(
@@ -153,7 +239,7 @@ private fun StatBox(label: String, value: String, modifier: Modifier = Modifier)
             overflow = TextOverflow.Ellipsis,
             softWrap = false,
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(Dim.xs))
         Text(
             value,
             style = MaterialTheme.typography.titleLarge,
@@ -183,7 +269,7 @@ private fun TermCard(term: GradeTerm, showStats: Boolean, modifier: Modifier = M
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Dim.md))
             Text(
                 buildString {
                     append("${term.items.size} 门")
@@ -196,7 +282,7 @@ private fun TermCard(term: GradeTerm, showStats: Boolean, modifier: Modifier = M
             )
         }
         if (showStats && (term.stat.avg != null || term.stat.gpa != null)) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(Dim.xs))
             Text(
                 listOfNotNull(
                     term.stat.avg?.let { "均分 ${two(it)}" },
@@ -207,9 +293,9 @@ private fun TermCard(term: GradeTerm, showStats: Boolean, modifier: Modifier = M
                 maxLines = 1,
             )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Dim.md))
         HeaderRow(creditW, scoreW, gpW)
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(Dim.xs))
         term.items.forEach { item ->
             GradeRow(item, creditW, scoreW, gpW)
             Box(
@@ -253,7 +339,7 @@ private fun GradeRow(item: GradeItem, creditW: Dp, scoreW: Dp, gpW: Dp) {
         else -> MaterialTheme.colorScheme.onSurface
     }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = Dim.controlPadV),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -281,9 +367,11 @@ private fun GradeRow(item: GradeItem, creditW: Dp, scoreW: Dp, gpW: Dp) {
             softWrap = false,
         )
         Text(
-            item.gp?.let { String.format("%.1f", it) } ?: "—",
+            item.gp?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "—",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // 通识选修课不计入 GPA（教务口径），绩点淡化显示以示区别
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+                .copy(alpha = if (Gpa.counted(item)) 1f else 0.4f),
             modifier = Modifier.width(gpW),
             maxLines = 1,
             softWrap = false,

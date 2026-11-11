@@ -1,5 +1,9 @@
 package com.luolit.app.ui
 
+import com.luolit.app.ui.theme.Dim
+import com.luolit.app.ui.theme.LocalExtraColors
+import com.luolit.app.ui.theme.cardBackground
+
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,7 +24,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -87,18 +89,18 @@ fun SyncQrDialog(
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    "用另一台设备上的洛lit扫这个码，即可直接使用当前登录态。",
+                    "用另一台设备上的洛理Lite扫这个码，即可直接使用当前登录态。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(Dim.gap))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(Dim.innerShape)
                         .background(Color.White)
-                        .padding(10.dp),
+                        .padding(Dim.md),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (bitmap != null && remain > 0) {
@@ -117,7 +119,7 @@ fun SyncQrDialog(
                         CircularProgressIndicator()
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(Dim.md))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier
@@ -125,14 +127,14 @@ fun SyncQrDialog(
                             .clip(RoundedCornerShape(50))
                             .background(if (remain > 0) LocalExtraColors.current.success else MaterialTheme.colorScheme.error),
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(Dim.sm))
                     Text(
                         if (remain > 0) "${remain} 秒后失效" else "已失效",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Dim.md))
                 Text(
                     "扫码方会直接沿用这条登录会话，原设备不会被顶下线。请勿截图外传。",
                     style = MaterialTheme.typography.labelSmall,
@@ -141,7 +143,7 @@ fun SyncQrDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("完成") }
+            ActionButton(text = "完成", onClick = onDismiss)
         },
     )
 }
@@ -157,37 +159,28 @@ fun ScanLoginCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(Dim.cardShape)
             .background(cardBackground())
-            .border(1.dp, LocalExtraColors.current.hairline, RoundedCornerShape(18.dp))
-            .padding(16.dp),
+            .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape)
+            .padding(Dim.cardPad),
     ) {
         Text("扫码登录", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(Dim.xs))
         Text(
-            "在另一台已经登录的洛lit上打开「设置 → 账号同步」生成二维码，用这台设备扫一下即可直接登录，无需再输账号密码和验证码。",
+            "在另一台已经登录的洛理Lite上打开「设置 → 账号同步」生成二维码，用这台设备扫一下即可直接登录，无需再输账号密码和验证码。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Dim.gap))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                TextButton(onClick = onScan, enabled = !busy) {
-                    Text(
-                        if (busy) "识别中…" else "扫描二维码",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+            ActionButton(
+                text = if (busy) "识别中…" else "扫描二维码",
+                tone = ButtonTone.Solid,
+                enabled = !busy,
+                onClick = onScan,
+            )
             if (message != null) {
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(Dim.gap))
                 Text(
                     message,
                     style = MaterialTheme.typography.labelSmall,
@@ -213,15 +206,11 @@ fun SyncConfirmDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text("生成二维码") }
+            ActionButton(text = "生成二维码", tone = ButtonTone.Solid, onClick = onConfirm)
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            ActionButton(text = "取消", onClick = onDismiss)
         },
     )
 }
 
-@Composable
-private fun Spacer2() {
-    Spacer(Modifier.height(0.dp))
-}
