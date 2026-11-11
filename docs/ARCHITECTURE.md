@@ -663,7 +663,7 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 | 低 | 无仪器测试 | 只有单元测试，UI 回归靠手测；滑动切页、主题切换目前靠真机目测 |
 | 低 | 错误文案直出 | 接口原始 message 直接展示给用户 |
 
-### 7.1 版本号规范（v1.1.1 起）
+### 7.1 版本号规范（v1.1.0 起）
 
 语义化三段式，只写数字，日期不进版本号：
 
@@ -673,9 +673,12 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 | 新增功能 | MINOR | `1.2.0` |
 | 优化与缺陷修复 | PATCH | `1.1.1` |
 
-- `gradle.properties` 的 `luolit.versionName` 只存 `1.1.1` 这种裸数字，Gitee tag 写成 `v1.1.1`；
+编号一旦打进 tag 就不要再改：v1.1.1 与 v1.2.0 两个编号在开发中短暂用过但从未发版，
+最终合并成 v1.1.0（线上只发过 v1.0），发布说明也只留这一节。
+
+- `gradle.properties` 的 `luolit.versionName` 只存 `1.1.0` 这种裸数字，Gitee tag 写成 `v1.1.0`；
   `checkVersionTag` 会剥掉 `v` 再比对，并校验它确实是三段式。
-- `versionCode = MAJOR*10000 + MINOR*100 + PATCH`（`1.1.1 → 10101`），随版本号单调递增。
+- `versionCode = MAJOR*10000 + MINOR*100 + PATCH`（`1.1.0 → 10100`），随版本号单调递增。
 - 之前 `1.2-20261110`（版本 + 日期）的写法已废弃：日期让「是否需要更新」取决于发布那天，
   同一天发两次修复只能靠改日期区分，比较逻辑还得猜哪一段是日期。
   `compareVersions` 仍宽容支持老格式，保证装着旧包的设备不会被判成「已是最新」。
