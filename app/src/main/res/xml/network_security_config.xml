@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  明文流量策略。
+
+  默认仍然禁止（和原来 application 上的 usesCleartextTraffic="false" 一致）；
+  只给校园卡这条线开两个口子：学校的一校通自助服务页和统一身份认证 CAS
+  都只有 http 入口，没有 https，不开就只能白屏。
+
+  刻意写成白名单而不是全局放开：教务、更新检查走的是 https，
+  没有理由让别的域名也能明文传输。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- 一校通自助服务平台（校园虚拟卡、余额、流水） -->
+        <domain includeSubdomains="false">ecard.lit.edu.cn</domain>
+        <!-- 学校统一身份认证，一校通登录会 302 到这里 -->
+        <domain includeSubdomains="false">ids.lit.edu.cn</domain>
+    </domain-config>
+</network-security-config>

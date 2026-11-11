@@ -16,11 +16,8 @@ object DataService {
 
     private val FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
-    /** 周一锚点：周六、周日算作下一周。 */
-    fun anchorMonday(today: LocalDate): LocalDate {
-        val dow = today.dayOfWeek.value
-        return if (dow >= 6) today.plusDays((8 - dow).toLong()) else today.minusDays((dow - 1).toLong())
-    }
+    /** 周一锚点：周六、周日算作下一周。实现在 [WeekAnchor]，小组件共用同一份。 */
+    fun anchorMonday(today: LocalDate): LocalDate = WeekAnchor.anchorMonday(today)
 
     suspend fun build(cookie: String): Snapshot {
         val api = LitApi(cookie)
@@ -42,7 +39,7 @@ object DataService {
                 for (probe in listOf(monday0.plusDays(off.toLong()), monday0.minusDays(off.toLong()))) {
                     val hit = map[probe.toString()] ?: continue
                     val zc = LitApi.str(hit, "zc")
-                    if (isDigits(zc)) {
+                    if (TermCode.isDigits(zc)) {
                         val delta = Math.floorDiv(ChronoUnit.DAYS.between(probe, monday0), 7L).toInt()
                         weekNo = LitApi.int(hit, "zc") + delta
                         termCode = LitApi.str(hit, "xnxqdm")
@@ -149,29 +146,11 @@ object DataService {
         return arrayOf(days.min(), days.max())
     }
 
-    private fun termStart(termCode: String): LocalDate? {
-        val digits = digits(termCode)
-        if (digits.length < 6) return null
-        val year = digits.substring(0, 4).toIntOrNull() ?: return null
-        val half = digits.last()
-        return runCatching { LocalDate.of(year, if (half == '1') 8 else 2, 1) }.getOrNull()
-    }
+    private fun termStart(termCode: String): LocalDate? = TermCode.startOf(termCode)
 
-    fun termLabel(code: String): String {
-        val digits = digits(code)
-        if (digits.length < 6) return ""
-        val year = digits.substring(0, 4).toIntOrNull() ?: return ""
-        val half = digits.last()
-        return "$year-${year + 1} 学年" + if (half == '1') "第一学期" else "第二学期"
-    }
+    fun termLabel(code: String): String = TermCode.label(code)
 
-    fun termLabelFromName(name: String): String {
-        val parts = name.split("-")
-        if (parts.size == 3 && isDigits(parts[2])) {
-            return parts[0] + "-" + parts[1] + " 学年" + (if (parts[2] == "1") "第一" else "第二") + "学期"
-        }
-        return name.ifBlank { "未知学期" }
-    }
+    fun termLabelFromName(name: String): String = TermCode.labelFrom(name)
 
     // -- 课表 -------------------------------------------------------------- //
 
@@ -190,7 +169,10 @@ object DataService {
                 val monday = lesson.dateLocal.minusDays((lesson.dateLocal.dayOfWeek.value - 1).toLong())
                 counts[monday] = (counts[monday] ?: 0) + 1
             }
-            mondays[week] = counts.maxByOrNull { it.value }!!.key
+            // 一周里同一天可能有多节课，取开课最多的那天当这周的周一。
+            // 兜底 monday0：counts 由 list 派生，list 必非空，但这里不靠「必非空」的
+            // 推理保证不崩 —— 以后上面改了过滤条件，这里也不会变成 NPE。
+            mondays[week] = counts.maxByOrNull { it.value }?.key ?: monday0
         }
 
         val base = if (weekNo > 0) weekNo else 1
@@ -213,6 +195,12 @@ object DataService {
     /** 日历 lx=ks 事件 → 考试模型。 */
     private fun toExam(row: JsonObject, termCode: String): Exam {
         val date = LitApi.str(row, "qsrq").take(10).ifBlank { LitApi.str(row, "jsrq").take(10) }
+        // 学期看这条记录自己的日期，不看「这一批是为哪个学期拉的」：
+        // 一次日历请求的区间可能跨学期，沿用循环变量会把 2025 年 6 月的考试
+        // 标成 2025-2026 第二学期，用户按学期筛选时就找不到它。
+        val term = runCatching { LocalDate.parse(date) }.getOrNull()
+            ?.let { TermCode.ofDate(it) }
+            ?: termCode
         return Exam(
             date = date,
             startTime = shorten(LitApi.str(row, "qssj")),
@@ -222,7 +210,7 @@ object DataService {
             seat = LitApi.str(row, "zwh").takeIf { it != "0" && it.isNotBlank() }?.let { "座位 $it" }.orEmpty(),
             week = LitApi.str(row, "zc").takeIf { it.isNotBlank() }?.let { "第 $it 周" }.orEmpty(),
             teacher = LitApi.str(row, "teaxms"),
-            term = termCode,
+            term = term,
         )
     }
 
@@ -238,7 +226,7 @@ object DataService {
         val xq = LitApi.str(row, "xq")
         return Lesson(
             date = day.toString(),
-            weekday = if (isDigits(xq)) xq.toInt() else day.dayOfWeek.value,
+            weekday = if (TermCode.isDigits(xq)) xq.toInt() else day.dayOfWeek.value,
             startTime = shorten(LitApi.str(row, "qssj")),
             endTime = shorten(LitApi.str(row, "jssj")),
             startSection = se[0],
@@ -258,7 +246,7 @@ object DataService {
     }
 
     private fun parseSections(code: String): IntArray {
-        val digits = digits(code)
+        val digits = TermCode.digits(code)
         return when {
             digits.length >= 4 -> intArrayOf(
                 digits.substring(0, 2).toIntOrNull() ?: 0,
@@ -299,29 +287,27 @@ object DataService {
         return Grades(termList, statOf(all))
     }
 
-    /** 学分加权统计：均分只算有百分制成绩的课，GPA 只算有绩点的课。 */
+    /**
+     * 学分加权统计：均分只算有百分制成绩的课，GPA 按教务口径算（见 [Gpa]）。
+     *
+     * 总学分仍是全部课程之和——通识选修的学分是真实学分，只是不进 GPA 分母。
+     */
     private fun statOf(items: List<GradeItem>): Stat {
         var credit = 0.0
         var creditNum = 0.0
         var sumScore = 0.0
-        var creditGp = 0.0
-        var sumGp = 0.0
         for (item in items) {
             credit += item.credit
             item.score?.let {
                 creditNum += item.credit
                 sumScore += item.credit * it
             }
-            item.gp?.let {
-                creditGp += item.credit
-                sumGp += item.credit * it
-            }
         }
         return Stat(
             courses = items.size,
             credit = round2(credit),
             avg = if (creditNum > 0) round2(sumScore / creditNum) else null,
-            gpa = if (creditGp > 0) round2(sumGp / creditGp) else null,
+            gpa = Gpa.of(items)?.let(::round2),
         )
     }
 
@@ -330,8 +316,4 @@ object DataService {
     fun round2(v: Double): Double = Math.round(v * 100.0) / 100.0
 
     private fun shorten(time: String): String = if (time.length >= 5) time.substring(0, 5) else ""
-
-    private fun digits(s: String): String = s.filter { it in '0'..'9' }
-
-    private fun isDigits(s: String): Boolean = s.isNotEmpty() && s.all { it.isDigit() }
 }

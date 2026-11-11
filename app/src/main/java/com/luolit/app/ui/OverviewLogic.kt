@@ -1,9 +1,13 @@
 package com.luolit.app.ui
 
+import com.luolit.app.data.Exam
 import com.luolit.app.data.Lesson
+import com.luolit.app.data.TermCode
 import com.luolit.app.data.Week
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 
 /**
  * 概览页的纯逻辑：课时状态、学期进度、文案。
@@ -36,6 +40,33 @@ data class SemesterProgress(
     val lastDate: String,
 ) {
     val elapsedWeeks: Int get() = (index + 1).coerceAtMost(total)
+}
+
+/** 一周的课量：节数 + 折算出的竖条高度比例（0.18~1）。 */
+data class WeekLoad(
+    val lessons: Int,
+    /** 竖条占满格高度的比例，1 = 整根。 */
+    val ratio: Float,
+)
+
+/**
+ * 每周课量 → 进度条竖条的高度比例。
+ *
+ * 用**相对刻度**（最满的一周 = 1、最闲的一周 = 0.18）而不是「课量 / 最满」的绝对刻度：
+ * 一学期里每周往往只差几节（22~26 是常态），绝对刻度下一根进度条的高度只差几 dp，
+ * 眼睛看不出起伏；相对刻度把这点差异铺满整根条，一眼就能看出哪几周最忙。
+ * 下限 0.18 留给没课的那周（假期、调课），画成一小截刻度而不是消失。
+ * 全学期课量一致时高度不承载信息，退回等高（1.0）的整齐平排。
+ */
+fun weekLoads(weeks: List<Week>): List<WeekLoad> {
+    if (weeks.isEmpty()) return emptyList()
+    val counts = weeks.map { it.lessons.size }
+    val max = counts.max()
+    val min = counts.min()
+    if (max == min) return counts.map { WeekLoad(it, 1f) }
+    val floor = 0.18f
+    val span = (max - min).toFloat()
+    return counts.map { WeekLoad(it, floor + (1f - floor) * (it - min) / span) }
 }
 
 fun phaseOf(lesson: Lesson, now: Int): LessonPhase = when {
@@ -137,23 +168,43 @@ fun shortTermLabel(termLabel: String): String {
     return "$schoolYear-$half"
 }
 
-/** 顶部实时状态：替代原来那行展示「下一节 xxx · 几分钟后」的提示条。 */
+/**
+ * 顶部实时状态。
+ *
+ * 拆成三段而不是两段：`title` 说「在上什么课」，`detail` 说时间地点，`badge` 只放
+ * 一个数字化的结论（还剩多久 / 还有多久开始）。
+ *
+ * 之所以把结论单独拎出来：之前它拼在 detail 末尾（「… · 还有 65 分钟下课」），
+ * 一行放不下就被省略号吃掉，最要紧的那个数正好被吃掉；单独放右侧后，
+ * 它有自己的位置，被省略的只会是教室名。
+ */
 data class StatusHeadline(
     val title: String,
     val detail: String,
+    /** 右侧的状态徽标；空串不显示。 */
+    val badge: String,
     /** 0 = 正常/进行中，1 = 已结束，2 = 没课 */
     val tone: Int,
 )
 
+/** 距离下课还有多久：「还剩 65 分」/「还剩 1 小时 5 分」。 */
+fun remainingLabel(minutes: Int): String {
+    val left = minutes.coerceAtLeast(0)
+    if (left <= 0) return "即将下课"
+    if (left < 60) return "还剩 $left 分"
+    val h = left / 60
+    val m = left % 60
+    return if (m > 0) "还剩 $h 小时 $m 分" else "还剩 $h 小时"
+}
+
 fun headlineOf(lessons: List<Lesson>, now: Int): StatusHeadline {
     val ongoing = ongoingLesson(lessons, now)
     if (ongoing != null) {
-        val left = (ongoing.endMinute - now).coerceAtLeast(0)
         return StatusHeadline(
             title = "正在上课 · ${ongoing.course}",
             detail = "${ongoing.startTime}–${ongoing.endTime} · " +
-                (if (ongoing.place.isNotBlank()) "${ongoing.place} · " else "") +
-                "还有 $left 分钟下课",
+                (if (ongoing.place.isNotBlank()) ongoing.place else "地点待定"),
+            badge = remainingLabel(ongoing.endMinute - now),
             tone = 0,
         )
     }
@@ -161,8 +212,9 @@ fun headlineOf(lessons: List<Lesson>, now: Int): StatusHeadline {
     if (next != null) {
         return StatusHeadline(
             title = "下一节 · ${next.course}",
-            detail = "${next.startTime} · ${deltaLabel(next.startMinute, now)} · " +
+            detail = "${next.startTime}–${next.endTime} · " +
                 (if (next.place.isNotBlank()) next.place else "地点待定"),
+            badge = deltaLabel(next.startMinute, now),
             tone = 0,
         )
     }
@@ -171,19 +223,135 @@ fun headlineOf(lessons: List<Lesson>, now: Int): StatusHeadline {
         return StatusHeadline(
             title = "今天的课已上完",
             detail = "共 ${lessons.size} 节 · ${last.endTime} 放学",
+            badge = "",
             tone = 1,
         )
     }
     return StatusHeadline(
         title = "今天没有课",
         detail = "没有排课，可以看看本周课表",
+        badge = "",
         tone = 2,
     )
+}
+
+// ---------------------------------------------------------------------------
+// 下次上课：FREE 状态下用户真正想知道的东西
+// ---------------------------------------------------------------------------
+
+/**
+ * 下次上课的那一天。
+ *
+ * 只在「今天的课上完 / 今天没课」时用得上，但必须扫全学期课表：
+ * 下一节可能在后天，也可能在下周（周五上完课后的「下次」就是下周一）。
+ */
+data class NextClassDay(
+    val date: LocalDate,
+    /** 那天的全部课程，按开始时间升序。 */
+    val lessons: List<Lesson>,
+    /** 距今天几天，0 = 今天（今天还有没开始的课）。 */
+    val daysAhead: Int,
+) {
+    val first: Lesson get() = lessons.first()
+}
+
+/**
+ * 找「此刻之后最近的上课日」。
+ *
+ * 判定用的是「还没开始的课」：今天的课全部结束后，今天的候选自然为空，
+ * 于是往后找下一个有课的日子。整学期都没课（放假/期末）时返回 null。
+ */
+fun nextClassDay(
+    weeks: List<Week>,
+    today: LocalDate = LocalDate.now(),
+    now: Int = nowMinuteOf(),
+): NextClassDay? {
+    if (weeks.isEmpty()) return null
+    val todayIso = today.toString()
+    val upcoming = weeks.asSequence()
+        .flatMap { week -> week.lessons.asSequence() }
+        // ISO 日期字符串的字典序即时间序，省一次解析
+        .filter { it.date > todayIso || (it.date == todayIso && it.startMinute > now) }
+        .toList()
+    if (upcoming.isEmpty()) return null
+    val date = upcoming.minOf { it.date }
+    val picked = LocalDate.parse(date)
+    return NextClassDay(
+        date = picked,
+        lessons = upcoming.filter { it.date == date }.sortedBy { it.startMinute },
+        daysAhead = ChronoUnit.DAYS.between(today, picked).toInt(),
+    )
+}
+
+/**
+ * 下次上课的日期标签：「明天 11月11日」。
+ *
+ * 三天以后不再用「后天」这类相对说法——「5 天后」既不如「下周一」直观，
+ * 又容易和「第几周」混在一起，索性直接给周几 + 日期。
+ */
+fun nextDayLabel(date: LocalDate, today: LocalDate = LocalDate.now()): String {
+    val days = ChronoUnit.DAYS.between(today, date).toInt()
+    val head = when (days) {
+        0 -> "今天"
+        1 -> "明天"
+        2 -> "后天"
+        else -> weekdayLabel(date.dayOfWeek.value - 1)
+    }
+    return "$head ${date.mdLabel()}"
 }
 
 /** 当前时间 HH:mm。 */
 fun clockLabel(now: Int): String =
     "%d:%02d".format(now / 60, now % 60)
+
+// ---------------------------------------------------------------------------
+// 考试倒计时
+// ---------------------------------------------------------------------------
+
+/** 一场还没考完的考试，带着距今天数。 */
+data class ExamCountdown(
+    val exam: Exam,
+    /** 距今天几天，0 = 今天。 */
+    val daysAhead: Int,
+) {
+    /** 这场考试是否已经在进行。 */
+    fun running(now: Int): Boolean = daysAhead == 0 && exam.startMinute <= now
+}
+
+/**
+ * 接下来要考的几场，按日期、开始时刻升序。
+ *
+ * 只留「还没考完」的：今天已经结束的那场不该继续挂着倒计时，否则考完当天
+ * 卡片还赖在那儿说「今天」。日期解析失败的脏记录直接跳过 —— 一条坏数据
+ * 不该让整张卡消失。
+ *
+ * [limit] 限制展示条数：概览只要「最近要考什么」的提示，完整清单在考试页。
+ */
+fun upcomingExams(
+    exams: List<Exam>,
+    today: LocalDate = LocalDate.now(),
+    now: Int = nowMinuteOf(),
+    limit: Int = 3,
+): List<ExamCountdown> {
+    if (exams.isEmpty() || limit <= 0) return emptyList()
+    val todayIso = today.toString()
+    return exams.asSequence()
+        .mapNotNull { exam ->
+            val date = try {
+                LocalDate.parse(exam.date)
+            } catch (e: DateTimeParseException) {
+                null
+            } ?: return@mapNotNull null
+            if (exam.date < todayIso) return@mapNotNull null
+            // 今天这场：结束时刻早于此刻就算考完了
+            if (exam.date == todayIso && exam.endMinute <= now) return@mapNotNull null
+            ExamCountdown(exam, ChronoUnit.DAYS.between(today, date).toInt())
+        }
+        // ISO 日期字符串的字典序即时间序，与考试页同一套排序口径
+        .sortedWith(compareBy({ it.exam.date }, { it.exam.startMinute }, { it.exam.course }))
+        .take(limit)
+        .toList()
+}
 
 /** 便于测试注入时间。 */
 fun nowMinuteOf(time: LocalTime = LocalTime.now()): Int = time.hour * 60 + time.minute
@@ -419,61 +587,35 @@ fun placePartsOf(place: String): PlaceParts {
     return PlaceParts("", text)
 }
 
-/** 兼容旧调用：返回渲染用的行列表。 */
-fun placeLines(place: String): List<String> = placePartsOf(place).lines
-
-/** 刻度文案：8:00 → "08:00"。 */
-fun hourLabel(minute: Int): String = "%02d:00".format(minute / 60)
-
 // ---------------------------------------------------------------------------
 // 学期代码规范化
 // ---------------------------------------------------------------------------
+// 实现在 data/TermCode.kt，这里只保留界面层习惯用的入口名，避免 UI 直接依赖 data 层细节。
+
+/** 学期代码归一化（202601 / 2025-2026-2 → 2026-2027-S1 / 2025-2026-S2）。 */
+fun termKey(code: String): String = TermCode.key(code)
+
+/** 学期代码 → 显示用短标签；无法识别则原样返回。 */
+fun termDisplay(code: String): String = TermCode.key(code)
 
 /**
- * 教务里两种学期代码混用，归一成 `起始年-S学期` 形式：
- *  - 日历/考试：纯数字 `YYYYH`（202601 → 2026-2027-S1）
- *  - 成绩：`YYYY-YYYY-H`（2025-2026-2 → 2025-2026-S2）
+ * 学期代码 → 筛选胶囊上的极简标签，如 `25–26 秋`。
  *
- * 归一后两种写法指向同一个键，排序也按数值而非字符串。
- * 无法识别时原样返回，保证不丢数据。
+ * 顶部筛选条一行要放下 4~6 个学期，`2025-2026-S1` 这种写法会把整行撑爆；
+ * 缩成「学年 + 秋/春」既够辨认，又不会挤。
  */
-fun termKey(code: String): String {
-    val c = code.trim()
-    if (c.isEmpty()) return ""
-    val p = c.split("-")
-    return when {
-        // 纯数字 6 位：202601
-        p.size == 1 && c.length == 6 && c.all { it.isDigit() } -> {
-            val y = c.substring(0, 4).toInt()
-            val h = c[5].digitToIntOrNull()
-            if (h == 1 || h == 2) "$y-${y + 1}-S$h" else c
-        }
-        // 2025-2026-2
-        p.size == 3 && p[2] == "1" || p.size == 3 && p[2] == "2" -> "${p[0]}-${p[1]}-S${p[2]}"
-        else -> c
-    }
+fun termChipLabel(code: String): String {
+    val key = TermCode.key(code)
+    val match = Regex("""(\d{4})-(\d{4})-S([12])""").matchEntire(key) ?: return key
+    val (start, _, half) = match.destructured
+    val short = start.takeLast(2)
+    val next = (start.toInt() + 1) % 100
+    return "$short–%02d %s".format(next, if (half == "1") "秋" else "春")
 }
 
-/** 学期代码 → 显示用的短标签；无法识别则原样返回。 */
-fun termDisplay(code: String): String = termKey(code)
-
-/**
- * 合并「考试出现的学期」与「成绩出现的学期」，归一化去重后按学年/学期倒序。
- * 两个来源都不能漏：有的学期只有考试、有的只有成绩。
- */
-fun mergeTerms(examCodes: List<String>, gradeCodes: List<String>): List<String> {
-    fun order(k: String): Long {
-        val m = Regex("(\\d{4})-(\\d{4})-S([12])").matchEntire(k)
-            ?: return Long.MIN_VALUE  // 无法识别的排最后
-        val (y1, _, h) = m.destructured
-        return y1.toLong() * 10 + h.toLong()
-    }
-    return (examCodes + gradeCodes)
-        .map { termKey(it) }
-        .filter { it.isNotBlank() }
-        .distinct()
-        .sortedWith(compareByDescending<String> { order(it) }.thenBy { it })
-}
+/** 合并考试与成绩两个来源的学期，归一去重后倒序。 */
+fun mergeTerms(examCodes: List<String>, gradeCodes: List<String>): List<String> =
+    TermCode.merge(examCodes, gradeCodes)
 
 // ---------------------------------------------------------------------------
 // 课表纵向缩放：按文字行数自动决定每分钟占多少 dp
@@ -549,16 +691,21 @@ fun isFreeNow(lessons: List<Lesson>, now: Int): Boolean =
  *
  * 规则：
  *  1. 课程按开始时间升序排列，每节课一个节点；
- *  2. 全轴只有一个「此刻」节点，按时间顺序插入：
- *     - 现在早于某节课 → 插在那节课之前；
- *     - 现在在所有课之后 → 插在最后；
- *  3. 「此刻」是否显示 FREE 由 [isFreeNow] 决定，与空档长度无关。
+ *  2. **正在上课时只有一个「现在」——就是那节课本身**，不再额外插一行：
+ *     之前「现在」按时间顺序插进去，会落在这节课之后、下一节之前，读起来像
+ *     「这节已经下课了、现在是课间」，把最要紧的事实说反了；
+ *  3. 空闲时（课间 / 饭点 / 还没到第一节课）插一行「现在」，位置在下一节课之前；
+ *  4. 「现在」是否显示 FREE 由 [isFreeNow] 决定，与空档长度无关。
  */
 fun todayAxis(lessons: List<Lesson>, now: Int): List<AxisNode> {
     val entries = timelineOf(lessons, now)
     if (entries.isEmpty()) {
         // 今天没课：也只有一个「此刻」节点，且标记为空闲
         return listOf(AxisNode.NowNode(now, free = true))
+    }
+    if (entries.any { it.phase == LessonPhase.Ongoing }) {
+        // 上课中：这节课自身承载「此刻」，见规则 2
+        return entries.map { AxisNode.LessonNode(it) }
     }
     val free = isFreeNow(lessons, now)
     val out = ArrayList<AxisNode>(entries.size + 1)
