@@ -67,7 +67,13 @@ class LitApi(private val cookie: String) {
             val text = stream?.readBytes()?.toString(Charsets.UTF_8) ?: ""
             val head = text.trimStart()
             if (head.isEmpty()) throw ApiException(false, "接口返回空内容")
-            if (head.first() == '<') throw ApiException(true, "登录态已失效，请重新登录")
+            // 返回 HTML 不等于「掉登录」：教务维护页、500 错误页、网关拦截页都是一段
+            // HTML。只有页面里出现统一身份认证的痕迹时才算掉登录态 —— 否则一次 502
+            // 就会清掉用户的 cookie、把人踢进只读，还得重新登录一遍。
+            if (head.first() == '<') {
+                val auth = text.contains("ids.lit.edu.cn") || text.contains("统一身份认证")
+                throw ApiException(auth, if (auth) "登录态已失效，请重新登录" else "接口返回了网页而不是数据")
+            }
             if (code >= 400) throw ApiException(false, "接口返回 HTTP $code")
             return text
         } catch (e: ApiException) {

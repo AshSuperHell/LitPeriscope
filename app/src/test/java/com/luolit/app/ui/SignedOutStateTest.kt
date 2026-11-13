@@ -1,0 +1,103 @@
+package com.luolit.app.ui
+
+import android.content.Context
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.data.Snapshot
+import com.luolit.app.data.Store
+import com.luolit.app.data.TimetableData
+import com.luolit.app.data.Term
+import com.luolit.app.data.User
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Duration
+
+/**
+ * 「主动退出」与「登录态失效」必须分得开。
+ *
+ * 两者都进只读浏览，但语义完全不同：失效是故障（要报警、要兜底、要说「已失效」），
+ * 退出是用户自己的决定（不该报警、不该被告知出了错、更不该被云端旧数据覆盖）。
+ *
+ * 这三条守的是同一类 bug：把两个状态塞进同一个 `readOnly` 布尔值之后，
+ * 后续动作（刷新 / 重启 / 文案）就再也分不清眼前是哪种情况。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SignedOutStateTest {
+
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private val store by lazy { Store(context) }
+
+    @Before
+    fun clear() {
+        context.getSharedPreferences("litkb", Context.MODE_PRIVATE).edit().clear().commit()
+        store.clearAll()
+        store.clearDav()
+    }
+
+    private fun seeded(): TaskViewModel {
+        store.cookie = "JSESSIONID=JW"
+        store.cardCookie = "JSESSIONID=CARD"
+        store.cardBalance = "10.62"
+        store.writeSnapshot(
+            Snapshot(
+                data = TimetableData(term = Term("202602", "2025-2026 学年第二学期")),
+                user = User("李小明", "B24000001"),
+            ),
+        )
+        return TaskViewModel(store)
+    }
+
+    private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+
+    @Test
+    fun `主动退出后点刷新 不该被告知登录态已失效`() {
+        val vm = seeded()
+        vm.logout()
+        assertTrue("退出后应进只读浏览", vm.state.value.readOnly)
+        assertFalse("主动退出不是失效", vm.state.value.everExpired)
+
+        vm.refresh()
+        idle(1_200)
+
+        assertTrue("刷新后仍然是只读", vm.state.value.readOnly)
+        assertFalse("主动退出不该亮黄三角", vm.state.value.refreshMark == RefreshMark.Warn)
+        assertNull("也不该给出失效原因", vm.state.value.refreshReason)
+        assertNotNull("本地缓存要留着", vm.state.value.snapshot)
+        assertFalse("退出后不该被算成失效", vm.state.value.everExpired)
+    }
+
+    @Test
+    fun `退出登录会一并清掉校园卡余额`() {
+        // 只清 cookie 而把余额留在盘上，换个人登录就能看见上一个人的消费金额。
+        val vm = seeded()
+        vm.logout()
+
+        assertTrue("卡片 cookie 要清", store.cardCookie.isBlank())
+        assertTrue("余额不能留", store.cardBalance.isBlank())
+        assertEquals("界面上也不该还挂着数字", "", vm.state.value.card.balance)
+        assertFalse("不该再显示已绑定", vm.state.value.card.bound)
+    }
+
+    @Test
+    fun `主动退出后重启 仍然能浏览缓存`() {
+        // 同一个状态在「退出当下」能看、重启后又被打回登录门，是旧实现最割裂的一处。
+        val vm = seeded()
+        vm.logout()
+
+        val again = TaskViewModel(store)
+        assertEquals("有缓存就该进 Ready", Phase.Ready, again.state.value.phase)
+        assertTrue("并且是只读", again.state.value.readOnly)
+        assertFalse("文案不该说失效", again.state.value.everExpired)
+        assertNotNull("缓存必须还在", again.state.value.snapshot)
+    }
+}

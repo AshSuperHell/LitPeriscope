@@ -1,6 +1,6 @@
 # R8 保留规则
 #
-# 只写真正需要的：Compose、AndroidX、ZXing 都自带 consumer rules，
+# 只写真正需要的：Compose、AndroidX 都自带 consumer rules，
 # 这里补的是本项目里「编译期看不到调用点」的部分。
 
 # ---- kotlinx.serialization -------------------------------------------------

@@ -72,7 +72,7 @@ class SemesterTimelineTest {
                 ) {
                     SemesterTimeline(
                         weeks = weeks(),
-                        termLabel = "2026-2027 学年第一学期",
+                        termLabel = "2026-2027-S1",
                         currentNo = 1,
                         today = today,
                         onJump = onJump,
@@ -153,7 +153,7 @@ class SemesterTimelineTest {
         render { }
 
         // 平时不写操作说明：卡片底部不再常驻那句「长按拖动选周，上滑进入课表」
-        rule.onNodeWithText("上滑进入第 10 周课表").assertDoesNotExist()
+        rule.onNodeWithText("上滑跳转").assertDoesNotExist()
 
         rule.onNodeWithTag("semesterStrip").performTouchInput {
             down(center)
@@ -163,7 +163,7 @@ class SemesterTimelineTest {
         }
         rule.waitForIdle()
 
-        val hint = rule.onNodeWithText("上滑进入第 10 周课表").assertExists().getBoundsInRoot()
+        val hint = rule.onNodeWithText("上滑跳转").assertExists().getBoundsInRoot()
         val strip = rule.onNodeWithTag("semesterStrip").getBoundsInRoot()
         // 「上方」不只是文案上的说法：提示的底边必须在进度条顶边之上，
         // 否则又回到「手指按住条子、提示藏在手掌下」的老问题

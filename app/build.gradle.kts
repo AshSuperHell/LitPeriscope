@@ -139,8 +139,6 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.zxing.android.embedded)
-    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.compose.ui.test.junit4)

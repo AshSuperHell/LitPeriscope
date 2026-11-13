@@ -56,7 +56,13 @@ import java.time.temporal.ChronoUnit
  * 学期筛选放在标题下方的一个下拉框上，点开即选；不再依赖长按 dock 的隐藏入口。
  */
 @Composable
-fun ExamScreen(state: UiState, vm: TaskViewModel, wide: Boolean) {
+fun ExamScreen(
+    state: UiState,
+    vm: TaskViewModel,
+    wide: Boolean,
+    onLogin: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+) {
     val data = state.snapshot?.data
     val exams = remember(data?.exams, state.manualExams) {
         ManualExam.merge(data?.exams.orEmpty(), state.manualExams)
@@ -121,11 +127,7 @@ fun ExamScreen(state: UiState, vm: TaskViewModel, wide: Boolean) {
             ) {
                 // 只读态不摆「＋」：点了也只会被拦下，不如直接把入口收掉
                 if (!state.readOnly) AddAction { openEditor(null) }
-                RefreshAction(
-                    busy = state.refreshing,
-                    mark = state.refreshMark,
-                    onClick = { vm.refresh() },
-                )
+                RefreshAction(state = refreshStateFor(state), onClick = { vm.refresh() })
             }
         },
     ) {

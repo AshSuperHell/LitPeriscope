@@ -59,7 +59,15 @@ import java.time.LocalDate
 private const val AFTERNOON_START = 5
 
 @Composable
-fun WeekScreen(state: UiState, vm: TaskViewModel, grid: Boolean, wide: Boolean, widthModifier: Modifier) {
+fun WeekScreen(
+    state: UiState,
+    vm: TaskViewModel,
+    grid: Boolean,
+    wide: Boolean,
+    widthModifier: Modifier,
+    onLogin: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+) {
     val data = state.snapshot?.data ?: return
     val weeks = data.weeks
     if (weeks.isEmpty()) {
@@ -92,11 +100,7 @@ fun WeekScreen(state: UiState, vm: TaskViewModel, grid: Boolean, wide: Boolean, 
         subtitle = shortTermLabel(data.term.label).ifBlank { null },
         wide = wide,
         actions = {
-            RefreshAction(
-                busy = state.refreshing,
-                mark = state.refreshMark,
-                onClick = { vm.refresh() },
-            )
+            RefreshAction(state = refreshStateFor(state), onClick = { vm.refresh() })
         },
     ) {
         if (grid) {

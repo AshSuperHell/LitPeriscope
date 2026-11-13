@@ -296,16 +296,11 @@ private fun PanelHeader(
 @Composable
 private fun TodayPanel(entries: List<TimelineEntry>, now: Int) {
     val rows = remember(entries, now) { buildRows(entries, now) }
-    val done = entries.count { it.phase == LessonPhase.Done }
-    val total = entries.size
 
     Column(Modifier.padding(top = Dim.gap)) {
-        PanelHeader(
-            title = "今天",
-            meta = "$total 节 · 已完成 $done",
-            progress = if (total == 0) null else done / total.toFloat(),
-        )
-        Spacer(Modifier.height(Dim.gap))
+        // 「今天 X 节 · 已完成 Y」和横向进度条已删：时间轴本身就是进度，
+        // 「已结束」徽标和「现在」行把状态说清楚了，头部再统计一遍是重复信息。
+        Spacer(Modifier.height(Dim.hair))
         rows.forEachIndexed { i, row ->
             when (row) {
                 is Row.Lesson -> {
@@ -341,10 +336,8 @@ private fun TodayPanel(entries: List<TimelineEntry>, now: Int) {
                             LessonPhase.Done -> LocalExtraColors.current.muted
                             else -> MaterialTheme.colorScheme.primary
                         },
-                        meta = buildString {
-                            append(lesson.sectionLabel)
-                            if (lesson.place.isNotBlank()) append(" · ").append(lesson.place)
-                        },
+                        sections = lesson.sectionLabel,
+                        place = lesson.place,
                         // 上课中：这一行就是「现在」。剩余时间在标题行的徽标里，
                         // 这里只标出时刻，避免同一件事写两遍
                         footer = if (ongoing) "现在 ${clockLabel(now)}" else null,
@@ -457,10 +450,8 @@ private fun NextDayPanel(day: NextClassDay?, today: LocalDate) {
                 titleColor = if (primary) color else MaterialTheme.colorScheme.onSurface,
                 pill = null,
                 pillColor = color,
-                meta = buildString {
-                    append(lesson.sectionLabel)
-                    if (lesson.place.isNotBlank()) append(" · ").append(lesson.place)
-                },
+                sections = lesson.sectionLabel,
+                place = lesson.place,
                 highlight = primary,
             )
         }
@@ -499,7 +490,10 @@ private fun ScheduleRow(
     titleColor: Color,
     pill: String?,
     pillColor: Color,
-    meta: String,
+    /** 节次，如「03-04 节」。单独一行。 */
+    sections: String,
+    /** 教室位置，如「开元校区 XD415」。单独一行，空则不渲染。 */
+    place: String,
     highlight: Boolean = false,
     footer: String? = null,
 ) {
@@ -574,7 +568,8 @@ private fun ScheduleRow(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = titleColor,
-                    maxLines = 2,
+                    // 课程名只占一行，长了自动截断 —— 两行会把时间轴撑得参差不齐
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
@@ -591,13 +586,25 @@ private fun ScheduleRow(
                 }
             }
             Spacer(Modifier.height(Dim.hair))
+            // 节次一行
             Text(
-                meta,
+                sections,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // 教室一行（没排教室的课不渲染空行）
+            if (place.isNotBlank()) {
+                Spacer(Modifier.height(Dim.hair))
+                Text(
+                    place,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (footer != null) {
                 Spacer(Modifier.height(Dim.xs))
                 Row(verticalAlignment = Alignment.CenterVertically) {

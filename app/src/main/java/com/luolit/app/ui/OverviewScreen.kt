@@ -65,6 +65,8 @@ fun OverviewScreen(
     state: UiState,
     vm: TaskViewModel,
     wide: Boolean,
+    onLogin: () -> Unit = {},
+    onRefresh: () -> Unit = {},
 ) {
     val data = state.snapshot?.data ?: return
     val weeks = data.weeks
@@ -98,11 +100,7 @@ fun OverviewScreen(
         subtitle = today.fullLabel(),
         wide = wide,
         actions = {
-            RefreshAction(
-                busy = state.refreshing,
-                mark = state.refreshMark,
-                onClick = { vm.refresh() },
-            )
+            RefreshAction(state = refreshStateFor(state), onClick = { vm.refresh() })
         },
     ) {
         LazyColumn(
@@ -133,9 +131,9 @@ fun OverviewScreen(
                             }
                             Column(Modifier.weight(1f)) {
                                 GradesSummaryCard(
-                                    gpa = stats.gpa,
-                                    avg = stats.avg,
+                                    excellent = stats.excellent,
                                     credit = stats.credit,
+                                    gpa = stats.gpa,
                                 )
                             }
                         }
@@ -162,14 +160,19 @@ fun OverviewScreen(
                         }
                     }
 
-                    // 校园卡余额：和课程状态同为「今天此时此刻」的信息，紧跟其后。
-                    // 没绑定时这张卡就是入口，不另开设置页入口
-                    OverviewSection.Card -> item(key = section.name) {
-                        CardBalanceCard(
-                            card = state.card,
-                            onBind = { vm.requestCardBind() },
-                            onRefresh = { vm.refreshCard() },
-                        )
+                    // 校园卡余额：**没数据就整块不出现**。
+                    //
+                    // 「有数据」= 绑过校园卡，或者曾经读到过余额。两者都没有时，这一格只是一张
+                    // 「绑定后一眼看到饭卡余额」的空壳 —— 首页不摆占位，绑定入口在
+                    // 设置 → 账户管理 里。曾经登录过、后来失效的仍然显示（压暗 + 上次读到时间），
+                    // 那是「有数据但过期」，和「没有数据」是两件事。
+                    OverviewSection.Card -> if (state.card.bound || state.card.hasBalance) {
+                        item(key = section.name) {
+                            CardBalanceCard(
+                                card = state.card,
+                                onBind = { vm.requestCardBind() },
+                            )
+                        }
                     }
 
                     // 其下：学期进度（没有周次数据时整块不出现）
@@ -191,9 +194,9 @@ fun OverviewScreen(
 
                     OverviewSection.Grades -> item(key = section.name) {
                         GradesSummaryCard(
-                            gpa = stats.gpa,
-                            avg = stats.avg,
+                            excellent = stats.excellent,
                             credit = stats.credit,
+                            gpa = stats.gpa,
                         )
                     }
                 }
@@ -278,17 +281,13 @@ internal fun SemesterTimeline(
                     cardHeightDp = with(density) { it.height.toDp() }
                 },
             ) {
-                SectionHeader(
-                    title = "学期进度",
-                    subtitle = shortTermLabel(termLabel),
-                )
-                Spacer(Modifier.height(Dim.gap))
-
-                // 这行周次：平时显示当前周，拖动时实时跟随手指指向的那一周。
-                // 手指按住进度条时下方会被手挡住，所以周次与上滑提示都必须放在上面——
-                // 提示写在条子下面等于写在手掌底下。
+                // 标题 = 「第 X 周 N 节」：把原来的「学期进度」和下面那行周次合并成一行。
+                // **只有这一份**——不搞两个重复的周次显示。拖动进度条时 X 实时跟随手指，
+                // 上滑提示挂在这一行的右端（手指按住条子时，写在条子下方会被手掌挡住）；
+                // 平时右端显示学期代号，按住时让位给提示。
                 val focusWeek = weeks.getOrNull(focusIndex)
                 val dragging = dragIndex >= 0
+                val focusLoad = loads.getOrNull(focusIndex)?.lessons ?: 0
                 Row(
                     modifier = Modifier.fillMaxWidth().height(30.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -299,22 +298,29 @@ internal fun SemesterTimeline(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                     )
-                    // 高度编码的是课量，但高度本身读不出数字，这里把它写出来
-                    loads.getOrNull(focusIndex)?.let { load ->
+                    if (focusLoad > 0) {
                         Spacer(Modifier.width(Dim.md))
                         Text(
-                            if (load.lessons == 0) "无课" else "${load.lessons} 节",
+                            "$focusLoad 节",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    // 只在按住时出现：平时这行留给周次，不占地方也不用教人「怎么用」
                     if (dragging) {
+                        // 只在按住时出现：平时这行右端是学期代号，不占地方也不用教人「怎么用」
                         SemesterHint(
                             targetNo = focusWeek?.no ?: progress.currentNo,
                             lift = { liftPx },
                             confirmPx = confirmPx,
+                        )
+                    } else {
+                        Text(
+                            termLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -470,7 +476,9 @@ private fun SemesterHint(
 ) {
     val pull = (lift() / confirmPx).coerceIn(0f, 1f)
     val armed = pull >= 1f
-    val text = if (armed) "松手进入第 $targetNo 周课表" else "上滑进入第 $targetNo 周课表"
+    // 「上滑跳转」四个字：字多了臃肿，第几周在左侧周次行已经实时跟着手指显示，
+    // 提示只需要说明「这个手势是干什么的」。
+    val text = if (armed) "松手跳转" else "上滑跳转"
     val color = if (armed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -738,14 +746,14 @@ private fun MiniWeekGrid(week: Week) {
 }
 
 @Composable
-private fun GradesSummaryCard(gpa: Double?, avg: Double?, credit: Double) {
+private fun GradesSummaryCard(excellent: Int, credit: Double, gpa: Double?) {
     Card(Modifier.fillMaxWidth()) {
         SectionHeader(title = "学业")
         Spacer(Modifier.height(Dim.md))
         Row(Modifier.fillMaxWidth()) {
-            StatValue("GPA", if (gpa != null) two(gpa) else "—")
+            StatValue("优秀课程", excellent.toString(), "门")
             Spacer(Modifier.weight(1f))
-            StatValue("加权均分", if (avg != null) two(avg) else "—")
+            StatValue("GPA", if (gpa != null) two(gpa) else "—")
             Spacer(Modifier.weight(1f))
             StatValue("总学分", trimNum(credit), "学分")
         }

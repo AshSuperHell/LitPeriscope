@@ -19,7 +19,7 @@ com.luolit.app
 │   ├── TermCode.kt         学期代码解析/归一/排序（唯一实现）
 │   ├── WeekAnchor.kt       周一锚点（唯一实现）
 │   ├── Store.kt            SharedPreferences + snapshot.json
-│   ├── SyncPayload.kt      登录态二维码编解码
+│   ├── SyncPayload.kt      跨设备同步包（不含凭据）+ 冲突判定
 │   └── UpdateChecker.kt    Gitee Releases 检查更新
 ├── ui/             表现层
 │   ├── theme/              调色板与主题（Palette 驱动）
@@ -34,10 +34,9 @@ com.luolit.app
 │   ├── Haptics.kt          触感反馈（LocalHaptics + Modifier.hapticClickable）
 │   ├── *Screen.kt          各页面
 │   ├── OverviewLogic.kt    概览/课表的纯逻辑（无 Compose，可单测）
-│   └── Widgets.kt 等       复用组件（Card / Pill / Segmented / SettingRow）
+│   └── Widgets.kt 等       复用组件（Card / Pill / SettingRow）
 ├── widget/         桌面小组件（Java + RemoteViews，另有一套渲染路径）
-├── login/          内置 WebView 登录（刻意不用 Compose）
-└── scan/           ZXing 封装
+└── login/          内置 WebView 登录（刻意不用 Compose）
 ```
 
 依赖方向永远是 **ui → data**，以及 **widget/login → data**。反向依赖不允许：
@@ -390,7 +389,7 @@ tone 1/2 展开后不再显示今天的时间轴：今天的课都结束了，�
 - `UiState.loginRequest`：只增不减的计数器。布尔值在「连点两次刷新」时第二次不变化，
   界面收不到事件；计数每次 +1，外壳 `LaunchedEffect` 拉到变化就去开登录页。
 
-写入边界画在**会改数据或要账号**的动作上：新增/删除手动考试、生成同步码、刷新。**读一律不拦**——
+写入边界画在**会改数据或要账号**的动作上：新增/删除手动考试、上传到网盘、刷新。**读一律不拦**——
 那正是缓存留着的目的。`blockedByReadOnly()` 统一拦下并给出「只读浏览中，重新登录后才能修改」。
 
 只读态**不自动重试**：cookie 已经没了，定时刷新只会白费一次往返，还会把「刷新失败」的叉号闪给用户看。
@@ -473,6 +472,81 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 `ecard` 与 `ids` 都只有 http 入口，而 `AndroidManifest` 原本全局禁明文。
 `res/xml/network_security_config.xml` 用白名单只给这两个域开口，其余仍是 `cleartextTrafficPermitted="false"`。
 **不做全局放开**：教务和更新检查走 https，没有理由让别的域名也能明文传输。
+
+### 3.10 跨设备同步：为什么走 WebDAV，以及为什么不传凭据
+
+这一块替换掉了 v1.1 之前的「扫码同步」。旧做法是把**教务 cookie 本身**编码进二维码，另一台设备扫一下就沿用同一条会话。它有两个绕不过去的问题：
+
+1. **二维码里就是凭据**：截图外传、投屏、当众展示都会泄露；TTL 与校验和只能防误扫，防不了泄露。
+2. **它只能同步「登录态」**：手动考试、外观设置、页面排布这些真正丢一次就要重来的东西，一样带不过去。
+
+现在的做法是「把数据放到用户自己的网盘」，包内容见 `SyncBundle`：
+
+| 进同步包 | 不进同步包（刻意） |
+|---|---|
+| `snapshot`（课表 / 考试 / 成绩快照） | 教务 cookie `JSESSIONID` |
+| `manualExams`（手敲的专业课考试） | 校园卡 cookie |
+| `card`（余额数字与读取时间） | CAS 密码 |
+| `prefs`（主题 / 字号 / dock / 触感 / 页面与卡片排布） | WebDAV 应用密码 |
+
+**换设备后仍要各自登录教务、各自绑定校园卡**，这是刻意的取舍：省下的一次登录，代价是把学校账号的会话交给第三方存储。`SyncBundleTest` 用「序列化结果里不含 `JSESSIONID`」把这条锁死。
+
+#### 协议只用四个动词
+
+`MKCOL`（建目录，405 视为已存在）→ `PUT`（整份覆盖）→ `GET`（404 = 云端还没有）→ `PROPFIND`（只看长度与修改时间）。默认地址是坚果云 `https://dav.jianguoyun.com/dav/`，但字段全部可编辑，任何标准 WebDAV 网盘都能接。
+
+#### 传输层为什么要手写
+
+**`HttpURLConnection` 发不出 `MKCOL` / `PROPFIND`**：它的方法白名单只有
+OPTIONS/GET/HEAD/POST/PUT/DELETE/TRACE/PATCH，设 `requestMethod = "MKCOL"` 直接抛
+`ProtocolException: Expected one of [...] but was MKCOL`。这是「坚果云登录失败」在真机上
+最初的真相 —— 与账号、密码、路径全都无关，但界面上显示成了一句「坚果云拒绝了这次请求」。
+`java.net.http.HttpClient` 能发任意方法，但它要求 **API 30**，本项目 minSdk 26，直接崩在旧机上。
+
+所以 `HttpDavTransport` 是一层**直连 socket 的最小 HTTP/1.1 客户端**（TLS 交给 `SSLSocket`）：
+拼请求行与头、按 `Content-Length` 读响应体，不到百行。两条教训写进了实现：
+
+- **`Content-Length` 只由传输层写一次**。调用方再传一个会发出重复头，nginx 直接
+  `400 Bad Request`（上传大快照时踩过，探活小文件没传这个头所以看不出问题）。
+  `Host` / `Connection` 同理，不接受调用方覆盖。
+- **响应体解析按 `Content-Length`**，不做 chunked。坚果云的同步接口都是定长响应；
+  万一遇到 chunked 会按空正文处理，最坏是「云端还没有文件」然后由 PUT 重建，不会写坏数据。
+
+#### 服务器地址里的 `/dav` 不是目录
+
+坚果云地址 `https://dav.jianguoyun.com/dav/` 里那段 `/dav` 是**服务端点**，不是用户目录。
+早先 `parseServer` 把整段路径当成目录，又被用户填的 `/luolit` 覆盖掉，请求变成
+`https://dav.jianguoyun.com/luolit` —— 服务器回 **410 Gone**。现在 [ServerUrl] 显式分成
+`basePath`（来自地址）与 `directory`（用户可改），`root` 才是两者拼接的结果。
+另外**不能对端点本身发 `MKCOL`**（回 301），只有「端点 + 用户目录」才是该建的。
+
+三个实测出来的坑，都写进了 `WebDavClient.check`：
+
+| 服务端返回 | 含义 | 处理 |
+|---|---|---|
+| `401` | 应用密码错（用户填了登录密码） | `auth = true`，提示去「生成应用密码」 |
+| `403` | 没开 WebDAV / 本月流量超额 | 同上，归到「检查账号」 |
+| `410` | **用户名不存在**（坚果云实测） | 同 401，不能甩一句「同步失败：HTTP 410」 |
+
+`PROPFIND` 的结果不能当作「文件在不在」的唯一依据：个别服务端返回 207 但正文为空，或者不认 `Depth: 0`。所以解析不出内容时退回一次 `GET`，用「读得到正文」判断——宁可多一次请求，也不谎报「云端没有文件」把用户已上传的数据放进「要重新上传」。
+
+#### 上传 / 下载 / 导入三件事分开
+
+- **上传**：打包 → PUT。不含凭据，所以**只读态（cookie 失效）也能上传**——上传的是本地快照，用不着教务账号。
+- **下载**：只把文件读回来，放进 `DavUi.pendingImport`，**不直接覆盖**。
+- **导入**：用户确认后才落盘。冲突判定在 `SyncMerge.plan`（纯函数，单测覆盖）：
+  - 本机没有快照 → 不算覆盖；
+  - 偏好与本机不同 → 算覆盖（偏好没有可靠的新旧判断，只能整份替换）；
+  - 新旧比较只看 **`dataAt`（最后一次从教务拉到数据的时刻）**，不看打包时间——手机时钟可能被改过，一份 11-12 拉的快照和 11-01 拉的是哪个新，是客观的。
+
+#### 应用密码：Keystore 加密后落盘
+
+`SyncSecret` 用 AndroidKeyStore 里一把不可导出的 AES-256 密钥做 AES/GCM，密文（IV 拼接）再交给 `Store`。两条边界：
+
+- **解密失败一律当「没有密码」**：换机恢复、Keystore 重建都会让旧密文永远解不开，这时候抛异常会把设置页打崩，让用户重填一次才是对的。
+- **密码永远不回显**：设置页只显示「已保存，重新输入可覆盖」与一个「清除」，因为设置页会被人看到（递手机、投屏、录屏）。
+
+自动同步只做两个开关，且都不参与合并：`刷新后自动上传`（默认关）、`启动时自动取回`（默认开，**只在本地没有快照时触发**——有本地数据时自动下载会静默覆盖用户的外观设置）。
 
 ## 4. 主题系统
 主题不是一个 7 选 1 的平铺列表，而是三个正交概念：
@@ -558,7 +632,7 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 | tone | 外观 | 用在哪 |
 |---|---|---|
 | `Solid` | 主色实底 + `onPrimary` 文字 | 一步到位的主操作：登录、保存、生成二维码、重试 |
-| `Neutral` | `cardAlt` 浅底 + 细描边 | 次要操作：取消、关闭、刷新、扫码导入 |
+| `Neutral` | `cardAlt` 浅底 + 细描边 | 次要操作：取消、关闭、刷新 |
 | `Danger` | `error` 12% 底 + 红字红边 | 会丢数据的：退出登录、解绑校园卡、删除考试 |
 
 禁用态一律走灰底灰字，不把 `Solid` 半透明——主色本来就深，再压 alpha 会和文字糊成一片。
@@ -623,8 +697,8 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 ## 5. 构建与工具链
 
 ```powershell
-# 一次性：把 JDK / SDK / Gradle 缓存都指到工作区内
-. D:\Projects\Luo-lit\tools\env.ps1
+# 一次性：把 JDK / SDK / Gradle 缓存都指到工作区内（tools/ 与工程同级，不进版本库）
+. ..\tools\env.ps1
 # 构建 / 测试 / 出包
 .\gradlew.bat :app:assembleDebug
 .\gradlew.bat :app:testDebugUnitTest
@@ -649,14 +723,16 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 - UI 硬伤用渲染冒烟测试兜（`DockBarTest`）：NATIVE 图形模式真的画一遍，断言五个入口都在、底部条带不是纯色，
   顺带把 PNG 丢到 `app/build/preview/` 供肉眼检查。`captureToImage` 在 Robolectric 下会卡在
   `forceRedraw`，所以直接 `decorView.draw(Canvas)` 出图。
+- WebDAV 那一路**不碰网络**：`WebDavClient` 吃一个 `DavTransport`，单测里换成假的实现喂状态码，把 401/403/410/404 与「PROPFIND 不支持时回退 GET」这些真机上很难造的分支全覆盖；同步包另有「序列化结果里不含 `JSESSIONID`」的断言把「不传凭据」锁死。
 
 ## 7. 技术债与已知风险
 
 | 级别 | 项 | 说明 |
 |---|---|---|
 | 高 | 刷新请求数偏多 | `terms(24)` 逐月枚举校历 + 每学期一次 6 个月日历，冷启动约 30+ 次串行请求 |
-| 高 | 登录态明文 | Cookie 存 SharedPreferences，无加密；同步二维码里就是凭据本身（仅有 TTL 与校验和）。校园卡 cookie 同样明文，但**不含密码** |
+| 高 | 登录态明文 | 教务与校园卡的 Cookie 存 SharedPreferences，无加密（校园卡 cookie **不含密码**）。扫码同步已删除，凭据不再离开本机 |
 | 中 | 校园卡余额靠解析 HTML | 学校改模板就得改解析；主取值点 `#cardbal` 是页面 JS 的钩子，比可见文字稳，但没有契约保证 |
+| 中 | 同步是整份覆盖 | WebDAV 那一侧只有「整份 PUT / 整份 GET」，两台设备同时改会互相盖掉后一次上传；冲突只靠下载后的确认框拦一道，不做合并 |
 | 中 | 无分页/增量 | 每次全量拉成绩与考试，学期变多后会更慢 |
 | 中 | BASE 与 UA 硬编码 | 换校区或接口改版要改代码，没有配置出口 |
 | 中 | 小组件另有一套渲染 | `widget/` 用 Java + RemoteViews，与 Compose 主题不同源，换肤不会跟随 |
