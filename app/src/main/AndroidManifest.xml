@@ -37,16 +37,19 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:windowSoftInputMode="adjustResize" />
-        <receiver android:name="com.luolit.app.widget.ScheduleWidget" android:exported="true" android:label="课程表">
+        <!-- label 用零宽空格（U+200B）而不是「课程表」：桌面会把 provider 的 label
+             画在卡片下方当名字，写什么都多一行字。零宽空格既不是空串（空串会让
+             launcher 回退去显示应用名「洛理Lite」），又画不出任何字形。 -->
+        <receiver android:name="com.luolit.app.widget.ScheduleWidget" android:exported="true" android:label="&#8203;">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_info" />
         </receiver>
-        <receiver android:name="com.luolit.app.widget.WideScheduleWidget" android:exported="true" android:label="课程表">
+        <receiver android:name="com.luolit.app.widget.WideScheduleWidget" android:exported="true" android:label="&#8203;">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_wide_info" />
         </receiver>
 
-        <!-- 小组件里那个可上下滚动的课程列表的数据源。
+        <!-- 小组件里那个课程列表的数据源。
              BIND_REMOTEVIEWS 是集合型小组件的硬要求：只有桌面能绑定它。 -->
         <service
             android:name="com.luolit.app.widget.WidgetService"

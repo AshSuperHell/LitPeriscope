@@ -111,12 +111,15 @@ data class SyncPrefs(
     val navHidden: String = "",
     val overviewOrder: String = "",
     val overviewHidden: String = "",
+    /** 概览称呼：`real` / `nick`。空串 = 旧包没带。 */
+    val nameMode: String = "",
+    val nickname: String = "",
 ) {
     /** 有没有任何一项偏好可导入。 */
     val isEmpty: Boolean
         get() = listOf(
             themeMode, themeLight, themeDark, fontScale, dockStyle, haptics,
-            navOrder, navHidden, overviewOrder, overviewHidden,
+            navOrder, navHidden, overviewOrder, overviewHidden, nameMode, nickname,
         ).all { it.isBlank() }
 }
 

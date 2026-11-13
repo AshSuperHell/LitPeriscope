@@ -16,7 +16,7 @@ class RefreshReasonTest {
     @Test
     fun `只有教务失效 说教务`() {
         assertEquals(
-            "教务登录失效",
+            "教务登录已失效",
             refreshReasonLabel(jwFailed = true, cardFailed = false, jwAuthFailed = true, cardAuthFailed = false),
         )
     }
@@ -24,7 +24,7 @@ class RefreshReasonTest {
     @Test
     fun `只有智慧洛理失效 说智慧洛理`() {
         assertEquals(
-            "智慧洛理登录失效",
+            "智慧洛理登录已失效",
             refreshReasonLabel(jwFailed = false, cardFailed = true, jwAuthFailed = false, cardAuthFailed = true),
         )
     }
@@ -32,7 +32,7 @@ class RefreshReasonTest {
     @Test
     fun `两个都失效 一句话说完`() {
         assertEquals(
-            "所有登录失效",
+            "登录已失效",
             refreshReasonLabel(jwFailed = true, cardFailed = true, jwAuthFailed = true, cardAuthFailed = true),
         )
     }
@@ -47,6 +47,20 @@ class RefreshReasonTest {
         assertEquals(
             "智慧洛理刷新失败",
             refreshReasonLabel(jwFailed = false, cardFailed = true, jwAuthFailed = false, cardAuthFailed = false),
+        )
+    }
+
+    @Test
+    fun `两个都失败但都不是登录问题 说的是没刷新`() {
+        // 一个 502 + 一个超时，两个账户都失败，但没有任何一个是「登录失效」——
+        // 这时候说「登录已失效」会把人骗去重新输密码，而重登根本解决不了网络问题。
+        assertEquals(
+            "两个账户未刷新",
+            refreshReasonLabel(jwFailed = true, cardFailed = true, jwAuthFailed = false, cardAuthFailed = false),
+        )
+        assertEquals(
+            "两个账户未刷新",
+            refreshReasonLabel(jwFailed = true, cardFailed = true, jwAuthFailed = true, cardAuthFailed = false),
         )
     }
 

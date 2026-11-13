@@ -401,13 +401,18 @@ fun PageScaffold(
 /**
  * 从 [UiState] 推 [RefreshState]。
  *
- * 「**登录过但失效**」才叫异常（[RefreshState.Warn]）；从没登录过、也没缓存的情况不算。
+ * 四种来源严格分开：正在刷新 → Busy；有结论 → Ok / Notice（未登录）/ Warn（失效、失败）。
+ * **「未登录」不是警告**：主动退出登录的人没做错事，这里给中性提示，
+ * 只有「登录态被服务端判失效」才亮黄三角。
  */
 fun refreshStateFor(state: UiState): RefreshState = when {
     state.refreshing -> RefreshState.Busy
     state.refreshMark == RefreshMark.Ok -> RefreshState.Ok
+    state.refreshMark == RefreshMark.Notice -> RefreshState.Notice(
+        reason = state.refreshReason ?: "未登录",
+    )
     state.refreshMark == RefreshMark.Warn -> RefreshState.Warn(
-        reason = state.refreshReason ?: "登录已失效，请重新登录",
+        reason = state.refreshReason ?: "登录已失效",
     )
     else -> RefreshState.Idle
 }
@@ -469,27 +474,37 @@ private fun RoutePager(
         delay(400)
         warm = true
     }
-    HorizontalPager(
-        state = pagerState,
+    // **下拉刷新挂在分页器外层**：五个页面共用同一条刷新动作，指示器也就在同一处
+    // （内容区顶部居中），不会出现「概览能下拉、考试不能」的割裂。
+    // 手势本身走 nestedScroll，只在当前页已经滚到顶部时才接管，和翻页互不干扰。
+    PullRefreshBox(
+        state = refreshStateFor(state),
+        refreshing = state.refreshing,
+        onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize(),
-        beyondViewportPageCount = if (warm) pages.size else 1,
-        key = { pages.getOrNull(it)?.name ?: "page$it" },
-    ) { page ->
-        val pageRoute = pages.getOrNull(page) ?: return@HorizontalPager
-        when (pageRoute) {
-            Route.Overview -> OverviewScreen(state, vm, wide, onLogin, onRefresh)
-            Route.Week -> WeekScreen(state, vm, grid, wide, Modifier.fillMaxWidth(), onLogin, onRefresh)
-            Route.Exam -> ExamScreen(state, vm, wide, onLogin, onRefresh)
-            Route.Grades -> GradesScreen(state, vm, wide, Modifier.fillMaxWidth(), onLogin, onRefresh)
-            Route.Settings -> SettingsScreen(
-                state = state,
-                vm = vm,
-                onLogin = onLogin,
-                wide = wide,
-                widthModifier = Modifier.fillMaxWidth(),
-                // 离开设置页再回来时，从一级菜单重新开始
-                isCurrent = pagerState.currentPage == page,
-            )
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = if (warm) pages.size else 1,
+            key = { pages.getOrNull(it)?.name ?: "page$it" },
+        ) { page ->
+            val pageRoute = pages.getOrNull(page) ?: return@HorizontalPager
+            when (pageRoute) {
+                Route.Overview -> OverviewScreen(state, vm, wide, onLogin, onRefresh)
+                Route.Week -> WeekScreen(state, vm, grid, wide, Modifier.fillMaxWidth(), onLogin, onRefresh)
+                Route.Exam -> ExamScreen(state, vm, wide, onLogin, onRefresh)
+                Route.Grades -> GradesScreen(state, vm, wide, Modifier.fillMaxWidth(), onLogin, onRefresh)
+                Route.Settings -> SettingsScreen(
+                    state = state,
+                    vm = vm,
+                    onLogin = onLogin,
+                    wide = wide,
+                    widthModifier = Modifier.fillMaxWidth(),
+                    // 离开设置页再回来时，从一级菜单重新开始
+                    isCurrent = pagerState.currentPage == page,
+                )
+            }
         }
     }
 }

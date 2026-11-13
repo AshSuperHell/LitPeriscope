@@ -99,9 +99,6 @@ fun WeekScreen(
         title = "课表",
         subtitle = shortTermLabel(data.term.label).ifBlank { null },
         wide = wide,
-        actions = {
-            RefreshAction(state = refreshStateFor(state), onClick = { vm.refresh() })
-        },
     ) {
         if (grid) {
             WeekGrid(week = week, today = today, widthModifier = widthModifier, header = header)

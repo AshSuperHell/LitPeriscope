@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 一屏一天。课程区是 ScrollView 而不是集合型 ListView，这是关键：
+     ListView 会占满剩余高度，而它自己那片空白**不响应点击**（触摸被自己吃掉），
+     卡片下半部分就成了「点了没反应」的死区。ScrollView 不一样：内容少时它不
+     消费触摸，空白处的点击会冒泡到根布局，于是「点卡片任意位置换天」真的处处有效；
+     内容多时才需要滚。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root_v2"
     android:layout_width="match_parent" android:layout_height="match_parent"
@@ -22,7 +27,7 @@
                 android:textColor="#3D9A6C"
                 android:singleLine="true" android:maxLines="1"
                 android:autoSizeTextType="uniform"
-                android:autoSizeMinTextSize="11sp" android:autoSizeMaxTextSize="24sp"
+                android:autoSizeMinTextSize="11sp" android:autoSizeMaxTextSize="30sp"
                 android:autoSizeStepGranularity="1sp" />
             <TextView android:id="@+id/widget_switch"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -34,15 +39,20 @@
                 android:paddingTop="2dp" android:paddingBottom="2dp" />
         </LinearLayout>
 
-        <!-- 当天的课程，一屏一天，长了往下滚（ListView 是小组件里唯一支持滚动的形态）。 -->
+        <!-- 当天的课程。高度用 wrap_content 而不是 weight=1，这是让「空白也能点」
+             成立的关键：内容少时列表高度就贴着课程，下面那片空白属于外层容器，
+             点击会冒泡到根布局（整卡换天）；课程多到放不下时列表会被撑到卡片高度，
+             照样能上下滚。
+             （ScrollView 走不通：它不在 RemoteViews 的白名单里，inflate 直接失败，
+             桌面会静默回退成一张空白卡。） -->
         <ListView android:id="@+id/widget_list"
-            android:layout_width="match_parent" android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
             android:divider="@android:color/transparent" android:dividerHeight="4dp"
             android:scrollbars="none" android:clipToPadding="false"
             android:paddingBottom="2dp" />
 
-        <!-- 那天没课：给一句明确的「没课」，而不是留一张空白卡（空白会被当成组件坏了） -->
+        <!-- 那天没课：给一句明确的「没课」，而不是留一张空白卡（空白会被当成组件坏了）。
+             这块也不绑点击 —— 点哪都走根布局的换天。 -->
         <TextView android:id="@+id/widget_empty" android:layout_width="match_parent"
             android:layout_height="0dp" android:layout_weight="1"
             android:gravity="center" android:text="这天没课"

@@ -121,14 +121,10 @@ fun ExamScreen(
         },
         wide = wide,
         actions = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Dim.md),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // 只读态不摆「＋」：点了也只会被拦下，不如直接把入口收掉
-                if (!state.readOnly) AddAction { openEditor(null) }
-                RefreshAction(state = refreshStateFor(state), onClick = { vm.refresh() })
-            }
+            // 刷新按钮已改为全局下拉刷新（见 PullRefreshBox）；这里只留「新增考试」，
+            // 它是这一页独有的动作，不该被一起收走。
+            // 只读态不摆「＋」：点了也只会被拦下，不如直接把入口收掉
+            if (!state.readOnly) AddAction { openEditor(null) }
         },
     ) {
         Column(Modifier.fillMaxSize()) {
