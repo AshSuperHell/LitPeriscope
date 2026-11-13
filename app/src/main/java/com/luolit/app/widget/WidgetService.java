@@ -2,7 +2,6 @@ package com.luolit.app.widget;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
 import android.view.View;
 import android.widget.RemoteViews;
 import android.widget.RemoteViewsService;
@@ -15,25 +14,32 @@ import java.util.List;
 /**
  * 小组件里那个列表的数据源（集合型小组件必须经过 RemoteViewsService）。
  *
- * 每次桌面来要数据（滚动、{@code notifyAppWidgetViewDataChanged}）都会重新读一遍
- * `snapshot.json`，所以 App 里刷新完课表，小组件下一次通知就是新数据。
+ * 每个实例只显示一天，具体哪天由 {@link ScheduleWidget#dayOffset} 决定；点头部胶囊
+ * 改了偏移后，桌面会发 {@code notifyAppWidgetViewDataChanged} 走到
+ * {@link #onDataSetChanged()}，这里重新读一遍偏移与 `snapshot.json`，列表就换成
+ * 那一天的课。
  */
 public class WidgetService extends RemoteViewsService {
 
+    static final String EXTRA_ID = "widget_id";
     static final String EXTRA_WIDE = "widget_wide";
 
     @Override
     public RemoteViewsFactory onGetViewFactory(Intent intent) {
-        return new RowsFactory(getApplicationContext(), intent.getIntExtra(EXTRA_WIDE, 0) == 1);
+        return new RowsFactory(getApplicationContext(),
+                intent.getIntExtra(EXTRA_ID, -1),
+                intent.getIntExtra(EXTRA_WIDE, 0) == 1);
     }
 
     private static final class RowsFactory implements RemoteViewsFactory {
 
         private final Context context;
+        private final int appWidgetId;
         private List<WidgetRows.Row> rows = new ArrayList<>();
 
-        RowsFactory(Context context, boolean wide) {
+        RowsFactory(Context context, int appWidgetId, boolean wide) {
             this.context = context;
+            this.appWidgetId = appWidgetId;
             // wide 目前不影响行布局（行内是 autoSize，跟着卡片宽度自己缩），
             // 留着是为了将来按尺寸换行高——工厂按实例创建，加参数不用再改调用方。
         }
@@ -44,7 +50,9 @@ public class WidgetService extends RemoteViewsService {
 
         @Override
         public void onDataSetChanged() {
-            rows = WidgetRows.build(context);
+            // 偏移每次现读：用户点胶囊只改 SharedPreferences，不会重建这个工厂
+            int offset = appWidgetId < 0 ? WidgetRows.TODAY : ScheduleWidget.dayOffset(context, appWidgetId);
+            rows = WidgetRows.build(context, offset);
         }
 
         @Override
@@ -61,24 +69,16 @@ public class WidgetService extends RemoteViewsService {
         public RemoteViews getViewAt(int position) {
             if (position < 0 || position >= rows.size()) return null;
             WidgetRows.Row row = rows.get(position);
-            String pkg = context.getPackageName();
 
-            if (row.kind == WidgetRows.KIND_LESSON) {
-                RemoteViews views = new RemoteViews(pkg, R.layout.schedule_widget_lesson);
-                views.setTextViewText(R.id.widget_lesson_name, row.title);
-                views.setTextViewText(R.id.widget_lesson_detail, row.detail);
-                views.setViewVisibility(R.id.widget_lesson_detail,
-                        row.detail.isEmpty() ? View.GONE : View.VISIBLE);
-                return views;
-            }
+            RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.schedule_widget_lesson);
+            views.setTextViewText(R.id.widget_lesson_name, row.title);
+            views.setTextViewText(R.id.widget_lesson_time, row.time);
+            views.setTextViewText(R.id.widget_lesson_place, row.place);
+            views.setViewVisibility(R.id.widget_lesson_time, row.time.isEmpty() ? View.GONE : View.VISIBLE);
+            views.setViewVisibility(R.id.widget_lesson_place, row.place.isEmpty() ? View.GONE : View.VISIBLE);
 
-            // 分隔行与「没课」提示共用一套单行布局，只差颜色。
-            // 字号不在这里改：布局里开了 autoSize，setTextSize 会把它顶掉。
-            RemoteViews views = new RemoteViews(pkg, R.layout.widget_day_row);
-            views.setTextViewText(R.id.widget_day_title, row.title);
-            views.setTextColor(R.id.widget_day_title,
-                    row.kind == WidgetRows.KIND_HINT ? Color.parseColor("#8A8A8E")
-                            : Color.parseColor("#3D9A6C"));
+            // 点这一行 → 换天（与点卡片其它位置同一个动作，真正的 PendingIntent 在模板里）
+            views.setOnClickFillInIntent(R.id.widget_lesson_root, new Intent());
             return views;
         }
 
@@ -89,7 +89,7 @@ public class WidgetService extends RemoteViewsService {
 
         @Override
         public int getViewTypeCount() {
-            return 2;
+            return 1;
         }
 
         @Override

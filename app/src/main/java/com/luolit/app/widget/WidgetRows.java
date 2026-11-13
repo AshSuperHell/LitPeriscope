@@ -10,67 +10,72 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 小组件列表里的一行一行数据：**今天全部课程 → 「明天」分隔行 → 明天全部课程**。
+ * 小组件一屏只显示**一天**的课程，点头部那颗胶囊在「今天 / 明天」之间切换
+ * （选择按实例存在 SharedPreferences，见 {@link ScheduleWidget#dayOffset}）。
  *
- * 为什么是「今天 + 明天」而不是「点一下翻一天」：
- * 桌面小组件的触摸只有一种 —— 点击触发 PendingIntent，{@link android.widget.RemoteViews}
- * 拿不到手势事件（没有 onTouch、没有滑动回调），所以「左右滑动切换日期」在原生小组件里
- * 做不出来。把两天直接叠进一个可上下滚动的列表，用户不用点也不用滑，一屏之内看得完，
- * 课多了往下滚就行。
+ * 为什么是「点胶囊」而不是「左右滑」：桌面小组件的视图是
+ * {@link android.widget.RemoteViews}，由桌面进程代理渲染，App 拿不到任何手势事件
+ * （没有 onTouch、没有 onFling），能绑的只有点击 PendingIntent。水平翻页在原生
+ * AppWidget 里没有可行实现，所以切换动作交给一次点击。
  *
- * 这里只做数据，不碰 RemoteViews，方便单测直接断言「今天几门、明天几门、顺序对不对」。
+ * 只留今天 / 明天两天：课表在桌面上的用途就是「今天上什么、明天带什么书」，
+ * 再远的日子看 App 更合适，也省得翻出一堆没课的空页。
  */
 final class WidgetRows {
 
-    /** 一门课。 */
-    static final int KIND_LESSON = 0;
-    /** 「明天 11/14 周六」这种分隔行。 */
-    static final int KIND_DAY = 1;
-    /** 「今天没课」这种提示行。 */
-    static final int KIND_HINT = 2;
+    /** 0 = 今天，1 = 明天。 */
+    static final int TODAY = 0;
+    static final int TOMORROW = 1;
 
     static final class Row {
-        final int kind;
         final String title;
-        final String detail;
+        final String time;
+        final String place;
 
-        Row(int kind, String title, String detail) {
-            this.kind = kind;
+        Row(String title, String time, String place) {
             this.title = title;
-            this.detail = detail;
+            this.time = time;
+            this.place = place;
         }
     }
 
     private WidgetRows() {
     }
 
-    static List<Row> build(Context context) {
-        LocalDate today = LocalDate.now();
-        LocalDate tomorrow = today.plusDays(1);
+    /** 偏移 → 具体日期。永远相对「今天」算，所以过了零点自动跟着走。 */
+    static LocalDate dayOf(int offset) {
+        return LocalDate.now().plusDays(clampOffset(offset));
+    }
 
+    /** 只有两天，越界的偏移一律夹回去（点坏了也不会翻到空页）。 */
+    static int clampOffset(int offset) {
+        return offset <= TODAY ? TODAY : TOMORROW;
+    }
+
+    /** 点一下之后该去哪天。 */
+    static int nextOffset(int offset) {
+        return clampOffset(offset) == TODAY ? TOMORROW : TODAY;
+    }
+
+    /** 胶囊文案：写的是**点了会去哪天**。 */
+    static String switchLabel(int offset) {
+        return clampOffset(offset) == TODAY ? "明日" : "今日";
+    }
+
+    /** 那天没课时列表区顶上的一句话。 */
+    static String emptyLabel(int offset) {
+        return clampOffset(offset) == TODAY ? "今天没课" : "明天没课";
+    }
+
+    /** 那一天的全部课程，按开始时间排序。没课就是空列表（界面转而显示 FREE 大字）。 */
+    static List<Row> build(Context context, int offset) {
         List<Row> out = new ArrayList<>();
-
-        List<JSONObject> todayLessons = lessonsOn(context, today);
-        if (todayLessons.isEmpty()) {
-            out.add(new Row(KIND_HINT, "今天没课", ""));
-        } else {
-            for (JSONObject lesson : todayLessons) out.add(lessonRow(lesson));
-        }
-
-        out.add(new Row(KIND_DAY, "明天 " + dateLabel(tomorrow) + " " + weekLabel(tomorrow), ""));
-        List<JSONObject> tomorrowLessons = lessonsOn(context, tomorrow);
-        if (tomorrowLessons.isEmpty()) {
-            out.add(new Row(KIND_HINT, "明天没课", ""));
-        } else {
-            for (JSONObject lesson : tomorrowLessons) out.add(lessonRow(lesson));
-        }
+        for (JSONObject lesson : lessonsOn(context, dayOf(offset))) out.add(lessonRow(lesson));
         return out;
     }
 
-    /** 两天都没课 —— 这时小组件走「FREE」大字形态，整个列表藏起来。 */
-    static boolean hasAnyLesson(Context context) {
-        LocalDate today = LocalDate.now();
-        return !lessonsOn(context, today).isEmpty() || !lessonsOn(context, today.plusDays(1)).isEmpty();
+    static boolean hasLesson(Context context, int offset) {
+        return !lessonsOn(context, dayOf(offset)).isEmpty();
     }
 
     /** 11/13 */
@@ -88,20 +93,19 @@ final class WidgetRows {
         String start = lesson.optString("startTime", "");
         String end = lesson.optString("endTime", "");
         String place = lesson.optString("place", "");
-        StringBuilder detail = new StringBuilder();
-        if (!start.isEmpty() || !end.isEmpty()) detail.append(start).append('–').append(end);
-        if (!place.isEmpty()) {
-            // 用「·」而不是一长串空格：窄卡上这行必然要折行，有分隔符才看得出是两段信息
-            if (detail.length() > 0) detail.append(" · ");
-            detail.append(place);
-        }
-        return new Row(KIND_LESSON, course, detail.toString());
+
+        String time;
+        if (start.isEmpty() && end.isEmpty()) time = "";
+        else if (end.isEmpty()) time = start;
+        else time = start + "–" + end;
+
+        return new Row(course, time, place);
     }
 
     /**
      * 某天的全部课程，按开始时间排序。
      *
-     * 遍历所有周而不是只查本周：周五晚上看「明天」已经落在下一周了，
+     * 遍历所有周而不是只查当前周：周五晚上看「明天」已经落在下一周了，
      * 按 date 匹配就不用管它属于哪个 week 对象。
      */
     private static List<JSONObject> lessonsOn(Context context, LocalDate day) {
