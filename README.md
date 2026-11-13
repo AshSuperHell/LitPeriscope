@@ -2,7 +2,7 @@
 
 洛阳理工学院教务客户端。Kotlin + Jetpack Compose 原生 Android 应用，只读访问教务接口，不修改任何教务数据。登录态仅保存在本机。
 
-> 当前版本：**v1.1.0**（版本号规范见「发版」）
+> 当前版本：**v1.2.8**（版本号规范见「发版」）
 
 ## 功能
 
@@ -210,6 +210,16 @@ app/src/main/java/com/luolit/app/
 - 教务接口：`lljw.lit.edu.cn`（官方 Web 端接口，只读）
 - Gitee 仓库：<https://gitee.com/ashsuperhell/lit_-periscope>
 - 更新检测：`https://gitee.com/api/v5/repos/ashsuperhell/lit_-periscope/releases`
+
+## v1.2.8 发布说明
+
+`versionName` 1.2.8 / `versionCode` 10208。
+
+- **检查更新按「tag 版本号最大」选最新**：不再看 `created_at`，补发旧版本或改发行时间都不会把用户领到更旧的包；
+  只认 `v a.b.c` 形态的 tag，`1.0-20261107`、`v1.2-beta` 这类写法不参赛
+- **侧栏左下角的称呼跟随「界面设置 → 称呼」**：之前固定显示教务真实姓名，概览叫昵称、左下角还是真名，像两个人；
+  现在两处同源，头像首字也跟着变
+- 单测 353 通过
 
 ## v1.1.0 发布说明
 
