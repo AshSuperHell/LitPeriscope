@@ -54,6 +54,13 @@ com.luolit.app
   空白会把触摸吃掉，根布局收不到，「点卡片任意位置换天」就在下半张卡上失效；改成
   `wrap_content` 后内容少时列表贴着课程，下面的空白归外层容器，点击冒泡到根布局，课程多到
   放不下时列表才被撑满并可滚。
+- **推送顺序：先列表、后容器，再补一次**（`ScheduleWidget.push()` + `postPush()`）。这不是
+  保险式冗余，是小米（HyperOS 桌面）的必需品：集合型小组件上，桌面会把容器更新
+  `deferred` 掉，紧接着列表重建又用回旧容器动作 —— 表现正是「点卡片有反应（`day_offset`
+  存下去了、日志里 PendingIntent 已派发）但卡片一个字没变」，要等桌面进程重启才刷。
+  先通知列表、再推容器，并延后 400ms 补推一次（此时按最新状态重建，重复推同内容无害），
+  就能在原生桌面与 HyperOS 上都即时刷新。`WidgetRenderTest` 只校验渲染，校验不了这个
+  时序，所以以真机（小米平板 25053RP5CC）上的点击为准。
 - **别往小部件布局里塞 `ScrollView`**：它不在 `RemoteViews` 的白名单里，inflate 会抛
   `Class not allowed to be inflated`，而 `updateAppWidget` 不报错 —— 桌面只是静默回退成
   `initialLayout`，表现是「卡片一片空白，连日期都没有」。`WidgetRenderTest` 会真的
