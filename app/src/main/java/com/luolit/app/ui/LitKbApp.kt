@@ -277,6 +277,10 @@ private fun SidePanel(
         SideInfoRow("课表", data?.let { "${it.weeks.size} 周" } ?: "—")
         Spacer(Modifier.weight(1f))
         val user = state.snapshot?.user
+        // 和概览首行共用同一个称呼：设了昵称，左下角跟着一起改。
+        // 之前这里直接取教务姓名，于是概览叫「小明」、左下角还叫「张三」，像两个人。
+        // 名字缺数据时的回落也交给 overviewName（统一「同学」），副行负责说明登录状态。
+        val displayName = overviewName(state.nameMode, state.nickname, user?.name)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -292,11 +296,11 @@ private fun SidePanel(
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text((user?.name?.take(1) ?: "?"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(displayName.take(1), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.width(Dim.md))
             Column(Modifier.weight(1f)) {
-                Text(user?.name?.ifBlank { "未登录" } ?: "同学", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Text(displayName, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 Text(
                     when {
                         // 侧栏只有一百多 dp：旧文案「登录态已失效 · 只读」会被截成「…· 只」，
