@@ -367,8 +367,9 @@ private fun SideInfoRow(label: String, value: String) {
 /**
  * 页面外壳：大标题 + 右上角动作 + 内容。
  *
- * **没有独立的警告胶囊** —— 刷新按钮本身的状态就是指示器（⟳ / 转圈 / ✓ / ⚠+原因）。
- * 标题栏只有一个刷新按钮，符合「按钮不歪、不加塞」的要求。
+ * 内容区自动带**下拉刷新**：从 [LocalRefresh] 取当前的刷新状态（由外壳注入）。
+ * 指示器画在标题下方、内容顶部，而不是压在标题行上 —— 从页头下拉时，
+ * 眼睛刚好落在标题与第一张卡之间。
  */
 @Composable
 fun PageScaffold(
@@ -378,6 +379,7 @@ fun PageScaffold(
     actions: @Composable (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val refresh = LocalRefresh.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -394,7 +396,20 @@ fun PageScaffold(
             if (actions != null) actions()
         }
         Spacer(Modifier.height(Dim.titleGap(wide)))
-        Box(Modifier.weight(1f)) { content() }
+        Box(Modifier.weight(1f)) {
+            if (refresh == null) {
+                content()
+            } else {
+                PullRefreshBox(
+                    state = refresh.state,
+                    refreshing = refresh.refreshing,
+                    onRefresh = refresh.onRefresh,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    content()
+                }
+            }
+        }
     }
 }
 
@@ -474,14 +489,16 @@ private fun RoutePager(
         delay(400)
         warm = true
     }
-    // **下拉刷新挂在分页器外层**：五个页面共用同一条刷新动作，指示器也就在同一处
-    // （内容区顶部居中），不会出现「概览能下拉、考试不能」的割裂。
+    // **下拉刷新挂在分页器外层的 CompositionLocal 上**：五个页面共用同一条刷新动作，
+    // 指示器由各自的 PageScaffold 画在标题下方（见 PageScaffold 里的 PullRefreshBox），
+    // 不会压在大标题上，也不会出现「概览能下拉、考试不能」的割裂。
     // 手势本身走 nestedScroll，只在当前页已经滚到顶部时才接管，和翻页互不干扰。
-    PullRefreshBox(
-        state = refreshStateFor(state),
-        refreshing = state.refreshing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
+    CompositionLocalProvider(
+        LocalRefresh provides RefreshController(
+            state = refreshStateFor(state),
+            refreshing = state.refreshing,
+            onRefresh = onRefresh,
+        ),
     ) {
         HorizontalPager(
             state = pagerState,

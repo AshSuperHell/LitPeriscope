@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +81,30 @@ private val PullThreshold = 64.dp
 private val PullMax = 108.dp
 
 /**
+ * 下拉时内容整体下移的距离。
+ *
+ * 不下移的话，胶囊只能压在「第一张卡」上面 —— 概览的第一张卡正好是课程时间轴，
+ * 提示一出现就把课程状态盖住了。下移一个胶囊的高度，字段不重叠，也顺便给了
+ * 「拉动是有位移的」这个最基本的反馈。
+ */
+private val PullLift = 46.dp
+
+/**
+ * 「当前页能不能下拉刷新、刷新到哪一步了」——由外壳注入，页面外壳自己取。
+ *
+ * 用 CompositionLocal 而不是给每个 PageScaffold 加三个参数：全应用有八九处
+ * PageScaffold 调用，逐个透传 refreshState / refreshing / onRefresh 只会让每个页面
+ * 都长出一段与自身内容无关的样板代码；而它们本来就都在同一个刷新动作之下。
+ */
+data class RefreshController(
+    val state: RefreshState,
+    val refreshing: Boolean,
+    val onRefresh: () -> Unit,
+)
+
+val LocalRefresh = compositionLocalOf<RefreshController?> { null }
+
+/**
  * 下拉刷新外壳。
  *
  * **为什么不用 M3 的 PullToRefreshBox**：它自带的下拉把手是「一条横杠 + 圆环」，
@@ -113,6 +138,7 @@ fun PullRefreshBox(
 
     val pull = remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
+    val liftPx = with(density) { PullLift.toPx() }
     // 回调里读的是「最新一帧」的值：connection 是 remember 的，闭包捕获的普通变量会过期
     val refreshingNow = rememberUpdatedState(refreshing)
     val enabledNow = rememberUpdatedState(enabled)
@@ -186,7 +212,16 @@ fun PullRefreshBox(
     }
 
     Box(modifier) {
-        Box(Modifier.fillMaxSize().nestedScroll(connection)) { content() }
+        Box(
+            Modifier
+                .fillMaxSize()
+                // 位移只在绘制层做：不动布局，列表的滚动位置与测量结果都不受影响。
+                // 在 graphicsLayer 里读 pull，只让这一层重绘，不会整页重组。
+                .graphicsLayer {
+                    translationY = liftPx * (pull.floatValue / thresholdPx).coerceIn(0f, 1f)
+                }
+                .nestedScroll(connection),
+        ) { content() }
         RefreshPill(
             state = state,
             pull = { (pull.floatValue / thresholdPx).coerceIn(0f, 1f) },
