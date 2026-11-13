@@ -17,15 +17,23 @@ import com.luolit.app.R;
 import java.time.LocalDate;
 
 /**
- * 桌面课表小组件（2×3 / 4×3）：**一屏一天，点卡片任意位置换天**。
+ * 桌面课表小组件（2×3 / 4×3，横竖都能拖大拖小）：**一屏一天，点卡片任意位置换天**。
  *
- * 交互只有一条：点卡片上任何地方（日期、课程行、空白）都在今天和明天之间切换，
- * **不跳转 App** —— 想进 App 从桌面图标进，桌面上这张卡只负责「今天/明天上什么」。
+ * 交互只有一条：点卡片上任何地方（日期、课程、课程下面的空白）都在今天和明天之间
+ * 切换，**不跳转 App** —— 想进 App 从桌面图标进，桌面上这张卡只负责「今天/明天上什么」。
  *
  * 为什么换天是「点一下」而不是「左右滑」：小组件的视图是 {@link RemoteViews}，
  * 由桌面进程代理渲染，**拿不到任何手势回调**（没有 onTouch / onFling），能绑的只有
- * 点击 PendingIntent。水平翻页在原生 AppWidget 里没有可行实现；上下滚动只有集合型
- * 组件（ListView）支持，所以长课表靠上下滚，换天靠一次点击。
+ * 点击 PendingIntent。水平翻页在原生 AppWidget 里没有可行实现。
+ *
+ * 课程区用 ListView 但高度是 **wrap_content** 而不是 weight=1，这一点决定了
+ * 「点空白也能换天」成不成立：
+ *  - ListView 占满剩余高度时，它自己那片空白**不响应点击**（触摸被它吃掉），
+ *    卡片下半部分就是死区；
+ *  - 改成 wrap_content，内容少时列表高度贴着课程，下面的空白归外层 LinearLayout，
+ *    点击冒泡到根布局 → 换天；课程多到放不下时列表被撑到卡片底部，照样能滚。
+ *  （试过 ScrollView，它**不在 RemoteViews 白名单里**，inflate 会抛
+ *  「Class not allowed to be inflated」，桌面只会静默显示一张空白卡。）
  *
  * 当前选到哪天按实例存在 SharedPreferences（`day_offset_<appWidgetId>`），存的是
  * **相对今天的偏移**而不是绝对日期 —— 这样过了零点「今日」自动是新的一天。
@@ -50,7 +58,9 @@ public class ScheduleWidget extends AppWidgetProvider {
 
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
+        // 用户拖动改了大小：外壳重画一遍，列表也要重新量一次高度（wrap_content 会跟着变）。
         onUpdate(context, manager, new int[]{id});
+        manager.notifyAppWidgetViewDataChanged(id, R.id.widget_list);
     }
 
     @Override
@@ -79,7 +89,7 @@ public class ScheduleWidget extends AppWidgetProvider {
         prefs(context).edit().putInt(KEY_OFFSET + appWidgetId, next).apply();
 
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        // 外壳（日期、胶囊文案、FREE 显隐）立刻重画
+        // 外壳（日期、胶囊文案）立刻重画
         manager.updateAppWidget(appWidgetId, buildViews(context, appWidgetId));
         // 列表数据是另一条路径：不通知的话桌面会继续用缓存里那一天的课
         manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_list);
@@ -102,8 +112,8 @@ public class ScheduleWidget extends AppWidgetProvider {
                 WidgetRows.dateLabel(day) + "  " + WidgetRows.weekLabel(day));
         views.setTextViewText(R.id.widget_switch, WidgetRows.switchLabel(offset));
 
-        // 这一天没课就走「没课」文案，有课就把列表放出来让人滚。
-        // 注意胶囊不跟着藏 —— 今天没课时还得靠它翻到明天。
+        // 这一天没课就整块换成文案；有课才把列表放出来（列表自己不占多余高度，
+        // 见类注释里 wrap_content 的理由）。
         boolean empty = !WidgetRows.hasLesson(context, offset);
         views.setViewVisibility(R.id.widget_list, empty ? View.GONE : View.VISIBLE);
         views.setViewVisibility(R.id.widget_empty, empty ? View.VISIBLE : View.GONE);
@@ -117,14 +127,12 @@ public class ScheduleWidget extends AppWidgetProvider {
         service.setData(Uri.fromParts("luolit-widget", String.valueOf(appWidgetId), null));
         views.setRemoteAdapter(R.id.widget_list, service);
 
-        // 胶囊：今天 ⟷ 明天
-        views.setOnClickPendingIntent(R.id.widget_switch, toggle(context, appWidgetId));
-
-        // **整张卡都是切换热区**：点在头部、胶囊、空白处由根布局接住；
-        // 点在课程行上则由下面这个「模板 + 填充意图」接住 —— 列表项会吃掉自己的触摸，
-        // 根布局收不到，所以两者必须同时绑同一个动作，否则「点课程那一片没反应」。
-        // 注意模板必须 FLAG_MUTABLE，否则 RemoteViewsService 填进去的 intent 会被丢掉。
-        views.setOnClickPendingIntent(R.id.widget_root_v2, toggle(context, appWidgetId));
+        // 整张卡都是切换热区：日期、胶囊、课程下方的空白由根布局接住。
+        PendingIntent toggle = toggle(context, appWidgetId);
+        views.setOnClickPendingIntent(R.id.widget_root_v2, toggle);
+        views.setOnClickPendingIntent(R.id.widget_switch, toggle);
+        // 课程行自己会吃掉触摸，根布局收不到，所以再挂一层模板 —— 两者必须指向同一个动作。
+        // 模板必须 FLAG_MUTABLE，否则 RemoteViewsService 填进去的意图会被丢掉。
         views.setPendingIntentTemplate(R.id.widget_list, toggleTemplate(context, appWidgetId));
 
         return views;
@@ -141,10 +149,7 @@ public class ScheduleWidget extends AppWidgetProvider {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /**
-     * 列表项用的模板：必须 MUTABLE，否则 RemoteViewsService 填进来的空 intent 会被丢掉，
-     * 课程行就点不动了。requestCode 与 [toggle] 不同，避免和整卡的那个互相覆盖。
-     */
+    /** 列表项用的模板：requestCode 与 [toggle] 错开，避免互相覆盖。 */
     private static PendingIntent toggleTemplate(Context context, int appWidgetId) {
         return PendingIntent.getBroadcast(context, appWidgetId * 4 + 1, toggleIntent(context, appWidgetId),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
@@ -165,12 +170,7 @@ public class ScheduleWidget extends AppWidgetProvider {
         return false;
     }
 
-    /**
-     * 数据变了：重画外壳，并让列表重新读一次快照。
-     *
-     * 两者缺一不可 —— 只 updateAppWidget 的话，桌面会继续用缓存里的列表；
-     * 只 notify 数据变化的的话，日期和 FREE 状态不会跟着换。
-     */
+    /** 数据变了：两张卡都重画，并让列表重新读一次快照。 */
     public static void refresh(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         update(context, manager, manager.getAppWidgetIds(new ComponentName(context, ScheduleWidget.class)));

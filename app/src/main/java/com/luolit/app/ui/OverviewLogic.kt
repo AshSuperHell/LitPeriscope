@@ -720,3 +720,19 @@ fun todayAxis(lessons: List<Lesson>, now: Int): List<AxisNode> {
     if (!placed) out.add(AxisNode.NowNode(now, free))
     return out
 }
+
+/**
+ * 概览首行那个称呼。
+ *
+ * 三种输入都可能缺：没登录（no realName）、昵称没设过（空串）、昵称只有空格。
+ * 一律回落到「同学」—— 第一行大字是每天第一眼看到的东西，宁可朴素，
+ * 也不能是空白、半个学号或一个「null」。
+ */
+internal fun overviewName(mode: NameMode, nickname: String, realName: String?): String {
+    val real = realName?.trim().orEmpty()
+    val nick = nickname.trim()
+    return when (mode) {
+        NameMode.Real -> real.ifEmpty { "同学" }
+        NameMode.Nick -> nick.ifEmpty { "同学" }
+    }
+}

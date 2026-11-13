@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 与窄卡同一套结构（ScrollView 而非 ListView，理由见 schedule_widget.xml），
+     只是默认占 4 格宽、留白更大、日期给到 34sp。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root_v2"
     android:layout_width="match_parent" android:layout_height="match_parent"
@@ -20,7 +22,7 @@
                 android:textColor="#3D9A6C"
                 android:singleLine="true" android:maxLines="1"
                 android:autoSizeTextType="uniform"
-                android:autoSizeMinTextSize="16sp" android:autoSizeMaxTextSize="34sp"
+                android:autoSizeMinTextSize="11sp" android:autoSizeMaxTextSize="34sp"
                 android:autoSizeStepGranularity="1sp" />
             <TextView android:id="@+id/widget_switch"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -32,14 +34,14 @@
                 android:paddingTop="3dp" android:paddingBottom="3dp" />
         </LinearLayout>
 
+        <!-- 高度 wrap_content 的理由见 schedule_widget.xml：内容少时把下方空白让给
+             父容器（可点），内容多时才撑满卡片并滚动。 -->
         <ListView android:id="@+id/widget_list"
-            android:layout_width="match_parent" android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
             android:divider="@android:color/transparent" android:dividerHeight="5dp"
             android:scrollbars="none" android:clipToPadding="false"
             android:paddingBottom="2dp" />
 
-        <!-- 那天没课：给一句明确的「没课」，而不是留一张空白卡（空白会被当成组件坏了） -->
         <TextView android:id="@+id/widget_empty" android:layout_width="match_parent"
             android:layout_height="0dp" android:layout_weight="1"
             android:gravity="center" android:text="这天没课"

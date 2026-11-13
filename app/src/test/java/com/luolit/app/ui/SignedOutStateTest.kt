@@ -60,7 +60,7 @@ class SignedOutStateTest {
     private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
 
     @Test
-    fun `主动退出后点刷新 不该被告知登录态已失效`() {
+    fun `主动退出后下拉刷新 说的是未登录而不是已失效`() {
         val vm = seeded()
         vm.logout()
         assertTrue("退出后应进只读浏览", vm.state.value.readOnly)
@@ -71,7 +71,9 @@ class SignedOutStateTest {
 
         assertTrue("刷新后仍然是只读", vm.state.value.readOnly)
         assertFalse("主动退出不该亮黄三角", vm.state.value.refreshMark == RefreshMark.Warn)
-        assertNull("也不该给出失效原因", vm.state.value.refreshReason)
+        // **必须有话说**：旧实现退出后点刷新什么都不显示，用户不知道「为什么没更新」
+        assertEquals("未登录不是失效，用词不能含糊", "未登录", vm.state.value.refreshReason)
+        assertEquals("给人看的是中性提示，不是警告", RefreshMark.Notice, vm.state.value.refreshMark)
         assertNotNull("本地缓存要留着", vm.state.value.snapshot)
         assertFalse("退出后不该被算成失效", vm.state.value.everExpired)
     }

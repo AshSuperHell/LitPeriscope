@@ -135,7 +135,8 @@ fun SettingsScreen(
         SettingsDetail.Interface -> InterfaceSection(state, vm, wide, widthModifier) { detail = null }
         SettingsDetail.WebDav -> WebDavSection(state, vm, wide, widthModifier) { detail = null }
         SettingsDetail.UpdateTime -> UpdateTimeSection(state, vm, wide, widthModifier) { detail = null }
-        SettingsDetail.Help -> HelpSection(wide, widthModifier) { detail = null }
+        // 帮助页内容来自 Gitee（见 HelpDoc），不再是写死的四段话
+        SettingsDetail.Help -> HelpScreen(wide = wide, widthModifier = widthModifier) { detail = null }
         SettingsDetail.Version -> VersionSection(state, vm, wide, widthModifier, context) { detail = null }
         null -> SettingsHome(state, wide, widthModifier) { detail = it }
     }
@@ -163,15 +164,26 @@ private fun SettingsHome(
             // ── 第一组：同步状态（灰色字标题 + 白色衬托，保持原样）──
             item {
                 SettingsSection("同步状态", widthModifier) {
+                    // 三种「看不到数据」的原因分开写，不再统一叫「已失效」：
+                    //  - 登录已失效 = 服务端把 cookie 判掉了（故障，红色）
+                    //  - 未登录 = 本机没有登录数据（主动退出 / 从没登录，灰色）
+                    //  - 已登录 = 正常
+                    // 之前把 readOnly 一律说成「已失效」，用户退出登录后看到这四个字，
+                    // 以为自己被踢下线了。
                     StatusLine("教务账户", when {
-                        state.readOnly -> "已失效"
+                        state.readOnly && state.everExpired -> "登录已失效"
+                        state.readOnly -> "未登录"
                         state.phase == Phase.NeedLogin -> "未登录"
                         else -> state.snapshot?.user?.name?.ifBlank { "已登录" } ?: "已登录"
-                    }, if (state.readOnly) Level.Bad else Level.Ok)
+                    }, when {
+                        state.readOnly && state.everExpired -> Level.Bad
+                        state.readOnly -> Level.None
+                        else -> Level.Ok
+                    })
                     HLine()
                     StatusLine("智慧洛理账户", when {
                         state.card.bound -> "已绑定"
-                        state.card.hasBalance -> "已失效"
+                        state.card.hasBalance -> "登录已失效"
                         else -> "未绑定"
                     }, when {
                         state.card.bound -> Level.Ok
@@ -217,7 +229,7 @@ private fun SettingsHome(
                         .background(cardBackground())
                         .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape),
                 ) {
-                    NavRow("帮助文档", "") { onDetail(SettingsDetail.Help) }
+                    NavRow("帮助文档", "来自 Gitee · 在线更新") { onDetail(SettingsDetail.Help) }
                     HLine()
                     NavRow("版本信息", "") { onDetail(SettingsDetail.Version) }
                 }
@@ -279,7 +291,7 @@ private fun AccountsSection(
                     ) {
                         Text(
                             when {
-                                state.readOnly && state.everExpired -> "登录态已失效 · 只读浏览"
+                                state.readOnly && state.everExpired -> "登录已失效 · 只读浏览"
                                 state.readOnly -> "未登录 · 正在浏览缓存"
                                 state.phase == Phase.NeedLogin -> "未登录"
                                 else -> "已登录"
@@ -478,6 +490,31 @@ private fun InterfaceSection(
             }
 
             item {
+                SettingsSection("概览", widthModifier) {
+                    // 首行大字的称呼：真实姓名 / 昵称。
+                    // 放在「界面」里而不是「账户管理」：它改的是显示方式，不是账号数据 ——
+                    // 退出登录后昵称仍然留着，换个人登录也不会被改掉。
+                    FieldLabel("称呼")
+                    SwipeableSelector(
+                        options = NameMode.entries.map { it.label },
+                        selectedIndex = NameMode.entries.indexOf(state.nameMode),
+                        onSelect = { vm.setNameMode(NameMode.entries[it]) },
+                    )
+                    if (state.nameMode == NameMode.Nick) {
+                        Spacer(Modifier.height(Dim.gap))
+                        FieldLabel("昵称")
+                        NicknameField(value = state.nickname, onValue = vm::setNickname)
+                        Text(
+                            "留空时显示「同学」；只影响概览首行，不改教务里的姓名",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LocalExtraColors.current.muted,
+                            modifier = Modifier.padding(start = Dim.hair, top = Dim.sm),
+                        )
+                    }
+                }
+            }
+
+            item {
                 SettingsSection("页面设置", widthModifier) {
                     FieldLabel("导航栏")
                     state.nav.order.forEachIndexed { i, route ->
@@ -603,38 +640,6 @@ private fun WebDavSection(
 /* ------------------------------------------------------------------ */
 /* 二级页：帮助 / 关于                                                 */
 /* ------------------------------------------------------------------ */
-
-@Composable
-private fun HelpSection(wide: Boolean, widthModifier: Modifier, onBack: () -> Unit) {
-    DetailScaffold("帮助", wide, onBack) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = Dim.md, bottom = Dim.listBottom + LocalDockSpace.current),
-            verticalArrangement = Arrangement.spacedBy(Dim.gap),
-        ) {
-            item { HelpBlock("软件使用文档", "五个页面：概览 / 课表 / 考试 / 成绩 / 设置。") }
-            item { HelpBlock("WebDAV 同步", "同步内容：课表快照、手动考试、校园卡余额、外观与页面设置。不含任何登录凭据。") }
-            item { HelpBlock("智慧洛理账户", "校园卡余额来自一校通，与教务是两套账号。") }
-            item { HelpBlock("数据安全声明", "登录态只保存在本机，数据同步只推到你自己配置的网盘。") }
-        }
-    }
-}
-
-@Composable
-private fun HelpBlock(title: String, body: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(Dim.cardShape)
-            .background(cardBackground())
-            .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape)
-            .padding(Dim.cardPad),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(Dim.xs))
-        Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
 
 @Composable
 private fun VersionSection(
@@ -973,6 +978,27 @@ private fun NavRow(title: String, detail: String, onClick: () -> Unit) {
 @Composable
 private fun FieldLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Dim.hair, bottom = Dim.sm))
+}
+
+/**
+ * 昵称输入框。
+ *
+ * 单独写而不复用 WebDAV 的 [DavField]：那个把键盘类型写死成 URI，昵称里全是中文，
+ * 弹一个「/ .com」键盘出来很别扭。这里限 12 个字——概览首行是 displaySmall，
+ * 再长就会被截成省略号，不如当场拦住。
+ */
+@Composable
+private fun NicknameField(value: String, onValue: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onValue(it.take(12)) },
+        modifier = Modifier.fillMaxWidth(),
+        placeholder = { Text("同学", style = MaterialTheme.typography.bodySmall) },
+        singleLine = true,
+        shape = Dim.innerShape,
+        textStyle = MaterialTheme.typography.bodyMedium,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+    )
 }
 
 @Composable

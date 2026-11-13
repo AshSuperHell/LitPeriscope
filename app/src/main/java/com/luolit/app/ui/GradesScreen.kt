@@ -129,9 +129,6 @@ fun GradesScreen(
     PageScaffold(
         title = "成绩",
         wide = wide,
-        actions = {
-            RefreshAction(state = refreshStateFor(state), onClick = { vm.refresh() })
-        },
     ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

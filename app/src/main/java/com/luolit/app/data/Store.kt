@@ -131,6 +131,21 @@ class Store(private val context: Context) {
         get() = str(KEY_ID)
         set(value) = prefs.edit { putString(KEY_ID, value) }
 
+    /**
+     * 概览页首行的称呼方式：`real` = 教务里的真实姓名，`nick` = 用户自己写的昵称。
+     *
+     * 存字符串而不是布尔：将来若要多一种称呼方式（比如「学号」），老数据仍然读得懂，
+     * 读不懂的值也只会掉回默认，不会崩在启动路径上。
+     */
+    var nameMode: String
+        get() = str(KEY_NAME_MODE, "real")
+        set(value) = prefs.edit { putString(KEY_NAME_MODE, value) }
+
+    /** 概览页昵称。空串 = 没设过，界面上回落成「同学」。 */
+    var nickname: String
+        get() = str(KEY_NICKNAME)
+        set(value) = prefs.edit { putString(KEY_NICKNAME, value) }
+
     /* ---- WebDAV 同步（默认坚果云） ------------------------------------- */
 
     /**
@@ -214,6 +229,8 @@ class Store(private val context: Context) {
         navHidden = navHidden,
         overviewOrder = overviewOrder,
         overviewHidden = overviewHidden,
+        nameMode = nameMode,
+        nickname = nickname,
     )
 
     /**
@@ -237,6 +254,10 @@ class Store(private val context: Context) {
             if (incoming.navHidden.isNotBlank()) putString(KEY_NAV_HIDDEN, incoming.navHidden)
             if (incoming.overviewOrder.isNotBlank()) putString(KEY_OVERVIEW_ORDER, incoming.overviewOrder)
             if (incoming.overviewHidden.isNotBlank()) putString(KEY_OVERVIEW_HIDDEN, incoming.overviewHidden)
+            if (incoming.nameMode.isNotBlank()) putString(KEY_NAME_MODE, incoming.nameMode)
+            // 昵称允许是空串（用户清空 = 回到「同学」），所以它按「不带这一项」判断：
+            // 空串跳过，与其它字段一致；要清空请显式改称呼方式。
+            if (incoming.nickname.isNotBlank()) putString(KEY_NICKNAME, incoming.nickname)
         }
         prefAt = System.currentTimeMillis()
     }
@@ -443,6 +464,8 @@ class Store(private val context: Context) {
         const val KEY_OVERVIEW_HIDDEN = "overviewHidden"
         const val KEY_NAME = "userName"
         const val KEY_ID = "userId"
+        const val KEY_NAME_MODE = "nameMode"
+        const val KEY_NICKNAME = "nickname"
         const val KEY_AT = "dataAt"
         const val KEY_SCHEMA = "snapSchema"
         const val KEY_EXPIRED = "sessionExpired"

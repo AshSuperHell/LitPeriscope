@@ -51,8 +51,42 @@ enum class Phase {
     Failed,
 }
 
-/** 刷新按钮的瞬时反馈：空闲 / 成功 / 需要说明的失败。 */
-enum class RefreshMark { None, Ok, Warn }
+/** 刷新指示器的瞬时反馈：空闲 / 成功 / 需要说明的失败或提示。 */
+enum class RefreshMark {
+    None,
+
+    /** 刷新成功。 */
+    Ok,
+
+    /**
+     * 一句**中性**说明，不是故障：典型场景是「没有任何登录态」。
+     *
+     * 与 [Warn] 分开的理由很直接：主动退出登录之后下拉刷新，用户没做错任何事，
+     * 弹一个黄三角等于告诉他「出问题了」。这里只把事实摊开（未登录），
+     * 不报警、不兜底、不拿云端旧数据覆盖本地。
+     */
+    Notice,
+
+    /** 需要提醒的故障：登录态被服务端判失效、或网络失败。 */
+    Warn,
+}
+
+/**
+ * 概览页首行「称呼」的来源。
+ *
+ * [Real] 用教务里的真实姓名；[Nick] 用用户自己在设置里写的昵称。
+ * 两者都缺时统一回落成「同学」——宁可叫一声同学，也不摆一个空白或半截学号。
+ */
+enum class NameMode(val label: String) {
+    Real("真实姓名"),
+    Nick("昵称"),
+    ;
+
+    companion object {
+        fun of(name: String?): NameMode =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: Real
+    }
+}
 
 data class UiState(
     val phase: Phase = Phase.Boot,
@@ -66,6 +100,10 @@ data class UiState(
     val dockStyle: DockStyle = DockStyle.Classic,
     /** 触感反馈开关，默认开。关掉后所有点击、长按都不震。 */
     val haptics: Boolean = true,
+    /** 概览首行的称呼方式：真实姓名 or 昵称。 */
+    val nameMode: NameMode = NameMode.Real,
+    /** 昵称；空串时概览回落成「同学」。 */
+    val nickname: String = "",
     /**
      * 导航的排布（顺序 + 显隐）。
      *
@@ -242,6 +280,8 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
             fontScale = FontScale.of(store.fontScale),
             dockStyle = DockStyle.of(store.dockStyle),
             haptics = store.haptics,
+            nameMode = NameMode.of(store.nameMode),
+            nickname = store.nickname,
             nav = NavLayout.parse(store.navOrder, store.navHidden),
             overview = OverviewLayout.parse(store.overviewOrder, store.overviewHidden),
             manualExams = store.readManualExams(),
@@ -690,6 +730,8 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
         val fontScale = FontScale.of(store.fontScale)
         val dockStyle = DockStyle.of(store.dockStyle)
         val haptics = store.haptics
+        val nameMode = NameMode.of(store.nameMode)
+        val nickname = store.nickname
         val nav = NavLayout.parse(store.navOrder, store.navHidden)
         val overview = OverviewLayout.parse(store.overviewOrder, store.overviewHidden)
         val weekIndex = if (restored != null) weekIndexOfToday(restored) else _state.value.weekIndex
@@ -705,6 +747,8 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
                 fontScale = fontScale,
                 dockStyle = dockStyle,
                 haptics = haptics,
+                nameMode = nameMode,
+                nickname = nickname,
                 nav = nav,
                 overview = overview,
                 weekIndex = weekIndex,
@@ -956,6 +1000,24 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
         _state.update { it.copy(haptics = on) }
     }
 
+    /** 概览称呼在「真实姓名 / 昵称」之间切换。 */
+    open fun setNameMode(mode: NameMode) {
+        store.nameMode = mode.name
+        touchPrefs()
+        _state.update { it.copy(nameMode = mode) }
+    }
+
+    /**
+     * 改昵称。空串是合法值（等于「不设昵称」，概览回落成「同学」），
+     * 所以这里不做 ifBlank 兜底，只在写盘时 trim。
+     */
+    open fun setNickname(value: String) {
+        val name = value.trim()
+        store.nickname = name
+        touchPrefs()
+        _state.update { it.copy(nickname = name) }
+    }
+
     /**
      * 记录「设备偏好变过」。
      *
@@ -1145,6 +1207,8 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
         val nav = _state.value.nav
         val overview = _state.value.overview
         val haptics = _state.value.haptics
+        val nameMode = _state.value.nameMode
+        val nickname = _state.value.nickname
         store.clearAll()
         store.clearDav()
         // 连 WebView 的会话一起清：完全退出之后点「登录」必须重新输密码
@@ -1158,6 +1222,8 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
                 fontScale = fontScale,
                 dockStyle = dockStyle,
                 haptics = haptics,
+                nameMode = nameMode,
+                nickname = nickname,
                 nav = nav,
                 overview = overview,
                 toast = "已完全退出，本地数据与网盘配置已清除",
@@ -1213,43 +1279,42 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
             // 两个账户都没有：**故意延迟 800ms 再切状态** —— 让「转圈」至少可见一下。
             // 否则点击后瞬间从 ⟳ → Idle，用户以为按钮没反应。
             //
-            // 「没有登录态」有两种，不能混为一谈：
-            //  - 意外失效（sessionExpired / cardEverBound 还在）→ 是故障，黄三角 + 兜底；
-            //  - 主动退出 / 从没登录 → **不是故障**：不报警告，也不拿云端覆盖本地。
-            // 旧实现一律按失效处理：点了「退出登录」再点刷新，会被告知「已失效」，
-            // 还会被云端那份（可能更旧的）快照与偏好静默覆盖。
+            // 「没有登录态」有两种，用词必须分开（用户明确要求过，别含糊）：
+            //  - **登录已失效**：服务端把 cookie 判掉了（sessionExpired / 绑过卡却读不到余额）；
+            //  - **未登录**：本机根本没有登录数据 —— 主动退出、从没登录、刚解绑。
+            // 旧实现把两者都写成「所有登录失效」：点了「退出登录」再刷新，会被告知
+            // 「已失效」，像出了故障；后来又矫枉过正，干脆一声不吭。
             viewModelScope.launch {
                 try {
                     val gen = sessionGeneration
                     delay(800)
                     // 这 800ms 里用户可能已经登录成功：那就别再按「没登录」写状态
                     if (gen != sessionGeneration) return@launch
-                    if (_state.value.snapshot != null) {
-                        val expired = store.sessionExpired || store.cardEverBound
-                        _state.update {
-                            it.copy(
-                                refreshing = false,
-                                readOnly = true,
-                                everExpired = expired,
-                                refreshMark = when {
-                                    silent -> it.refreshMark
-                                    expired -> RefreshMark.Warn
-                                    else -> RefreshMark.None
-                                },
-                                refreshReason = when {
-                                    silent -> it.refreshReason
-                                    expired -> "所有登录失效"
-                                    else -> null
-                                },
-                            )
-                        }
-                        // 兜底只在「确实失效」时做：主动退出的人刚看过本地数据，
-                        // 再拿云端那份盖一遍，只会把更新的数据换成更旧的。
-                        if (expired) fetchFromWebDavFallback()
-                        if (!silent) clearMarkLater()
-                    } else {
-                        _state.update { it.copy(refreshing = false) }
+                    val expired = store.sessionExpired || store.cardEverBound
+                    _state.update {
+                        val hasCache = it.snapshot != null
+                        it.copy(
+                            refreshing = false,
+                            readOnly = hasCache,
+                            everExpired = expired && hasCache,
+                            refreshMark = when {
+                                silent -> it.refreshMark
+                                expired -> RefreshMark.Warn
+                                else -> RefreshMark.Notice
+                            },
+                            // **手动刷新一定要给一句原因**：主动退出后下拉，旧实现转一圈
+                            // 就没了，用户完全不知道「为什么没更新」。
+                            refreshReason = when {
+                                silent -> it.refreshReason
+                                expired -> "登录已失效"
+                                else -> "未登录"
+                            },
+                        )
                     }
+                    // 兜底只在「确实失效」时做：主动退出的人刚看过本地数据，
+                    // 再拿云端那份盖一遍，只会把更新的数据换成更旧的。
+                    if (expired) fetchFromWebDavFallback()
+                    if (!silent) clearMarkLater()
                 } finally {
                     refreshGuard.set(false)
                 }
@@ -1438,14 +1503,18 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
         }
     }
 
-    /** 标记停留 2 秒（Ok）/ 8 秒（Warn）后回到普通图标。 */
+    /** 标记停留 1.8~4 秒后回到普通图标。 */
     private fun clearMarkLater() {
         // 上一次的收尾还在等，就先取消：连续两次刷新时，先启动的那个协程
         // 会在 2 秒后把后一次刚点亮的标记清掉，看着像「第二次点击没生效」。
         clearMarkJob?.cancel()
         clearMarkJob = viewModelScope.launch {
-            val isWarn = _state.value.refreshMark == RefreshMark.Warn
-            delay(if (isWarn) 8000L else 2000L)
+            // 对号只需要证明「回来了」，1.8 秒足够；带原因的提示要读完那句话，给 4 秒。
+            val hold = when (_state.value.refreshMark) {
+                RefreshMark.Warn, RefreshMark.Notice -> 4_000L
+                else -> 1_800L
+            }
+            delay(hold)
             _state.update {
                 it.copy(refreshMark = RefreshMark.None, refreshReason = null)
             }

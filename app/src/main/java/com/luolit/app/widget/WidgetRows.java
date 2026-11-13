@@ -67,7 +67,7 @@ final class WidgetRows {
         return clampOffset(offset) == TODAY ? "今天没课" : "明天没课";
     }
 
-    /** 那一天的全部课程，按开始时间排序。没课就是空列表（界面转而显示 FREE 大字）。 */
+    /** 那一天的全部课程，按开始时间排序。没课就是空列表（界面转成「今天没课」）。 */
     static List<Row> build(Context context, int offset) {
         List<Row> out = new ArrayList<>();
         for (JSONObject lesson : lessonsOn(context, dayOf(offset))) out.add(lessonRow(lesson));

@@ -46,11 +46,21 @@ com.luolit.app
 - 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`。
 - 小组件的列表走集合型组件（`WidgetService` + `ListView`），行数据由纯函数
   `WidgetRows.build(context, offset)` 产出，因此「今天/明天各有几门、排序对不对」能在 JVM 里断言。
+- **`ListView` 的高度必须是 `wrap_content`，不能 `weight=1`**：占满剩余高度时，列表自己那片
+  空白会把触摸吃掉，根布局收不到，「点卡片任意位置换天」就在下半张卡上失效；改成
+  `wrap_content` 后内容少时列表贴着课程，下面的空白归外层容器，点击冒泡到根布局，课程多到
+  放不下时列表才被撑满并可滚。
+- **别往小部件布局里塞 `ScrollView`**：它不在 `RemoteViews` 的白名单里，inflate 会抛
+  `Class not allowed to be inflated`，而 `updateAppWidget` 不报错 —— 桌面只是静默回退成
+  `initialLayout`，表现是「卡片一片空白，连日期都没有」。`WidgetRenderTest` 会真的
+  `RemoteViews.apply()` 一次，专门挡这类失败。
 - **交互只有点击**：`RemoteViews` 由桌面进程代理渲染，拿不到手势事件，能绑的只有点击
   PendingIntent —— 左右滑动切换日期在原生 AppWidget 里做不到。所以「换天」= 点卡片任意位置：
   根布局接住非列表区域，列表项走「模板 + 填充意图」，两者绑同一个广播，切换结果按实例存
   `SharedPreferences`（`day_offset_<appWidgetId>`，存相对今天的偏移而不是绝对日期，
   这样过了零点「今日」自动是新的一天）。
+- 尺寸自由：两个 provider 都是 `resizeMode="horizontal|vertical"`，日期用 autoSize、
+  课程区自适应，`onAppWidgetOptionsChanged` 只负责把视图推回桌面。
 
 这样做的收益是可测：`OverviewLogic`、`TermCode`、`WeekAnchor`、`UpdateChecker` 都能在 JVM 里直接断言，不需要 Robolectric 之外的重型依赖。
 

@@ -76,7 +76,9 @@ fun OverviewScreen(
         ?: weeks.firstOrNull { it.no == data.currentWeek }
         ?: weeks.firstOrNull()
     val lessons = week?.lessonsOn(todayIso).orEmpty()
-    val name = state.snapshot?.user?.name?.ifBlank { "同学" } ?: "同学"
+    // 首行大字：真实姓名还是昵称，由「设置 → 界面 → 概览称呼」决定。
+    // 两者都缺时回落「同学」，绝不把空串或学号顶上去。
+    val name = overviewName(state.nameMode, state.nickname, state.snapshot?.user?.name)
     val stats = data.grades.stat
     val now = rememberNowMinute()
     // 下次上课：扫全学期。免费状态下它是唯一要展示的内容，所以放在卡片外面算，
@@ -99,9 +101,6 @@ fun OverviewScreen(
         title = "${greeting()}，$name",
         subtitle = today.fullLabel(),
         wide = wide,
-        actions = {
-            RefreshAction(state = refreshStateFor(state), onClick = { vm.refresh() })
-        },
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
