@@ -15,8 +15,8 @@ import java.net.URL
  * 通过 Gitee Releases 检查更新。
  *
  * 仓库地址：https://gitee.com/ashsuperhell/lit_-periscope
- * 直接用 Gitee 公开 API 拉 release 列表，取最新一条：
- *   GET https://gitee.com/api/v5/repos/{owner}/{repo}/releases?page=1&per_page=10
+ * 直接用 Gitee 公开 API 拉 release 列表，按 tag 里的版本号选出最大的那条：
+ *   GET https://gitee.com/api/v5/repos/{owner}/{repo}/releases?page=1&per_page=100
  *
  * 只做「检查 + 提供下载链接」，不做静默安装——APK 由系统浏览器/下载器下载，
  * 由用户手动点击安装。这样不需要申请安装未知来源应用的权限。
@@ -38,30 +38,21 @@ object UpdateChecker {
 
     private const val OWNER = "ashsuperhell"
     private const val REPO = "lit_-periscope"
+    // per_page 取上限 100：只看前 10 条的话，历史 release 攒多了以后
+    // 真正最大的那个 tag 可能压根不在第一页里，于是「按 tag 最大」直接失效。
     private const val API =
-        "https://gitee.com/api/v5/repos/$OWNER/$REPO/releases?page=1&per_page=10"
+        "https://gitee.com/api/v5/repos/$OWNER/$REPO/releases?page=1&per_page=100"
     const val RELEASES_PAGE = "https://gitee.com/$OWNER/$REPO/releases"
+
+    /** 规范版本 tag：`v1.2.3` / `1.2.3`（`v` 可省、可大写）。只有它参与「谁是最新版」。 */
+    private val SEMVER_TAG = Regex("^[vV]?(\\d+)\\.(\\d+)\\.(\\d+)$")
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /**
      * 拉取最新 release。
      *
-     * 「最新」的判定：**优先按发行时间**，版本号只作兜底。
-     *
-     * 为什么时间优先：
-     *  - `created_at` 是 Gitee 服务器的时间戳，格式统一、无歧义，
-     *    不受 tag 写法影响（`v1.1.1` / `1.1.1` / 历史遗留的 `1.0-20261107` 都能比）。
-     *  - 版本号是人手填的，格式五花八门；一旦哪天填错（漏了段、换了写法），
-     *    按版本号比较就会出错，而时间戳不会。
-     *
-     * 为什么还要版本号兜底：
-     *  用户实际用的版本比较（决定「是否提示更新」）仍然是版本号语义——
-     *  热修复场景下，可能把旧 release 删了重发、或者调整时间，此时
-     *  「发行时间最新」的那条未必是版本号最高的那条。所以：
-     *    1. 先按 created_at 选出发行时间最新的 release（它的 APK 就是「最新版」）；
-     *    2. 「是否提示更新」用它和本地版本的版本号比较来决定。
-     *  两个角色分开，各自取长。
+     * 「最新」的判定：**tag 里版本号最大的那条**（规则见 [parseReleases]）。
      *
      * 预发布（`prerelease=true`）不参与，避免把测试包推给正式用户。
      *
@@ -72,7 +63,32 @@ object UpdateChecker {
     }
 
     /**
-     * 解析 Gitee releases 响应，取最新一条。
+     * 把 tag 归一到裸三段式：`v1.2.3` / `V1.2.3` → `1.2.3`；
+     * 不合规的（`1.0-20261107`、`luo-lit-v0.6-20261106`、`1.2`、`v1.1-beta`）→ null。
+     *
+     * 之所以要「合规才参与」：历史 tag 混着日期、前缀、项目名，拿它们比大小只会比出笑话
+     * （`1.2-20261110` 在字符串上大于 `1.10.0`）。版本高低只认三段式，别的写法一律不参赛。
+     */
+    internal fun strictTagVersion(tag: String): String? {
+        val m = SEMVER_TAG.matchEntire(tag.trim()) ?: return null
+        return "${m.groupValues[1]}.${m.groupValues[2]}.${m.groupValues[3]}"
+    }
+
+    /**
+     * 解析 Gitee releases 响应，选出「最新版」。
+     *
+     * 规则（按优先级）：
+     *  1. 丢掉 `prerelease=true` 的测试包。
+     *  2. 只看 tag 合规（`v a.b.c`）的 release，在其中取**版本号最大**的那条——
+     *     与数组顺序无关，也与 `created_at` 无关。补发旧版本、调整发行时间都不会影响结果。
+     *  3. 同版本（`v1.2.3` 与 `1.2.3`、或重复发布）时，取发行时间更新的；
+     *     时间也相同，取带 APK 资源的那条。
+     *  4. 一条合规 tag 都没有时（例如只有 v1.0 时代的历史 release），
+     *     退回「发行时间最新」，保证老仓库不至于彻底查不到更新。
+     *
+     * 为什么不再按时间选：
+     *  时间只说明「谁最后上传」，不说明「谁更新」。发一版 v1.2.0 后又补传 v1.1.1 的修复包，
+     *  时间会把用户领到更旧的版本；tag 才是版本语义的唯一来源。
      *
      * 抽成纯函数是为了能直接喂真实响应做单测——之前「选最新」的逻辑只存在于
      * 单测里自己写的一份副本，于是线上 tag 与 APK 版本号对不上时没人发现。
@@ -99,24 +115,46 @@ object UpdateChecker {
             ).toInstant().toEpochMilli()
         }.getOrDefault(0L)
 
-        // 1. 按发行时间选最新的 release
-        val newest = items.maxWithOrNull { a, b -> createdAtOf(a).compareTo(createdAtOf(b)) }
-            ?: items.first()
+        fun apkOf(obj: JsonObject): String? =
+            (obj["assets"] as? JsonArray)?.mapNotNull { it as? JsonObject }
+                ?.firstOrNull {
+                    (it["name"]?.jsonPrimitive?.contentOrNull ?: "")
+                        .endsWith(".apk", ignoreCase = true)
+                }
+                ?.let { it["browser_download_url"]?.jsonPrimitive?.contentOrNull }
+                ?.takeIf { it.isNotBlank() }
+
+        // 1. 按「tag 里的版本号」选最新，时间只做同版本的次序，不合规 tag 只在兜底时用
+        val newest = items.maxWithOrNull { a, b ->
+            val va = strictTagVersion(tagOf(a))
+            val vb = strictTagVersion(tagOf(b))
+            when {
+                // 合规 tag 一律排在非合规前面：只要有一个 v a.b.c，历史写法就不参赛
+                (va != null) != (vb != null) -> if (va != null) 1 else -1
+                va != null && vb != null -> {
+                    val byVersion = compareVersions(va, vb)
+                    if (byVersion != 0) byVersion
+                    else {
+                        val byTime = createdAtOf(a).compareTo(createdAtOf(b))
+                        if (byTime != 0) byTime
+                        else (if (apkOf(a) != null) 1 else 0) - (if (apkOf(b) != null) 1 else 0)
+                    }
+                }
+                // 一个合规 tag 都没有：退回按发行时间兜底
+                else -> createdAtOf(a).compareTo(createdAtOf(b))
+            }
+        } ?: items.first()
 
         fun s(key: String): String =
             runCatching { newest[key]?.jsonPrimitive?.contentOrNull.orEmpty() }.getOrDefault("")
 
         val tag = s("tag_name").ifBlank { s("name") }
-        val assets = newest["assets"] as? JsonArray
-        val apk = assets?.mapNotNull { it as? JsonObject }
-            ?.firstOrNull { (it["name"]?.jsonPrimitive?.contentOrNull ?: "").endsWith(".apk") }
-            ?.let { it["browser_download_url"]?.jsonPrimitive?.contentOrNull }
 
         return UpdateInfo(
             version = tag.ifBlank { tagOf(newest) },
             name = s("name").ifBlank { tag },
             notes = s("body"),
-            apkUrl = apk,
+            apkUrl = apkOf(newest),
             pageUrl = RELEASES_PAGE,
             publishedAt = s("created_at"),
         )

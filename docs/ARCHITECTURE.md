@@ -826,8 +826,16 @@ v1.0 线上就是这样：tag `1.0-20261107`，APK 内 `versionName=1.0-20261106
 |---|---|
 | 版本号定义 | `gradle.properties` 的 `luolit.versionName` / `luolit.versionCode`，代码里只读 `BuildConfig` |
 | 发布前校验 | `checkVersionTag` 任务（`assembleRelease` 前置），格式不合规或 tag 与版本号不一致都直接失败 |
+| 选最新 release | `parseReleases` 里对合规 tag（`v a.b.c`）取**版本号最大**的一条；数组顺序与 `created_at` 不参与 |
+| 同版本次序 | 重复发布同号 tag 时取发行时间更新的、带 APK 的那条 |
+| 无合规 tag 兜底 | 老仓库只剩 `1.0-20261107` 这类写法时，退回「发行时间最新」，避免彻底查不到更新 |
 | 预发布隔离 | `prerelease=true` 的 release 不参与「最新」判定，测试包不会推给正式用户 |
 | 解析逻辑 | `UpdateChecker.parseReleases` 是纯函数，单测直接喂真实响应，避免测「自己复刻的副本」 |
+
+「最大 tag」而不是「最新时间」的理由：`created_at` 只说明谁最后上传。补发一个 v1.1.1 的修复包、
+或把旧 release 删了重发，时间都会把用户领到更旧的版本；版本语义的唯一来源是 tag。
+代价是 tag 必须规范——`v1.2`、`v1.2-beta`、`1.0-20261107` 一律不参赛（后者混了日期，
+字符串比较会出现 `1.2-20261110` > `1.10.0` 这种笑话）。
 
 ### 7.2 包名与 namespace 分离
 
