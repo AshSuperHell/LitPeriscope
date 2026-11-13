@@ -11,7 +11,7 @@
         android:paddingLeft="18dp" android:paddingRight="18dp"
         android:paddingTop="14dp" android:paddingBottom="10dp">
 
-        <!-- 4×3 有 214dp 可用宽度，胶囊直接放进头部右侧：11/13 周五 [明日] -->
+        <!-- 4×3 有 214dp 可用宽度，胶囊直接放进头部右侧：11/13 周五 [今日] -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical"
             android:paddingBottom="8dp">
@@ -27,7 +27,7 @@
             <TextView android:id="@+id/widget_switch"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:text="明日" android:textColor="#FFFFFF" android:textSize="11sp"
+                android:text="今日" android:textColor="#FFFFFF" android:textSize="11sp"
                 android:textStyle="bold" android:letterSpacing="0.06"
                 android:background="@drawable/widget_today_badge"
                 android:paddingLeft="12dp" android:paddingRight="12dp"

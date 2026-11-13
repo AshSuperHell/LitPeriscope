@@ -31,14 +31,16 @@ private val CARD_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日 
 /**
  * 概览页的校园卡余额卡。
  *
- * 余额来自一校通（和教务不是一套账号），所以它有三种状态，且**每种都要说清为什么**：
+ * 余额来自一校通（和教务不是一套账号），所以它有三种状态：
  *
- *  1. 没绑定 → 给一个绑定入口，而不是显示「--」让人猜；
- *  2. 有数字 → 大字余额 + 卡号 + 读取时间；
- *  3. 登录态失效 → 数字**留着**并标「上次读到」，同时把按钮换成重新绑定。
+ *  1. 没绑定 → 右侧给一个绑定入口，而不是显示「--」让人猜；
+ *  2. 有数字 → 只留大字余额，副行（卡号、读到时间）已按需求去掉；
+ *  3. 登录态失效 → 数字压暗留着，按钮换成「重新绑定」。
  *
- * 第 3 种是刻意的：余额是「钱」，一个明确标了时间的旧数字，比一片空白有用；
- * 但不能假装它还准，所以不可刷新的状态必须写在卡片上。
+ * **副行不再显示卡号与读取时间**：概览是「一眼看余额」的地方，卡号和「21:23 读到」
+ * 属于核对信息时才要的东西，需要时去 设置 → 账户管理（那里仍然有）。
+ * 代价是失效时没有「上次读到几点」这句话，所以失效态靠两处区分：数字压暗 + 按钮变
+ * 「重新绑定」——比一行小字更早被看见。
  */
 @Composable
 fun CardBalanceCard(
@@ -79,13 +81,6 @@ fun CardBalanceCard(
                         )
                     }
                     Spacer(Modifier.height(Dim.xs))
-                    Text(
-                        cardCaption(card),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (card.error != null) MaterialTheme.colorScheme.error else muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 } else {
                     Text(
                         when {
@@ -138,27 +133,14 @@ private fun CardAction(card: CardUi, onBind: () -> Unit) {
     }
 }
 
-/** 副行：先交代状态（失效了没有），再交代卡片身份，末尾是读到的时间。 */
-internal fun cardCaption(card: CardUi, now: Long = System.currentTimeMillis()): String {
-    val parts = buildList {
-        if (card.error != null) {
-            // 失效时只留「状态 + 时间」：卡号是次要信息，塞进去会把时间挤成省略号，
-            // 而这时候用户唯一想知道的就是「这数字是什么时候的」。卡号去设置页看
-            add("登录已失效")
-            add(cardTimeLabel(card, now))
-            return@buildList
-        }
-        if (card.cardNo.isNotBlank()) add("卡号 ${card.cardNo}")
-        add(cardTimeLabel(card, now))
-    }
-    return parts.joinToString(" · ")
-}
-
 /**
  * 「21:23 读到」/「11月11日 21:23 读到」/「还没读到过余额」。
  *
  * 当天只给时刻、跨天补上日期：同一句话里既不想丢掉「什么时候的」，也不想每次都塞满。
  * 失效时改成「上次读到 …」——数字还在，但必须让人看出它不是现在的数。
+ *
+ * 现在只出现在**设置 → 账户管理**里：概览卡按用户要求只留金额与按钮，
+ * 时间这类「二线信息」在需要核对时才去账户页看。
  */
 internal fun cardTimeLabel(card: CardUi, now: Long = System.currentTimeMillis()): String {
     if (card.at <= 0L) {

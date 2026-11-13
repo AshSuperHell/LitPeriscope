@@ -14,7 +14,8 @@
         android:paddingLeft="14dp" android:paddingRight="14dp"
         android:paddingTop="12dp" android:paddingBottom="6dp">
 
-        <!-- 头部：日期 + 右上角「明日 / 今日」胶囊（两种规格位置统一）。
+        <!-- 头部：日期 + 右上角「今日 / 明日」胶囊（两种规格位置统一）。胶囊写的是
+             当前显示的是哪天，不是「点了会去哪天」——后者会让 11/14 的课旁边挂着「今日」。
              2×3 的可用宽度只有 ~98dp，所以窄卡的胶囊用更小的字号与内边距，
              日期靠 autoSize 让位，保证两个都在一行里。 -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -32,7 +33,7 @@
             <TextView android:id="@+id/widget_switch"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
-                android:text="明日" android:textColor="#FFFFFF" android:textSize="9sp"
+                android:text="今日" android:textColor="#FFFFFF" android:textSize="9sp"
                 android:textStyle="bold" android:letterSpacing="0.04"
                 android:background="@drawable/widget_today_badge"
                 android:paddingLeft="6dp" android:paddingRight="6dp"

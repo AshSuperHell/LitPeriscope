@@ -9,8 +9,9 @@ import java.time.ZoneId
 /**
  * 校园卡卡片的文案。
  *
- * 这些字符串是用户唯一能判断「这个数字是不是现在的」的线索，所以每条分支都要钉住：
- * 没读到过、当天读到、跨天读到、失效后「上次读到」。
+ * 概览卡上的副行（卡号 + 读到时间）已按需求删除，这里只剩**设置页**用到的那两句：
+ * 读取时间与「部门 · 有效期」。它们仍是判断「这个数字是不是现在的」的唯一线索，
+ * 所以每条分支照旧钉住：没读到过、当天读到、跨天读到、失效后「上次读到」。
  */
 class CardPanelTextTest {
 
@@ -58,34 +59,6 @@ class CardPanelTextTest {
         val at = millis(2026, 11, 11, 21, 23)
         val label = cardTimeLabel(card(at, error = "校园卡登录已失效，请重新绑定"), now = millis(2026, 11, 11, 21, 40))
         assertEquals("上次读到 21:23", label)
-    }
-
-    @Test
-    fun `副行把卡号和时间连起来`() {
-        val at = millis(2026, 11, 11, 21, 23)
-        // now 必须显式给：默认取系统当前时间，一到午夜这条断言就会因为「跨天补日期」而变红
-        assertEquals(
-            "卡号 B24000001 · 21:23 读到",
-            cardCaption(card(at), now = millis(2026, 11, 11, 22, 0)),
-        )
-    }
-
-    @Test
-    fun `没有卡号时副行只剩时间`() {
-        val at = millis(2026, 11, 11, 21, 23)
-        val noCardNo = card(at).copy(cardNo = "")
-        assertEquals("21:23 读到", cardCaption(noCardNo, now = millis(2026, 11, 11, 22, 0)))
-    }
-
-    @Test
-    fun `失效时副行只说状态和时间`() {
-        // 卡号要留出位置给「上次读到」——那才是用户此刻唯一想知道的
-        val at = millis(2026, 11, 11, 21, 23)
-        val caption = cardCaption(
-            card(at, error = "校园卡登录已失效，请重新绑定"),
-            now = millis(2026, 11, 11, 21, 40),
-        )
-        assertEquals("登录已失效 · 上次读到 21:23", caption)
     }
 
     @Test

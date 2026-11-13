@@ -52,6 +52,15 @@ object Dim {
     /** 页面左右留白：竖屏 16dp，宽屏（≥620dp 或横屏）22dp。 */
     fun pagePad(wide: Boolean) = if (wide) 22.dp else 16.dp
 
+    /**
+     * 设置页这类「一列表单」的最大内容宽度。
+     *
+     * 平板横屏有 1200dp 可用宽度，输入框和菜单行铺满整屏时：一行字横跨半米、
+     * 右侧按钮离文字一米远，读起来要摆头。Material 的建议是表单类内容 ≤ 840dp，
+     * 这里取 860dp，容纳「左边说明 + 右边开关」之后仍然透气。
+     */
+    val contentMax = 860.dp
+
     /** 列表末尾的留白（不含底部 dock 占位）。 */
     val listBottom = 16.dp
 

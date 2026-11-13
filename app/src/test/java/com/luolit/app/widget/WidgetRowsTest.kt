@@ -149,8 +149,11 @@ class WidgetRowsTest {
 
     @Test
     fun `胶囊与没课文案`() {
-        assertEquals("今天在显示时，胶囊指向明天", "明日", WidgetRows.switchLabel(0))
-        assertEquals("明天在显示时，胶囊指回今天", "今日", WidgetRows.switchLabel(1))
+        // 角标是当前内容的注脚，不是「点了会去哪」的预告：
+        // 上一版把它写成预告，于是 11/14 的课旁边挂着「今日」，看着就像读错了日期
+        assertEquals("今天在显示时，角标就是今日", "今日", WidgetRows.switchLabel(0))
+        assertEquals("明天在显示时，角标就是明日", "明日", WidgetRows.switchLabel(1))
+        assertEquals("越界偏移先夹成明天，角标跟着显示内容走", "明日", WidgetRows.switchLabel(9))
         assertEquals("今天没课时说清是哪天", "今天没课", WidgetRows.emptyLabel(0))
         assertEquals("明天没课时说清是哪天", "明天没课", WidgetRows.emptyLabel(1))
     }

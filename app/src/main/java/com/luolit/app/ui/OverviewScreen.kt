@@ -131,7 +131,7 @@ fun OverviewScreen(
                             Column(Modifier.weight(1f)) {
                                 GradesSummaryCard(
                                     excellent = stats.excellent,
-                                    credit = stats.credit,
+                                    courses = stats.courses,
                                     gpa = stats.gpa,
                                 )
                             }
@@ -194,7 +194,7 @@ fun OverviewScreen(
                     OverviewSection.Grades -> item(key = section.name) {
                         GradesSummaryCard(
                             excellent = stats.excellent,
-                            credit = stats.credit,
+                            courses = stats.courses,
                             gpa = stats.gpa,
                         )
                     }
@@ -314,9 +314,12 @@ internal fun SemesterTimeline(
                             confirmPx = confirmPx,
                         )
                     } else {
+                        // 右端只放学期代号：「2026-2027 学年第一学期」有十几个字，
+                        // 会把左边的「第 10 周」挤掉一行。缩写后是 2026-2027-S1，
+                        // 一眼知道是哪个学年、第几学期，长度也只有原来的一半。
                         Text(
-                            termLabel,
-                            style = MaterialTheme.typography.labelMedium,
+                            shortTermLabel(termLabel),
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -666,12 +669,6 @@ private fun WeekGlanceCard(week: Week?) {
         Spacer(Modifier.height(Dim.md))
         if (week != null) {
             MiniWeekGrid(week = week)
-            Spacer(Modifier.height(Dim.md))
-            Text(
-                "${week.lessons.size} 节课 · ${week.lessons.map { it.course }.distinct().size} 门",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -744,8 +741,16 @@ private fun MiniWeekGrid(week: Week) {
     }
 }
 
+/**
+ * 学业卡：三个数与成绩页顶部那三格**完全同名同序**（优秀课程 / GPA / 课程数）。
+ *
+ * 这里原来第三格是「总学分」，成绩页是「课程数」——同一份数据在两页上摆出两种口径，
+ * 用户要先想「这两个 108.5 和 53 分别是什么」才能对上。现在统一成门数：
+ * 概览看趋势（多少门优秀、绩点多少、一共多少门），学分这种东西按学期看更合适
+ * （成绩页每张学期卡上都写着，页顶说明行也带总计）。
+ */
 @Composable
-private fun GradesSummaryCard(excellent: Int, credit: Double, gpa: Double?) {
+private fun GradesSummaryCard(excellent: Int, courses: Int, gpa: Double?) {
     Card(Modifier.fillMaxWidth()) {
         SectionHeader(title = "学业")
         Spacer(Modifier.height(Dim.md))
@@ -754,7 +759,7 @@ private fun GradesSummaryCard(excellent: Int, credit: Double, gpa: Double?) {
             Spacer(Modifier.weight(1f))
             StatValue("GPA", if (gpa != null) two(gpa) else "—")
             Spacer(Modifier.weight(1f))
-            StatValue("总学分", trimNum(credit), "学分")
+            StatValue("课程数", courses.toString(), "门")
         }
     }
 }
