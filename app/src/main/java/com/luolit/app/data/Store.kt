@@ -170,9 +170,15 @@ class Store(private val context: Context) {
     /** 有没有存过应用密码（不用解密就能判断，避免为了显示开关去动 Keystore）。 */
     val davHasPassword: Boolean get() = str(KEY_DAV_PASS).isNotEmpty()
 
-    /** 刷新成功后自动上传（默认关）。 */
+    /**
+     * 刷新成功后自动上传（默认开）。
+     *
+     * 缺省为开、而不是「没存过就算关」：开关真正接线之前，只要配过网盘就**每次刷新都上传**，
+     * 老用户盘上的这份 key 是空的。若把「没设置过」读成关，升级后他们的云端备份会
+     * 无声无息地停掉。只有用户显式关过（存了 "off"）才不上传。
+     */
     var davAutoUpload: Boolean
-        get() = str(KEY_DAV_AUTO_UP) == "on"
+        get() = str(KEY_DAV_AUTO_UP, "on") == "on"
         set(value) = prefs.edit { putString(KEY_DAV_AUTO_UP, if (value) "on" else "off") }
 
     /** 启动时若本地没有快照，自动下载（默认开——新机器第一次打开就能看到课表）。 */

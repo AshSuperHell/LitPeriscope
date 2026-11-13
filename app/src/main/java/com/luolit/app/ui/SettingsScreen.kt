@@ -587,9 +587,9 @@ private fun WebDavSection(
                         ActionButton(text = "从云端下载", enabled = !dav.busy && dav.configured, onClick = { vm.davDownload() }, modifier = Modifier.weight(1f))
                     }
                     HLine()
-                    SyncSwitchRow(title = "刷新后自动上传", description = "", checked = dav.autoUpload, onCheckedChange = vm::setDavAutoUpload)
+                    SyncSwitchRow(title = "刷新后自动上传", description = "每次刷新成功后把本机数据推到网盘；关掉后只在上面手动上传", checked = dav.autoUpload, onCheckedChange = vm::setDavAutoUpload)
                     HLine()
-                    SyncSwitchRow(title = "启动时自动取回", description = "", checked = dav.autoDownload, onCheckedChange = vm::setDavAutoDownload)
+                    SyncSwitchRow(title = "启动时自动取回", description = "本机没有数据时，打开 App 自动从网盘拉一份", checked = dav.autoDownload, onCheckedChange = vm::setDavAutoDownload)
                 }
             }
         }

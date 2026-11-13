@@ -28,6 +28,7 @@ import com.luolit.app.data.UpdateInfo
 import com.luolit.app.data.WebDav
 import com.luolit.app.data.WebDavClient
 import com.luolit.app.data.compareVersions
+import com.luolit.app.login.WebSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -150,7 +151,7 @@ data class DavUi(
     val user: String = "",
     val file: String = WebDav.DEFAULT_REMOTE_FILE,
     val hasPassword: Boolean = false,
-    val autoUpload: Boolean = false,
+    val autoUpload: Boolean = true,
     val autoDownload: Boolean = true,
     /** 上一次成功同步的时刻（上传或下载都算）。 */
     val lastAt: Long = 0L,
@@ -585,13 +586,18 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
     }
 
     /**
-     * 只要网盘配过就上传一次本机最新数据。
+     * 刷新成功后按开关决定要不要把本机数据推上云。
      *
-     * **任何一个账户登录/刷新成功后都要调用**（教务登录走 [refresh]、一卡通走
-     * [fetchCard]），这样云端永远保留着最后一次成功登录后的最新状态。
+     * 调用点是 [refresh]（全局刷新按钮 / 下拉刷新）与 [fetchCard]（一卡通单独刷新），
+     * 也就是**设置里那个「刷新后自动上传」管的是这两个入口**，与用户从哪个页面点刷新无关。
+     *
+     * 旧实现漏了开关本身：只判断「配没配网盘」，于是用户把开关关掉，每次刷新照样上传 ——
+     * 开关看着有、实际没接线。现在关掉后只有「上传本机」按钮会传。
+     *
      * [launchDav] 内部有 `dav.busy` 防重入，并发触发不会重复上传。
      */
     private fun uploadIfConfigured() {
+        if (!store.davAutoUpload) return
         if (_state.value.dav.configured) davUpload()
     }
 
@@ -849,7 +855,7 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
                             card = it.card.copy(
                                 bound = false,
                                 busy = false,
-                                error = e.message ?: "校园卡登录已失效，请重新绑定",
+                                error = e.message ?: "登录已失效，请重新绑定",
                             ),
                         )
                     }
@@ -865,6 +871,9 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
     /** 解绑：cookie 和余额一起清掉。 */
     open fun unbindCard() {
         store.clearCard()
+        // 解绑也要清 WebView 会话：否则点「绑定」时会带着上一个人的一校通会话自动回跳，
+        // 拿回来的还是同一个人的卡 —— 换人绑定就成了空操作。
+        WebSession.clear()
         _state.update { it.copy(card = CardUi(), toast = "已解绑校园卡") }
     }
 
@@ -1090,15 +1099,23 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
      * 要连本地数据一起清空、回到初始登录页，用 [fullLogout]。
      */
     open fun logout() {
-        // 只清两个账户的登录态；快照、手动考试、WebDAV 配置、设备偏好全留。
-        // cardEverBound / sessionExpired 一起清 —— 用户主动退出后是「真的没登录」，
-        // 下次刷新不该再为这两个账户报「失效」。
+        // **两个账号一起退**：教务 + 智慧洛理。用户点的是「退出登录」，不是「退出教务」——
+        // 留着另一个账号的 cookie 与余额，等于把上一个人的一卡通留在设备上。
+        //
+        // 清的是「登录信息」，不是「数据」：快照、手动考试、WebDAV 配置、设备偏好全留，
+        // 退出后仍能浏览缓存、手动上传下载。
         store.clearCookie()
-        // 校园卡单独清一整份（含余额与 cardEverBound）：只清 cookie 而把余额数字留在
-        // 盘上的话，换个人登录仍能看到上一个人的消费余额 —— README 与
-        // [Store.clearAll] 的注释都写明了这条，但这里原先只做了 `cardCookie = ""`。
+        // 校园卡清一整份（含余额、姓名、卡号与 cardEverBound）：只清 cookie 而把余额数字
+        // 留在盘上的话，换个人登录仍能看到上一个人的消费余额 —— [Store.clearAll] 的注释
+        // 与 README 都写明了这条。
         store.clearCard()
+        // 姓名/学号也是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
+        store.userName = ""
+        store.userId = ""
         store.sessionExpired = false
+        // **WebView 的 cookie 罐是另外一份会话**：不清它，下次点「登录」WebView 会带着
+        // 旧 JSESSIONID 直接跳回内网，用户根本没机会输密码，看起来像「退出没生效」。
+        WebSession.clear()
         // 正在飞的刷新结果一律作废（见 [sessionGeneration]）
         sessionGeneration++
         _state.update {
@@ -1130,6 +1147,8 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
         val haptics = _state.value.haptics
         store.clearAll()
         store.clearDav()
+        // 连 WebView 的会话一起清：完全退出之后点「登录」必须重新输密码
+        WebSession.clear()
         sessionGeneration++
         _route.value = nav.visible.firstOrNull() ?: Route.Overview
         _state.update {
@@ -1219,7 +1238,7 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
                                 },
                                 refreshReason = when {
                                     silent -> it.refreshReason
-                                    expired -> "登录态已失效，正在用 WebDAV 兜底"
+                                    expired -> "所有登录失效"
                                     else -> null
                                 },
                             )
@@ -1292,21 +1311,19 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
                 val anyFailure = jwFailed || cardFailed
                 val anySuccess = (hasJw && snapshot != null) || cardOk
 
-                // 原因：把「真正失败了的账户」说全，别只报一个
-                val reason = buildList {
-                    if (jwFailed) {
-                        add(
-                            if (jwAuthFailed) "教务登录已失效，请重新登录"
-                            else (jwResult.exceptionOrNull()?.message ?: "教务数据刷新失败"),
-                        )
-                    }
-                    if (cardFailed) {
-                        add(
-                            if (cardAuthFailed) "校园卡登录已失效，请重新绑定"
-                            else (cardResult.exceptionOrNull()?.message ?: "校园卡余额刷新失败"),
-                        )
-                    }
-                    if (isEmpty() && !anySuccess) add("两个账户都未登录，请先登录或绑定")
+                // 刷新胶囊是「从图标左边长出来的一句话」，宽度有限：这里只放结论
+                // （映射见 [refreshReasonLabel]）。具体异常（HTTP 码、超时页面）留在 [detail]，
+                // 由错误页整句摊开 —— 旧实现把「教务登录已失效，请重新登录」直接塞进胶囊，
+                // 在平板上会一路顶到屏幕左边，还夹着不该出现的动作提示。
+                val reason = refreshReasonLabel(
+                    jwFailed = jwFailed,
+                    cardFailed = cardFailed,
+                    jwAuthFailed = jwAuthFailed,
+                    cardAuthFailed = cardAuthFailed,
+                )
+                val detail = buildList {
+                    if (jwFailed) jwResult.exceptionOrNull()?.message?.let { add(it) }
+                    if (cardFailed) cardResult.exceptionOrNull()?.message?.let { add(it) }
                 }.joinToString("；")
 
                 // 数据层照常：刷到的就落盘
@@ -1328,7 +1345,7 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
                         },
                         snapshot = snapshot ?: it.snapshot,
                         refreshing = false,
-                        error = if (anyFailure) reason else null,
+                        error = if (anyFailure) detail.ifBlank { reason } else null,
                         // 只读 = 「没有可用登录态」或「这次没刷到，数据不是实时」；
                         // 有缓存才有得看，没缓存时只读没有意义。
                         readOnly = hasCache && (jwFailed || !store.loggedIn),
@@ -1347,7 +1364,7 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
                         refreshReason = if (silent) it.refreshReason else reason.ifBlank { null },
                         // 一卡通失效/成功状态**当场落地**，不用等用户进设置再点一次刷新
                         card = when {
-                            cardAuthFailed -> it.card.copy(bound = false, busy = false, error = "校园卡登录已失效，请重新绑定")
+                            cardAuthFailed -> it.card.copy(bound = false, busy = false, error = "登录已失效，请重新绑定")
                             cardOk -> loadCard()
                             else -> it.card
                         },

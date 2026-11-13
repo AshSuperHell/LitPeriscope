@@ -40,7 +40,7 @@ class DavStoreTest {
         assertEquals("/luolit", store.davDirectory)
         assertEquals(WebDav.DEFAULT_REMOTE_FILE, store.davFile)
         assertFalse("默认没有密码", store.davHasPassword)
-        assertFalse("自动上传默认关", store.davAutoUpload)
+        assertTrue("自动上传默认开：开关接线前就是每次刷新都传，升级不该让老用户的云端存档静默停掉", store.davAutoUpload)
         assertTrue("自动下载默认开：新装机器第一次打开就该有数据", store.davAutoDownload)
     }
 

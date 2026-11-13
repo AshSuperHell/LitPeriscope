@@ -89,6 +89,25 @@ class SignedOutStateTest {
     }
 
     @Test
+    fun `退出登录要清掉两个账号的全部登录信息`() {
+        // 「退出登录」是这台设备不再持有任何账号，不是「只退教务」。
+        // 留任何一份都会在重登时把上一个人的身份带回来。
+        val vm = seeded()
+        vm.logout()
+
+        assertTrue("教务 cookie 要清", store.cookie.isBlank())
+        assertFalse("教务不应再算已登录", store.loggedIn)
+        assertTrue("智慧洛理 cookie 要清", store.cardCookie.isBlank())
+        assertFalse("不应再算已绑定", store.cardBound)
+        assertTrue("姓名也要清", store.userName.isBlank())
+        assertTrue("学号也要清", store.userId.isBlank())
+        assertFalse("失效标记要清（主动退出不是故障）", store.sessionExpired)
+        assertFalse("绑过标记也要清", store.cardEverBound)
+        // 数据本身留着：退出后仍可浏览缓存
+        assertNotNull("缓存不该被带走", vm.state.value.snapshot)
+    }
+
+    @Test
     fun `主动退出后重启 仍然能浏览缓存`() {
         // 同一个状态在「退出当下」能看、重启后又被打回登录门，是旧实现最割裂的一处。
         val vm = seeded()

@@ -299,7 +299,9 @@ private fun SidePanel(
                 Text(user?.name?.ifBlank { "未登录" } ?: "同学", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 Text(
                     when {
-                        state.readOnly && state.everExpired -> "登录态已失效 · 只读"
+                        // 侧栏只有一百多 dp：旧文案「登录态已失效 · 只读」会被截成「…· 只」，
+                        // 索性只说到「失效」，只读的事实由概览上的提示负责。
+                        state.readOnly && state.everExpired -> "登录已失效"
                         state.readOnly -> "未登录 · 浏览缓存"
                         else -> user?.id?.ifBlank { "已登录" } ?: "已登录"
                     },
