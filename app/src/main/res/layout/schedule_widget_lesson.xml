@@ -1,16 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 小组件里的一门课：课程名 + 时间·教室。
+     两行都开 autoSize：手机与平板的卡片宽度差一倍，固定 sp 必然一边太大一边太小。
+     行高不设死，字数多了就换行、整行变高，由外面的 ListView 滚动承接。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_row_root"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:orientation="horizontal" android:paddingBottom="7dp">
-    <TextView android:id="@+id/lesson_dot" android:layout_width="14dp" android:layout_height="wrap_content"
-        android:text="●" android:textSize="10sp" />
-    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-        android:layout_weight="1" android:orientation="vertical">
-        <TextView android:id="@+id/lesson_name" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textColor="@android:color/primary_text_light" android:textSize="13sp" android:textStyle="bold"
-            android:maxLines="1" android:ellipsize="end" />
-        <TextView android:id="@+id/lesson_details" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textColor="@android:color/secondary_text_light" android:textSize="11sp"
-            android:maxLines="1" android:ellipsize="end" />
-    </LinearLayout>
+    android:orientation="vertical"
+    android:background="@drawable/widget_lesson_card"
+    android:paddingLeft="10dp" android:paddingRight="10dp"
+    android:paddingTop="6dp" android:paddingBottom="6dp">
+
+    <TextView android:id="@+id/widget_lesson_name"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@android:color/primary_text_light" android:textStyle="bold"
+        android:includeFontPadding="false"
+        android:maxLines="3"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="13sp"
+        android:autoSizeStepGranularity="1sp" />
+
+    <!-- 时间 · 教室：窄卡上「10:00–11:40 · 开元校区XD415」放不下一行，给它两行。
+         宁可折行也不出省略号 —— 教室是被截掉就再也看不到的信息。 -->
+    <TextView android:id="@+id/widget_lesson_detail"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
+        android:textColor="@android:color/secondary_text_light"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="11sp"
+        android:autoSizeStepGranularity="1sp" />
 </LinearLayout>

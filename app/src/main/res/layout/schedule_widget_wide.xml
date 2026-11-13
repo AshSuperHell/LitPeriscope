@@ -4,7 +4,7 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@drawable/widget_background">
 
-    <!-- 无课时的 FREE 大字背景层：4×3 卡片更宽，字号同步放大铺满 -->
+    <!-- 今天和明天都没课时的 FREE 大字背景层：4×3 更宽，字号同步放大 -->
     <TextView android:id="@+id/widget_free_bg" android:layout_width="match_parent"
         android:layout_height="match_parent" android:gravity="center"
         android:text="FREE" android:fontFamily="serif" android:textStyle="bold"
@@ -16,19 +16,23 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
         android:orientation="vertical"
         android:paddingLeft="18dp" android:paddingRight="18dp"
-        android:paddingTop="14dp" android:paddingBottom="12dp">
+        android:paddingTop="14dp" android:paddingBottom="10dp">
 
         <LinearLayout android:id="@+id/widget_header"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical"
-            android:paddingBottom="10dp">
+            android:paddingBottom="8dp">
             <TextView android:id="@+id/widget_date_big" android:layout_width="0dp"
                 android:layout_height="wrap_content" android:layout_weight="1"
                 android:fontFamily="serif" android:textStyle="bold"
-                android:textSize="38sp" android:letterSpacing="-0.02"
-                android:textColor="#3D9A6C" android:includeFontPadding="false" />
+                android:letterSpacing="-0.02" android:includeFontPadding="false"
+                android:textColor="#3D9A6C"
+                android:singleLine="true" android:maxLines="1"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="16sp" android:autoSizeMaxTextSize="34sp"
+                android:autoSizeStepGranularity="1sp" />
             <TextView android:id="@+id/widget_today_badge" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:layout_marginLeft="8dp"
+                android:layout_height="wrap_content" android:layout_marginStart="8dp"
                 android:text="今 日" android:textColor="#FFFFFF" android:textSize="10sp"
                 android:textStyle="bold" android:letterSpacing="0.12"
                 android:background="@drawable/widget_today_badge"
@@ -36,62 +40,16 @@
                 android:paddingTop="2dp" android:paddingBottom="2dp" />
         </LinearLayout>
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
-            android:layout_weight="1" android:orientation="vertical">
-            <TextView android:id="@+id/widget_lesson_0" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginBottom="6dp"
-                android:background="@drawable/widget_lesson_card"
-                android:paddingLeft="12dp" android:paddingRight="12dp"
-                android:paddingTop="6dp" android:paddingBottom="6dp"
-                android:textColor="@android:color/primary_text_light" android:textSize="13sp"
-                android:lineSpacingExtra="2dp" />
-            <TextView android:id="@+id/widget_lesson_1" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginBottom="6dp"
-                android:background="@drawable/widget_lesson_card"
-                android:paddingLeft="12dp" android:paddingRight="12dp"
-                android:paddingTop="6dp" android:paddingBottom="6dp"
-                android:textColor="@android:color/primary_text_light" android:textSize="13sp"
-                android:lineSpacingExtra="2dp" />
-            <TextView android:id="@+id/widget_lesson_2" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginBottom="6dp"
-                android:background="@drawable/widget_lesson_card"
-                android:paddingLeft="12dp" android:paddingRight="12dp"
-                android:paddingTop="6dp" android:paddingBottom="6dp"
-                android:textColor="@android:color/primary_text_light" android:textSize="13sp"
-                android:lineSpacingExtra="2dp" />
-            <TextView android:id="@+id/widget_lesson_3" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginBottom="6dp"
-                android:background="@drawable/widget_lesson_card"
-                android:paddingLeft="12dp" android:paddingRight="12dp"
-                android:paddingTop="6dp" android:paddingBottom="6dp"
-                android:textColor="@android:color/primary_text_light" android:textSize="13sp"
-                android:lineSpacingExtra="2dp" />
-            <TextView android:id="@+id/widget_lesson_4" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginBottom="6dp"
-                android:background="@drawable/widget_lesson_card"
-                android:paddingLeft="12dp" android:paddingRight="12dp"
-                android:paddingTop="6dp" android:paddingBottom="6dp"
-                android:textColor="@android:color/primary_text_light" android:textSize="13sp"
-                android:lineSpacingExtra="2dp" />
-            <TextView android:id="@+id/widget_lesson_5" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginBottom="6dp"
-                android:background="@drawable/widget_lesson_card"
-                android:paddingLeft="12dp" android:paddingRight="12dp"
-                android:paddingTop="6dp" android:paddingBottom="6dp"
-                android:textColor="@android:color/primary_text_light" android:textSize="13sp"
-                android:lineSpacingExtra="2dp" />
-            <TextView android:id="@+id/widget_lesson_6" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginBottom="6dp"
-                android:background="@drawable/widget_lesson_card"
-                android:paddingLeft="12dp" android:paddingRight="12dp"
-                android:paddingTop="6dp" android:paddingBottom="6dp"
-                android:textColor="@android:color/primary_text_light" android:textSize="13sp"
-                android:lineSpacingExtra="2dp" />
-        </LinearLayout>
+        <ListView android:id="@+id/widget_list"
+            android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1"
+            android:divider="@android:color/transparent" android:dividerHeight="5dp"
+            android:scrollbars="none" android:clipToPadding="false"
+            android:paddingBottom="2dp" />
 
         <TextView android:id="@+id/widget_empty" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:padding="8dp"
+            android:layout_height="wrap_content" android:padding="6dp"
             android:gravity="center" android:textColor="@android:color/secondary_text_light"
-            android:textSize="12sp" android:visibility="gone" />
+            android:textSize="11sp" android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>
