@@ -45,5 +45,12 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_wide_info" />
         </receiver>
+
+        <!-- 小组件里那个可上下滚动的课程列表的数据源。
+             BIND_REMOTEVIEWS 是集合型小组件的硬要求：只有桌面能绑定它。 -->
+        <service
+            android:name="com.luolit.app.widget.WidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
     </application>
 </manifest>

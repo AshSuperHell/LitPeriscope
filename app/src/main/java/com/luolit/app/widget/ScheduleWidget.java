@@ -1,58 +1,37 @@
 package com.luolit.app.widget;
 
-import com.luolit.app.R;
-
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
-import android.text.SpannableString;
-import android.text.Spanned;
-import android.text.style.StyleSpan;
-import android.graphics.Typeface;
 import android.view.View;
 import android.widget.RemoteViews;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
+import com.luolit.app.MainActivity;
+import com.luolit.app.R;
 
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 
 /**
  * 桌面课表小组件（2×3 / 4×3）。
  *
- * 交互：点整张卡片 = 循环切换本周 7 天（周一→周日→周一…），默认落在今天。
- *  - 今天显示「今日」胶囊；非今天不显示
- *  - 日期用 serif 大号艺术字
- *  - 课程用固定 6/7 行 TextView，只改文本与可见性，
- *    不用 removeAllViews/addView —— 桌面会缓存动态子视图，导致日期变了课程不动
+ * **交互只有一条：整张卡上下滚动，看「今天 → 明天」。**
+ * 点卡片顶部（日期那一栏）打开 App，点课程行没有任何动作。
+ *
+ * 上一版是「点一下翻一天（本周 7 天循环）」，两个问题：
+ *  1. 翻走的日期会一直停在那个状态，刷新才归位，用户第二天看还是昨天；
+ *  2. 想看明天得先知道「要点一下才能翻」，而卡片上没有任何提示。
+ *
+ * 为什么不做「左右滑动切换」：桌面小组件的视图是 {@link RemoteViews}，
+ * 由桌面进程代理渲染，**没有任何手势回调**（拿不到 onTouch / onFling），
+ * 能绑的只有点击 PendingIntent。所以「左右滑」在原生 AppWidget 里无法实现；
+ * 能滑动的是集合型小组件里的 ListView，且只支持上下。于是改成「两天一屏、上下滚」。
  */
 public class ScheduleWidget extends AppWidgetProvider {
-
-    private static final String PREF = "widget_day";
-    private static final String KEY_DATE = "date_";
-    private static final String ACTION_NEXT = "com.luolit.app.widget.NEXT_DAY";
-
-    /**
-     * 本周 7 天（周一为起点）。
-     *
-     * 周一算法与主界面共用 {@link com.luolit.app.data.WeekAnchor#mondayOf}，
-     * 但这里取的是自然周 —— 小组件按「点一下翻一天」浏览固定的一周，
-     * 不像主界面那样周末自动跳到下周。
-     */
-    private static List<LocalDate> weekDays() {
-        LocalDate monday = com.luolit.app.data.WeekAnchor.mondayOf(LocalDate.now());
-        List<LocalDate> out = new ArrayList<>();
-        for (int i = 0; i < 7; i++) out.add(monday.plusDays(i));
-        return out;
-    }
 
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
@@ -62,9 +41,6 @@ public class ScheduleWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         for (int id : ids) {
-            // 刷新时归位到今天
-            context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-                    .edit().remove(KEY_DATE + id).apply();
             manager.updateAppWidget(id, buildViews(context, id));
         }
     }
@@ -74,140 +50,57 @@ public class ScheduleWidget extends AppWidgetProvider {
         RemoteViews views = new RemoteViews(context.getPackageName(),
                 wide ? R.layout.schedule_widget_wide : R.layout.schedule_widget);
 
-        List<LocalDate> days = weekDays();
         LocalDate today = LocalDate.now();
-        String saved = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-                .getString(KEY_DATE + appWidgetId, "");
-        LocalDate day = today;
-        for (LocalDate d : days) {
-            if (d.toString().equals(saved)) { day = d; break; }
-        }
-        boolean isToday = day.equals(today);
-
-        // 艺术字日期：X/Y 周Z 形式（如 11/7 周六）
-        String weekCn = "周" + "一二三四五六日".charAt(day.getDayOfWeek().getValue() - 1);
         views.setTextViewText(R.id.widget_date_big,
-                day.getMonthValue() + "/" + day.getDayOfMonth() + "  " + weekCn);
-        views.setViewVisibility(R.id.widget_today_badge, isToday ? View.VISIBLE : View.GONE);
+                WidgetRows.dateLabel(today) + "  " + WidgetRows.weekLabel(today));
+        views.setViewVisibility(R.id.widget_today_badge, View.VISIBLE);
 
-        // 点整张卡片 = 切到下一天（循环本周 7 天）；不跳转 App
-        Intent next = new Intent(context, ScheduleWidget.class);
-        next.setAction(ACTION_NEXT);
-        next.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-        PendingIntent pi = PendingIntent.getBroadcast(context, appWidgetId, next,
+        // 两天都没课才走 FREE 大字；只要有一天有课，就把列表放出来让人滚
+        boolean empty = !WidgetRows.hasAnyLesson(context);
+        views.setViewVisibility(R.id.widget_free_bg, empty ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_list, empty ? View.GONE : View.VISIBLE);
+        views.setViewVisibility(R.id.widget_empty, View.GONE);
+
+        // 每个小组件实例给一个独立的 service intent（data 不同才不会被桌面复用成同一个）
+        Intent service = new Intent(context, WidgetService.class);
+        service.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        service.putExtra(WidgetService.EXTRA_WIDE, wide ? 1 : 0);
+        service.setData(Uri.fromParts("luolit-widget", String.valueOf(appWidgetId), null));
+        views.setRemoteAdapter(R.id.widget_list, service);
+
+        // 点顶部日期栏 → 打开 App。课程行不绑任何点击，避免滚动时误触跳走。
+        Intent open = new Intent(context, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(context, appWidgetId, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        views.setOnClickPendingIntent(R.id.widget_root_v2, pi);
+        views.setOnClickPendingIntent(R.id.widget_header, pi);
 
-        // 课程：固定行，只改文本/可见性
-        int[] rowIds = wide
-                ? new int[]{R.id.widget_lesson_0, R.id.widget_lesson_1, R.id.widget_lesson_2,
-                           R.id.widget_lesson_3, R.id.widget_lesson_4, R.id.widget_lesson_5,
-                           R.id.widget_lesson_6}
-                : new int[]{R.id.widget_lesson_0, R.id.widget_lesson_1, R.id.widget_lesson_2,
-                           R.id.widget_lesson_3, R.id.widget_lesson_4, R.id.widget_lesson_5};
-        List<JSONObject> items = lessonsOn(context, day);
-        int n = rowIds.length;
-        for (int i = 0; i < n; i++) {
-            if (i < items.size()) {
-                JSONObject lesson = items.get(i);
-                String course = lesson.optString("course", "课程");
-                String time = lesson.optString("startTime", "") + "–" + lesson.optString("endTime", "");
-                String place = lesson.optString("place", "");
-                String detail = place.isEmpty() ? time : time + "   " + place;
-                // 卡片内：课程名加粗，下一行时间·教室；不用黑圆点，靠卡片底托区分
-                SpannableString sp = new SpannableString(course + "\n" + detail);
-                sp.setSpan(new StyleSpan(Typeface.BOLD), 0, course.length(),
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                views.setTextViewText(rowIds[i], sp);
-                views.setViewVisibility(rowIds[i], View.VISIBLE);
-            } else if (i == items.size() && items.size() >= n) {
-                views.setTextViewText(rowIds[i], "还有更多课程…");
-                views.setViewVisibility(rowIds[i], View.VISIBLE);
-            } else {
-                views.setViewVisibility(rowIds[i], View.GONE);
-            }
-        }
-        if (items.isEmpty()) {
-            // 无课：大字 FREE 铺满整个组件做背景。
-            // 用 setTextViewTextSize 直接给超大字号（XML 的 autoSize 在部分
-            // 桌面的 RemoteViews 里不生效），四周溢出由卡片圆角自然裁掉。
-            views.setViewVisibility(R.id.widget_free_bg, View.VISIBLE);
-            views.setTextViewTextSize(R.id.widget_free_bg,
-                    android.util.TypedValue.COMPLEX_UNIT_SP, wide ? 190f : 130f);
-            views.setViewVisibility(R.id.widget_empty, View.GONE);
-            for (int id2 : rowIds) views.setViewVisibility(id2, View.GONE);
-        } else {
-            views.setViewVisibility(R.id.widget_free_bg, View.GONE);
-            views.setViewVisibility(R.id.widget_empty, View.GONE);
-        }
         return views;
-    }
-
-    @Override
-    public void onReceive(Context context, Intent intent) {
-        if (ACTION_NEXT.equals(intent.getAction())) {
-            int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
-                    AppWidgetManager.INVALID_APPWIDGET_ID);
-            List<LocalDate> days = weekDays();
-            LocalDate today = LocalDate.now();
-            String saved = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-                    .getString(KEY_DATE + id, "");
-            int idx = 0;
-            for (int i = 0; i < days.size(); i++) {
-                if (days.get(i).toString().equals(saved) || (saved.isEmpty() && days.get(i).equals(today))) {
-                    idx = i; break;
-                }
-            }
-            String nextDate = days.get((idx + 1) % days.size()).toString();
-            context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-                    .edit().putString(KEY_DATE + id, nextDate).apply();
-            AppWidgetManager.getInstance(context).updateAppWidget(id, buildViews(context, id));
-            return;
-        }
-        super.onReceive(context, intent);
-    }
-
-    private static int dotColor(int i) {
-        int[] c = {0xFF3D9A6C, 0xFFD95C5C, 0xFF3E7FC1, 0xFFDD9528, 0xFF8E5BB8, 0xFF2B9AA0, 0xFF3D9A6C};
-        return c[i % c.length];
     }
 
     private static boolean isWide(Context context, int appWidgetId) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        int[] wideIds = manager.getAppWidgetIds(new ComponentName(context, WideScheduleWidget.class));
-        for (int id : wideIds) if (id == appWidgetId) return true;
+        for (int id : manager.getAppWidgetIds(new ComponentName(context, WideScheduleWidget.class))) {
+            if (id == appWidgetId) return true;
+        }
         return false;
     }
 
-    private static List<JSONObject> lessonsOn(Context context, LocalDate day) {
-        List<JSONObject> out = new ArrayList<>();
-        try {
-            JSONObject data = new JSONObject(WidgetSnapshot.read(context));
-            JSONArray weeks = data.optJSONArray("weeks");
-            if (weeks == null) return out;
-            String target = day.toString();
-            for (int i = 0; i < weeks.length(); i++) {
-                JSONObject week = weeks.optJSONObject(i);
-                JSONArray lessons = week == null ? null : week.optJSONArray("lessons");
-                if (lessons == null) continue;
-                for (int j = 0; j < lessons.length(); j++) {
-                    JSONObject lesson = lessons.optJSONObject(j);
-                    if (lesson != null && target.equals(lesson.optString("date"))) {
-                        out.add(lesson);
-                    }
-                }
-            }
-            out.sort((a, b) -> a.optString("startTime").compareTo(b.optString("startTime")));
-        } catch (Exception ignored) {
-        }
-        return out;
-    }
-
+    /**
+     * 数据变了：重画外壳，并让列表重新读一次快照。
+     *
+     * 两者缺一不可 —— 只 updateAppWidget 的话，桌面会继续用缓存里的列表；
+     * 只 notify 数据变化的的话，日期和 FREE 状态不会跟着换。
+     */
     public static void refresh(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        int[] ids = manager.getAppWidgetIds(new ComponentName(context, ScheduleWidget.class));
-        if (ids.length > 0) new ScheduleWidget().onUpdate(context, manager, ids);
-        int[] wideIds = manager.getAppWidgetIds(new ComponentName(context, WideScheduleWidget.class));
-        if (wideIds.length > 0) new WideScheduleWidget().onUpdate(context, manager, wideIds);
+        update(context, manager, manager.getAppWidgetIds(new ComponentName(context, ScheduleWidget.class)));
+        update(context, manager, manager.getAppWidgetIds(new ComponentName(context, WideScheduleWidget.class)));
+    }
+
+    private static void update(Context context, AppWidgetManager manager, int[] ids) {
+        if (ids.length == 0) return;
+        new ScheduleWidget().onUpdate(context, manager, ids);
+        manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
     }
 }

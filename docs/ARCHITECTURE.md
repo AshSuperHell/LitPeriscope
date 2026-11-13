@@ -44,6 +44,10 @@ com.luolit.app
 - `data` 不 import `ui`（除了无）；
 - `ui` 不直接发网络请求，一律经 `DataService` / `TaskViewModel`；
 - 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`。
+- 小组件的列表走集合型组件（`WidgetService` + `ListView`），行数据由纯函数
+  `WidgetRows.build()` 产出，因此「今天几门、明天几门、排序对不对」能在 JVM 里断言。
+  **交互只有上下滚动**：`RemoteViews` 由桌面进程代理渲染，拿不到手势事件，
+  能绑的只有点击 PendingIntent —— 左右滑动切换日期在原生 AppWidget 里做不到。
 
 这样做的收益是可测：`OverviewLogic`、`TermCode`、`WeekAnchor`、`UpdateChecker` 都能在 JVM 里直接断言，不需要 Robolectric 之外的重型依赖。
 
