@@ -2,7 +2,7 @@
 
 洛阳理工学院教务客户端。Kotlin + Jetpack Compose 原生 Android 应用，只读访问教务接口，不修改任何教务数据。登录态仅保存在本机。
 
-> 当前版本：**v1.2.8**（版本号规范见「发版」）
+> 当前版本：**v1.2.9**（版本号规范见「发版」）
 
 ## 功能
 
@@ -210,6 +210,15 @@ app/src/main/java/com/luolit/app/
 - 教务接口：`lljw.lit.edu.cn`（官方 Web 端接口，只读）
 - Gitee 仓库：<https://gitee.com/ashsuperhell/lit_-periscope>
 - 更新检测：`https://gitee.com/api/v5/repos/ashsuperhell/lit_-periscope/releases`
+
+## v1.2.9 发布说明
+
+`versionName` 1.2.9 / `versionCode` 10209。第一个用 R8 压缩的正式包，体积 1.7 MB（调试包 18 MB）。
+
+- **下拉刷新胶囊的层级修正**：绘制顺序反转——胶囊先画（垫在下面）、内容后画（盖在上面），
+  下拉时胶囊不再半透明地骑在概览第一张卡的上边缘
+- **内容下移 46 → 56 dp**：胶囊 40 dp + 顶部留白 6 dp，完全露出后与卡片之间留 10 dp，不粘边
+- 含 v1.2.8 的全部改动（检查更新按 tag 版本号取最大、侧栏左下角称呼跟随昵称）
 
 ## v1.2.8 发布说明
 
