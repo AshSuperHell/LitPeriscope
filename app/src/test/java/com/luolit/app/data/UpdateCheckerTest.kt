@@ -176,4 +176,98 @@ class UpdateCheckerTest {
             compareVersions(info!!.version, "1.1-20261110") < 0,
         )
     }
+
+    // -- 选最新 release：按 tag 版本号最大 ---------------------------------- //
+
+    @Test
+    fun `按 tag 版本号最大选最新 与发行时间和数组顺序无关`() {
+        // v1.2.0 虽然发行时间更早、还排在数组中间，但它就是最新版；
+        // 之前「按 created_at 选」会选中时间更晚的 v1.1.1
+        val info = pick(
+            release("v1.0.0", "2026-11-01T10:00:00+08:00"),
+            release("v1.2.0", "2026-11-08T10:00:00+08:00"),
+            release("v1.1.1", "2026-11-12T10:00:00+08:00"),
+        )
+        assertEquals("v1.2.0", info?.version)
+    }
+
+    @Test
+    fun `tag 版本号按数值比较而不是字符串`() {
+        // 字符串比 "v1.9.0" > "v1.10.0"，会把用户领回旧包
+        val info = pick(
+            release("v1.9.0", "2026-11-12T10:00:00+08:00"),
+            release("v1.10.0", "2026-11-10T10:00:00+08:00"),
+        )
+        assertEquals("v1.10.0", info?.version)
+    }
+
+    @Test
+    fun `不带 v 与大写 V 的合规 tag 同样参与比较`() {
+        assertEquals("1.2.3", UpdateChecker.strictTagVersion("1.2.3"))
+        assertEquals("1.2.3", UpdateChecker.strictTagVersion("v1.2.3"))
+        assertEquals("1.2.3", UpdateChecker.strictTagVersion("V1.2.3"))
+        assertEquals("1.2.3", UpdateChecker.strictTagVersion(" v1.2.3 "))
+        // 非三段式一律不参赛
+        assertNull(UpdateChecker.strictTagVersion("1.0-20261107"))
+        assertNull(UpdateChecker.strictTagVersion("luo-lit-v0.6-20261106"))
+        assertNull(UpdateChecker.strictTagVersion("v1.2"))
+        assertNull(UpdateChecker.strictTagVersion("v1.1-beta"))
+
+        val info = pick(
+            release("1.2.3", "2026-11-10T10:00:00+08:00"),
+            release("v1.2.2", "2026-11-12T10:00:00+08:00"),
+        )
+        assertEquals("1.2.3", info?.version)
+    }
+
+    @Test
+    fun `历史遗留的非三段式 tag 不参与最大版本竞争`() {
+        // 1.2-20261110 是废弃写法（版本+日期），它比 v1.1.0 的号大，
+        // 但不能拿它当「最新版」：版本高低只认三段式
+        val info = pick(
+            release("v1.1.0", "2026-11-12T00:42:13+08:00"),
+            release("1.2-20261110", "2026-11-10T10:00:00+08:00"),
+        )
+        assertEquals("v1.1.0", info?.version)
+    }
+
+    @Test
+    fun `一个合规 tag 都没有时退回按时间兜底`() {
+        val info = pick(
+            release("0.8-20261106", "2026-11-06T18:44:34+08:00"),
+            release("1.0-20261107", "2026-11-07T16:00:27+08:00"),
+        )
+        assertEquals("1.0-20261107", info?.version)
+    }
+
+    @Test
+    fun `预发布的高版本不会顶掉正式版`() {
+        // 线上真实情况：v1.2.0 是 preview（prerelease=true），正式用户仍应看到 v1.1.0
+        val info = pick(
+            release("v1.1.0", "2026-11-12T00:42:13+08:00", apk = "app-release.apk"),
+            release("v1.2.0", "2026-11-13T17:00:13+08:00", prerelease = true, apk = "app-debug.apk"),
+        )
+        assertEquals("v1.1.0", info?.version)
+        assertEquals("https://gitee.com/x/releases/download/v1.1.0/app-release.apk", info?.apkUrl)
+    }
+
+    @Test
+    fun `同版本重复发布时取带 APK 且时间更新的那条`() {
+        val info = pick(
+            release("v1.1.0", "2026-11-12T00:42:13+08:00"),
+            release("v1.1.0", "2026-11-12T08:00:00+08:00", apk = "app-release.apk"),
+        )
+        assertEquals("v1.1.0", info?.version)
+        assertEquals("https://gitee.com/x/releases/download/v1.1.0/app-release.apk", info?.apkUrl)
+    }
+
+    @Test
+    fun `最新 tag 的下载链接指向它自己的 APK`() {
+        val info = pick(
+            release("v1.1.0", "2026-11-12T10:00:00+08:00", apk = "old.apk"),
+            release("v1.3.0", "2026-11-01T10:00:00+08:00", apk = "new.apk"),
+        )
+        assertEquals("v1.3.0", info?.version)
+        assertEquals("https://gitee.com/x/releases/download/v1.3.0/new.apk", info?.apkUrl)
+    }
 }
