@@ -134,7 +134,7 @@ data class UiState(
      * 单独存、单独增删，刷新课表不会把它带走。
      */
     val manualExams: List<Exam> = emptyList(),
-    /** 刷新按钮上的成功/失败标记。 */
+    /** 下拉刷新胶囊上的成功/提示/失败标记。 */
     val refreshMark: RefreshMark = RefreshMark.None,
     /** Warn 时显示给用户的原因（展开 3s、收起后黄三角再留 5s）。 */
     val refreshReason: String? = null,
@@ -628,7 +628,7 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
     /**
      * 刷新成功后按开关决定要不要把本机数据推上云。
      *
-     * 调用点是 [refresh]（全局刷新按钮 / 下拉刷新）与 [fetchCard]（一卡通单独刷新），
+     * 调用点是 [refresh]（下拉刷新 / 启动与登录后的自动刷新）与 [fetchCard]（一卡通单独刷新），
      * 也就是**设置里那个「刷新后自动上传」管的是这两个入口**，与用户从哪个页面点刷新无关。
      *
      * 旧实现漏了开关本身：只判断「配没配网盘」，于是用户把开关关掉，每次刷新照样上传 ——
@@ -1238,7 +1238,7 @@ open class TaskViewModel(private val store: Store) : ViewModel() {
      * 拉到之后顺手推到 WebDAV（如果用户开了自动上传），保证云端永远是最新一份。
      * 两个账户都失效/没登录时，才落到 WebDAV —— 那是兜底，不是默认路径。
      *
-     * **状态机**（[RefreshAction]）：
+     * **状态机**（[RefreshState]）：
      *  - 任一账户能刷成功 → [RefreshState.Ok]（对号）
      *  - **登录过但失效**（异常）→ [RefreshState.Warn]（黄三角 + 展开原因）
      *  - 从没登录过、也没缓存 → 不算异常，回登录门

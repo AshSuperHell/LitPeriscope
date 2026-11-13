@@ -222,7 +222,7 @@ fun ExamScreen(
     }
 }
 
-/** 标题栏上的「＋」：与刷新按钮同尺寸同底色，排在一起是一组。 */
+/** 标题栏上的「＋」：与原先的刷新圆钮同尺寸同底色，放进标题栏不显突兀。 */
 @Composable
 private fun AddAction(onClick: () -> Unit) {
     Box(
