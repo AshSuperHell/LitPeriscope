@@ -14,12 +14,13 @@ import java.io.File
 import java.time.LocalDate
 
 /**
- * 小组件列表 = 今天全部课程 + 「明天」分隔行 + 明天全部课程。
+ * 小组件一屏一天：列表里只有「选中的那一天」的课，点胶囊在今天 / 明天之间切。
  *
- * 这里守三件事：
- * 1. 日期一旦跨周（周日看明天 = 下周一）也要能查到课；
- * 2. 没课时给的是提示行，不是空白（空白会被用户当成「小组件坏了」）；
- * 3. 课程按开始时间排序 —— 排序错了，一天里第二门课会插到第一门前头。
+ * 这里守四件事：
+ * 1. 偏移 0 = 今天、1 = 明天，别再混进别的天（上一版把两天叠在一起，滚着滚着就串了）；
+ * 2. 偏移跨周（周日看明天 = 下周一）也要查得到，课表里那是另一个 week 对象；
+ * 3. 没课时给的是空列表（界面转 FREE 大字），不是空白或假数据；
+ * 4. 只有两天，点坏了也不会翻出空页。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -47,7 +48,7 @@ class WidgetRowsTest {
         """{"date":"$day","course":"$course","startTime":"$start","endTime":"$end","place":"$place"}"""
 
     @Test
-    fun `今天在前 明天在后 中间有分隔行`() {
+    fun `偏移 0 只给今天的课 并按开始时间排序`() {
         seed(
             listOf(
                 lesson(today, "Web程序设计", "10:00", "11:40", "XD415"),
@@ -56,47 +57,49 @@ class WidgetRowsTest {
             ),
         )
 
-        val rows = WidgetRows.build(context)
+        val rows = WidgetRows.build(context, 0)
 
-        assertEquals("今天两门 + 分隔 + 明天一门", 4, rows.size)
-        assertEquals(WidgetRows.KIND_LESSON, rows[0].kind)
+        assertEquals("只该有今天那两门，明天的不许混进来", 2, rows.size)
         assertEquals("排序按开始时间，8 点的课在前", "高等数学", rows[0].title)
         assertEquals("Web程序设计", rows[1].title)
-        assertEquals("时间与教室要在一行里，用 · 隔开", "10:00–11:40 · XD415", rows[1].detail)
-        assertEquals(WidgetRows.KIND_DAY, rows[2].kind)
-        assertTrue("分隔行要写清是哪天", rows[2].title.startsWith("明天 "))
-        assertEquals("大学英语", rows[3].title)
     }
 
     @Test
-    fun `今天没课 给提示行而不是空白`() {
-        seed(listOf(lesson(tomorrow, "大学英语", "14:00", "15:40", "B101")))
+    fun `一行拆成三行 课程名 时间 位置各自独立`() {
+        seed(listOf(lesson(today, "Web程序设计", "10:00", "11:40", "开元校区XD415")))
 
-        val rows = WidgetRows.build(context)
+        val row = WidgetRows.build(context, 0).single()
 
-        assertEquals(WidgetRows.KIND_HINT, rows[0].kind)
-        assertEquals("今天没课", rows[0].title)
+        assertEquals("课程名", "Web程序设计", row.title)
+        assertEquals("时间单独一行，不再和教室拼一起", "10:00–11:40", row.time)
+        assertEquals("位置单独一行", "开元校区XD415", row.place)
     }
 
     @Test
-    fun `明天没课 分隔行后面也有提示`() {
-        seed(listOf(lesson(today, "Web程序设计", "10:00", "11:40", "XD415")))
+    fun `缺时间或教室时对应那行留空`() {
+        seed(listOf(lesson(today, "自习", "", "", "图书馆")))
 
-        val rows = WidgetRows.build(context)
+        val row = WidgetRows.build(context, 0).single()
 
-        assertEquals(3, rows.size)
-        assertEquals(WidgetRows.KIND_DAY, rows[1].kind)
-        assertEquals(WidgetRows.KIND_HINT, rows[2].kind)
-        assertEquals("明天没课", rows[2].title)
+        assertEquals("没有起止时间就整行不显示", "", row.time)
+        assertEquals("图书馆", row.place)
     }
 
     @Test
-    fun `两天都没课 走 FREE 形态`() {
-        seed()
+    fun `偏移 1 就是明天`() {
+        seed(
+            listOf(
+                lesson(today, "高等数学", "08:00", "09:40", "A302"),
+                lesson(tomorrow, "大学英语", "14:00", "15:40", "B101"),
+            ),
+        )
 
-        assertFalse("没有课就不该占用列表", WidgetRows.hasAnyLesson(context))
-        val rows = WidgetRows.build(context)
-        assertTrue("列表仍要有内容，只是不显示", rows.isNotEmpty())
+        val rows = WidgetRows.build(context, 1)
+
+        assertEquals(1, rows.size)
+        assertEquals("大学英语", rows[0].title)
+        assertTrue(WidgetRows.hasLesson(context, 1))
+        assertEquals("今天的课不该出现在偏移 1 里", "高等数学", WidgetRows.build(context, 0)[0].title)
     }
 
     @Test
@@ -107,17 +110,55 @@ class WidgetRowsTest {
             listOf(lesson(tomorrow, "体育", "08:00", "09:40", "操场")),
         )
 
-        val rows = WidgetRows.build(context)
+        val rows = WidgetRows.build(context, 1)
 
-        assertTrue("跨周的那门课也要出现在列表里", rows.any { it.title == "体育" })
-        assertTrue(WidgetRows.hasAnyLesson(context))
+        assertEquals("跨周的那门课要出现", 1, rows.size)
+        assertEquals("体育", rows[0].title)
+    }
+
+    @Test
+    fun `那天没课给空列表 由界面转 FREE`() {
+        seed(listOf(lesson(tomorrow, "大学英语", "14:00", "15:40", "B101")))
+
+        assertFalse("今天没课", WidgetRows.hasLesson(context, 0))
+        assertTrue("列表为空，界面走 FREE 大字", WidgetRows.build(context, 0).isEmpty())
+        assertTrue("明天有课", WidgetRows.hasLesson(context, 1))
     }
 
     @Test
     fun `没有快照时不崩 也不假装有课`() {
         // 刚装完 App、还没登录：文件根本不存在。
-        assertFalse(WidgetRows.hasAnyLesson(context))
-        val rows = WidgetRows.build(context)
-        assertTrue("仍然要能构造出提示行", rows.isNotEmpty())
+        assertFalse(WidgetRows.hasLesson(context, 0))
+        assertTrue(WidgetRows.build(context, 0).isEmpty())
+    }
+
+    @Test
+    fun `只有今天和明天 偏移越界都夹回来`() {
+        assertEquals(0, WidgetRows.clampOffset(0))
+        assertEquals(1, WidgetRows.clampOffset(1))
+        assertEquals("不复存在「后天」", 1, WidgetRows.clampOffset(2))
+        assertEquals(0, WidgetRows.clampOffset(-1))
+    }
+
+    @Test
+    fun `点一下在两天之间来回切`() {
+        assertEquals(1, WidgetRows.nextOffset(0))
+        assertEquals(0, WidgetRows.nextOffset(1))
+        assertEquals("9 先被夹成明天，再点一下就回到今天", 0, WidgetRows.nextOffset(9))
+    }
+
+    @Test
+    fun `胶囊与没课文案`() {
+        assertEquals("今天在显示时，胶囊指向明天", "明日", WidgetRows.switchLabel(0))
+        assertEquals("明天在显示时，胶囊指回今天", "今日", WidgetRows.switchLabel(1))
+        assertEquals("今天没课时说清是哪天", "今天没课", WidgetRows.emptyLabel(0))
+        assertEquals("明天没课时说清是哪天", "明天没课", WidgetRows.emptyLabel(1))
+    }
+
+    @Test
+    fun `日期与星期文案`() {
+        val day = LocalDate.of(2026, 11, 13)
+        assertEquals("11/13", WidgetRows.dateLabel(day))
+        assertEquals("周五", WidgetRows.weekLabel(day))
     }
 }

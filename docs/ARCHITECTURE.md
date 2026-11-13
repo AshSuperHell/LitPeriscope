@@ -45,9 +45,12 @@ com.luolit.app
 - `ui` 不直接发网络请求，一律经 `DataService` / `TaskViewModel`；
 - 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`。
 - 小组件的列表走集合型组件（`WidgetService` + `ListView`），行数据由纯函数
-  `WidgetRows.build()` 产出，因此「今天几门、明天几门、排序对不对」能在 JVM 里断言。
-  **交互只有上下滚动**：`RemoteViews` 由桌面进程代理渲染，拿不到手势事件，
-  能绑的只有点击 PendingIntent —— 左右滑动切换日期在原生 AppWidget 里做不到。
+  `WidgetRows.build(context, offset)` 产出，因此「今天/明天各有几门、排序对不对」能在 JVM 里断言。
+- **交互只有点击**：`RemoteViews` 由桌面进程代理渲染，拿不到手势事件，能绑的只有点击
+  PendingIntent —— 左右滑动切换日期在原生 AppWidget 里做不到。所以「换天」= 点卡片任意位置：
+  根布局接住非列表区域，列表项走「模板 + 填充意图」，两者绑同一个广播，切换结果按实例存
+  `SharedPreferences`（`day_offset_<appWidgetId>`，存相对今天的偏移而不是绝对日期，
+  这样过了零点「今日」自动是新的一天）。
 
 这样做的收益是可测：`OverviewLogic`、`TermCode`、`WeekAnchor`、`UpdateChecker` 都能在 JVM 里直接断言，不需要 Robolectric 之外的重型依赖。
 

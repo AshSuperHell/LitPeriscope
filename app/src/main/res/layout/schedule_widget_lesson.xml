@@ -1,32 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 小组件里的一门课：课程名 + 时间·教室。
-     两行都开 autoSize：手机与平板的卡片宽度差一倍，固定 sp 必然一边太大一边太小。
-     行高不设死，字数多了就换行、整行变高，由外面的 ListView 滚动承接。 -->
+<!-- 小组件里的一门课，三行：课程名 / 时间 / 位置。
+     课程名只给一行：一天 6-8 门课时，多行标题会把列表挤到只能看见一门半。
+     全名在 App 里看，桌面上先保证「一眼扫完今天有几门、几点、在哪」。
+     时间与位置各自一行、不再拼成一句 —— 拼起来窄卡必然折行，折了又看不出断在哪。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_row_root"
+    android:id="@+id/widget_lesson_root"
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="@drawable/widget_lesson_card"
     android:paddingLeft="10dp" android:paddingRight="10dp"
-    android:paddingTop="6dp" android:paddingBottom="6dp">
+    android:paddingTop="5dp" android:paddingBottom="5dp">
 
     <TextView android:id="@+id/widget_lesson_name"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:textColor="@android:color/primary_text_light" android:textStyle="bold"
         android:includeFontPadding="false"
-        android:maxLines="3"
+        android:singleLine="true" android:maxLines="1" android:ellipsize="end"
         android:autoSizeTextType="uniform"
-        android:autoSizeMinTextSize="9sp" android:autoSizeMaxTextSize="13sp"
+        android:autoSizeMinTextSize="10sp" android:autoSizeMaxTextSize="14sp"
         android:autoSizeStepGranularity="1sp" />
 
-    <!-- 时间 · 教室：窄卡上「10:00–11:40 · 开元校区XD415」放不下一行，给它两行。
-         宁可折行也不出省略号 —— 教室是被截掉就再也看不到的信息。 -->
-    <TextView android:id="@+id/widget_lesson_detail"
+    <TextView android:id="@+id/widget_lesson_time"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="1dp"
         android:textColor="@android:color/secondary_text_light"
         android:includeFontPadding="false"
-        android:maxLines="2"
+        android:singleLine="true" android:maxLines="1" android:ellipsize="end"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="11sp"
+        android:autoSizeStepGranularity="1sp" />
+
+    <TextView android:id="@+id/widget_lesson_place"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@android:color/secondary_text_light"
+        android:includeFontPadding="false"
+        android:singleLine="true" android:maxLines="1" android:ellipsize="end"
         android:autoSizeTextType="uniform"
         android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="11sp"
         android:autoSizeStepGranularity="1sp" />

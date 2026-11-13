@@ -37,11 +37,11 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:windowSoftInputMode="adjustResize" />
-        <receiver android:name="com.luolit.app.widget.ScheduleWidget" android:exported="true" android:label="洛理Lite课表 2×3">
+        <receiver android:name="com.luolit.app.widget.ScheduleWidget" android:exported="true" android:label="课程表">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_info" />
         </receiver>
-        <receiver android:name="com.luolit.app.widget.WideScheduleWidget" android:exported="true" android:label="洛理Lite课表 4×3">
+        <receiver android:name="com.luolit.app.widget.WideScheduleWidget" android:exported="true" android:label="课程表">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_wide_info" />
         </receiver>
