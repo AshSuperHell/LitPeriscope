@@ -9,12 +9,16 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.RemoteViews;
 
 import com.luolit.app.R;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 桌面课表小组件（2×3 / 4×3，横竖都能拖大拖小）：**一屏一天，点卡片任意位置换天**。
@@ -59,14 +63,19 @@ public class ScheduleWidget extends AppWidgetProvider {
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
         // 用户拖动改了大小：外壳重画一遍，列表也要重新量一次高度（wrap_content 会跟着变）。
-        onUpdate(context, manager, new int[]{id});
-        manager.notifyAppWidgetViewDataChanged(id, R.id.widget_list);
+        // 走 push：先让列表重绑、再推容器，顺序与换天一致（见 toggleDay 的注释）。
+        push(context, id);
+        postPush(context, id);
     }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+        // 与换天同一条推送路径：容器 + 列表 + 一次延后补推。
+        // 桌面每 30 分钟（updatePeriodMillis）叫醒我们一次，那时也可能撞上同一个
+        // deferred 问题，所以这里不能只推容器。
         for (int id : ids) {
-            manager.updateAppWidget(id, buildViews(context, id));
+            push(context, id);
+            postPush(context, id);
         }
     }
 
@@ -88,11 +97,41 @@ public class ScheduleWidget extends AppWidgetProvider {
         int next = WidgetRows.nextOffset(dayOffset(context, appWidgetId));
         prefs(context).edit().putInt(KEY_OFFSET + appWidgetId, next).apply();
 
+        // 顺序有讲究，不是随便排的：
+        //  - 先通知列表换数据，桌面会**重建**整套视图（小米桌面在这里会重新 inflate
+        //    容器，日志里是一次 MOUNTED_REGISTER）；
+        //  - 再推容器（日期、胶囊、空态文案），此时它落在刚重建的那棵树上才会显示；
+        //  - 最后补一次延后的容器推送：小米桌面（HyperOS）在「集合型小组件」上会把
+        //    容器更新 deferred 掉，紧接着的列表重建又用回旧容器动作 —— 结果就是
+        //    「点了有反应（状态存下去了）但卡片一个字没变」。400ms 后这次补推
+        //    正好落在它重建完之后，纯文本更新即可生效，其他桌面收到重复的同内容
+        //    更新也无害。
+        push(context, appWidgetId);
+        postPush(context, appWidgetId);
+    }
+
+    /** 推一次当前的容器 + 列表数据。 */
+    private static void push(Context context, int appWidgetId) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        // 外壳（日期、胶囊文案）立刻重画
+        // 刚加的卡片此时还没有 collection adapter 可用，系统会忽略这次通知 ——
+        // 部分 ROM 会顺手抛 IllegalArgumentException，所以不赌它「只是忽略」。
+        try {
+            manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_list);
+        } catch (Exception ignored) {
+            // 首次 onUpdate：adapter 还没绑定，下一行 updateAppWidget 就会把它建起来
+        }
         manager.updateAppWidget(appWidgetId, buildViews(context, appWidgetId));
-        // 列表数据是另一条路径：不通知的话桌面会继续用缓存里那一天的课
-        manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_list);
+    }
+
+    private static void postPush(Context context, int appWidgetId) {
+        Context app = context.getApplicationContext();
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            try {
+                push(app, appWidgetId);
+            } catch (Exception ignored) {
+                // 桌面已经把这块删了（点了删除又赶上补推）：什么都不用做
+            }
+        }, 400L);
     }
 
     private static SharedPreferences prefs(Context context) {
@@ -173,13 +212,12 @@ public class ScheduleWidget extends AppWidgetProvider {
     /** 数据变了：两张卡都重画，并让列表重新读一次快照。 */
     public static void refresh(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        update(context, manager, manager.getAppWidgetIds(new ComponentName(context, ScheduleWidget.class)));
-        update(context, manager, manager.getAppWidgetIds(new ComponentName(context, WideScheduleWidget.class)));
-    }
-
-    private static void update(Context context, AppWidgetManager manager, int[] ids) {
-        if (ids.length == 0) return;
-        new ScheduleWidget().onUpdate(context, manager, ids);
-        manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_list);
+        List<Integer> ids = new ArrayList<>();
+        for (int id : manager.getAppWidgetIds(new ComponentName(context, ScheduleWidget.class))) ids.add(id);
+        for (int id : manager.getAppWidgetIds(new ComponentName(context, WideScheduleWidget.class))) ids.add(id);
+        for (int id : ids) {
+            push(context, id);
+            postPush(context, id);
+        }
     }
 }
