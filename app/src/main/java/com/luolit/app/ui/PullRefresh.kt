@@ -83,11 +83,14 @@ private val PullMax = 108.dp
 /**
  * 下拉时内容整体下移的距离。
  *
- * 不下移的话，胶囊只能压在「第一张卡」上面 —— 概览的第一张卡正好是课程时间轴，
- * 提示一出现就把课程状态盖住了。下移一个胶囊的高度，字段不重叠，也顺便给了
- * 「拉动是有位移的」这个最基本的反馈。
+ * 胶囊高 [Dim.actionSize]（40dp），上方留 [Dim.sm] 的呼吸位，所以下移 56dp 时
+ * 胶囊刚好完整地露在标题与第一张卡之间，还余 10dp 间隙。
+ *
+ * 绘制顺序也是这条设计的一部分：**胶囊在下层，内容在上层**。下拉时内容从上方压下来
+ * 盖住胶囊的下半截，手指拉开才逐段露出——像内容把提示「推」出来，而不是提示浮在卡片上。
+ * 之前顺序反了，半透明的胶囊正好骑在第一张卡的上边缘，看着像贴了块脏东西。
  */
-private val PullLift = 46.dp
+private val PullLift = 56.dp
 
 /**
  * 「当前页能不能下拉刷新、刷新到哪一步了」——由外壳注入，页面外壳自己取。
@@ -112,7 +115,8 @@ val LocalRefresh = compositionLocalOf<RefreshController?> { null }
  * 自己是可滚动的，套在分页器外层时会与横向翻页互相干扰。这里用一条
  * [NestedScrollConnection] 自己接管竖直方向的越界滚动，只做三件事：
  *
- *  1. **内容不位移**：胶囊浮在内容之上，下拉时只有它出现/生长（像 iOS 灵动岛）；
+ *  1. **胶囊在下层、内容在上层**：下拉时内容整体下沉，把胶囊从上面「让」出来；
+ *     还没拉够时胶囊的下半截被第一张卡压住，不会浮在卡片上；
  *  2. **拉到阈值松手**才触发刷新，未到阈值弹回；
  *  3. 刷新期间/提示停留期间，胶囊稳在阈值位置，收起由状态归零驱动。
  *
@@ -212,6 +216,15 @@ fun PullRefreshBox(
     }
 
     Box(modifier) {
+        // 先画胶囊 = 垫在下面；后画内容 = 盖在上面。顺序就是层级，别调换：
+        // 反过来的话胶囊会压在第一张卡上，半透明时看着像污渍。
+        RefreshPill(
+            state = state,
+            pull = { (pull.floatValue / thresholdPx).coerceIn(0f, 1f) },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = Dim.sm),
+        )
         Box(
             Modifier
                 .fillMaxSize()
@@ -222,13 +235,6 @@ fun PullRefreshBox(
                 }
                 .nestedScroll(connection),
         ) { content() }
-        RefreshPill(
-            state = state,
-            pull = { (pull.floatValue / thresholdPx).coerceIn(0f, 1f) },
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = Dim.sm),
-        )
     }
 }
 
