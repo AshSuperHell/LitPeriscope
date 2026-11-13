@@ -131,6 +131,138 @@ class Store(private val context: Context) {
         get() = str(KEY_ID)
         set(value) = prefs.edit { putString(KEY_ID, value) }
 
+    /* ---- WebDAV 同步（默认坚果云） ------------------------------------- */
+
+    /**
+     * 同步用的服务器地址，默认是坚果云的 WebDAV 入口。
+     *
+     * 默认值**只在这里给**：设置页展示的就是这个值，用户改成别的网盘当然也可以 ——
+     * 协议只用标准 WebDAV 的 PUT/GET/PROPFIND/MKCOL，没有坚果云专有的字段。
+     */
+    var davServer: String
+        get() = str(KEY_DAV_SERVER, WebDav.JIANGUOYUN_URL)
+        set(value) = prefs.edit { putString(KEY_DAV_SERVER, value) }
+
+    /** 网盘上的目录。用户自己的目录名（坚果云建议单独开一个同步目录）。 */
+    var davDirectory: String
+        get() = str(KEY_DAV_DIR, "/luolit")
+        set(value) = prefs.edit { putString(KEY_DAV_DIR, value) }
+
+    var davUser: String
+        get() = str(KEY_DAV_USER)
+        set(value) = prefs.edit { putString(KEY_DAV_USER, value) }
+
+    var davFile: String
+        get() = str(KEY_DAV_FILE, WebDav.DEFAULT_REMOTE_FILE)
+        set(value) = prefs.edit { putString(KEY_DAV_FILE, value) }
+
+    /**
+     * 应用密码（坚果云「生成应用密码」那串，不是登录密码）。
+     *
+     * 落盘的是 [SyncSecret] 加密后的密文。线程 note：加解密走 Keystore，第一次会调用
+     * KeyGenerator，比读一个字符串慢，所以只在设置页读写时发生，不在启动路径上——
+     * 上传/下载时由 ViewModel 在 IO 线程读一次。
+     */
+    var davPassword: String
+        get() = SyncSecret.decrypt(str(KEY_DAV_PASS))
+        set(value) = prefs.edit { putString(KEY_DAV_PASS, SyncSecret.encrypt(value)) }
+
+    /** 有没有存过应用密码（不用解密就能判断，避免为了显示开关去动 Keystore）。 */
+    val davHasPassword: Boolean get() = str(KEY_DAV_PASS).isNotEmpty()
+
+    /** 刷新成功后自动上传（默认关）。 */
+    var davAutoUpload: Boolean
+        get() = str(KEY_DAV_AUTO_UP) == "on"
+        set(value) = prefs.edit { putString(KEY_DAV_AUTO_UP, if (value) "on" else "off") }
+
+    /** 启动时若本地没有快照，自动下载（默认开——新机器第一次打开就能看到课表）。 */
+    var davAutoDownload: Boolean
+        get() = str(KEY_DAV_AUTO_DOWN, "on") == "on"
+        set(value) = prefs.edit { putString(KEY_DAV_AUTO_DOWN, if (value) "on" else "off") }
+
+    /** 上一次成功同步的时刻，界面用来显示「刚才同步过」。 */
+    var davLastSyncAt: Long
+        get() = num(KEY_DAV_LAST, 0L)
+        set(value) = prefs.edit { putLong(KEY_DAV_LAST, value) }
+
+    /**
+     * 设备偏好的「版本时间」。
+     *
+     * 每次改主题、字号、dock、触感、页面/卡片排布都记一下，用来给同步包标
+     * `prefAt`。**不用于自动合并**：偏好没有可靠的合并规则，只用来在界面上说
+     * 「云端偏好是什么时候的」。
+     */
+    var prefAt: Long
+        get() = num(KEY_PREF_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_PREF_AT, value) }
+
+    /** 当前设备偏好的一份快照，供打包上传。 */
+    fun exportPrefs(): SyncPrefs = SyncPrefs(
+        themeMode = themeMode,
+        themeLight = themeLight,
+        themeDark = themeDark,
+        fontScale = str(KEY_FONT, "Large"),
+        dockStyle = dockStyle,
+        haptics = hapticsRaw(),
+        navOrder = navOrder,
+        navHidden = navHidden,
+        overviewOrder = overviewOrder,
+        overviewHidden = overviewHidden,
+    )
+
+    /**
+     * 写回一份偏好。
+     *
+     * 空串表示「这份包没带这一项」，**跳过而不是覆盖成空**：否则旧版客户端上传的包
+     * （没有某个新字段）会把新客户端上的设置清空。写完后同步 `prefAt`。
+     */
+    fun importPrefs(incoming: SyncPrefs) {
+        if (incoming.isEmpty) return
+        // 参数名不能叫 prefs：成员 prefs（SharedPreferences）会被参数遮蔽，
+        // 这里真实想调的是成员上的 edit {}，遮蔽后编译器会去找 SyncPrefs.edit
+        prefs.edit {
+            if (incoming.themeMode.isNotBlank()) putString(KEY_THEME_MODE, incoming.themeMode)
+            if (incoming.themeLight.isNotBlank()) putString(KEY_THEME_LIGHT, incoming.themeLight)
+            if (incoming.themeDark.isNotBlank()) putString(KEY_THEME_DARK, incoming.themeDark)
+            if (incoming.fontScale.isNotBlank()) putString(KEY_FONT, incoming.fontScale)
+            if (incoming.dockStyle.isNotBlank()) putString(KEY_DOCK, incoming.dockStyle)
+            if (incoming.haptics.isNotBlank()) putString(KEY_HAPTIC, incoming.haptics)
+            if (incoming.navOrder.isNotBlank()) putString(KEY_NAV_ORDER, incoming.navOrder)
+            if (incoming.navHidden.isNotBlank()) putString(KEY_NAV_HIDDEN, incoming.navHidden)
+            if (incoming.overviewOrder.isNotBlank()) putString(KEY_OVERVIEW_ORDER, incoming.overviewOrder)
+            if (incoming.overviewHidden.isNotBlank()) putString(KEY_OVERVIEW_HIDDEN, incoming.overviewHidden)
+        }
+        prefAt = System.currentTimeMillis()
+    }
+
+    /**
+     * 触感的原始存储值。
+     *
+     * [haptics] 读出来是布尔且默认开，回写时不能把「没设置过」变成显式的 "on" 或 "off"——
+     * 那会让设备偏好永远与同步包「不同」，每次下载都弹冲突确认。
+     */
+    private fun hapticsRaw(): String = str(KEY_HAPTIC)
+
+    /** 校园卡余额的导出（不含 cookie）。 */
+    fun exportCard(): SyncCard = SyncCard(
+        balance = cardBalance,
+        name = cardName,
+        cardNo = cardNo,
+        department = cardDept,
+        validUntil = cardValid,
+        at = cardAt,
+    )
+
+    /** 导入余额：只写显示信息，**不碰 cardCookie**——凭据不跨设备。 */
+    fun importCard(card: SyncCard) {
+        cardBalance = card.balance
+        cardName = card.name
+        cardNo = card.cardNo
+        cardDept = card.department
+        cardValid = card.validUntil
+        cardAt = card.at
+    }
+
     var dataAt: Long
         get() = num(KEY_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_AT, value) }
@@ -150,6 +282,18 @@ class Store(private val context: Context) {
         set(value) = prefs.edit { putString(KEY_CARD_COOKIE, value) }
 
     val cardBound: Boolean get() = cardCookie.contains("JSESSIONID")
+
+    /**
+     * 「这个设备上绑过校园卡」的持久标记。
+     *
+     * 判定刷新成败时不能用「当前有没有 cookie」：一卡通失效后 cookie 被清掉，
+     * 下次刷新 `hasCard=false`，失效的账户就被当成「没登录」排除在判定外，
+     * 结果只剩教务一个账户在算分，一卡通失效的事被对勾盖住了。
+     * 绑过一次就置 true；解绑（[clearCard]）或完全退出才清。
+     */
+    var cardEverBound: Boolean
+        get() = str(KEY_CARD_EVER_BOUND) == "on"
+        set(value) = prefs.edit { putString(KEY_CARD_EVER_BOUND, if (value) "on" else "off") }
 
     var cardBalance: String
         get() = str(KEY_CARD_BALANCE)
@@ -179,6 +323,7 @@ class Store(private val context: Context) {
     fun clearCard() {
         prefs.edit {
             remove(KEY_CARD_COOKIE)
+            remove(KEY_CARD_EVER_BOUND)
             remove(KEY_CARD_BALANCE)
             remove(KEY_CARD_NAME)
             remove(KEY_CARD_NO)
@@ -194,10 +339,12 @@ class Store(private val context: Context) {
 
     fun readSnapshot(): Snapshot? {
         if (!dataFile.exists()) return null
-        // 统计口径变更（v2：GPA 不再包含通识选修）后，旧快照里的派生统计不可信，
-        // 直接丢弃让上层重新拉一次，避免升级后仍显示旧口径的 GPA。
         if (snapshotSchema < SCHEMA) return null
-        return runCatching { json.decodeFromString<Snapshot>(dataFile.readText()) }.getOrNull()
+        val raw = runCatching { json.decodeFromString<Snapshot>(dataFile.readText()) }.getOrNull()
+            ?: return null
+        // 旧快照里的 stat 可能缺 gpa / excellent（或用了旧口径），items 才是事实。
+        // 读回后用 items 重新算一遍，缓存升级、口径变更都不用清缓存。
+        return runCatching { SnapshotRecalc.snapshotOf(raw) }.getOrDefault(raw)
     }
 
     fun writeSnapshot(snapshot: Snapshot) {
@@ -253,6 +400,26 @@ class Store(private val context: Context) {
         }
     }
 
+    /**
+     * 「完全退出」专用：连 WebDAV 配置一起清掉（服务器、目录、账号、应用密码、
+     * 自动同步开关与上次同步时间）。
+     *
+     * 普通的「退出登录」**不**调这个 —— 网盘是用户与网盘之间的约定，不是教务账号
+     * 数据，退出教务后它应该还能继续用（手动上传 / 下载、兜底导入）。
+     */
+    fun clearDav() {
+        prefs.edit {
+            remove(KEY_DAV_SERVER)
+            remove(KEY_DAV_DIR)
+            remove(KEY_DAV_USER)
+            remove(KEY_DAV_FILE)
+            remove(KEY_DAV_PASS)
+            remove(KEY_DAV_AUTO_UP)
+            remove(KEY_DAV_AUTO_DOWN)
+            remove(KEY_DAV_LAST)
+        }
+    }
+
     private companion object {
         /** 快照结构/派生统计口径的版本，改口径就 +1 让旧缓存失效。 */
         const val SCHEMA = 2
@@ -275,10 +442,22 @@ class Store(private val context: Context) {
         const val KEY_EXPIRED = "sessionExpired"
         const val KEY_CARD_COOKIE = "cardCookie"
         const val KEY_CARD_BALANCE = "cardBalance"
+        const val KEY_CARD_EVER_BOUND = "cardEverBound"
         const val KEY_CARD_NAME = "cardName"
         const val KEY_CARD_NO = "cardNo"
         const val KEY_CARD_DEPT = "cardDept"
         const val KEY_CARD_VALID = "cardValid"
         const val KEY_CARD_AT = "cardAt"
+        const val KEY_PREF_AT = "prefAt"
+        // WebDAV 同步。服务器地址与目录是**账号无关的设备配置**，退出登录不清；
+        // 应用密码同理（它属于用户与网盘的约定，不是教务账号数据）。
+        const val KEY_DAV_SERVER = "davServer"
+        const val KEY_DAV_DIR = "davDirectory"
+        const val KEY_DAV_USER = "davUser"
+        const val KEY_DAV_FILE = "davFile"
+        const val KEY_DAV_PASS = "davPassword" // 存的是 SyncSecret 的密文
+        const val KEY_DAV_AUTO_UP = "davAutoUpload"
+        const val KEY_DAV_AUTO_DOWN = "davAutoDownload"
+        const val KEY_DAV_LAST = "davLastSyncAt"
     }
 }

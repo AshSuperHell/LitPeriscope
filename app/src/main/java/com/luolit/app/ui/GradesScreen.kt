@@ -37,7 +37,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.luolit.app.data.Gpa
+import com.luolit.app.data.GradeStats
 import com.luolit.app.data.GradeItem
 import com.luolit.app.data.GradeTerm
 import com.luolit.app.data.Stat
@@ -102,7 +102,14 @@ fun gradeStatFor(terms: List<GradeTerm>, activeTerm: String, overall: Stat): Sta
 fun creditLabelFor(activeTerm: String): String = if (activeTerm.isBlank()) "总学分" else "学分"
 
 @Composable
-fun GradesScreen(state: UiState, vm: TaskViewModel, wide: Boolean, widthModifier: Modifier) {
+fun GradesScreen(
+    state: UiState,
+    vm: TaskViewModel,
+    wide: Boolean,
+    widthModifier: Modifier,
+    onLogin: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+) {
     val grades = state.snapshot?.data?.grades ?: return
     val query = state.gradeQuery.trim()
 
@@ -123,11 +130,7 @@ fun GradesScreen(state: UiState, vm: TaskViewModel, wide: Boolean, widthModifier
         title = "成绩",
         wide = wide,
         actions = {
-            RefreshAction(
-                busy = state.refreshing,
-                mark = state.refreshMark,
-                onClick = { vm.refresh() },
-            )
+            RefreshAction(state = refreshStateFor(state), onClick = { vm.refresh() })
         },
     ) {
     LazyColumn(
@@ -137,34 +140,23 @@ fun GradesScreen(state: UiState, vm: TaskViewModel, wide: Boolean, widthModifier
         verticalArrangement = Arrangement.spacedBy(Dim.gap),
     ) {
         item {
-            // 窄屏一行放不下四个，改成 2×2，避免每个框都被挤到折行
-            val compact = LocalConfiguration.current.screenWidthDp < 700
-            val gpa = scopedStat?.gpa?.let { two(it) } ?: "—"
-            val avg = scopedStat?.avg?.let { two(it) } ?: "—"
+            // 三个框：优秀门数唱主角（它是这张页唯一「值得一眼看到」的数），
+            // 门数与学分作为背景信息紧跟其后。GPA 与加权均分已移除，理由见 [Stat]。
+            val excellent = scopedStat?.excellent?.toString() ?: "—"
             val credit = scopedStat?.let { trimNum(it.credit) } ?: "—"
             val count = scopedStat?.courses?.toString() ?: "—"
-            val creditLabel = creditLabelFor(activeTerm)
-            if (compact) {
-                Column(verticalArrangement = Arrangement.spacedBy(Dim.md)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Dim.md)) {
-                        StatBox("GPA", gpa, Modifier.weight(1f))
-                        StatBox("加权均分", avg, Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(Dim.md)) {
-                        StatBox(creditLabel, credit, Modifier.weight(1f))
-                        StatBox("课程数", count, Modifier.weight(1f))
-                    }
-                }
-            } else {
-                Row(modifier = widthModifier.fillMaxWidth()) {
-                    StatBox("GPA", gpa, Modifier.weight(1f))
-                    Spacer(Modifier.width(Dim.md))
-                    StatBox("加权均分", avg, Modifier.weight(1f))
-                    Spacer(Modifier.width(Dim.md))
-                    StatBox(creditLabel, credit, Modifier.weight(1f))
-                    Spacer(Modifier.width(Dim.md))
-                    StatBox("课程数", count, Modifier.weight(1f))
-                }
+            Row(modifier = widthModifier.fillMaxWidth()) {
+                StatBox(
+                    label = "优秀课程",
+                    value = excellent,
+                    unit = "门",
+                    accent = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(Dim.md))
+                StatBox(label = creditLabelFor(activeTerm), value = credit, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(Dim.md))
+                StatBox(label = "课程数", value = count, modifier = Modifier.weight(1f))
             }
         }
         // 学期改成下拉选择：原来是一排胶囊横向排，学期一多就要左右滑，
@@ -197,7 +189,7 @@ fun GradesScreen(state: UiState, vm: TaskViewModel, wide: Boolean, widthModifier
                     query.isNotEmpty() -> "筛选出 $totalShown 门"
                     // 学分与门数已经在上面四宫格里了，这行只交代看的是哪个范围
                     single -> "${termChipLabel(activeTerm)} · 共 $totalShown 门"
-                    else -> "${grades.stat.courses} 门 · ${grades.terms.size} 个学期 · GPA 按教务口径，不含通识选修"
+                    else -> "${grades.stat.courses} 门 · ${grades.terms.size} 个学期 · ${grades.stat.excellent} 门优秀"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -222,7 +214,14 @@ fun GradesScreen(state: UiState, vm: TaskViewModel, wide: Boolean, widthModifier
 }
 
 @Composable
-private fun StatBox(label: String, value: String, modifier: Modifier = Modifier) {
+private fun StatBox(
+    label: String,
+    value: String,
+    unit: String? = null,
+    /** 主角框：数值用主题色加粗，其余走默认字色，三者并排时主次一眼分得开。 */
+    accent: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .clip(Dim.cardShape)
@@ -240,13 +239,26 @@ private fun StatBox(label: String, value: String, modifier: Modifier = Modifier)
             softWrap = false,
         )
         Spacer(Modifier.height(Dim.xs))
-        Text(
-            value,
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            softWrap = false,
-        )
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = if (accent) FontWeight.Bold else FontWeight.Normal,
+                color = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+            )
+            if (unit != null) {
+                Spacer(Modifier.width(Dim.xs))
+                Text(
+                    unit,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+        }
     }
 }
 
@@ -281,17 +293,17 @@ private fun TermCard(term: GradeTerm, showStats: Boolean, modifier: Modifier = M
                 softWrap = false,
             )
         }
-        if (showStats && (term.stat.avg != null || term.stat.gpa != null)) {
-            Spacer(Modifier.height(Dim.xs))
-            Text(
-                listOfNotNull(
-                    term.stat.avg?.let { "均分 ${two(it)}" },
-                    term.stat.gpa?.let { "GPA ${two(it)}" },
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-            )
+        if (showStats) {
+            val excellent = term.stat.excellent
+            if (excellent > 0) {
+                Spacer(Modifier.height(Dim.xs))
+                Text(
+                    "优秀 $excellent 门",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
         }
         Spacer(Modifier.height(Dim.md))
         HeaderRow(creditW, scoreW, gpW)
@@ -369,9 +381,9 @@ private fun GradeRow(item: GradeItem, creditW: Dp, scoreW: Dp, gpW: Dp) {
         Text(
             item.gp?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "—",
             style = MaterialTheme.typography.bodySmall,
-            // 通识选修课不计入 GPA（教务口径），绩点淡化显示以示区别
+            // 达到优秀线（≥90）的课程用主题色标出来，一眼能数出这学期有几门
             color = MaterialTheme.colorScheme.onSurfaceVariant
-                .copy(alpha = if (Gpa.counted(item)) 1f else 0.4f),
+                .copy(alpha = if (GradeStats.isExcellent(item)) 1f else 0.4f),
             modifier = Modifier.width(gpW),
             maxLines = 1,
             softWrap = false,

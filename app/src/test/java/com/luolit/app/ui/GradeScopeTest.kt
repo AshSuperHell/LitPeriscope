@@ -22,7 +22,7 @@ class GradeScopeTest {
         name = name,
         label = name,
         items = courses.map { GradeItem(course = it, credit = 2.0, score = 85.0, gp = 3.5) },
-        stat = Stat(courses = courses.size, credit = 2.0 * courses.size, avg = 85.0, gpa = 3.5),
+    stat = Stat(courses = courses.size, credit = 2.0 * courses.size, excellent = 0),
     )
 
     private val terms = listOf(
@@ -99,7 +99,7 @@ class GradeScopeTest {
 
     // --- 统计口径 ---------------------------------------------------------
 
-    private val overall = Stat(courses = 99, credit = 108.5, avg = 79.24, gpa = 2.76)
+    private val overall = Stat(courses = 99, credit = 108.5, excellent = 42)
 
     @Test
     fun `全部学期用累计口径`() {

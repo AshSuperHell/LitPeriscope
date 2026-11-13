@@ -4,9 +4,6 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- 扫码导入登录态。non-required：没有摄像头的设备仍可手输账号密码 -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -16,22 +13,6 @@
         android:theme="@style/Theme.LitKb"
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config">
-
-        <!--
-          ZXing 库把 CaptureActivity 写死成 sensorLandscape（只能横屏）。
-          用 tools:replace 覆盖成 fullSensor，让竖屏设备也能扫。
-          注意：这里必须不声明 configChanges —— 旋转时让 Activity 重建，
-          相机预览才会按新方向重新初始化，否则预览画面会转错并出现黑边。
-        -->
-        <activity
-            android:name="com.journeyapps.barcodescanner.CaptureActivity"
-            android:clearTaskOnLaunch="true"
-            android:exported="false"
-            android:screenOrientation="fullSensor"
-            android:stateNotNeeded="true"
-            android:theme="@style/zxing_CaptureTheme"
-            android:windowSoftInputMode="stateAlwaysHidden"
-            tools:replace="android:screenOrientation" />
 
         <activity
             android:name=".MainActivity"

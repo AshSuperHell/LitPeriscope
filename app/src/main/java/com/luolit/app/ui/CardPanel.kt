@@ -10,17 +10,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,7 +44,6 @@ private val CARD_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日 
 fun CardBalanceCard(
     card: CardUi,
     onBind: () -> Unit,
-    onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val muted = LocalExtraColors.current.muted
@@ -106,7 +101,7 @@ fun CardBalanceCard(
                 }
             }
             Spacer(Modifier.width(Dim.gap))
-            CardAction(card = card, onBind = onBind, onRefresh = onRefresh)
+            CardAction(card = card, onBind = onBind)
         }
     }
 }
@@ -116,9 +111,13 @@ fun CardBalanceCard(
  *
  * 四种状态各给一个**唯一**动作，不做「绑定 / 刷新」并排：
  * 没绑定时刷新没有意义，绑好了再问要不要绑定只会让用户犹豫。
+ *
+ * **卡片里不再放刷新按钮**：刷新统一走页面右上角的刷新按钮（它会同时刷教务、
+ * 一卡通、再同步 WebDAV），卡片里的小刷新只能刷余额、容易让人以为「刷过了」。
+ * 已绑定且正常时右侧留空（余额和读取时间本身就是状态说明）。
  */
 @Composable
-private fun CardAction(card: CardUi, onBind: () -> Unit, onRefresh: () -> Unit) {
+private fun CardAction(card: CardUi, onBind: () -> Unit) {
     when {
         card.busy -> Box(
             modifier = Modifier.size(Dim.actionSize),
@@ -135,21 +134,7 @@ private fun CardAction(card: CardUi, onBind: () -> Unit, onRefresh: () -> Unit) 
             text = if (card.hasBalance) "重新绑定" else "绑定",
             onClick = onBind,
         )
-        else -> Box(
-            modifier = Modifier
-                .size(Dim.actionSize)
-                .clip(CircleShape)
-                .background(LocalExtraColors.current.cardAlt)
-                .hapticClickable(onClick = onRefresh),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Filled.Refresh,
-                contentDescription = "刷新余额",
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        // 已绑定且正常：不放刷新按钮，交给右上角统一的刷新
     }
 }
 

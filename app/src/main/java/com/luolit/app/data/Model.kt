@@ -77,12 +77,25 @@ data class GradeItem(
     val gp: Double? = null,
 )
 
+/**
+ * 一个范围（全部学期 / 单个学期）的成绩统计。
+ *
+ * 四项：门数、学分、加权均分、GPA + 优秀（≥90 分）门数。
+ *
+ * **GPA 按教务口径**：`Σ(学分 × 课程绩点) / Σ学分`，但**分母不含通识选修课**（线上慕课、
+ * 线下公选）——这些课成绩普遍偏高，混进去会把 GPA 抬高 0.05~0.23，与教务页面对不上。
+ * 口径的唯一实现在 [GradeStats]，多个学期的真实成绩做过对齐校验。
+ */
 @Serializable
 data class Stat(
     val courses: Int = 0,
     val credit: Double = 0.0,
+    /** 加权均分：只算有百分制成绩的课。 */
     val avg: Double? = null,
+    /** 教务口径的加权平均绩点。 */
     val gpa: Double? = null,
+    /** 百分制成绩 ≥ 90 的课程门数。 */
+    val excellent: Int = 0,
 )
 
 @Serializable

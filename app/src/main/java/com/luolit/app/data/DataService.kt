@@ -288,26 +288,20 @@ object DataService {
     }
 
     /**
-     * 学分加权统计：均分只算有百分制成绩的课，GPA 按教务口径算（见 [Gpa]）。
+     * 一组课程的汇总：门数、学分、优秀门数。
      *
-     * 总学分仍是全部课程之和——通识选修的学分是真实学分，只是不进 GPA 分母。
+     * 口径见 [GradeStats]：优秀只看百分制成绩 ≥ 90，优/良/合格这类非百分制不算 ——
+     * 把「优」折算成 90 是在编数据，不如不统计。
      */
     private fun statOf(items: List<GradeItem>): Stat {
         var credit = 0.0
-        var creditNum = 0.0
-        var sumScore = 0.0
-        for (item in items) {
-            credit += item.credit
-            item.score?.let {
-                creditNum += item.credit
-                sumScore += item.credit * it
-            }
-        }
+        for (item in items) credit += item.credit
         return Stat(
             courses = items.size,
             credit = round2(credit),
-            avg = if (creditNum > 0) round2(sumScore / creditNum) else null,
-            gpa = Gpa.of(items)?.let(::round2),
+            avg = GradeStats.average(items)?.let(::round2),
+            gpa = GradeStats.gpa(items)?.let(::round2),
+            excellent = GradeStats.excellentCount(items),
         )
     }
 

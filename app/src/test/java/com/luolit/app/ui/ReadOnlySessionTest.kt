@@ -88,23 +88,34 @@ class ReadOnlySessionTest {
     }
 
     @Test
-    fun `只读态点刷新改为拉起登录而不是发请求`() {
+    fun `两个账户都失效时点刷新转为警告状态而不是直接拉登录`() {
+        // 新规则：刷新是「先拉实时账户，谁都失效才用 WebDAV 兜底」，所以
+        // 「只读态点刷新」不再直接把用户推回登录门，而是转成 ⚠ 状态（黄三角），
+        // 由用户看清楚原因后再决定点不点重新登录。
+        //
+        // **点击后先转圈**（refreshing=true），800ms 后再切到 Warn，让用户能看到
+        // 转圈动画 —— 不能点完瞬间从 ⟳ 跳到 ⚠，那样像按钮没反应。
         val vm = expiredWithCache()
         val before = vm.state.value.loginRequest
         vm.refresh()
-        assertEquals("一次点击对应一次登录请求", before + 1, vm.state.value.loginRequest)
-        assertFalse("没有 cookie 不该进入转圈", vm.state.value.refreshing)
+        assertEquals("刷新不该自动拉登录", before, vm.state.value.loginRequest)
+        // 点击当下应该进入转圈状态（Busy）
+        assertTrue("点击后应该先转圈", vm.state.value.refreshing)
         assertTrue(vm.state.value.readOnly)
     }
 
     @Test
-    fun `退出登录会清掉只读标记与缓存`() {
+    fun `退出登录只清账号 保留缓存并留在只读浏览`() {
+        // 「退出登录」不再回初始登录页：有 WebDAV / 本地缓存时数据还能看。
+        // 要连数据一起清、回到登录门的场景走「完全退出」（fullLogout）。
         val vm = expiredWithCache()
         vm.logout()
-        assertEquals(Phase.NeedLogin, vm.state.value.phase)
-        assertFalse(vm.state.value.readOnly)
+        assertTrue("退出后仍可浏览本地数据", vm.state.value.readOnly)
         assertFalse(store.sessionExpired)
-        assertNull(store.readSnapshot())
+        // cookie 清了
+        assertTrue(store.cookie.isBlank())
+        // 缓存保留
+        assertNotNull(store.readSnapshot())
     }
 
     @Test

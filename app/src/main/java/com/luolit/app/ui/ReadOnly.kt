@@ -41,8 +41,15 @@ fun ReadOnlyBanner(
     lastSyncAt: Long,
     onLogin: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 只读的来由：true = 登录态被教务判失效，false = 用户自己退出了登录。
+     *
+     * 两种情况都是「能看不能改」，但主动退出的人看到「登录态已失效」会以为出了故障，
+     * 而失效的人看到「未登录」又不知道是被踢了 —— 文案必须跟着原因走。
+     */
+    expired: Boolean = true,
 ) {
-    val accent = MaterialTheme.colorScheme.error
+    val accent = if (expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -66,7 +73,7 @@ fun ReadOnlyBanner(
         Spacer(Modifier.width(Dim.md))
         Column(Modifier.weight(1f)) {
             Text(
-                "登录态已失效 · 只读浏览",
+                if (expired) "登录态已失效 · 只读浏览" else "未登录 · 正在浏览缓存",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = accent,

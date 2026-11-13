@@ -1,0 +1,80 @@
+package com.luolit.app.ui
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.data.Store
+import com.luolit.app.data.Snapshot
+import com.luolit.app.data.TimetableData
+import com.luolit.app.data.User
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * 「退出登录」与「完全退出」的边界。
+ *
+ *  - **退出登录**：只清两个账户的登录态，缓存 / WebDAV 配置 / 设备偏好全留，
+ *    **不回初始登录页**（用户说「有 webdav 还是能用的」）。
+ *  - **完全退出**：连 WebDAV 配置一起清，回初始登录页。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class LogoutScopeTest {
+
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private val store by lazy { Store(context) }
+
+    @Before
+    fun clear() {
+        context.getSharedPreferences("litkb", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private fun seeded(): TaskViewModel {
+        store.cookie = "JSESSIONID=JW"
+        store.cardCookie = "JSESSIONID=CARD"
+        store.writeSnapshot(Snapshot(data = TimetableData(), user = User("李小明", "B24000001")))
+        store.davServer = "https://dav.jianguoyun.com/dav/"
+        store.davUser = "me@example.com"
+        store.davPassword = "app-pass"
+        return TaskViewModel(store)
+    }
+
+    @Test
+    fun `退出登录只清账号 保留缓存与网盘配置且不回登录门`() {
+        val vm = seeded()
+        vm.logout()
+
+        // 登录态清了
+        assertTrue(store.cookie.isBlank())
+        assertTrue(store.cardCookie.isBlank())
+        // 缓存还在
+        assertNotNullSnapshot(store.readSnapshot())
+        // WebDAV 配置还在（密码走 Keystore 加密，Robolectric 下不可靠，只验明文项）
+        assertTrue(store.davUser.isNotBlank())
+        assertTrue(store.davServer.isNotBlank())
+        // **不回初始登录页**
+        assertFalse("退出登录不该回初始页", vm.state.value.phase == Phase.NeedLogin)
+        assertTrue("退出后应进只读浏览", vm.state.value.readOnly)
+    }
+
+    @Test
+    fun `完全退出清除网盘配置并回到初始登录页`() {
+        val vm = seeded()
+        vm.fullLogout()
+
+        assertTrue(store.cookie.isBlank())
+        assertTrue(store.davUser.isBlank())
+        assertFalse(store.davHasPassword)
+        assertEquals(Phase.NeedLogin, vm.state.value.phase)
+        assertEquals(null, store.readSnapshot())
+    }
+
+    private fun assertNotNullSnapshot(s: Snapshot?) {
+        assertTrue("缓存应保留", s != null)
+    }
+}

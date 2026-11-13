@@ -11,8 +11,6 @@ lifecycle = "2.9.0"
 webkit = "1.13.0"
 serialization = "1.8.1"
 coroutines = "1.10.2"
-zxingEmbedded = "4.3.0"
-zxingCore = "3.5.3"
 adaptive = "1.1.0"
 junit = "4.13.2"
 robolectric = "4.16.1"
@@ -44,8 +42,6 @@ androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "w
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 
-zxing-android-embedded = { group = "com.journeyapps", name = "zxing-android-embedded", version.ref = "zxingEmbedded" }
-zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
