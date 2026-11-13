@@ -11,6 +11,9 @@ keystore.properties
 *.jks
 *.keystore
 
+# 本机环境备忘（工具链路径、平板联调记录，只对自己有意义）
+DEVICE-SETUP.md
+
 # IDE
 *.iml
 .idea/
