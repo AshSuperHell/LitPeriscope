@@ -98,9 +98,6 @@ fun gradeStatFor(terms: List<GradeTerm>, activeTerm: String, overall: Stat): Sta
         terms.firstOrNull { termKey(it.name) == activeTerm }?.stat
     }
 
-/** 学分标签：全部学期是累计的「总学分」，只看一个学期时就是这学期的「学分」。 */
-fun creditLabelFor(activeTerm: String): String = if (activeTerm.isBlank()) "总学分" else "学分"
-
 @Composable
 fun GradesScreen(
     state: UiState,
@@ -137,10 +134,12 @@ fun GradesScreen(
         verticalArrangement = Arrangement.spacedBy(Dim.gap),
     ) {
         item {
-            // 三个框：优秀门数唱主角（它是这张页唯一「值得一眼看到」的数），
-            // 门数与学分作为背景信息紧跟其后。GPA 与加权均分已移除，理由见 [Stat]。
+            // 三格与概览「学业」卡**同名同序**：优秀课程 / GPA / 课程数。
+            // 原来这里是「优秀课程 / 总学分 / 课程数」，同一份数据在两页摆两种口径，
+            // 用户得先分清 108.5 和 53 才能对上号。学分没有丢：每张学期卡上有，
+            // 下面那行说明里也有总计。
             val excellent = scopedStat?.excellent?.toString() ?: "—"
-            val credit = scopedStat?.let { trimNum(it.credit) } ?: "—"
+            val gpa = scopedStat?.gpa?.let { two(it) } ?: "—"
             val count = scopedStat?.courses?.toString() ?: "—"
             Row(modifier = widthModifier.fillMaxWidth()) {
                 StatBox(
@@ -151,9 +150,9 @@ fun GradesScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(Dim.md))
-                StatBox(label = creditLabelFor(activeTerm), value = credit, modifier = Modifier.weight(1f))
+                StatBox(label = "GPA", value = gpa, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(Dim.md))
-                StatBox(label = "课程数", value = count, modifier = Modifier.weight(1f))
+                StatBox(label = "课程数", value = count, unit = "门", modifier = Modifier.weight(1f))
             }
         }
         // 学期改成下拉选择：原来是一排胶囊横向排，学期一多就要左右滑，
@@ -184,9 +183,11 @@ fun GradesScreen(
             Text(
                 when {
                     query.isNotEmpty() -> "筛选出 $totalShown 门"
-                    // 学分与门数已经在上面四宫格里了，这行只交代看的是哪个范围
+                    // 学分与门数已经在上面三格里了，这行只交代看的是哪个范围
                     single -> "${termChipLabel(activeTerm)} · 共 $totalShown 门"
-                    else -> "${grades.stat.courses} 门 · ${grades.terms.size} 个学期 · ${grades.stat.excellent} 门优秀"
+                    // 优秀门数挪到顶部三格后，这里补上「总学分」——它是唯一没进三格的
+                    // 累计数，删掉就只剩学期卡里那一份
+                    else -> "${grades.stat.courses} 门 · ${trimNum(grades.stat.credit)} 学分 · ${grades.terms.size} 个学期"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

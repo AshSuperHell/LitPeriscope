@@ -57,9 +57,15 @@ final class WidgetRows {
         return clampOffset(offset) == TODAY ? TOMORROW : TODAY;
     }
 
-    /** 胶囊文案：写的是**点了会去哪天**。 */
+    /**
+     * 胶囊文案：写的是**当前这张卡在显示哪天**。
+     *
+     * 上一版写的是「点了会去哪天」——于是明明摆着 11/14 周六的课，右上角却写着「今日」，
+     * 用户只会觉得「今天和明天都搞不清楚」。角标是给当前内容做注脚的，就该和日期一致：
+     * 显示 11/13 → 今日，显示 11/14 → 明日。
+     */
     static String switchLabel(int offset) {
-        return clampOffset(offset) == TODAY ? "明日" : "今日";
+        return clampOffset(offset) == TODAY ? "今日" : "明日";
     }
 
     /** 那天没课时列表区顶上的一句话。 */

@@ -118,10 +118,4 @@ class GradeScopeTest {
     fun `学期不存在时统计为空而不是退回累计`() {
         assertEquals(null, gradeStatFor(terms, activeTerm = "2020-2021-S1", overall))
     }
-
-    @Test
-    fun `学分标签跟着显示范围走`() {
-        assertEquals("总学分", creditLabelFor(""))
-        assertEquals("学分", creditLabelFor("2025-2026-S1"))
-    }
 }

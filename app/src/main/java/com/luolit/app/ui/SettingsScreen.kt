@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Schedule
@@ -99,16 +101,28 @@ private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-d
  *
  * 展开 ≠ 二级菜单跳转。展开是二级页里的**局部交互**。
  */
+/**
+ * 设置类页面（含二级页）共用的列宽。
+ *
+ * 平板上把表单铺满 1200dp 有三个坏处：一行字太长要摆头、右侧的开关离左边文字一米远、
+ * 输入框像一条横幅。Material 对表单类内容给的建议是 ≤ 840dp，这里取令牌里的 860dp。
+ * **顺序不能反**：先 widthIn 夹上限，再 fillMaxWidth 顶到上限。
+ */
+private val SettingsColumn = Modifier.widthIn(max = Dim.contentMax).fillMaxWidth()
+
 @Composable
 fun SettingsScreen(
     state: UiState,
     vm: TaskViewModel,
     onLogin: () -> Unit,
     wide: Boolean,
-    widthModifier: Modifier,
     /** 设置页是否当前可见。离开后置 false，回来时从一级菜单开始。 */
     isCurrent: Boolean = true,
 ) {
+    // 所有二级页共用同一列宽：平板上铺满整屏的输入框与菜单行既难读也难看。
+    // 先 widthIn 夹上限、再 fillMaxWidth 顶到上限（顺序反了 fillMaxWidth 会把
+    // 最小宽度也写成整屏，widthIn 就没作用了）。
+    val widthModifier = SettingsColumn
     var detail by remember { mutableStateOf<SettingsDetail?>(null) }
     val context = LocalContext.current
 
@@ -131,13 +145,13 @@ fun SettingsScreen(
     }
 
     when (val d = detail) {
-        SettingsDetail.Accounts -> AccountsSection(state, vm, onLogin, wide, widthModifier) { detail = null }
-        SettingsDetail.Interface -> InterfaceSection(state, vm, wide, widthModifier) { detail = null }
-        SettingsDetail.WebDav -> WebDavSection(state, vm, wide, widthModifier) { detail = null }
-        SettingsDetail.UpdateTime -> UpdateTimeSection(state, vm, wide, widthModifier) { detail = null }
+        SettingsDetail.Accounts -> AccountsSection(state, vm, onLogin, wide) { detail = null }
+        SettingsDetail.Interface -> InterfaceSection(state, vm, wide) { detail = null }
+        SettingsDetail.WebDav -> WebDavSection(state, vm, wide) { detail = null }
+        SettingsDetail.UpdateTime -> UpdateTimeSection(state, vm, wide) { detail = null }
         // 帮助页内容来自 Gitee（见 HelpDoc），不再是写死的四段话
         SettingsDetail.Help -> HelpScreen(wide = wide, widthModifier = widthModifier) { detail = null }
-        SettingsDetail.Version -> VersionSection(state, vm, wide, widthModifier, context) { detail = null }
+        SettingsDetail.Version -> VersionSection(state, vm, wide, context = context) { detail = null }
         null -> SettingsHome(state, wide, widthModifier) { detail = it }
     }
 }
@@ -150,7 +164,7 @@ private enum class SettingsDetail {
 private fun SettingsHome(
     state: UiState,
     wide: Boolean,
-    widthModifier: Modifier,
+    widthModifier: Modifier = SettingsColumn,
     onDetail: (SettingsDetail) -> Unit,
 ) {
     // 每次进入「设置」都从一级菜单开始，不记住上一次停在哪个二级页。
@@ -158,8 +172,9 @@ private fun SettingsHome(
     PageScaffold(title = "设置", wide = wide) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = Dim.md, bottom = Dim.listBottom + LocalDockSpace.current),
-            verticalArrangement = Arrangement.spacedBy(Dim.section),
+            contentPadding = PaddingValues(top = Dim.gap, bottom = Dim.listBottom + LocalDockSpace.current),
+            // 分组之间 24dp（原来是 16dp）：行本身加高后，组与组挨着看还是连成一片
+            verticalArrangement = Arrangement.spacedBy(Dim.xl),
         ) {
             // ── 第一组：同步状态（灰色字标题 + 白色衬托，保持原样）──
             item {
@@ -246,7 +261,7 @@ private fun GroupLabel(text: String) {
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = Dim.xs, bottom = Dim.sm),
+        modifier = Modifier.padding(start = Dim.xs, bottom = Dim.md),
     )
 }
 
@@ -260,7 +275,7 @@ private fun AccountsSection(
     vm: TaskViewModel,
     onLogin: () -> Unit,
     wide: Boolean,
-    widthModifier: Modifier,
+    widthModifier: Modifier = SettingsColumn,
     onBack: () -> Unit,
 ) {
     DetailScaffold("账户管理", wide, onBack) {
@@ -286,7 +301,7 @@ private fun AccountsSection(
                     }
                     HLine()
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = Dim.sm, bottom = Dim.xs),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = Dim.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -324,7 +339,7 @@ private fun AccountsSection(
                     if (card.bound || card.hasBalance) {
                         HLine()
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = Dim.sm, bottom = Dim.xs),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = Dim.sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(cardTimeLabel(card), style = MaterialTheme.typography.labelSmall, color = LocalExtraColors.current.muted)
@@ -357,11 +372,13 @@ private fun AccountsSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(Dim.md))
+                    // 右对齐的紧凑按钮：满宽的红色实心块在这张卡里就是一条「红横幅」，
+                    // 看着像警告色块而不是按钮，也和上面两处形态不统一
                     CompactAction(
                         text = "完全退出",
                         tone = ButtonTone.Danger,
                         onClick = { vm.fullLogout() },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.align(Alignment.End),
                     )
                 }
             }
@@ -416,7 +433,7 @@ private fun InterfaceSection(
     state: UiState,
     vm: TaskViewModel,
     wide: Boolean,
-    widthModifier: Modifier,
+    widthModifier: Modifier = SettingsColumn,
     onBack: () -> Unit,
 ) {
     DetailScaffold("界面", wide, onBack) {
@@ -579,7 +596,7 @@ private fun WebDavSection(
     state: UiState,
     vm: TaskViewModel,
     wide: Boolean,
-    widthModifier: Modifier,
+    widthModifier: Modifier = SettingsColumn,
     onBack: () -> Unit,
 ) {
     val dav = state.dav
@@ -591,7 +608,7 @@ private fun WebDavSection(
         ) {
             item {
                 SettingsSection("连接", widthModifier) {
-                    FieldLabel("预设")
+                    // PresetRow 自带「预设」二字，外面再挂一个 FieldLabel 就是同一行印两遍
                     PresetRow(onPick = vm::applyDavPreset)
                     Spacer(Modifier.height(Dim.gap))
                     FieldLabel("服务器地址")
@@ -606,11 +623,13 @@ private fun WebDavSection(
                     FieldLabel("应用密码")
                     DavPasswordField(hasPassword = dav.hasPassword, onCommit = vm::setDavPassword, hint = "")
                     Spacer(Modifier.height(Dim.gap))
+                    // 按钮按内容宽度走（上限 260dp）：平板上整卡宽 1200dp，
+                    // 铺满的「测试连接」会变成一条 40dp 高的色带
                     ActionButton(
                         text = if (dav.busy) dav.busyLabel.ifBlank { "正在连接…" } else "测试连接",
                         enabled = !dav.busy,
                         onClick = { vm.testDav() },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.widthIn(max = 260.dp).fillMaxWidth(),
                     )
                     dav.message?.let { m ->
                         Text(m, style = MaterialTheme.typography.labelSmall, color = if (dav.messageOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = Dim.md))
@@ -619,7 +638,10 @@ private fun WebDavSection(
             }
             item {
                 SettingsSection("同步", widthModifier) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Dim.md), modifier = Modifier.padding(vertical = Dim.md)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Dim.md),
+                        modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().padding(vertical = Dim.md),
+                    ) {
                         ActionButton(text = "上传本机", tone = ButtonTone.Solid, enabled = !dav.busy && dav.configured, onClick = { vm.davUpload() }, modifier = Modifier.weight(1f))
                         ActionButton(text = "从云端下载", enabled = !dav.busy && dav.configured, onClick = { vm.davDownload() }, modifier = Modifier.weight(1f))
                     }
@@ -646,7 +668,7 @@ private fun VersionSection(
     state: UiState,
     vm: TaskViewModel,
     wide: Boolean,
-    widthModifier: Modifier,
+    widthModifier: Modifier = SettingsColumn,
     context: Context,
     onBack: () -> Unit,
 ) {
@@ -689,7 +711,7 @@ private fun UpdateTimeSection(
     state: UiState,
     vm: TaskViewModel,
     wide: Boolean,
-    widthModifier: Modifier,
+    widthModifier: Modifier = SettingsColumn,
     onBack: () -> Unit,
 ) {
     DetailScaffold("更新时间", wide, onBack) {
@@ -797,7 +819,12 @@ private fun SwipeableSelector(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Dim.md)) {
+    // 上限 380dp：平板上「跟随系统 / 浅色 / 深色」不该各占 400dp，
+    // 手机（<380）仍然铺满整行
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(Dim.md),
+        modifier = Modifier.widthIn(max = 380.dp).fillMaxWidth(),
+    ) {
         options.forEachIndexed { i, label ->
             ActionButton(
                 text = label,
@@ -918,18 +945,25 @@ private fun SettingsSection(
                 .clip(Dim.cardShape)
                 .background(cardBackground())
                 .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape)
-                .padding(horizontal = Dim.cardPad, vertical = Dim.hair),
+                // 纵向 6dp：行自己还带着上下留白，2dp 时首末行会贴到圆角边上
+                .padding(horizontal = Dim.cardPad, vertical = Dim.sm),
             content = content,
         )
     }
 }
 
+/**
+ * 卡片内的浅分隔线。
+ *
+ * **不再加水平内缩**：卡片的左右留白由 `SettingsSection` 统一给（cardPad）。
+ * 之前这里又缩进了 8dp，于是分隔线比上面那行字短一截、左端对不齐，
+ * 一列行文看上去像「错版」。
+ */
 @Composable
 private fun HLine() {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = Dim.md)
             .height(1.dp)
             .background(LocalExtraColors.current.hairline.copy(alpha = 0.7f)),
     )
@@ -955,6 +989,16 @@ private fun StatusLine(label: String, value: String, level: Level) {
     }
 }
 
+/**
+ * 一级菜单的一行：标题（可带一行说明）+ 右侧箭头。
+ *
+ * 纵向留白 14dp（不是控件那档 9dp）：这是「菜单项」，不是「卡片里的一行字」。
+ * 9dp 时一行只有 38dp 高，五六个菜单挤在一起像一张表格；14dp 后每行约 48dp，
+ * 手指点得准，分组之间也就自然有了呼吸。
+ *
+ * 箭头是**唯一的可点性提示**：原来这行只有文字，长着和「状态行」一模一样，
+ * 却一个能点一个不能点。
+ */
 @Composable
 private fun NavRow(title: String, detail: String, onClick: () -> Unit) {
     Row(
@@ -963,7 +1007,7 @@ private fun NavRow(title: String, detail: String, onClick: () -> Unit) {
             .clip(Dim.innerShape)
             .clickable(onClick = onClick)
             // 左右留白：文字不顶到圆角，免得被 clip 裁掉左半边
-            .padding(horizontal = Dim.md, vertical = Dim.controlPadV),
+            .padding(horizontal = Dim.md, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -972,6 +1016,12 @@ private fun NavRow(title: String, detail: String, onClick: () -> Unit) {
                 Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        Icon(
+            Icons.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = LocalExtraColors.current.muted.copy(alpha = 0.55f),
+        )
     }
 }
 

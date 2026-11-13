@@ -517,7 +517,6 @@ private fun RoutePager(
                     vm = vm,
                     onLogin = onLogin,
                     wide = wide,
-                    widthModifier = Modifier.fillMaxWidth(),
                     // 离开设置页再回来时，从一级菜单重新开始
                     isCurrent = pagerState.currentPage == page,
                 )
