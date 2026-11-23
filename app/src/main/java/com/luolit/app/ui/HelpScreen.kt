@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.luolit.app.data.HelpDoc
 import com.luolit.app.ui.theme.Dim
 import com.luolit.app.ui.theme.LocalExtraColors
+import com.luolit.app.ui.theme.neoInset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -161,9 +162,7 @@ private fun SourceStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(Dim.innerShape)
-            .background(LocalExtraColors.current.cardAlt)
-            .border(1.dp, LocalExtraColors.current.hairline, Dim.innerShape)
+            .neoInset(shape = Dim.innerShape, depth = 3.dp)
             .padding(horizontal = Dim.md, vertical = Dim.controlPadV),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -33,20 +33,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luolit.app.data.Lesson
+import com.luolit.app.ui.theme.neoRaised
 import com.luolit.app.data.Week
 import java.time.LocalDate
 
-/** 统一卡片：圆角 + 细描边，不堆阴影。几何尺寸全部走 [Dim]。 */
+/** 统一卡片：只有一个同色面 + 一组拟态影，没有描边、没有第二层底色。几何尺寸全部走 [Dim]。 */
 @Composable
 fun Card(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
+    // 拟态：没有描边、没有第二种底色，只有影子。形状由圆角和光影定。
     Column(
+        // clip 放在 neoRaised **之后**：修饰符从外往里套，后面那个 clip 只裁它里面的内容，
+        // 裁不到前面 neoRaised 画在外面的影子。反过来说，之前"方角楔子"的病根不是 clip，
+        // 是影子被画成了「大矩形挖掉自身」的环——那个环本身就在四个圆角外留了楔子。
         modifier = modifier
+            .neoRaised(Dim.cardShape)
             .clip(Dim.cardShape)
-            .background(cardBackground())
-            .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape)
             .padding(Dim.cardPad),
         content = content,
     )
@@ -66,16 +70,20 @@ fun LessonTile(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            // 卡片里的课 = 印在卡面上的一块色，不描边、不投影：
+            // 卡面本身已经是凸面，里面再叠凸面会让层级打架。
             .clip(Dim.innerShape)
-            .background(color.copy(alpha = if (dark) 0.14f else 0.08f))
-            .border(1.dp, color.copy(alpha = 0.22f), Dim.innerShape),
+            .background(color.copy(alpha = if (dark) 0.16f else 0.10f)),
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
             Box(
                 Modifier
                     .width(3.dp)
                     .fillMaxHeight()
-                    .background(color, RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)),
+                    .background(
+                        color,
+                        RoundedCornerShape(topStart = Dim.innerRadius, bottomStart = Dim.innerRadius),
+                    ),
             )
             Column(modifier = Modifier.padding(horizontal = Dim.innerPad, vertical = Dim.md)) {
                 if (showTime) {
@@ -89,7 +97,7 @@ fun LessonTile(
                         Text(
                             lesson.sectionLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Spacer(Modifier.height(Dim.hair))

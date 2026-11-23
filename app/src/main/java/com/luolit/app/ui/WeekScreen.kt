@@ -1,6 +1,7 @@
 package com.luolit.app.ui
 
 import com.luolit.app.ui.theme.Dim
+import com.luolit.app.ui.theme.neoRaised
 import com.luolit.app.ui.theme.LocalExtraColors
 import com.luolit.app.ui.theme.cardBackground
 import com.luolit.app.ui.theme.courseColor
@@ -41,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -158,13 +160,22 @@ private fun DayCard(
     lessons: List<Lesson>,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor = if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else LocalExtraColors.current.hairline
+    // 今天那张卡靠"面上带一点主色"标记，不靠描边：
+    // 描边在拟态里等于给卡片又加了一条硬边，跟影子打架。
+    val face = if (isToday) {
+        androidx.compose.ui.graphics.lerp(
+            MaterialTheme.colorScheme.surface,
+            MaterialTheme.colorScheme.primary,
+            0.07f,
+        )
+    } else {
+        null
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .neoRaised(shape = Dim.cardShape, depth = 5.dp, face = face)
             .clip(Dim.cardShape)
-            .background(if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f) else cardBackground())
-            .border(1.dp, borderColor, Dim.cardShape)
             .padding(Dim.cardPad),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -198,7 +209,7 @@ private fun DayCard(
             Text(
                 "没有课",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             return@Column
         }
@@ -350,9 +361,8 @@ private fun WeekGrid(
         Column(
             modifier = widthModifier
                 .weight(1f)
-                .clip(Dim.cardShape)
-                .background(cardBackground())
-                .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape),
+                .neoRaised(Dim.cardShape)
+                .clip(Dim.cardShape),
         ) {
             // 固定表头：左侧留出时间列的宽度
             Row(Modifier.fillMaxWidth()) {
@@ -568,7 +578,7 @@ private fun GridLessonBlock(lesson: Lesson, onClick: () -> Unit) {
             Text(
                 line,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -584,9 +594,10 @@ private fun LessonDetailDialog(lesson: Lesson, onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // 弹窗浮在页面之上：用系统投影，不用拟态影（同 ExamEditor）
+                .shadow(10.dp, Dim.dialogShape)
                 .clip(Dim.dialogShape)
-                .background(cardBackground())
-                .border(1.dp, color.copy(alpha = 0.3f), Dim.dialogShape)
+                .background(MaterialTheme.colorScheme.surface)
                 .padding(Dim.dialogPad),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -693,7 +704,7 @@ private fun TimeColumn(bounds: DayBounds, layout: TimelineLayout, height: Dp, le
                     startLabel,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false,
                 )

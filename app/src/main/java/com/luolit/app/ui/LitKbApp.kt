@@ -121,7 +121,7 @@ fun LitKbApp(state: UiState, vm: TaskViewModel) {
         }
     }
 
-    LitKbTheme(spec = state.theme, fontScale = state.fontScale) {
+    LitKbTheme(dark = state.dark, fontScale = state.fontScale) {
         val haptics = rememberHaptics(state.haptics)
         CompositionLocalProvider(LocalHaptics provides haptics) {
             val configuration = LocalConfiguration.current
@@ -333,7 +333,7 @@ fun BrandMark(size: Int = 30) {
 
 @Composable
 private fun SideSectionLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f), modifier = Modifier.padding(start = Dim.md, bottom = Dim.sm))
+    Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Dim.md, bottom = Dim.sm))
 }
 
 @Composable

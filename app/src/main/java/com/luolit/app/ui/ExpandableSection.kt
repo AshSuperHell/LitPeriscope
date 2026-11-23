@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luolit.app.ui.theme.Dim
 import com.luolit.app.ui.theme.LocalExtraColors
+import com.luolit.app.ui.theme.neoRaised
 
 /**
  * **在原地向下伸展**的分组容器（不是弹出窗口、不是跳转）。
@@ -73,9 +74,7 @@ fun ExpandableSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(com.luolit.app.ui.theme.Dim.cardShape)
-            .background(com.luolit.app.ui.theme.cardBackground())
-            .border(1.dp, LocalExtraColors.current.hairline, com.luolit.app.ui.theme.Dim.cardShape),
+            .neoRaised(com.luolit.app.ui.theme.Dim.cardShape),
     ) {
         // 标题行：整行可点，右侧箭头旋转指示展开/收起
         Row(

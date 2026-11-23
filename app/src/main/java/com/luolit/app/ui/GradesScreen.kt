@@ -3,6 +3,7 @@ package com.luolit.app.ui
 import com.luolit.app.ui.theme.Dim
 import com.luolit.app.ui.theme.LocalExtraColors
 import com.luolit.app.ui.theme.cardBackground
+import com.luolit.app.ui.theme.neoInset
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -168,7 +168,7 @@ fun GradesScreen(
             }
         }
         item {
-            OutlinedTextField(
+            NeoField(
                 value = state.gradeQuery,
                 onValueChange = vm::onGradeQuery,
                 modifier = widthModifier.fillMaxWidth(),
@@ -220,11 +220,11 @@ private fun StatBox(
     accent: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    // 三个并排的小格子 = 卡片里的浅凹槽。比再叠三层凸面干净，
+    // 也符合"凸起的面里只能凹、不能继续凸"的层级规则。
     Column(
         modifier = modifier
-            .clip(Dim.cardShape)
-            .background(cardBackground())
-            .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape)
+            .neoInset(shape = Dim.innerShape, depth = 4.dp)
             .padding(vertical = Dim.innerPad, horizontal = Dim.innerPad),
     ) {
         // 标签与数值都强制单行，框高靠内容固定，不再因为折行而参差

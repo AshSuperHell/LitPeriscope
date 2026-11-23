@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <!-- viewport-fit=cover：安全区交给外层（Compose 用 safeDrawing 内边距包 WebView），
+         Web 侧只负责把内容排进这块矩形，不再自己减刘海。 -->
+    <!-- user-scalable=no + maximum-scale=1：禁掉双指缩放。
+         Android WebView 上单靠 setSupportZoom(false) 不够，pinch 仍会改 visual viewport，
+         配合整屏高度链会把内容推出视口 —— 表现就是只剩 fixed 的 dock，白屏。 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#E7EAF1" />
+    <title>洛理 Lite</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

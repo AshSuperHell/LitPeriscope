@@ -46,7 +46,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,12 +72,11 @@ import com.luolit.app.data.ImportPlan
 import com.luolit.app.data.SyncMerge
 import com.luolit.app.data.WebDav
 import com.luolit.app.ui.theme.Dim
+import com.luolit.app.ui.theme.neoRaised
+import com.luolit.app.ui.theme.neoInset
 import com.luolit.app.ui.theme.FontScale
 import com.luolit.app.ui.theme.LocalExtraColors
-import com.luolit.app.ui.theme.ThemeId
-import com.luolit.app.ui.theme.ThemeMode
 import com.luolit.app.ui.theme.cardBackground
-import com.luolit.app.ui.theme.swatchColor
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -220,10 +218,7 @@ private fun SettingsHome(
             item {
                 GroupLabel("数据管理")
                 Column(
-                    modifier = widthModifier
-                        .clip(Dim.cardShape)
-                        .background(cardBackground())
-                        .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape),
+                    modifier = widthModifier.neoRaised(Dim.cardShape),
                 ) {
                     NavRow("账户管理", "") { onDetail(SettingsDetail.Accounts) }
                     HLine()
@@ -239,10 +234,7 @@ private fun SettingsHome(
             item {
                 GroupLabel("关于")
                 Column(
-                    modifier = widthModifier
-                        .clip(Dim.cardShape)
-                        .background(cardBackground())
-                        .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape),
+                    modifier = widthModifier.neoRaised(Dim.cardShape),
                 ) {
                     NavRow("帮助文档", "来自 Gitee · 在线更新") { onDetail(SettingsDetail.Help) }
                     HLine()
@@ -354,9 +346,15 @@ private fun AccountsSection(
                 Spacer(Modifier.height(Dim.section))
                 Column(
                     modifier = widthModifier
-                        .clip(Dim.cardShape)
-                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.06f))
-                        .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.22f), Dim.cardShape)
+                        .neoRaised(
+                            shape = Dim.cardShape,
+                            depth = 5.dp,
+                            face = androidx.compose.ui.graphics.lerp(
+                                MaterialTheme.colorScheme.surface,
+                                MaterialTheme.colorScheme.error,
+                                0.10f,
+                            ),
+                        )
                         .padding(horizontal = Dim.cardPad, vertical = Dim.md),
                 ) {
                     Text(
@@ -399,17 +397,22 @@ private fun CompactAction(
     modifier: Modifier = Modifier,
     tone: ButtonTone = ButtonTone.Neutral,
 ) {
-    val extra = LocalExtraColors.current
-    val (bg, fg, stroke) = when (tone) {
-        ButtonTone.Solid -> Triple(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, Color.Transparent)
-        ButtonTone.Danger -> Triple(MaterialTheme.colorScheme.error.copy(alpha = 0.12f), MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.error.copy(alpha = 0.28f))
-        ButtonTone.Neutral -> Triple(extra.cardAlt, MaterialTheme.colorScheme.onSurface, extra.hairline)
+    // 与 ActionButton 同一套语汇：有色凸面 / 无色凸面 / 淡红凸面。
+    // 这行按钮嵌在卡片里（卡片本身已是凸面），所以深度收到 3dp，只比卡面高一点点。
+    val scheme = MaterialTheme.colorScheme
+    val face: Color? = when (tone) {
+        ButtonTone.Solid -> scheme.primary
+        ButtonTone.Danger -> androidx.compose.ui.graphics.lerp(scheme.surface, scheme.error, 0.16f)
+        ButtonTone.Neutral -> null
+    }
+    val fg = when (tone) {
+        ButtonTone.Solid -> scheme.onPrimary
+        ButtonTone.Danger -> scheme.error
+        ButtonTone.Neutral -> scheme.onSurface
     }
     Box(
         modifier = modifier
-            .clip(Dim.innerShape)
-            .background(bg)
-            .border(1.dp, stroke, Dim.innerShape)
+            .neoRaised(shape = Dim.innerShape, depth = 3.dp, face = face)
             .hapticClickable(onClick = onClick)
             .padding(horizontal = Dim.md, vertical = Dim.xs),
         contentAlignment = Alignment.Center,
@@ -444,39 +447,14 @@ private fun InterfaceSection(
         ) {
             item {
                 SettingsSection("个性化", widthModifier) {
-                    // 主题模式：**左右滑动切换**
-                    FieldLabel("主题模式")
-                    SwipeableSelector(
-                        options = ThemeMode.entries.map { it.label },
-                        selectedIndex = ThemeMode.entries.indexOf(state.theme.mode),
-                        onSelect = { vm.setThemeMode(ThemeMode.entries[it]) },
+                    // 外观只有亮/暗两项：拟态的层级靠光影，换配色只会把影子搅乱，
+                    // 所以"主题"这一项从一份列表缩成了一个开关。
+                    SyncSwitchRow(
+                        title = "深色模式",
+                        description = "关掉为亮色（默认）",
+                        checked = state.dark,
+                        onCheckedChange = vm::setDark,
                     )
-                    Spacer(Modifier.height(Dim.gap))
-
-                    // 亮色配色：**点击原地向下伸展**
-                    ExpandableRow(
-                        title = "亮色配色",
-                        detail = state.theme.light.label,
-                    ) {
-                        ThemePicker(
-                            themes = ThemeId.lightThemes,
-                            selected = state.theme.light,
-                            onPick = { vm.pickTheme(it) },
-                        )
-                    }
-                    Spacer(Modifier.height(Dim.gap))
-
-                    // 深色配色：**点击原地向下伸展**
-                    ExpandableRow(
-                        title = "深色配色",
-                        detail = state.theme.dark.label,
-                    ) {
-                        ThemePicker(
-                            themes = ThemeId.darkThemes,
-                            selected = state.theme.dark,
-                            onPick = { vm.pickTheme(it) },
-                        )
-                    }
                     Spacer(Modifier.height(Dim.gap))
 
                     // Dock 栏：**点击原地向下伸展**
@@ -837,52 +815,6 @@ private fun SwipeableSelector(
 }
 
 @Composable
-private fun ThemePicker(themes: List<ThemeId>, selected: ThemeId, onPick: (ThemeId) -> Unit) {
-    // **纵向列举**：一行一个配色，色点 + 名称 + 完整描述（full），选中项高亮。
-    // 横向色块在深色 4 套 / 浅色 2 套时挤成一排，名字会被截断；纵列能完整显示。
-    Column(verticalArrangement = Arrangement.spacedBy(Dim.xs)) {
-        themes.forEach { theme ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(Dim.innerShape)
-                    .background(if (theme == selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else LocalExtraColors.current.cardAlt)
-                    .clickable { onPick(theme) }
-                    .padding(horizontal = Dim.md, vertical = Dim.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.size(20.dp).clip(CircleShape).background(theme.swatchColor()))
-                Spacer(Modifier.width(Dim.md))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        theme.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (theme == selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (theme == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                    )
-                    Text(
-                        theme.full,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (theme == selected) {
-                    Icon(
-                        Icons.Filled.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun DockPicker(style: DockStyle, onPick: (DockStyle) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(Dim.md)) {
         DockStyle.entries.forEach { s ->
@@ -942,9 +874,7 @@ private fun SettingsSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(Dim.cardShape)
-                .background(cardBackground())
-                .border(1.dp, LocalExtraColors.current.hairline, Dim.cardShape)
+                .neoRaised(Dim.cardShape)
                 // 纵向 6dp：行自己还带着上下留白，2dp 时首末行会贴到圆角边上
                 .padding(horizontal = Dim.cardPad, vertical = Dim.sm),
             content = content,
@@ -1039,7 +969,7 @@ private fun FieldLabel(text: String) {
  */
 @Composable
 private fun NicknameField(value: String, onValue: (String) -> Unit) {
-    OutlinedTextField(
+    NeoField(
         value = value,
         onValueChange = { onValue(it.take(12)) },
         modifier = Modifier.fillMaxWidth(),
@@ -1075,7 +1005,7 @@ private fun NavRowOrdered(
             label,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
-            color = if (visible) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            color = if (visible) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
             modifier = Modifier.weight(1f),
         )
         StepButton(icon = Icons.Filled.KeyboardArrowUp, contentDescription = "上移 $label", enabled = canMoveUp, onClick = onMoveUp)

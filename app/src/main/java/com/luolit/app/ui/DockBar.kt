@@ -48,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luolit.app.ui.theme.Dim
+import com.luolit.app.ui.theme.neoInset
+import com.luolit.app.ui.theme.neoRaised
 import com.luolit.app.ui.theme.LocalExtraColors
 
 /**
@@ -134,10 +136,15 @@ private fun ClassicDock(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(LocalExtraColors.current.card)
+            // 底栏是整页最下面那块"凸起"：强度压到 0.8，
+            // 它面积大、贴着内容区，跟卡片一样深会抢走第一屏的注意力
+            .neoRaised(
+                shape = RoundedCornerShape(topStart = Dim.cardRadius, topEnd = Dim.cardRadius),
+                depth = 7.dp,
+                strength = 0.8f,
+            )
             .padding(bottom = bottomInset),
     ) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(LocalExtraColors.current.hairline))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -187,8 +194,9 @@ private fun ClassicItem(
                 scaleX = press
                 scaleY = press
             }
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else Color.Transparent)
+            // 选中 = 按下去的一块：凹面。圆角与 neoInset 用同一个形状，
+            // 上一版这里写死 14dp、凹面用 16dp，边线上差 2dp 能看出来
+            .then(if (selected) Modifier.neoInset(Dim.innerShape, depth = 3.dp) else Modifier)
             .hapticClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -249,10 +257,11 @@ private fun CapsuleDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(12.dp, pill)
+                // 上一版这里是 .shadow(12.dp, pill) + .neoRaised(pill)：
+                // 系统 elevation 影和拟态影同向叠加，胶囊圆角外面糊出一圈灰边。
+                // 拟态只认自己那套光影，系统影只留给真正浮在整页之上的弹层。
+                .neoRaised(shape = pill, depth = 7.dp, strength = 0.8f)
                 .clip(pill)
-                .background(LocalExtraColors.current.card)
-                .border(1.dp, LocalExtraColors.current.hairline.copy(alpha = 0.6f), pill)
                 .drawBehind {
                     // 选中块跟着分页位置**连续**移动：手指拖到哪、点到哪，它就跟到哪，
                     // 不会在「刚过半页」那一瞬间从一格跳到另一格。

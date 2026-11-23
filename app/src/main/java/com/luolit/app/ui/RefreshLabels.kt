@@ -24,6 +24,6 @@ internal fun refreshReasonLabel(
     jwFailed && cardFailed ->
         if (jwAuthFailed && cardAuthFailed) "登录已失效" else "两个账户未刷新"
     jwFailed -> if (jwAuthFailed) "教务登录已失效" else "教务刷新失败"
-    cardFailed -> if (cardAuthFailed) "智慧洛理登录已失效" else "智慧洛理刷新失败"
+    cardFailed -> if (cardAuthFailed) "统一身份需登录" else "统一身份刷新失败"
     else -> ""
 }

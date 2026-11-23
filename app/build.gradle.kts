@@ -34,6 +34,15 @@ android {
         // 版本号只在 gradle.properties 里定义一次，发布 tag 必须与之相同
         versionCode = providers.gradleProperty("luolit.versionCode").getOrElse("10101").toInt()
         versionName = providers.gradleProperty("luolit.versionName").getOrElse("1.1.1")
+
+        /*
+         * onnxruntime 的 AAR 带四个 ABI，全带上包体直接翻倍。真机是 arm64，
+         * x86_64 留给模拟器；armeabi-v7a / x86 直接不要。
+         * 注意：release 里单独写 ndk.abiFilters 会被 AGP 忽略，只能写在这里。
+         */
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     /**
@@ -62,7 +71,17 @@ android {
 
     buildTypes {
         debug {
-            // debug 用系统默认调试密钥即可，不需要私有 keystore
+            /*
+             * 也用同一把 key，不用系统默认的调试密钥。
+             *
+             * 手机/平板上早就装着 `keystore/luoli.jks` 签的包（那把也是 CN=Android Debug，
+             * 只是不是本机 `~/.android/debug.keystore` 那把）。默认调试密钥签出来的包装不上去：
+             * INSTALL_FAILED_UPDATE_INCOMPATIBLE —— 只能先卸载，登录态和缓存一起丢。
+             * keystore.properties 里的说明本来就是"以后所有版本都必须用这一把签"。
+             */
+            if (hasKeystore) {
+                signingConfig = signingConfigs.getByName("local")
+            }
         }
         release {
             // 开 R8：包体约省一半，顺带做标识符混淆；规则见 proguard-rules.pro
@@ -113,6 +132,14 @@ android {
 
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
+        /*
+         * 让 .so 走传统打包（压缩进 APK 安装时解压）。
+         * 默认的 uncompressed 模式会把 libonnxruntime.so 原样塞进包里（~32MB），
+         * 压缩后只有十多 MB —— 这是包体从 48MB 降到 18MB 的关键一步。
+         */
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 }
 
@@ -139,6 +166,7 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.compose.ui.test.junit4)
@@ -153,4 +181,26 @@ dependencies {
  */
 tasks.matching { it.name == "assembleRelease" }.configureEach {
     dependsOn(rootProject.tasks.named("checkVersionTag"))
+}
+
+/**
+ * Web 主界面的构建（Vue 3 + Vite，产物直接落到 src/main/assets/www）。
+ *
+ * 默认**不跑**：APK 里带着已构建好的产物，没有 Node 的机器也能出包（CI、别人 clone 下来）。
+ * 需要重建时加 `-Pweb`：
+ *   ./gradlew -Pweb :app:assembleDebug
+ * 这样"忘了跑 npm build"和"机器上没装 Node"都不会变成构建失败，只会是产物旧了一点。
+ */
+val webDir = rootProject.file("web")
+val npmCmd = if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm"
+
+val buildWeb = tasks.register<Exec>("buildWeb") {
+    group = "build"
+    description = "构建 Vue 主界面并写入 assets/www"
+    workingDir = webDir
+    commandLine(npmCmd, "run", "build")
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    if (project.hasProperty("web")) dependsOn(buildWeb)
 }

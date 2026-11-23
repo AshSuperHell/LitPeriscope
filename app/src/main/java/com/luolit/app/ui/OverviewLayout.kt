@@ -3,16 +3,17 @@ package com.luolit.app.ui
 /**
  * 概览页里一张卡的种类。名字会写进偏好文件，**改名等于丢掉老用户的排布**。
  *
- * 顺序即默认顺序：先「此刻」——现在在上什么课、下一场考试还有几天、饭卡还有多少钱；
- * 再「整学期」——进度走到哪；最后是「这一周」与「学业」这两个回头看的汇总。
+ * 顺序即默认顺序：先「此刻」——现在在上什么课、饭卡还有多少钱、下一场考试还有几天；
+ * 再「整学期」——进度走到哪；最后是「这一周」与「寝室电费」这两个回头看的汇总。
+ * 时钟/校园卡那张合成卡在前，考试倒计时紧跟其后。
  */
 enum class OverviewSection(val label: String) {
     Timeline("课程状态"),
-    Exams("考试倒计时"),
     Card("校园卡余额"),
+    Exams("考试倒计时"),
     Semester("学期进度"),
     ThisWeek("这一周"),
-    Grades("学业"),
+    Grades("寝室电费"),
 }
 
 /**
@@ -76,6 +77,21 @@ data class OverviewLayout(
         val Default: OverviewLayout = OverviewLayout(order = OverviewSection.entries.toList())
 
         /**
+         * 旧版默认顺序（考试在校园卡前面）。
+         *
+         * 用户没动过排布时，升级后直接迁到新默认，把考试倒计时挪到时钟卡下面；
+         * 自己调过顺序的人保持原样，不擅自覆盖。
+         */
+        private val LEGACY_DEFAULT_ORDER = listOf(
+            OverviewSection.Timeline,
+            OverviewSection.Exams,
+            OverviewSection.Card,
+            OverviewSection.Semester,
+            OverviewSection.ThisWeek,
+            OverviewSection.Grades,
+        )
+
+        /**
          * 从偏好里还原。容错三条与 [NavLayout.parse] 同因：
          * 认不出的名字（旧版本删掉的卡、手改坏的）丢弃、重复项只留第一次、
          * 没提到的按枚举顺序补到末尾（升级新增卡时靠这条自动出现）。
@@ -85,13 +101,35 @@ data class OverviewLayout(
             val parsed = order.split(',')
                 .mapNotNull { name -> OverviewSection.entries.firstOrNull { it.name == name.trim() } }
                 .distinct()
-            val full = parsed + OverviewSection.entries.filter { it !in parsed }
+            val full = if (parsed == LEGACY_DEFAULT_ORDER) {
+                OverviewSection.entries.toList()
+            } else {
+                parsed + OverviewSection.entries.filter { it !in parsed }
+            }
 
             val hiddenSet = hidden.split(',')
                 .mapNotNull { name -> OverviewSection.entries.firstOrNull { it.name == name.trim() } }
                 .toSet()
 
-            val layout = OverviewLayout(order = full, hidden = hiddenSet)
+            /*
+             * 考试倒计时固定在时钟/校园卡那张合成卡后面。
+             *
+             * 只靠上面那条「旧默认顺序」迁移不够：设备上只要存过一次别的顺序
+             * （哪怕只是曾经拖动过一张卡），旧位置就会原样保留，考试卡继续顶在首屏。
+             * 这里统一收口一次，Web 与原生读到的都是「卡在前、考试在后」。
+             */
+            val fixed = run {
+                val cardAt = full.indexOf(OverviewSection.Card)
+                val examAt = full.indexOf(OverviewSection.Exams)
+                if (cardAt < 0 || examAt < 0 || examAt > cardAt) return@run full
+                val next = full.toMutableList()
+                next.removeAt(examAt)
+                // 移除考试后校园卡前移一位，插回 cardAt 就是紧跟在它后面
+                next.add(cardAt, OverviewSection.Exams)
+                next
+            }
+
+            val layout = OverviewLayout(order = fixed, hidden = hiddenSet)
             return if (layout.visible.isEmpty()) Default else layout
         }
     }

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.luolit.app.ui.theme.Dim
+import com.luolit.app.ui.theme.neoInset
 import com.luolit.app.ui.theme.LocalExtraColors
 
 /**
@@ -372,8 +373,8 @@ private fun MdCode(text: String) {
         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(LocalExtraColors.current.cardAlt)
+            // 代码块 = 页面里的一个浅槽，不是"另一张纸"
+            .neoInset(shape = RoundedCornerShape(8.dp), depth = 3.dp)
             .padding(Dim.md),
     )
 }
@@ -385,8 +386,7 @@ private fun MdTable(block: MdBlock.Table) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, LocalExtraColors.current.hairline, RoundedCornerShape(8.dp)),
+            .neoInset(shape = RoundedCornerShape(8.dp), depth = 3.dp),
     ) {
         Row(
             Modifier
