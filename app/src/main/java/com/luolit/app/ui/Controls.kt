@@ -20,10 +20,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,18 +42,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.luolit.app.ui.theme.Dim
 import com.luolit.app.ui.theme.LocalExtraColors
-import com.luolit.app.ui.theme.cardBackground
+import com.luolit.app.ui.theme.neoInset
+import com.luolit.app.ui.theme.neoRaised
 import kotlinx.coroutines.flow.firstOrNull
 
 /* ------------------------------------------------------------------ */
@@ -80,40 +91,41 @@ fun ActionButton(
     enabled: Boolean = true,
     leading: ImageVector? = null,
 ) {
-    val extra = LocalExtraColors.current
-    val bg: Color
+    // 拟态里按钮不再靠"底色 + 描边"分主次，而是靠**面的颜色**和影子的深浅：
+    // 主操作 = 有色凸面，次操作 = 无色凸面，危险 = 淡红凸面。
+    // 描边在拟态里是多余的：影子已经说清边界了，再加一圈线就像贴了张带框的纸。
+    val scheme = MaterialTheme.colorScheme
+    val face: Color?
     val fg: Color
-    val stroke: Color
     when {
-        // 禁用态一律走灰底灰字：Solid 按钮半透明会把白字一起糊掉，看着像加载中的残影
+        // 禁用态整体压淡：面退回本色、影子收到 2dp，比灰底灰字更"按不动"
         !enabled -> {
-            bg = extra.cardAlt.copy(alpha = 0.55f)
-            fg = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-            stroke = extra.hairline.copy(alpha = 0.5f)
+            face = null
+            fg = scheme.onSurfaceVariant
         }
         tone == ButtonTone.Solid -> {
-            bg = MaterialTheme.colorScheme.primary
-            fg = MaterialTheme.colorScheme.onPrimary
-            stroke = Color.Transparent
+            face = scheme.primary
+            fg = scheme.onPrimary
         }
         tone == ButtonTone.Danger -> {
-            bg = MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
-            fg = MaterialTheme.colorScheme.error
-            stroke = MaterialTheme.colorScheme.error.copy(alpha = 0.34f)
+            face = lerp(scheme.surface, scheme.error, 0.16f)
+            fg = scheme.error
         }
         else -> {
-            bg = extra.cardAlt
-            fg = MaterialTheme.colorScheme.onSurface
-            stroke = extra.hairline
+            face = null
+            fg = scheme.onSurface
         }
     }
 
     Row(
         modifier = modifier
             .heightIn(min = Dim.controlMinHeight)
-            .clip(Dim.innerShape)
-            .background(bg)
-            .border(1.dp, stroke, Dim.innerShape)
+            .neoRaised(
+                shape = Dim.innerShape,
+                depth = if (enabled) 4.dp else 2.dp,
+                strength = if (enabled) 1f else 0.45f,
+                face = face,
+            )
             .hapticClickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = Dim.controlPadH, vertical = Dim.controlPadV),
         verticalAlignment = Alignment.CenterVertically,
@@ -147,13 +159,14 @@ fun StepButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val extra = LocalExtraColors.current
     Box(
         modifier = modifier
             .size(32.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(extra.cardAlt.copy(alpha = if (enabled) 1f else 0.45f))
-            .border(1.dp, extra.hairline.copy(alpha = if (enabled) 1f else 0.5f), RoundedCornerShape(10.dp))
+            .neoRaised(
+                shape = RoundedCornerShape(10.dp),
+                depth = 3.dp,
+                strength = if (enabled) 1f else 0.4f,
+            )
             .hapticClickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -168,6 +181,78 @@ fun StepButton(
             },
         )
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* 输入框                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 输入框的配色：**不要描边**。
+ *
+ * M3 的 `OutlinedTextField` 默认用 `outline` 画一圈 1dp，那一圈在拟态里是最扎眼的东西 ——
+ * 卡片已经用影子说清边界了，输入框却还顶着一道 Material 的描边，像是从别的 App 里抠来的。
+ * 这里把未聚焦的边框和容器全设成透明，凹陷的槽由 [NeoField] 的 `neoInset` 画；
+ * 聚焦时才留一圈淡主色，作为"光标在哪"的提示。
+ */
+@Composable
+fun neoFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    cursorColor = MaterialTheme.colorScheme.primary,
+    focusedContainerColor = Color.Transparent,
+    unfocusedContainerColor = Color.Transparent,
+    disabledContainerColor = Color.Transparent,
+    errorContainerColor = Color.Transparent,
+    unfocusedBorderColor = Color.Transparent,
+    disabledBorderColor = Color.Transparent,
+    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+/**
+ * 全 App 唯一的输入框。
+ *
+ * 和 `ActionButton` 同一个道理：输入框在五个页面各写一遍 `OutlinedTextField`，
+ * 参数迟早会长歪（有的 4dp 圆角、有的 16dp；有的带描边、有的不带）。
+ * 这里只保留本项目真正用到的参数，样式（凹槽 + 无描边 + 统一圆角）由组件自己决定。
+ */
+@Composable
+fun NeoField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: (@Composable () -> Unit)? = null,
+    placeholder: (@Composable () -> Unit)? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = true,
+    textStyle: TextStyle = LocalTextStyle.current,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    shape: Shape = Dim.innerShape,
+    enabled: Boolean = true,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.neoInset(shape = shape, depth = 4.dp),
+        label = label,
+        placeholder = placeholder,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        singleLine = singleLine,
+        enabled = enabled,
+        textStyle = textStyle,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        visualTransformation = visualTransformation,
+        shape = shape,
+        colors = neoFieldColors(),
+    )
 }
 
 /* ------------------------------------------------------------------ */
@@ -206,12 +291,11 @@ fun SelectField(
     badge: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
 ) {
-    val extra = LocalExtraColors.current
+    // 输入类 = 凹面。凸起的是"能按的"，凹下的是"能填的 / 能选的"，
+    // 这一条比任何图标都直观。
     Row(
         modifier = modifier
-            .clip(Dim.innerShape)
-            .background(extra.cardAlt)
-            .border(1.dp, extra.hairline, Dim.innerShape)
+            .neoInset(shape = Dim.innerShape, depth = 4.dp)
             .hapticClickable(enabled = enabled, onClick = onClick)
             // 与 ActionButton 同一套内边距：并排放（设置页「立即刷新」挨着字段）时高度一致
             .padding(
@@ -327,10 +411,12 @@ fun DropdownSelect(
             expanded = open,
             onDismissRequest = { open = false },
             shape = Dim.cardShape,
-            containerColor = cardBackground(),
-            border = BorderStroke(1.dp, LocalExtraColors.current.hairline),
+            containerColor = MaterialTheme.colorScheme.surface,
+            // 浮层是唯一保留系统投影的地方：它真的悬在整页之上，
+            // 而拟态影子画不出这块面板自己的边（那需要用差集，会在圆角外留楔子）。
+            border = null,
             tonalElevation = 0.dp,
-            shadowElevation = 10.dp,
+            shadowElevation = 12.dp,
             scrollState = scroll,
             // 留一道缝（Dim.popoverGap）：菜单有边框和投影，贴着锚点会像输入框被拉长成两截；
             // 缝也不能太大，否则「点开的是哪个框」要靠眼睛找

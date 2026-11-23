@@ -29,7 +29,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -40,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -95,9 +95,12 @@ fun ExamEditorDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 600.dp)
+                // 弹窗是真的浮在页面之上：用系统投影，不用拟态影。
+                // 拟态影只能画在组件自己的边界内，弹窗四周需要"离开页面"的暗，
+                // 那个方向只有 elevation 影说得清。
+                .shadow(10.dp, Dim.dialogShape)
                 .clip(Dim.dialogShape)
-                .background(cardBackground())
-                .border(1.dp, LocalExtraColors.current.hairline, Dim.dialogShape),
+                .background(MaterialTheme.colorScheme.surface),
         ) {
             Column(
                 Modifier.padding(
@@ -126,7 +129,7 @@ fun ExamEditorDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Dim.dialogPad),
             ) {
-                OutlinedTextField(
+                NeoField(
                     value = course,
                     onValueChange = {
                         course = it
@@ -188,7 +191,7 @@ fun ExamEditorDialog(
 
                 Spacer(Modifier.height(Dim.md))
                 Row(horizontalArrangement = Arrangement.spacedBy(Dim.md)) {
-                    OutlinedTextField(
+                    NeoField(
                         value = start,
                         onValueChange = {
                             start = it
@@ -199,7 +202,7 @@ fun ExamEditorDialog(
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
+                    NeoField(
                         value = end,
                         onValueChange = {
                             end = it
@@ -213,7 +216,7 @@ fun ExamEditorDialog(
                 }
 
                 Spacer(Modifier.height(Dim.md))
-                OutlinedTextField(
+                NeoField(
                     value = place,
                     onValueChange = { place = it },
                     label = { Text("考场（选填）") },
@@ -222,7 +225,7 @@ fun ExamEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(Dim.md))
-                OutlinedTextField(
+                NeoField(
                     value = seat,
                     onValueChange = { seat = it },
                     label = { Text("座位号（选填）") },
@@ -232,7 +235,7 @@ fun ExamEditorDialog(
                 Spacer(Modifier.height(Dim.md))
                 // 同一门课的第二场考试：没有备注的话两张卡片长得一模一样，
                 // 改完过两天自己也分不清哪张是期末、哪张是补考。
-                OutlinedTextField(
+                NeoField(
                     value = note,
                     onValueChange = { note = it.take(8) },
                     label = { Text("备注（选填）") },

@@ -28,6 +28,12 @@ class Store(private val context: Context) {
     private val examListCodec = ListSerializer(Exam.serializer())
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    /** 给需要 Context 的协作者用（例如 OCR 读 assets）；只取 applicationContext。 */
+    val appContext: Context get() = context.applicationContext
+
+    /** 自动登录用的学号/密码（Keystore 加密）。教务与统一身份各存一份。 */
+    val secrets by lazy { SecretStore(context) }
+
     /**
      * 偏好读取直接看「磁盘上实际是什么类型」，而不是让 `getString` / `getInt` 去强转。
      *
@@ -98,6 +104,40 @@ class Store(private val context: Context) {
     var haptics: Boolean
         get() = str(KEY_HAPTIC, "on") != "off"
         set(value) = prefs.edit { putString(KEY_HAPTIC, if (value) "on" else "off") }
+
+    /* ---- 定时刷新（教务 / 统一身份各一套） ---------------------------- */
+
+    /**
+     * 教务定时刷新。
+     *
+     * 只在进程活着时跑：没有 WorkManager，进程被杀就停。重新启动时用 [autoEduRefreshAt]
+     * 和系统时间比一次，超过一个间隔就补刷 —— 这正是用户要的「记录开关时间再比较」。
+     */
+    var autoEduRefreshOn: Boolean
+        get() = str(KEY_AUTO_EDU_ON) == "on"
+        set(value) = prefs.edit { putString(KEY_AUTO_EDU_ON, if (value) "on" else "off") }
+
+    /** 间隔（分钟），限制在 15 分钟到 24 小时之间。 */
+    var autoEduRefreshMinutes: Int
+        get() = num(KEY_AUTO_EDU_MIN, 60L).toInt().coerceIn(15, 1440)
+        set(value) = prefs.edit { putInt(KEY_AUTO_EDU_MIN, value.coerceIn(15, 1440)) }
+
+    var autoEduRefreshAt: Long
+        get() = num(KEY_AUTO_EDU_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_AUTO_EDU_AT, value) }
+
+    /** 统一身份账户（校园卡）定时刷新，语义同上。 */
+    var autoCardRefreshOn: Boolean
+        get() = str(KEY_AUTO_CARD_ON) == "on"
+        set(value) = prefs.edit { putString(KEY_AUTO_CARD_ON, if (value) "on" else "off") }
+
+    var autoCardRefreshMinutes: Int
+        get() = num(KEY_AUTO_CARD_MIN, 60L).toInt().coerceIn(15, 1440)
+        set(value) = prefs.edit { putInt(KEY_AUTO_CARD_MIN, value.coerceIn(15, 1440)) }
+
+    var autoCardRefreshAt: Long
+        get() = num(KEY_AUTO_CARD_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_AUTO_CARD_AT, value) }
 
     /**
      * 导航页面的排布：顺序与隐藏项，各存一行逗号分隔的名字。
@@ -346,6 +386,79 @@ class Store(private val context: Context) {
         get() = num(KEY_CARD_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_CARD_AT, value) }
 
+    /* ---- 寝室电费（智慧用电） ------------------------------------------ */
+
+    /**
+     * 电费站的会话。
+     *
+     * 它不是单独登录来的：用统一身份认证的 CAS 会话换一张 ticket 才有，所以和
+     * [cardCookie] 同源、但**分开存** —— 电费的 JSESSIONID 一过期，回调一次
+     * CAS 就能续，不该连校园卡的余额一起判失效。
+     */
+    var zhydCookie: String
+        get() = str(KEY_ZHYD_COOKIE)
+        set(value) = prefs.edit { putString(KEY_ZHYD_COOKIE, value) }
+
+    val zhydBound: Boolean get() = zhydCookie.contains("JSESSIONID")
+
+    var powerBuilding: String
+        get() = str(KEY_POWER_BUILDING)
+        set(value) = prefs.edit { putString(KEY_POWER_BUILDING, value) }
+
+    var powerRoom: String
+        get() = str(KEY_POWER_ROOM)
+        set(value) = prefs.edit { putString(KEY_POWER_ROOM, value) }
+
+    var powerKwh: String
+        get() = str(KEY_POWER_KWH)
+        set(value) = prefs.edit { putString(KEY_POWER_KWH, value) }
+
+    var powerMoney: String
+        get() = str(KEY_POWER_MONEY)
+        set(value) = prefs.edit { putString(KEY_POWER_MONEY, value) }
+
+    var powerSubsidy: String
+        get() = str(KEY_POWER_SUBSIDY)
+        set(value) = prefs.edit { putString(KEY_POWER_SUBSIDY, value) }
+
+    var powerSubsidyMoney: String
+        get() = str(KEY_POWER_SUBSIDY_MONEY)
+        set(value) = prefs.edit { putString(KEY_POWER_SUBSIDY_MONEY, value) }
+
+    var powerAt: Long
+        get() = num(KEY_POWER_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_POWER_AT, value) }
+
+    /** 清掉电费会话与缓存数字：解绑统一身份 / 完全退出时用。 */
+    fun clearPower() {
+        prefs.edit {
+            remove(KEY_ZHYD_COOKIE)
+            remove(KEY_POWER_BUILDING)
+            remove(KEY_POWER_ROOM)
+            remove(KEY_POWER_KWH)
+            remove(KEY_POWER_MONEY)
+            remove(KEY_POWER_SUBSIDY)
+            remove(KEY_POWER_SUBSIDY_MONEY)
+            remove(KEY_POWER_AT)
+        }
+    }
+
+    /**
+     * 提交给 CAS 的浏览器指纹：32 位小写十六进制，固定不变。
+     *
+     * 服务端按它区分"同一台设备"，每次登录都变会被当成异常设备；
+     * 首次使用时生成一次后落盘，退出登录也不清（它描述的是设备，不是账号）。
+     */
+    val casFingerprint: String
+        get() = str(KEY_CAS_FINGERPRINT).ifBlank {
+            val random = java.security.SecureRandom()
+            val value = buildString(32) {
+                repeat(32) { append("0123456789abcdef"[random.nextInt(16)]) }
+            }
+            prefs.edit { putString(KEY_CAS_FINGERPRINT, value) }
+            value
+        }
+
     /** 解绑：连同缓存下来的余额一起清，界面上不该留一个没人认领的数字。 */
     fun clearCard() {
         prefs.edit {
@@ -417,6 +530,10 @@ class Store(private val context: Context) {
         runCatching { examFile.delete() }
         // 校园卡也一样：退出登录后还留着余额，等于把上一个人的消费余额露给下一个人
         clearCard()
+        // 电费走同一套统一身份认证，退出时一并清掉
+        clearPower()
+        // 自动登录的密码属于账号数据：完全退出时两套凭证一并清掉，下次必须重新设置
+        secrets.forgetAll()
         prefs.edit {
             remove(KEY_COOKIE)
             remove(KEY_NAME)
@@ -424,6 +541,12 @@ class Store(private val context: Context) {
             remove(KEY_AT)
             remove(KEY_SCHEMA)
             remove(KEY_EXPIRED)
+            remove(KEY_AUTO_EDU_ON)
+            remove(KEY_AUTO_EDU_MIN)
+            remove(KEY_AUTO_EDU_AT)
+            remove(KEY_AUTO_CARD_ON)
+            remove(KEY_AUTO_CARD_MIN)
+            remove(KEY_AUTO_CARD_AT)
         }
     }
 
@@ -458,6 +581,12 @@ class Store(private val context: Context) {
         const val KEY_FONT = "fontScale"
         const val KEY_DOCK = "dockStyle"
         const val KEY_HAPTIC = "haptics"
+        const val KEY_AUTO_EDU_ON = "autoEduRefreshOn"
+        const val KEY_AUTO_EDU_MIN = "autoEduRefreshMinutes"
+        const val KEY_AUTO_EDU_AT = "autoEduRefreshAt"
+        const val KEY_AUTO_CARD_ON = "autoCardRefreshOn"
+        const val KEY_AUTO_CARD_MIN = "autoCardRefreshMinutes"
+        const val KEY_AUTO_CARD_AT = "autoCardRefreshAt"
         const val KEY_NAV_ORDER = "navOrder"
         const val KEY_NAV_HIDDEN = "navHidden"
         const val KEY_OVERVIEW_ORDER = "overviewOrder"
@@ -477,6 +606,15 @@ class Store(private val context: Context) {
         const val KEY_CARD_DEPT = "cardDept"
         const val KEY_CARD_VALID = "cardValid"
         const val KEY_CARD_AT = "cardAt"
+        const val KEY_CAS_FINGERPRINT = "casFingerprint"
+        const val KEY_ZHYD_COOKIE = "zhydCookie"
+        const val KEY_POWER_BUILDING = "powerBuilding"
+        const val KEY_POWER_ROOM = "powerRoom"
+        const val KEY_POWER_KWH = "powerKwh"
+        const val KEY_POWER_MONEY = "powerMoney"
+        const val KEY_POWER_SUBSIDY = "powerSubsidy"
+        const val KEY_POWER_SUBSIDY_MONEY = "powerSubsidyMoney"
+        const val KEY_POWER_AT = "powerAt"
         const val KEY_PREF_AT = "prefAt"
         // WebDAV 同步。服务器地址与目录是**账号无关的设备配置**，退出登录不清；
         // 应用密码同理（它属于用户与网盘的约定，不是教务账号数据）。

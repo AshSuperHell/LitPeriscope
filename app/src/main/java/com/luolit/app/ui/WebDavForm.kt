@@ -21,7 +21,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,7 +72,7 @@ internal fun DavField(
     supporting: String? = null,
 ) {
     Column {
-        OutlinedTextField(
+        NeoField(
             value = value,
             onValueChange = onValue,
             modifier = Modifier.fillMaxWidth(),
@@ -115,7 +114,7 @@ internal fun DavPasswordField(
     }
 
     Column {
-        OutlinedTextField(
+        NeoField(
             value = draft,
             onValueChange = { draft = it },
             modifier = Modifier.fillMaxWidth().then(modifier),

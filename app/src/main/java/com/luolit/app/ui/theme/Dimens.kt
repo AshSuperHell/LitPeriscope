@@ -97,10 +97,10 @@ object Dim {
 
     /* ---- 圆角 ---- */
 
-    val cardRadius = 18.dp
-    val innerRadius = 12.dp
-    val pillRadius = 20.dp
-    val dialogRadius = 22.dp
+    val cardRadius = 22.dp
+    val innerRadius = 16.dp
+    val pillRadius = 28.dp
+    val dialogRadius = 28.dp
 
     val cardPad = 16.dp
     val innerPad = 12.dp

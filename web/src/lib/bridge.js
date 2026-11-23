@@ -1,0 +1,174 @@
+/**
+ * 与原生之间的唯一通道。
+ *
+ * 原生侧 WebBridge 用 @JavascriptInterface 暴露同名方法；在浏览器里跑（vite dev）
+ * 时 window.AndroidBridge 不存在，[available] 为 false，页面自动退回 mock 数据。
+ * 这样改样式不用装 APK，改数据通路必须装。
+ */
+
+export function bridge() {
+  return typeof window !== 'undefined' ? window.AndroidBridge : undefined
+}
+
+export const isNative = () => !!bridge()
+
+function call(name, ...args) {
+  const api = bridge()
+  if (!api || typeof api[name] !== 'function') return undefined
+  try {
+    return api[name](...args)
+  } catch (e) {
+    console.warn('[bridge]', name, e)
+    return undefined
+  }
+}
+
+/** 启动时的一份完整快照。原生没准备好时返回 null。 */
+export function readState() {
+  const raw = call('state')
+  if (!raw) return null
+  try {
+    return typeof raw === 'string' ? JSON.parse(raw) : raw
+  } catch (e) {
+    console.warn('[bridge] state 解析失败', e)
+    return null
+  }
+}
+
+export const setDark = (dark) => call('setDark', !!dark)
+export const setThemeMode = (mode) => call('setThemeMode', String(mode || 'Light'))
+export const setFontScale = (name) => call('setFontScale', name)
+export const openLogin = () => call('openLogin')
+export const refresh = () => call('refresh')
+export const logout = () => call('logout')
+export const haptic = (kind = 'tap') => call('haptic', kind)
+export const toast = (text) => call('toast', text)
+export const consumeToast = () => call('consumeToast')
+export const stepWeek = (delta) => call('stepWeek', delta)
+/** 定位到某一周（0 基）并打开课表。 */
+export const jumpWeek = (index) => call('jumpWeek', Number(index) || 0)
+export const checkUpdate = (version) => call('checkUpdate', version)
+/** 交给系统浏览器打开：下载 APK、看仓库都用它。 */
+export const openUrl = (url) => call('openUrl', String(url || ''))
+
+/* ---- 手动考试 ---- */
+
+/** 保存一场考试。字段见原生 WebBridge.ExamDraft；校验在原生做，失败会 toast。 */
+export const saveExam = (draft) => call('saveExam', JSON.stringify(draft || {}))
+export const deleteExam = (id) => call('deleteExam', String(id || ''))
+export const setExamTerm = (code) => call('setExamTerm', String(code || ''))
+
+/* ---- 导航与概览排布 ---- */
+
+export const moveTab = (id, up) => call('moveTab', String(id || ''), !!up)
+export const setTabVisible = (id, visible) => call('setTabVisible', String(id || ''), !!visible)
+export const resetNav = () => call('resetNav')
+
+export const moveOverview = (id, up) => call('moveOverview', String(id || ''), !!up)
+export const setOverviewVisible = (id, visible) => call('setOverviewVisible', String(id || ''), !!visible)
+export const resetOverview = () => call('resetOverview')
+
+/* ---- 偏好 ---- */
+
+export const setNameMode = (mode) => call('setNameMode', mode)
+export const setNickname = (value) => call('setNickname', String(value || ''))
+export const setHaptics = (on) => call('setHaptics', !!on)
+/** 定时刷新：scope = 'edu' | 'card'。 */
+export const setAutoRefresh = (scope, on) => call('setAutoRefresh', String(scope), !!on)
+export const setAutoRefreshMinutes = (scope, minutes) =>
+  call('setAutoRefreshMinutes', String(scope), Number(minutes) || 60)
+
+/* ---- 校园卡 ---- */
+
+export const bindCard = () => call('bindCard')
+export const refreshCard = () => call('refreshCard')
+export const unbindCard = () => call('unbindCard')
+/** 保存并验证自动登录（统一身份认证学号 + 密码，用于校园卡）。 */
+export const saveCardAuto = (account, password) => call('saveCardAuto', account, password)
+export const clearCardAuto = () => call('clearCardAuto')
+/** 统一身份认证第二步：手动填企业微信动态码。 */
+export const submitCardAutoCode = (code) => call('submitCardAutoCode', String(code || ''))
+export const cancelCardAutoCode = () => call('cancelCardAutoCode')
+
+/* ---- 教务自动登录 ---- */
+
+/** 保存并验证教务自动登录（教务登录口学号 + 密码）。 */
+export const saveEduAuto = (account, password) => call('saveEduAuto', account, password)
+export const clearEduAuto = () => call('clearEduAuto')
+
+/* ---- WebDAV ---- */
+
+export const applyDavPreset = (name) => call('applyDavPreset', name)
+export const setDavServer = (v) => call('setDavServer', String(v || ''))
+export const setDavDirectory = (v) => call('setDavDirectory', String(v || ''))
+export const setDavUser = (v) => call('setDavUser', String(v || ''))
+export const setDavPassword = (v) => call('setDavPassword', String(v || ''))
+export const setDavAutoUpload = (on) => call('setDavAutoUpload', !!on)
+export const setDavAutoDownload = (on) => call('setDavAutoDownload', !!on)
+export const testDav = () => call('testDav')
+export const davUpload = () => call('davUpload')
+export const davDownload = () => call('davDownload')
+export const davConfirmImport = () => call('davConfirmImport')
+export const davCancelImport = () => call('davCancelImport')
+export const dismissDavMessage = () => call('dismissDavMessage')
+
+/* ---- 帮助文档 ---- */
+
+/** 本地缓存的手册，同步返回 `{text, time, source}`。没有缓存时 text 为空串。 */
+export function helpDoc() {
+  const raw = call('helpDoc')
+  if (!raw) return null
+  try {
+    return typeof raw === 'string' ? JSON.parse(raw) : raw
+  } catch (e) {
+    console.warn('[bridge] helpDoc 解析失败', e)
+    return null
+  }
+}
+
+/** 触发后台拉取；结果异步走 [onHelp]。 */
+export const fetchHelp = () => call('fetchHelp')
+
+/**
+ * 原生把新状态推过来时走这里。
+ *
+ * 用「注册一个全局函数」而不是轮询：Kotlin 侧 state 是 StateFlow，
+ * 主题/数据一变就 evaluateJavascript 一次，Web 侧只在收到时重渲染。
+ * 先注册再取初值——反过来的话启动那一下的推送会丢掉。
+ */
+let helpHandler = null
+
+/** 手册拉取结果（成功或失败都会来）。注册顺序无关，因为跳转发生在 push 里。 */
+export function onHelp(fn) {
+  helpHandler = fn
+}
+
+export function onState(fn) {
+  window.__neo = {
+    apply(payload) {
+      let data = payload
+      if (typeof data === 'string') {
+        try {
+          data = JSON.parse(data)
+        } catch (e) {
+          console.warn('[bridge] push 解析失败', e)
+          return
+        }
+      }
+      if (data) fn(data)
+    },
+    help(payload) {
+      if (!helpHandler) return
+      let data = payload
+      if (typeof data === 'string') {
+        try {
+          data = JSON.parse(data)
+        } catch (e) {
+          console.warn('[bridge] help 推送解析失败', e)
+          return
+        }
+      }
+      if (data) helpHandler(data)
+    },
+  }
+}

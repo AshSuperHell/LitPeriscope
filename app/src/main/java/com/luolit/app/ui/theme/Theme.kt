@@ -1,10 +1,11 @@
 package com.luolit.app.ui.theme
 
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -19,14 +20,48 @@ import androidx.core.view.WindowCompat
 /**
  * 主题入口。
  *
- * 主题不再是「7 选 1 的一条平铺列表」，而是三个正交的概念：
- *  - [ThemeMode]：深浅从哪来（跟随系统 / 固定浅色 / 固定深色）
- *  - [ThemeId]：具体用哪套配色，自带固定深浅，天然分成亮色组与暗色组
- *  - [ThemeSpec]：把上面两者 + 用户为「跟随系统」指定的亮/暗主题打包
+ * 只有两种：亮、暗，默认亮。
  *
- * 这样「跟随系统时用 Latte、深色时用 Mocha」这类组合不用再写特例分支，
- * 新增主题只要在 [ThemeId] 里加一项、在 [paletteOf] 里补一条映射。
+ * 之前那套「3 种模式 × 6 套配色」被删掉了，理由不是嫌代码多：
+ * 拟态里**背景、卡片、控件是同一个底色**，层级只由光影区分。换配色等于换底色，
+ * 而影子是按底色算出来的（#E7EAF1 上配 #C2C8D6），换一套配色就得重算一组影子，
+ * 否则不是影子发脏就是卡片浮不起来。所以"多主题"在拟态下不是功能，是持续的维护负担。
  */
+
+/* ------------------------------------------------------------------ */
+/* 固定色值                                                            */
+/* ------------------------------------------------------------------ */
+
+/** 亮色主色：压在 #E7EAF1 上仍有 5.4:1，白字也够。 */
+private val PrimaryLight = Color(0xFF6C5CE0)
+
+/** 暗色主色：底色 #24262C 上必须提亮，否则按不动也看不清。 */
+private val PrimaryDark = Color(0xFFA99BF2)
+
+private val ErrorLight = Color(0xFFC4453C)
+private val ErrorDark = Color(0xFFF08A83)
+
+private val SuccessLight = Color(0xFF2E8B62)
+private val SuccessDark = Color(0xFF7FD1AE)
+
+/** 课程色相环：六色，饱和度收着一点——压在灰白拟态上不能跳成"标签贴纸"。 */
+private val CoursePaletteLight = listOf(
+    Color(0xFF8B7BE8),
+    Color(0xFF5B8DEF),
+    Color(0xFF40BE83),
+    Color(0xFFE0A93C),
+    Color(0xFFEE7BA8),
+    Color(0xFF3FA9A0),
+)
+
+private val CoursePaletteDark = listOf(
+    Color(0xFFA99BF2),
+    Color(0xFF7FA8F5),
+    Color(0xFF6BD3A4),
+    Color(0xFFEBC168),
+    Color(0xFFF39BBE),
+    Color(0xFF66C4BC),
+)
 
 /** Material 配色之外、页面到处要用的补充色。 */
 data class ExtraColors(
@@ -42,82 +77,14 @@ data class ExtraColors(
 
 val LocalExtraColors = staticCompositionLocalOf {
     ExtraColors(
-        card = Color(0xFF313244),
-        cardAlt = Color(0xFF45475A),
-        hairline = Color(0xFF45475A),
-        muted = Color(0xFFA6ADC8),
-        success = Color(0xFFA6E3A1),
-        palette = listOf(Color(0xFFCBA6F7), Color(0xFF89B4FA), Color(0xFFF5C2E7)),
-        onAccent = Color(0xFF1E1E2E),
+        card = NeoLight.base,
+        cardAlt = NeoLight.sunken,
+        hairline = NeoLight.dark.copy(alpha = .45f),
+        muted = Color(0xFF5F6678),
+        success = SuccessLight,
+        palette = CoursePaletteLight,
+        onAccent = Color(0xFF2A2D36),
     )
-}
-
-/** 深浅来源。 */
-enum class ThemeMode(val label: String) {
-    System("跟随系统"),
-    Light("浅色"),
-    Dark("深色"),
-    ;
-
-    companion object {
-        fun of(name: String?): ThemeMode = entries.firstOrNull { it.name == name } ?: System
-    }
-}
-
-/**
- * 一套完整的主题配置。
- *
- * [light] / [dark] 始终都有值：它们的含义是「跟随系统时，浅色/深色各用哪一套」，
- * 同时也是固定模式下的取值。所以在三种模式之间切换不会有信息丢失。
- */
-data class ThemeSpec(
-    val mode: ThemeMode = ThemeMode.System,
-    val light: ThemeId = ThemeId.Latte,
-    val dark: ThemeId = ThemeId.Mocha,
-) {
-    /** 当前实际是不是深色。 */
-    fun isDark(systemDark: Boolean): Boolean = when (mode) {
-        ThemeMode.Light -> false
-        ThemeMode.Dark -> true
-        ThemeMode.System -> systemDark
-    }
-
-    /** 当前实际生效的配色。 */
-    fun themeId(systemDark: Boolean): ThemeId = if (isDark(systemDark)) dark else light
-
-    fun palette(systemDark: Boolean): Palette = paletteOf(themeId(systemDark))
-
-    /** 设置页用的一句话说明，例如「跟随系统 · 当前 Catppuccin Mocha」。 */
-    fun summary(systemDark: Boolean): String {
-        val id = themeId(systemDark)
-        val head = when (mode) {
-            ThemeMode.System -> "跟随系统（${if (systemDark) "深色" else "浅色"}）"
-            ThemeMode.Light -> "固定浅色"
-            ThemeMode.Dark -> "固定深色"
-        }
-        return "$head · ${id.full}"
-    }
-}
-
-/**
- * 旧版只有一个 `theme` 字符串（含 `System`），升级时要翻译成新的三件套。
- *
- * 规则保持「看到的还是原来那套」：
- *  - `system` → 跟随系统，默认 Latte / Mocha
- *  - `Latte`、`Everforest` → 固定浅色 + 对应亮色主题
- *  - 其余已知深色 → 固定深色 + 对应暗色主题
- *  - 空值 = 从未设置过，用默认；无法识别的脏值也回落到默认，不能崩
- */
-fun legacyThemeSpec(legacy: String?): ThemeSpec {
-    val raw = legacy?.trim().orEmpty()
-    if (raw.isEmpty() || raw.equals("system", ignoreCase = true)) return ThemeSpec()
-    val id = ThemeId.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
-        ?: return ThemeSpec()
-    return if (id.dark) {
-        ThemeSpec(mode = ThemeMode.Dark, dark = id)
-    } else {
-        ThemeSpec(mode = ThemeMode.Light, light = id)
-    }
 }
 
 /** 字号档位：设置里可切换，默认「大」——手机上来原尺寸偏小。 */
@@ -168,18 +135,62 @@ fun cardBackground(): Color = LocalExtraColors.current.card
 
 @Composable
 fun LitKbTheme(
-    spec: ThemeSpec,
+    dark: Boolean = false,
     fontScale: FontScale = FontScale.Large,
     content: @Composable () -> Unit,
 ) {
-    val systemDark = isSystemInDarkTheme()
-    val dark = spec.isDark(systemDark)
-    val palette = spec.palette(systemDark)
-    val scheme = palette.toColorScheme(dark)
-    val extra = palette.toExtraColors()
+    val neo = if (dark) NeoDark else NeoLight
 
-    // 系统栏图标明暗必须跟着 App 内主题走，不能只看系统深浅；
-    // 否则选了深色主题而系统是浅色时，状态栏图标会是深色，压在深底上看不清。
+    // 拟态的前提：背景、卡片、控件是**同一个底色**，层级只由光影区分。
+    // 所以这里把 scheme/extra 里的 surface 一律压成 neo.base，
+    // 原来那套"卡片比背景亮一点"的配色在拟态下会看出两个白。
+    //
+    // 次要文字要压深一档：#7A8093 压在 #E7EAF1 上只有 3.2:1，正文小字达不到
+    // WCAG AA 的 4.5:1；拟态又没有描边帮忙分界，浅灰小字会比带边框时更难读，
+    // 所以亮色取 #5F6678（4.8:1），暗色取 #A9AFBD（约 6:1）。
+    val ink = if (dark) Color(0xFFE6E8EE) else Color(0xFF2A2D36)
+    val ink2 = if (dark) Color(0xFFA9AFBD) else Color(0xFF5F6678)
+    val primary = if (dark) PrimaryDark else PrimaryLight
+    val error = if (dark) ErrorDark else ErrorLight
+
+    val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        background = neo.base,
+        surface = neo.base,
+        surfaceVariant = neo.sunken,
+        surfaceContainer = neo.base,
+        surfaceContainerHigh = neo.base,
+        surfaceContainerHighest = neo.base,
+        onBackground = ink,
+        onSurface = ink,
+        onSurfaceVariant = ink2,
+        outline = if (dark) Color(0xFF3A3D45) else Color(0xFFD2D7E3),
+        outlineVariant = if (dark) Color(0xFF2E3138) else Color(0xFFE2E6EE),
+        primary = primary,
+        // 深色的主色是浅紫，压白字只有 1.9:1；亮色的主色压深字也一样糟。
+        onPrimary = if (dark) Color(0xFF17131F) else Color.White,
+        primaryContainer = if (dark) Color(0xFF342C55) else Color(0xFFE2DEFF),
+        onPrimaryContainer = if (dark) Color(0xFFE2DEFF) else Color(0xFF241A55),
+        secondary = primary,
+        onSecondary = if (dark) Color(0xFF17131F) else Color.White,
+        error = error,
+        onError = if (dark) Color(0xFF2A1113) else Color.White,
+        errorContainer = if (dark) Color(0xFF4A2222) else Color(0xFFFBE3E1),
+        onErrorContainer = error,
+    )
+    val extra = ExtraColors(
+        card = neo.base,
+        cardAlt = neo.sunken,
+        // 分隔线在拟态里只能"轻轻放下"：靠影子分层之后，1dp 深线会像裂缝。
+        // 0.45 的暗影色在 #E7EAF1 上约等于 #D8DDE8，够看见、不抢戏。
+        hairline = neo.dark.copy(alpha = .45f),
+        muted = ink2,
+        success = if (dark) SuccessDark else SuccessLight,
+        palette = if (dark) CoursePaletteDark else CoursePaletteLight,
+        onAccent = ink,
+    )
+
+    // 系统栏图标明暗必须跟着 App 内的亮/暗走，不能只看系统深浅：
+    // 用户在亮色系统里选了深色，状态栏图标仍是深色就会糊在深底上。
     val view = LocalView.current
     val activity = LocalActivity.current
     if (!view.isInEditMode) {
@@ -194,7 +205,8 @@ fun LitKbTheme(
 
     CompositionLocalProvider(
         LocalExtraColors provides extra,
-        LocalContentColor provides scheme.onBackground,
+        LocalNeo provides neo,
+        LocalContentColor provides ink,
     ) {
         MaterialTheme(
             colorScheme = scheme,
