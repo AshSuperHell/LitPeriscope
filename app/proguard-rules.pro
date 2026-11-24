@@ -19,3 +19,11 @@
 # ---- 桌面小组件 -------------------------------------------------------------
 # AppWidgetProvider 由系统按类名实例化，成员方法由框架回调，保留方法名便于排查线上问题。
 -keep class com.luolit.app.widget.** { *; }
+
+# ---- ONNX Runtime（验证码识别）---------------------------------------------
+# libonnxruntime4j_jni.so 在 native 里用 FindClass/GetMethodID 按**类名**找
+# OnnxTensor / TensorInfo 等类型，Java 侧没有直接调用点。R8 会把它们删掉或改名，
+# native 侧拿到 null class 后直接 SIGABRT（GetMethodID 里 abort），catch 不住。
+# release 包启动时自动登录一跑 OCR 就闪退，就是这条。
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
