@@ -2791,27 +2791,35 @@ input {
   paint-order: stroke fill;
 }
 .dial-bloom {
-  filter: blur(5px);
+  filter: blur(4px);
 }
 .dial-bloom text {
-  stroke-width: 6;
+  stroke-width: 3.2;
 }
 .dial-glow {
-  filter: blur(2px);
+  filter: blur(1.4px);
 }
 .dial-glow text {
-  stroke-width: 3;
+  stroke-width: 1.6;
 }
 .dial-bloom,
 .dial-glow {
   opacity: 0;
-  transition: opacity 0.55s ease;
+  transition: opacity 0.45s ease;
   pointer-events: none;
 }
-.dial-bloom.on,
+/*
+ * 泛光**常亮**，不再呼吸。
+ *
+ * 之前是 4.6 秒一轮 0.62 → 1 的透明循环，远看就像数字在闪；
+ * 表盘是整页的视觉锚点，闪烁比"亮一点"更打扰。现在两层各定一个低透明度，
+ * 叠出来的是一圈稳定的柔光：宽的那层压到 0.3，紧的那层 0.55。
+ */
+.dial-bloom.on {
+  opacity: 0.3;
+}
 .dial-glow.on {
-  opacity: 1;
-  animation: dial-breathe 4.6s ease-in-out infinite;
+  opacity: 0.55;
 }
 
 /*
@@ -2821,15 +2829,6 @@ input {
 :root:not([data-theme='dark']) .dial-bloom,
 :root:not([data-theme='dark']) .dial-glow {
   display: none;
-}
-@keyframes dial-breathe {
-  0%,
-  100% {
-    opacity: 0.62;
-  }
-  50% {
-    opacity: 1;
-  }
 }
 .dial-hand {
   stroke: var(--ink);
