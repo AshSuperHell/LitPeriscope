@@ -47,7 +47,15 @@ export const consumeToast = () => call('consumeToast')
 export const stepWeek = (delta) => call('stepWeek', delta)
 /** 定位到某一周（0 基）并打开课表。 */
 export const jumpWeek = (index) => call('jumpWeek', Number(index) || 0)
-export const checkUpdate = (version) => call('checkUpdate', version)
+/**
+ * 检查更新。
+ *
+ * **不要传参数**：原生 `checkUpdate()` 是零参方法，当前版本由原生自己拿着。
+ * 之前这里写成 `call('checkUpdate', version)`，多带了一个 undefined，
+ * WebView 的 JS 桥按参数个数找不到方法，异常被下面的 catch 吞掉——
+ * 表现就是按钮点了没反应、没有动效、也没有任何反馈。
+ */
+export const checkUpdate = () => call('checkUpdate')
 /** 交给系统浏览器打开：下载 APK、看仓库都用它。 */
 export const openUrl = (url) => call('openUrl', String(url || ''))
 
