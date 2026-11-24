@@ -87,7 +87,29 @@ const SOURCES = [
 
 const update = computed(() => props.data.update || { state: 'idle' })
 const checking = computed(() => update.value.state === 'checking')
+
+/**
+ * 本地的最短转圈时间。
+ *
+ * Gitee 有时 200ms 就返回，原生状态从 Checking 跳到 UpToDate，
+ * 按钮上的图标还没来得及转就被换掉了 —— 看起来就是"点了没反应"。
+ * 这里自己按住 900ms，保证无论网络多快，用户都能看到一次明确的"在检查"。
+ */
+const localBusy = ref(false)
+let localTimer = 0
+const busy = computed(() => checking.value || localBusy.value)
+function runCheck() {
+  if (busy.value) return
+  localBusy.value = true
+  clearTimeout(localTimer)
+  localTimer = setTimeout(() => {
+    localBusy.value = false
+  }, 900)
+  emit('action', 'update')
+}
 const updateText = computed(() => {
+  // 本地转圈期间压住上一次的结果，不然会出现"转着圈却写着已是最新"的矛盾
+  if (busy.value) return '正在连接 Gitee…'
   switch (update.value.state) {
     case 'checking':
       return '正在连接 Gitee…'
@@ -204,7 +226,7 @@ const updateTone = computed(() => {
 
       <!-- 手动检查更新的结果就贴在这里：不另弹窗，也不把按钮变灰到看不见 -->
       <div v-if="updateText" class="row" style="padding: 10px 4px 0; gap: 8px">
-        <Icon name="refresh" :size="15" :class="{ spin: checking }" :style="{ color: updateTone }" />
+        <Icon name="refresh" :size="15" :class="{ spin: busy }" :style="{ color: updateTone }" />
         <span class="cap" :style="{ color: updateTone }">{{ updateText }}</span>
         <button
           v-if="update.state === 'available'"
@@ -246,9 +268,9 @@ const updateTone = computed(() => {
 
       <template #foot>
         <span class="grow" />
-        <button type="button" class="btn primary" :disabled="checking" @click="$emit('action', 'update')">
-          <Icon name="refresh" :size="16" :class="{ spin: checking }" />
-          {{ checking ? '正在检查…' : '检查更新' }}
+        <button type="button" class="btn primary" :disabled="busy" @click="runCheck">
+          <Icon name="refresh" :size="16" :class="{ spin: busy }" />
+          {{ busy ? '正在检查…' : '检查更新' }}
         </button>
       </template>
     </Sheet>
