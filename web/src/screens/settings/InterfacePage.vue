@@ -17,7 +17,7 @@ const emit = defineEmits(['close', 'action'])
 
 const user = computed(() => props.data.user || {})
 const nav = computed(() => props.data.nav || [])
-const overview = computed(() => props.data.overview || [])
+const overview = computed(() => (props.data.overview || []).filter((s) => s.id !== 'card'))
 const ui = computed(() => props.data.ui || {})
 
 const nameMode = computed(() => (user.value.nameMode === 'Nick' ? 'Nick' : 'Real'))

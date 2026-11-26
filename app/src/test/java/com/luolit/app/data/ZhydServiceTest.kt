@@ -36,4 +36,22 @@ class ZhydServiceTest {
         val html = """<li class="mui-table-view-cell">绑定房间 <span class="mui-badge">子衿楼-220</span></li>"""
         assertNull(ZhydService.parse(html))
     }
+
+    @Test
+    fun `解析 ydmx 用电明细列表并标准化日期`() {
+        val html = """
+            <ul class="mui-table-view content-box">
+              <div class="mui-scroll-wrapper"><div class="mui-scroll">
+                <li class="mui-table-view-cell"> 2026/11/26 0:01:37 <span class="mui-badge mui-badge-primary">4.22</span> </li>
+                <li class="mui-table-view-cell"> 2026/11/25 0:07:03 <span class="mui-badge mui-badge-primary">4.59</span> </li>
+                <li class="mui-table-view-cell"> 2026/11/9 0:09:28 <span class="mui-badge mui-badge-primary">5.57</span> </li>
+              </div></div>
+            </ul>
+        """.trimIndent()
+        val list = ZhydService.parseDailyHistory(html)
+        assertEquals(3, list.size)
+        assertEquals(ZhydService.DailyUsage("2026-11-26", 4.22), list[0])
+        assertEquals(ZhydService.DailyUsage("2026-11-25", 4.59), list[1])
+        assertEquals(ZhydService.DailyUsage("2026-11-09", 5.57), list[2])
+    }
 }

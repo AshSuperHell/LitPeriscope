@@ -503,6 +503,10 @@ function onAction(name, payload) {
       if (B.isNative()) B.refreshCard()
       else flash('刷新余额只在 App 内可用')
       break
+    case 'power-refresh':
+      if (B.isNative()) B.refreshPower()
+      else flash('刷新电费只在 App 内可用')
+      break
     case 'card-unbind':
       if (B.isNative()) B.unbindCard()
       else flash('解绑只在 App 内可用')
@@ -511,9 +515,21 @@ function onAction(name, payload) {
       if (B.isNative()) B.saveEduAuto(payload?.account || '', payload?.password || '')
       else flash('教务自动登录只在 App 内可用')
       break
+    case 'edu-local-save':
+      if (B.isNative()) B.saveEduLocal(payload?.account || '', payload?.password || '')
+      else flash('本地记忆密码只在 App 内可用')
+      break
     case 'edu-auto-off':
       if (B.isNative()) B.clearEduAuto()
       else flash('教务自动登录只在 App 内可用')
+      break
+    case 'sso-auto-save':
+      if (B.isNative()) B.saveSsoAuto(payload?.account || '', payload?.password || '')
+      else flash('统一身份本地密码只在 App 内可用')
+      break
+    case 'sso-auto-off':
+      if (B.isNative()) B.clearSsoAuto()
+      else flash('统一身份本地密码只在 App 内可用')
       break
     case 'dav-preset':
       if (B.isNative()) B.applyDavPreset(payload)
@@ -908,8 +924,8 @@ onBeforeUnmount(() => {
             y="0"
             width="100%"
             height="100%"
-            rx="16"
-            ry="16"
+            :rx="uiStyle === 'm3e' ? 18 : 17"
+            :ry="uiStyle === 'm3e' ? 18 : 17"
             pathLength="100"
             :style="pulling ? ringPull : null"
           />

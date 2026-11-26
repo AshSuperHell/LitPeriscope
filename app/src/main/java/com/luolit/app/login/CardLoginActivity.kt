@@ -13,10 +13,12 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -26,7 +28,10 @@ import com.luolit.app.data.ApiException
 import com.luolit.app.data.AuthLog
 import com.luolit.app.data.CardApi
 import com.luolit.app.data.CardService
+import com.luolit.app.data.SecretStore
 import com.luolit.app.data.ZhydService
+import org.json.JSONObject
+import java.util.concurrent.Executors
 
 /**
  * 校园卡绑定页：只做一件事 —— 让用户登录一次，然后把 cookie 交回去。
@@ -53,7 +58,13 @@ class CardLoginActivity : ComponentActivity() {
     /** 正在后台验 cookie，避免连点两次「已完成」发两个请求。 */
     private var verifying = false
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @Volatile private var ssoCredentials: SecretStore.Credentials? = null
+    @Volatile private var credentialsLoaded = false
+    @Volatile private var rememberEnabled = true
+    private var lastInjectedUrl: String? = null
+    private val io = Executors.newSingleThreadExecutor()
+
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -126,8 +137,34 @@ class CardLoginActivity : ComponentActivity() {
                 text = "用学号登录学校统一身份认证。进到「校园虚拟卡服务平台」看到余额后会自动返回"
                 textSize = 12f
                 setTextColor(hintColor)
-                setPadding(dp(18), dp(8), dp(18), dp(8))
+                setPadding(dp(18), dp(8), dp(18), dp(4))
             },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+
+        val saveBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(14), dp(6))
+            setBackgroundColor(bgColor)
+        }
+        saveBar.addView(
+            CheckBox(this).apply {
+                text = "记住账号密码（仅加密存本机，不上传）"
+                textSize = 12f
+                isChecked = true
+                setTextColor(hintColor)
+                setOnCheckedChangeListener { _, checked ->
+                    rememberEnabled = checked
+                    if (!checked) {
+                        ssoCredentials = null
+                        io.execute { runCatching { SecretStore(applicationContext).forget(SecretStore.Scope.Sso) } }
+                    }
+                }
+            },
+        )
+        root.addView(
+            saveBar,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
 
@@ -141,6 +178,7 @@ class CardLoginActivity : ComponentActivity() {
             databaseEnabled = true
             // 不套用教务的 UA：一校通是移动端 H5，用系统 WebView 默认 UA 才拿得到移动版
         }
+        webView.addJavascriptInterface(CasBridge(), "LuolitCardBridge")
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(webView, true)
@@ -150,8 +188,11 @@ class CardLoginActivity : ComponentActivity() {
                 super.onPageFinished(view, url)
                 val matched = CardApi.isLoggedInUrl(url)
                 AuthLog.record("CardLogin", "pageFinished url=${AuthLog.sanitizeUrl(url)} matched=$matched")
+                if (!matched) {
+                    maybeFillCas()
+                    return
+                }
                 if (finished || autoTried) return
-                if (!matched) return
                 autoTried = true
                 // 落地后页面还会跑一段前端脚本，稍等一下再取，免得拿到登录跳转中途的 cookie
                 view.postDelayed({ grab(manual = false) }, 500)
@@ -165,6 +206,15 @@ class CardLoginActivity : ComponentActivity() {
         applyBarAppearance(night)
         AuthLog.record("CardLogin", "open login WebView")
         webView.loadUrl(CardApi.HOME)
+
+        io.execute {
+            val loaded = runCatching { SecretStore(applicationContext).load(SecretStore.Scope.Sso) }.getOrNull()
+            runOnUiThread {
+                ssoCredentials = loaded
+                credentialsLoaded = true
+                maybeFillCas()
+            }
+        }
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -288,7 +338,64 @@ class CardLoginActivity : ComponentActivity() {
         }
     }
 
+    private fun maybeFillCas() {
+        if (finished || !credentialsLoaded) return
+        val view = web ?: return
+        val url = view.url ?: return
+        if (!url.contains(CardApi.CAS_HOST)) return
+        if (lastInjectedUrl == url) return
+        lastInjectedUrl = url
+        val creds = ssoCredentials
+        val account = JSONObject.quote(creds?.account ?: "")
+        val password = JSONObject.quote(creds?.password ?: "")
+        val hasCreds = creds != null
+        val script = """
+            (function(){
+              var acc=document.querySelector('#username');
+              var pwd=document.querySelector('#password');
+              if(acc&&pwd&&$hasCreds){
+                if(!acc.value){
+                  acc.value=$account;
+                  acc.dispatchEvent(new Event('input',{bubbles:true}));
+                }
+                if(!pwd.value){
+                  pwd.value=$password;
+                  pwd.dispatchEvent(new Event('input',{bubbles:true}));
+                }
+              }
+              var f=document.querySelector('#form')||document.querySelector('form');
+              if(f&&!f.__luolitSsoBound){
+                f.__luolitSsoBound=true;
+                var save=function(){
+                  var u=document.querySelector('#username'), p=document.querySelector('#password');
+                  if(u&&p&&u.value&&p.value) LuolitCardBridge.saveSso(u.value, p.value);
+                };
+                f.addEventListener('submit', save, true);
+                f.addEventListener('click', function(ev){
+                  var t=ev.target&&ev.target.closest?ev.target.closest('button,input[type=submit],.btn'):null;
+                  if(t) save();
+                }, true);
+              }
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(script, null)
+    }
+
+    private inner class CasBridge {
+        @JavascriptInterface
+        fun saveSso(account: String, password: String) {
+            val user = account.trim()
+            if (!rememberEnabled || user.isEmpty() || password.isEmpty()) return
+            val creds = SecretStore.Credentials(user, password)
+            ssoCredentials = creds
+            io.execute {
+                runCatching { SecretStore(applicationContext).remember(SecretStore.Scope.Sso, user, password) }
+            }
+        }
+    }
+
     override fun onDestroy() {
+        io.shutdownNow()
         web?.destroy()
         web = null
         super.onDestroy()

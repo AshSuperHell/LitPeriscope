@@ -19,11 +19,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import com.luolit.app.data.AuthLog
 import com.luolit.app.data.CaptchaOcr
 import com.luolit.app.data.JwAuth
 import com.luolit.app.data.LitApi
@@ -45,11 +47,16 @@ class LoginActivity : ComponentActivity() {
 
     private var web: WebView? = null
     private var finished = false
+    @Volatile private var verifying = false
 
-    /** 设置页存下的统一身份认证凭证；教务与校园卡共用这一对。 */
+    /** 设置页或登录页存下的本地凭证；教务与统一身份各存各的，绝不上传。 */
     @Volatile private var credentials: SecretStore.Credentials? = null
+    @Volatile private var ssoCredentials: SecretStore.Credentials? = null
     @Volatile private var credentialsLoaded = false
+    @Volatile private var rememberEnabled = true
+    private var rememberCheck: CheckBox? = null
     private var lastInjectedUrl: String? = null
+    private var lastVerifiedTryUrl: String? = null
 
     private var submits = 0
     private var refetches = 0
@@ -120,6 +127,32 @@ class LoginActivity : ComponentActivity() {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
 
+        val saveBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(2), dp(14), dp(6))
+            setBackgroundColor(barColor)
+        }
+        val check = CheckBox(this).apply {
+            text = "记住账号密码（仅加密存本机，不上传）"
+            textSize = 12f
+            isChecked = true
+            setTextColor(if (night) 0xFFB0B0B6.toInt() else 0xFF55555C.toInt())
+            setOnCheckedChangeListener { _, checked ->
+                rememberEnabled = checked
+                if (!checked) {
+                    credentials = null
+                    io.execute { runCatching { SecretStore(applicationContext).forget(SecretStore.Scope.Edu) } }
+                }
+            }
+        }
+        rememberCheck = check
+        saveBar.addView(check)
+        root.addView(
+            saveBar,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+
         val webView = WebView(this).apply {
             setBackgroundColor(if (night) Color.BLACK else Color.WHITE)
         }
@@ -146,6 +179,9 @@ class LoginActivity : ComponentActivity() {
                 super.onPageFinished(view, url)
                 // 进到系统里就自动取一次，用户不用手动点「已完成」
                 checkLogin(manual = false)
+                if (!finished && isEduLoggedInUrl(url)) {
+                    view.postDelayed({ if (!finished && !verifying) checkLogin(manual = false) }, 750)
+                }
                 maybeAutoFill()
             }
 
@@ -159,11 +195,12 @@ class LoginActivity : ComponentActivity() {
 
         // 解密凭证可能比页面加载慢，谁先到都等另一个，见 maybeAutoFill
         io.execute {
-            val loaded = runCatching {
-                SecretStore(applicationContext).load(SecretStore.Scope.Edu)
-            }.getOrNull()
+            val store = SecretStore(applicationContext)
+            val loadedEdu = runCatching { store.load(SecretStore.Scope.Edu) }.getOrNull()
+            val loadedSso = runCatching { store.load(SecretStore.Scope.Sso) }.getOrNull()
             runOnUiThread {
-                credentials = loaded
+                credentials = loadedEdu
+                ssoCredentials = loadedSso
                 credentialsLoaded = true
                 maybeAutoFill()
             }
@@ -195,35 +232,93 @@ class LoginActivity : ComponentActivity() {
      */
 
     private fun maybeAutoFill() {
-        if (finished || autoDone || !credentialsLoaded) return
-        val creds = credentials ?: return
+        if (finished || !credentialsLoaded) return
         val view = web ?: return
         val url = view.url ?: return
-        // 只在内置登录页注入；已经进 /new/ 就不要再打扰
-        if (!url.startsWith(LitApi.BASE)) return
-        if (url.contains("/new/") && !url.contains("login")) return
+        if (isEduLoggedInUrl(url)) return
         if (lastInjectedUrl == url) return
         lastInjectedUrl = url
-        Log.i(TAG, "注入自动填表脚本：$url")
-        view.evaluateJavascript(fillScript(creds), null)
+
+        if (url.contains("ids.lit.edu.cn/authserver")) {
+            view.evaluateJavascript(casFillScript(ssoCredentials), null)
+            return
+        }
+        if (!url.startsWith(LitApi.BASE)) return
+        val creds = credentials
+        val canAutoSubmit = creds != null && !autoDone
+        Log.i(TAG, "注入教务填表/记忆脚本：$url hasCreds=${creds != null}")
+        view.evaluateJavascript(fillScript(creds, canAutoSubmit), null)
     }
 
-    private fun fillScript(creds: SecretStore.Credentials): String {
-        val account = JSONObject.quote(creds.account)
-        val password = JSONObject.quote(creds.password)
+    private fun casFillScript(creds: SecretStore.Credentials?): String {
+        val account = JSONObject.quote(creds?.account ?: "")
+        val password = JSONObject.quote(creds?.password ?: "")
+        val hasCreds = creds != null
         return """
             (function(){
+              var acc=document.querySelector('#username');
+              var pwd=document.querySelector('#password');
+              if(acc&&pwd&&$hasCreds){
+                if(!acc.value){
+                  acc.value=$account;
+                  acc.dispatchEvent(new Event('input',{bubbles:true}));
+                }
+                if(!pwd.value){
+                  pwd.value=$password;
+                  pwd.dispatchEvent(new Event('input',{bubbles:true}));
+                }
+              }
+              var f=document.querySelector('#form')||document.querySelector('form');
+              if(f&&!f.__luolitBound){
+                f.__luolitBound=true;
+                var save=function(){
+                  var u=document.querySelector('#username'), p=document.querySelector('#password');
+                  if(u&&p&&u.value&&p.value) LuolitBridge.saveFormCredentials('sso', u.value, p.value);
+                };
+                f.addEventListener('submit', save, true);
+                f.addEventListener('click', function(ev){
+                  var t=ev.target&&ev.target.closest?ev.target.closest('button,input[type=submit],.btn'):null;
+                  if(t) save();
+                }, true);
+              }
+            })();
+        """.trimIndent()
+    }
+
+    private fun fillScript(creds: SecretStore.Credentials?, autoSubmit: Boolean): String {
+        val account = JSONObject.quote(creds?.account ?: "")
+        val password = JSONObject.quote(creds?.password ?: "")
+        val shouldFill = creds != null
+        return """
+            (function(){
+              if(!window.__luolitSaveBound){
+                window.__luolitSaveBound=true;
+                var capture=function(){
+                  var u=document.querySelector('#L_account'), p=document.querySelector('#L_pass');
+                  if(u&&p&&u.value&&p.value) LuolitBridge.saveFormCredentials('edu', u.value, p.value);
+                };
+                document.addEventListener('submit', capture, true);
+                document.addEventListener('click', function(ev){
+                  var btn=ev.target&&ev.target.closest?ev.target.closest('button[lay-filter="login"],.layui-btn'):null;
+                  if(btn) capture();
+                }, true);
+              }
+              if(!$shouldFill) return;
               LuolitBridge.log('脚本开始执行');
               var tries=0;
               function tick(){
                 var acc=document.querySelector('#L_account'), pwd=document.querySelector('#L_pass');
                 if(acc&&pwd){
-                  acc.value=$account;
-                  pwd.value=$password;
-                  acc.dispatchEvent(new Event('input',{bubbles:true}));
-                  pwd.dispatchEvent(new Event('input',{bubbles:true}));
+                  if(!acc.value){
+                    acc.value=$account;
+                    acc.dispatchEvent(new Event('input',{bubbles:true}));
+                  }
+                  if(!pwd.value){
+                    pwd.value=$password;
+                    pwd.dispatchEvent(new Event('input',{bubbles:true}));
+                  }
                   LuolitBridge.onFilled();
-                  LuolitBridge.requestCaptcha();
+                  if($autoSubmit) LuolitBridge.requestCaptcha();
                   return;
                 }
                 var tab=document.querySelector('.tab[for="login-mm"]');
@@ -320,12 +415,14 @@ class LoginActivity : ComponentActivity() {
 
         when {
             code >= 0 -> {
-                // Cookie 可能晚一拍才写进 CookieManager，等两拍再判断
+                // Cookie 可能晚一拍才写进 CookieManager，先跳进系统内页再验证 Cookie
                 val view = web
                 view?.postDelayed({
-                    checkLogin(manual = false)
-                    if (!finished) {
-                        view.postDelayed({ checkLogin(manual = false) }, 600)
+                    if (finished) return@postDelayed
+                    if (!isEduLoggedInUrl(view.url)) {
+                        view.loadUrl(LitApi.BASE + "/new/welcome.page")
+                    } else {
+                        checkLogin(manual = false)
                     }
                 }, 300)
             }
@@ -368,29 +465,165 @@ class LoginActivity : ComponentActivity() {
         fun onUnavailable(message: String) {
             giveUp(message)
         }
+
+        @JavascriptInterface
+        fun saveFormCredentials(scopeName: String, account: String, password: String) {
+            val user = account.trim()
+            if (!rememberEnabled || user.isEmpty() || password.isEmpty()) return
+            val scope = if (scopeName == "sso") SecretStore.Scope.Sso else SecretStore.Scope.Edu
+            val creds = SecretStore.Credentials(user, password)
+            if (scope == SecretStore.Scope.Edu) credentials = creds else ssoCredentials = creds
+            io.execute {
+                runCatching { SecretStore(applicationContext).remember(scope, user, password) }
+            }
+        }
+
+        @JavascriptInterface
+        fun onWebProbe(status: Int, preview: String, docCookie: String) {
+            handleWebProbe(status, preview)
+        }
     }
 
     private fun checkLogin(manual: Boolean) {
         if (finished) return
         val view = web ?: return
         val url = view.url ?: return
-        if (!url.contains("/new/") || url.contains("login")) {
+        if (!isEduLoggedInUrl(url)) {
             if (manual) toast("还没登录成功，请先完成登录")
             return
         }
-        val cookie = CookieManager.getInstance().getCookie(LitApi.BASE)
-        if (cookie != null && cookie.contains("JSESSIONID")) {
-            finishWith(cookie)
+        val cm = CookieManager.getInstance()
+        runCatching { cm.flush() }
+        val candidates = collectCookieCandidates(
+            cm.getCookie(url),
+            cm.getCookie(LitApi.BASE + "/new/desktop/getCalendar"),
+            cm.getCookie(LitApi.BASE + "/new/welcome.page"),
+            cm.getCookie(LitApi.BASE + "/new/"),
+            cm.getCookie(LitApi.BASE),
+            cm.getCookie("http://lljw.lit.edu.cn/"),
+        )
+        if (candidates.isNotEmpty()) {
+            verifyThenFinish(candidates, url, manual)
             return
         }
-        // HttpOnly 的 Cookie 有时不在 getCookie 里，退回读 document.cookie
+        // HttpOnly 之外的补充 Cookie 读 document.cookie 兜底
         view.evaluateJavascript("document.cookie") { value ->
-            val js = value?.trim()?.trim('"')
-            if (js != null && js.contains("JSESSIONID")) {
-                finishWith(js)
+            val js = value?.trim()?.trim('"')?.replace("\\u003d", "=")?.replace("\\u0026", "&")
+            val combined = collectCookieCandidates(js)
+            if (combined.isNotEmpty()) {
+                verifyThenFinish(combined, url, manual)
             } else if (manual) {
                 toast("没有取到登录态，请确认已经登录成功")
             }
+        }
+    }
+
+    private fun collectCookieCandidates(vararg rawStrings: String?): List<String> {
+        val out = linkedSetOf<String>()
+        for (raw in rawStrings) {
+            val s = raw?.trim().orEmpty()
+            if (s.contains("JSESSIONID")) out += s
+        }
+        val firstWins = mergeCookiesFirst(*rawStrings)
+        if (firstWins.contains("JSESSIONID")) out += firstWins
+        val lastWins = mergeCookies(*rawStrings)
+        if (lastWins.contains("JSESSIONID")) out += lastWins
+        for (raw in rawStrings) {
+            if (raw.isNullOrBlank()) continue
+            for (part in raw.split(";")) {
+                val trimmed = part.trim()
+                if (trimmed.startsWith("JSESSIONID=") && trimmed.length > "JSESSIONID=".length) {
+                    out += trimmed
+                }
+            }
+        }
+        return out.toList()
+    }
+
+    /** 必须先通过 `/new/desktop/getCalendar` 验证，多候选 Cookie 逐一试探，必要时探查 WebView 自身请求。 */
+    private fun verifyThenFinish(candidates: List<String>, pageUrl: String, manual: Boolean) {
+        if (finished || verifying) return
+        verifying = true
+        io.execute {
+            val today = java.time.LocalDate.now()
+            val tomorrow = today.plusDays(1)
+            var okCookie: String? = null
+            var lastErr = "登录态验证未通过"
+            for (candidate in candidates) {
+                try {
+                    kotlinx.coroutines.runBlocking { LitApi(candidate).calendar(today, tomorrow) }
+                    okCookie = candidate
+                    break
+                } catch (e: Exception) {
+                    lastErr = e.message ?: "网络请求失败"
+                }
+            }
+            runOnUiThread {
+                verifying = false
+                if (finished) return@runOnUiThread
+                AuthLog.record(
+                    "JwLogin",
+                    "verify ok=${okCookie != null} tried=${candidates.size} url=${AuthLog.sanitizeUrl(pageUrl)} res=${if (okCookie != null) "ok" else lastErr} manual=$manual",
+                )
+                if (okCookie != null) {
+                    finishWith(okCookie)
+                    return@runOnUiThread
+                }
+                probeWebViewCalendar(pageUrl, manual, lastErr)
+            }
+        }
+    }
+
+    private fun probeWebViewCalendar(pageUrl: String, manual: Boolean, apiErr: String) {
+        val view = web ?: return
+        val today = java.time.LocalDate.now()
+        val body = "d1=${today}%2000%3A00%3A00&d2=${today.plusDays(1)}%2023%3A59%3A59"
+        val script = """
+            (function(){
+              try {
+                var x = new XMLHttpRequest();
+                x.open('POST', '/new/desktop/getCalendar', true);
+                x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8');
+                x.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                x.onload = function(){
+                  LuolitBridge.onWebProbe(x.status, (x.responseText||'').slice(0, 140), document.cookie||'');
+                };
+                x.onerror = function(){
+                  LuolitBridge.onWebProbe(-1, 'xhr-error', document.cookie||'');
+                };
+                x.send('$body');
+              } catch(e) {
+                LuolitBridge.onWebProbe(-2, String(e), '');
+              }
+            })();
+        """.trimIndent()
+        pendingProbeManual = manual
+        pendingProbeApiErr = apiErr
+        pendingProbeUrl = pageUrl
+        view.evaluateJavascript(script, null)
+    }
+
+    @Volatile private var pendingProbeManual = false
+    @Volatile private var pendingProbeApiErr = ""
+    @Volatile private var pendingProbeUrl = ""
+
+    private fun handleWebProbe(status: Int, preview: String) {
+        val cleanPreview = preview.replace("\n", " ").replace("\r", " ")
+        val isJsonArr = cleanPreview.trimStart().startsWith("[")
+        AuthLog.record("JwLogin", "webProbe status=$status jsonArr=$isJsonArr url=${AuthLog.sanitizeUrl(pendingProbeUrl)} preview=${cleanPreview.take(80)}")
+        runOnUiThread {
+            if (finished) return@runOnUiThread
+            if (isJsonArr && lastVerifiedTryUrl != pendingProbeUrl) {
+                lastVerifiedTryUrl = pendingProbeUrl
+                // WebView 自身已拿到课表数据，说明 CookieManager 刚刚落盘或有路径差异，稍等后再收一次
+                runCatching { CookieManager.getInstance().flush() }
+                web?.postDelayed({ checkLogin(manual = pendingProbeManual) }, 450)
+                return@runOnUiThread
+            }
+            if (pendingProbeManual) {
+                toast("登录态还没生效：$pendingProbeApiErr")
+            }
+            autoDone = false
         }
     }
 
@@ -448,5 +681,46 @@ class LoginActivity : ComponentActivity() {
         private const val MAX_SUBMITS = 2
         /** 识别不出来就换图，最多看 3 张。 */
         private const val MAX_REFETCH = 3
+
+        /** 只放行已离开 `login` / `ssoLogin` 页的教务 `/new/` 系统内页。 */
+        internal fun isEduLoggedInUrl(url: String?): Boolean {
+            if (url.isNullOrBlank() || !url.startsWith(LitApi.BASE)) return false
+            val path = runCatching { java.net.URI(url).path }.getOrNull().orEmpty()
+            return path.contains("/new/") && !path.contains("login", ignoreCase = true)
+        }
+
+        /** 按顺序合并多路径 Cookie，同键值保留首次（更具体路径）的取值。 */
+        internal fun mergeCookiesFirst(vararg headers: String?): String {
+            val map = linkedMapOf<String, String>()
+            for (header in headers) {
+                if (header.isNullOrBlank()) continue
+                for (part in header.split(";")) {
+                    val trimmed = part.trim()
+                    val eq = trimmed.indexOf('=')
+                    if (eq <= 0) continue
+                    val name = trimmed.substring(0, eq).trim()
+                    val value = trimmed.substring(eq + 1).trim()
+                    if (name.isNotEmpty() && !map.containsKey(name)) map[name] = value
+                }
+            }
+            return map.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        }
+
+        /** 按顺序合并多路径 Cookie，同键值由后传入项覆盖。 */
+        internal fun mergeCookies(vararg headers: String?): String {
+            val map = linkedMapOf<String, String>()
+            for (header in headers) {
+                if (header.isNullOrBlank()) continue
+                for (part in header.split(";")) {
+                    val trimmed = part.trim()
+                    val eq = trimmed.indexOf('=')
+                    if (eq <= 0) continue
+                    val name = trimmed.substring(0, eq).trim()
+                    val value = trimmed.substring(eq + 1).trim()
+                    if (name.isNotEmpty()) map[name] = value
+                }
+            }
+            return map.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        }
     }
 }

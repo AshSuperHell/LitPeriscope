@@ -364,13 +364,33 @@ object WebState {
                 put("at", state.power.at)
                 put("busy", state.power.busy)
                 put("error", state.power.error?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("dailyKwh", state.power.dailyKwh?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("daysLeft", state.power.daysLeft?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("depleteDate", state.power.depleteDate)
+                put("forecastText", state.power.forecastText)
+                put("sampleCount", state.power.sampleCount)
+                put("recentUsage", buildJsonArray {
+                    state.power.recentUsage.forEach { day ->
+                        add(buildJsonObject {
+                            put("date", day.date)
+                            put("kwh", day.kwh)
+                        })
+                    }
+                })
             })
 
-            // 教务自动登录：与统一身份认证那套完全独立
+            // 教务自动登录 / 本地记忆：与统一身份认证那套完全独立
             put("eduAuto", buildJsonObject {
                 put("enabled", state.eduAuto.enabled)
                 put("busy", state.eduAuto.busy)
                 put("error", state.eduAuto.error?.let { JsonPrimitive(it) } ?: JsonNull)
+            })
+
+            // 统一身份本地账号密码（仅自动填写，不自动提交）
+            put("ssoAuto", buildJsonObject {
+                put("enabled", state.ssoAuto.enabled)
+                put("busy", state.ssoAuto.busy)
+                put("error", state.ssoAuto.error?.let { JsonPrimitive(it) } ?: JsonNull)
             })
 
             put("eduRefresh", buildJsonObject {

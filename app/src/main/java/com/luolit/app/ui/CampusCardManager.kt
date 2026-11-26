@@ -5,6 +5,8 @@ import com.luolit.app.data.ApiException
 import com.luolit.app.data.AuthLog
 import com.luolit.app.data.CardApi
 import com.luolit.app.data.CardService
+import com.luolit.app.data.CasSso
+import com.luolit.app.data.PowerForecast
 import com.luolit.app.data.SecretStore
 import com.luolit.app.data.Store
 import com.luolit.app.data.ZhydService
@@ -43,15 +45,26 @@ internal class CampusCardManager(
             at = store.cardAt,
         )
 
-        fun readPower(store: Store): PowerUi = PowerUi(
-            building = store.powerBuilding,
-            room = store.powerRoom,
-            kwh = store.powerKwh,
-            money = store.powerMoney,
-            subsidy = store.powerSubsidy,
-            subsidyMoney = store.powerSubsidyMoney,
-            at = store.powerAt,
-        )
+        fun readPower(store: Store): PowerUi {
+            val daily = store.readPowerDaily()
+            val history = store.readPowerHistory()
+            val est = PowerForecast.estimateBest(daily, history, store.powerKwh.toDoubleOrNull())
+            return PowerUi(
+                building = store.powerBuilding,
+                room = store.powerRoom,
+                kwh = store.powerKwh,
+                money = store.powerMoney,
+                subsidy = store.powerSubsidy,
+                subsidyMoney = store.powerSubsidyMoney,
+                at = store.powerAt,
+                dailyKwh = est.dailyKwh,
+                daysLeft = est.daysLeft,
+                depleteDate = est.depleteDate,
+                forecastText = est.summary,
+                sampleCount = est.sampleCount,
+                recentUsage = daily.take(30),
+            )
+        }
     }
 
     fun requestBind() = state.update {
@@ -106,9 +119,12 @@ internal class CampusCardManager(
     fun fetchCard() {
         val cookie = store.cardCookie
         val gen = sessionGen()
+        val idsCookie = runCatching {
+            CookieManager.getInstance().getCookie("http://${CardApi.CAS_HOST}/authserver/")
+        }.getOrNull().orEmpty()
         scope.launch {
             try {
-                val info = withContext(Dispatchers.IO) { CardService.fetch(cookie) }
+                val info = fetchOrRenewCard(cookie, idsCookie)
                 if (gen != sessionGen()) return@launch
                 withContext(Dispatchers.IO) {
                     store.cardBalance = info.balance
@@ -148,6 +164,36 @@ internal class CampusCardManager(
         }
     }
 
+    /**
+     * 先用当前 `ecard` 会话读余额；若提示会话过期（`auth = true`），先尝试用 `ids.lit.edu.cn`
+     * 的 CAS 会话静默换取新 `JSESSIONID`（纯 HTTP 302 -> 隐身 WebView 兜底），不触发动态验证码。
+     */
+    suspend fun fetchOrRenewCard(cookie: String, idsCookie: String): CardApi.CardInfo {
+        if (cookie.isNotBlank()) {
+            val first = runCatching { withContext(Dispatchers.IO) { CardService.fetch(cookie) } }
+            first.getOrNull()?.let { return it }
+            val failure = first.exceptionOrNull()
+            if ((failure as? ApiException)?.auth != true) {
+                throw failure ?: ApiException(false, "读取余额失败")
+            }
+        }
+        val renewed = withContext(Dispatchers.IO) { CardService.loginFromSso(idsCookie) }
+            ?: CasSso.obtainSessionWeb(
+                context = store.appContext,
+                homeUrl = CardApi.HOME,
+                targetHost = "ecard.lit.edu.cn",
+                fallbackCookieUrl = CardApi.BASE,
+                logTag = "CardWeb",
+            )
+            ?: throw ApiException(true, "校园卡登录已失效，请重新绑定")
+        withContext(Dispatchers.IO) {
+            store.cardCookie = renewed
+            store.cardEverBound = true
+        }
+        AuthLog.record("CardMgr", "silent renew ok cookie=${AuthLog.cookieKeys(renewed)}")
+        return withContext(Dispatchers.IO) { CardService.fetch(renewed) }
+    }
+
     fun fetchPower() {
         if (state.value.power.busy) return
         val gen = sessionGen()
@@ -185,7 +231,10 @@ internal class CampusCardManager(
                 if (gen != sessionGen()) return@launch
                 val data = info ?: throw ApiException(false, "读取电费失败")
                 val at = System.currentTimeMillis()
-                withContext(Dispatchers.IO) {
+                val fetchedDaily = runCatching {
+                    withContext(Dispatchers.IO) { ZhydService.fetchDailyHistory(cookie) }
+                }.getOrDefault(emptyList())
+                val (dailyList, est) = withContext(Dispatchers.IO) {
                     store.zhydCookie = cookie
                     store.powerBuilding = data.building
                     store.powerRoom = data.room
@@ -194,6 +243,14 @@ internal class CampusCardManager(
                     store.powerSubsidy = data.subsidy
                     store.powerSubsidyMoney = data.subsidyMoney
                     store.powerAt = at
+                    val daily = if (fetchedDaily.isNotEmpty()) {
+                        store.writePowerDaily(fetchedDaily)
+                        fetchedDaily
+                    } else {
+                        store.readPowerDaily()
+                    }
+                    val history = store.recordPowerSample(data, at)
+                    daily to PowerForecast.estimateBest(daily, history, data.kwh.trim().toDoubleOrNull(), nowAt = at)
                 }
                 if (gen != sessionGen()) return@launch
                 state.update {
@@ -208,6 +265,12 @@ internal class CampusCardManager(
                             at = at,
                             busy = false,
                             error = null,
+                            dailyKwh = est.dailyKwh,
+                            daysLeft = est.daysLeft,
+                            depleteDate = est.depleteDate,
+                            forecastText = est.summary,
+                            sampleCount = est.sampleCount,
+                            recentUsage = dailyList.take(30),
                         ),
                     )
                 }
@@ -229,6 +292,41 @@ internal class CampusCardManager(
         }
     }
 
+    fun saveSsoCredentials(account: String, password: String) {
+        val user = account.trim()
+        if (user.isEmpty() || password.isEmpty()) {
+            state.update { it.copy(ssoAuto = it.ssoAuto.copy(error = "学号和密码都要填")) }
+            return
+        }
+        val gen = sessionGen()
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                store.secrets.remember(SecretStore.Scope.Sso, user, password)
+            }
+            if (gen != sessionGen()) return@launch
+            state.update {
+                if (saved) {
+                    it.copy(
+                        ssoAuto = EduAutoUi(enabled = true),
+                        toast = "统一身份账号密码已加密存本机（不上传）",
+                    )
+                } else {
+                    it.copy(ssoAuto = it.ssoAuto.copy(error = "这台机器存不了本地加密凭证"))
+                }
+            }
+        }
+    }
+
+    fun clearSsoCredentials() {
+        scope.launch(Dispatchers.IO) { store.secrets.forget(SecretStore.Scope.Sso) }
+        state.update {
+            it.copy(
+                ssoAuto = EduAutoUi(),
+                toast = "已清除统一身份本地账号密码",
+            )
+        }
+    }
+
     fun unbind() {
         AuthLog.record("CardMgr", "unbind card & power")
         store.clearCard()
@@ -240,6 +338,7 @@ internal class CampusCardManager(
             it.copy(
                 card = CardUi(),
                 power = PowerUi(),
+                ssoAuto = EduAutoUi(),
                 cardRefresh = it.cardRefresh.copy(enabled = false),
                 toast = "已解绑校园卡",
             )

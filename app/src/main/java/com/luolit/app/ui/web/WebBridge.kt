@@ -279,6 +279,9 @@ class WebBridge(
     fun refreshCard() = onUi { vm.refreshCard() }
 
     @JavascriptInterface
+    fun refreshPower() = onUi { vm.refreshPower() }
+
+    @JavascriptInterface
     fun unbindCard() = onUi { vm.unbindCard() }
 
     /* ---------------- 教务自动登录 ---------------- */
@@ -289,7 +292,20 @@ class WebBridge(
     }
 
     @JavascriptInterface
+    fun saveEduLocal(account: String, password: String) = onUi {
+        vm.saveEduLocal(account, password)
+    }
+
+    @JavascriptInterface
     fun clearEduAuto() = onUi { vm.disableEduAuto() }
+
+    @JavascriptInterface
+    fun saveSsoAuto(account: String, password: String) = onUi {
+        vm.saveSsoAuto(account, password)
+    }
+
+    @JavascriptInterface
+    fun clearSsoAuto() = onUi { vm.disableSsoAuto() }
 
     /* ---------------- WebDAV ---------------- */
 

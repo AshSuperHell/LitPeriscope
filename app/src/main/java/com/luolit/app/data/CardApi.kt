@@ -128,6 +128,16 @@ object CardApi {
  */
 object CardService {
 
+    /** 用已有统一身份认证（CAS）会话静默换取一张新的校园卡 JSESSIONID；CAS 失效时返回 null。 */
+    fun loginFromSso(idsCookie: String): String? = CasSso.loginFromSso(
+        homeUrl = CardApi.HOME,
+        targetHost = "ecard.lit.edu.cn",
+        cookieScopeUrl = "${CardApi.BASE}/",
+        idsCookie = idsCookie,
+        userAgent = CardApi.UA,
+        logTag = "CardSso",
+    )
+
     fun fetch(cookie: String): CardApi.CardInfo {
         val t0 = System.currentTimeMillis()
         var conn: HttpURLConnection? = null
