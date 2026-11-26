@@ -1,8 +1,8 @@
 # 洛理Lite
 
-洛阳理工学院教务客户端。Kotlin + Jetpack Compose 原生 Android 应用，只读访问教务接口，不修改任何教务数据。登录态仅保存在本机。
+洛阳理工学院教务客户端。采用 **Kotlin 能力层 + WebShell（Vue 3 + Vite）表现层 + 原生 RemoteViews 桌面小组件**混合架构，只读访问教务接口，不修改任何教务数据。登录态与可选自动登录凭证仅保存在本机（Android Keystore AES-GCM 加密）。
 
-> 当前版本：**v1.2.9**（版本号规范见「发版」）
+> 当前版本：**v2.0.0**（版本号规范见「发版」）
 
 ## 功能
 
@@ -163,9 +163,10 @@ git tag v1.2.9
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest
+cd web && npm test
 ```
 
-353 个单元测试：课表/时间轴/学期进度/每周课量/下次上课/考试倒计时/状态卡渲染（107）、学期代码反推与区间（6）、手动考试校验与合并（19）、考试解析（5）、更新检测与版本比较（25）、学期代码规范化（8）、绩点口径（5）、主题解析（7）、成绩筛选范围（14）、只读兜底（6）、退出后状态区分（4）、刷新文案（7）、WebView 会话清理（1）、校园卡余额解析与卡片文案（17）、本地存储容错与凭证分仓（9）、WebDAV 协议与状态码、地址解析（22）、同步包与冲突判定（12）、网盘配置与密码加密（8）、dock 渲染冒烟（3）、导航排布（12）、概览排布（11）、间距刻度（6）、学期进度手势（5）、触感与概览偏好（2）、手册 Markdown 解析（12）、概览称呼（5）。
+单元测试覆盖核心数据层与表现层逻辑：课表/时间轴/学期进度/每周课量/下次上课/考试倒计时/状态卡渲染、WebState 契约与翻周隔离、学期代码反推与区间、手动考试校验与合并、更新检测与版本比较、绩点口径、主题解析、成绩筛选范围、只读兜底、退出与完全退出边界、刷新文案、WebView 会话清理、校园卡余额解析、寝室电费解析、本地存储容错与凭证分仓、WebDAV 协议/chunked 解码与冲突判定、桌面小组件行构建与渲染、`markdown.js`（含 XSS 拦截）与 `timeline.js`。
 
 ## 项目结构
 
@@ -173,30 +174,26 @@ git tag v1.2.9
 app/src/main/java/com/luolit/app/
 ├── data/       # 数据层：接口、模型、存储、纯规则
 │   ├── LitApi.kt          # HTTP 封装 + 登录失效判定
+│   ├── JwAuth.kt          # 教务自有登录口自动登录（ONNX OCR + AES）
 │   ├── CardApi.kt         # 一校通余额：页面解析 + 带 cookie 取数
+│   ├── ZhydService.kt     # 寝室电费：CAS 换票与剩余电量解析
+│   ├── ZhydWebSession.kt  # WebView 兜底换取电费会话
 │   ├── DataService.kt     # 一次刷新 = 一个 Snapshot
 │   ├── TermCode.kt        # 学期代码解析/归一/排序（唯一实现）
 │   ├── ManualExam.kt      # 手动考试：校验 / 时间归一 / 与教务考次合并
 │   ├── WeekAnchor.kt      # 周一锚点（唯一实现，小组件共用）
-│   ├── WebDav.kt         # WebDAV 同步（手写 socket HTTP 客户端，默认坚果云）
-│   ├── SyncPayload.kt    # 同步包（不含凭据）+ 冲突判定 SyncMerge
-│   ├── SyncSecret.kt     # 应用密码的 Keystore 加密
-│   └── Store / UpdateChecker
+│   ├── WebDav.kt          # WebDAV 同步（手写 socket HTTP 客户端，支持 HTTPS 主机名校验与 chunked）
+│   ├── SyncPayload.kt     # 同步包（不含凭据）+ 冲突判定 SyncMerge
+│   ├── SyncSecret.kt      # Android Keystore AES-GCM 加密
+│   └── Store / SecretStore / UpdateChecker
 ├── ui/         # 表现层
-│   ├── theme/             # Colors / Palette / Theme / Dimens，加主题只改这里
-│   ├── OverviewLogic.kt   # 概览纯逻辑（可单测）
-│   ├── LitKbApp.kt        # 应用外壳、侧栏、横向分页
-│   ├── DockBar.kt         # 底部导航：按当前排布渲染入口 + 经典/胶囊两种外观
-│   ├── NavLayout.kt       # 导航排布（顺序 + 显隐）的数据模型与容错解析
-│   ├── PagerNav.kt        # 翻页跳转 + 悬浮 dock 高度（LocalDockSpace）
-│   ├── AppIcons.kt        # 自绘图标（课表表格 / 考试卷面）
-│   ├── DatePickers.kt     # 顶部周次下拉（选项带日期/节数/本周标记）
-│   ├── Controls.kt        # 统一按钮（ActionButton / StepButton）+ 下拉选择（DropdownSelect / TermSelect）
-│   ├── ExamEditor.kt      # 手动考试的录入/编辑弹窗（含日期选择）
-│   ├── CardPanel.kt       # 校园卡余额卡（三种状态 + 文案）
-│   └── *Screen.kt         # 概览 / 课表 / 考试 / 成绩 / 设置
-├── widget/     # 桌面小组件（Java / RemoteViews）
-└── login/      # 登录页（教务 LoginActivity / 校园卡 CardLoginActivity）
+│   ├── web/               # WebShell / WebBridge / WebState（Vue 3 宿主与状态桥接）
+│   ├── theme/             # MonetPalette（Android 12+ 动态取色）/ Theme / Dimens
+│   ├── TaskViewModel.kt   # 单一状态源（StateFlow<UiState>）
+│   └── ...                # 保留 Compose 对照实现与纯逻辑（OverviewLogic 等）
+├── widget/     # 桌面小组件（Java / RemoteViews，支持 2×3 / 4×3 与 Material You 动态取色）
+└── login/      # 登录页（教务 LoginActivity / 统一身份 CardLoginActivity）
+web/            # Vue 3 + Vite 表现层（Material 3 Expressive & 经典拟态双风格）
 ```
 
 分层规则、数据流、扩展点与技术债见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。

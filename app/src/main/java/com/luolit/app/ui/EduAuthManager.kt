@@ -1,0 +1,144 @@
+package com.luolit.app.ui
+
+import com.luolit.app.data.ApiException
+import com.luolit.app.data.JwAuth
+import com.luolit.app.data.SecretStore
+import com.luolit.app.data.Store
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 教务自动登录管理器：保存凭证、静默 OCR 补登与失效后重登。
+ */
+internal class EduAuthManager(
+    private val store: Store,
+    private val scope: CoroutineScope,
+    private val state: MutableStateFlow<UiState>,
+    private val sessionGen: () -> Int,
+    private val onBumpGeneration: () -> Unit,
+    private val onRefresh: (Boolean) -> Unit,
+) {
+
+    private var eduAutoJob: Job? = null
+
+    fun saveAuto(account: String, password: String) {
+        val user = account.trim()
+        if (user.isEmpty() || password.isEmpty()) {
+            state.update { it.copy(eduAuto = it.eduAuto.copy(error = "学号和密码都要填")) }
+            return
+        }
+        if (state.value.eduAuto.busy) return
+        val gen = sessionGen()
+        state.update { it.copy(eduAuto = it.eduAuto.copy(busy = true, error = null)) }
+        scope.launch {
+            try {
+                val session = withContext(Dispatchers.IO) {
+                    JwAuth.login(store.appContext, user, password)
+                }
+                if (gen != sessionGen()) return@launch
+                val saved = withContext(Dispatchers.IO) {
+                    store.secrets.remember(SecretStore.Scope.Edu, user, password)
+                }
+                if (!saved) {
+                    state.update {
+                        it.copy(
+                            eduAuto = it.eduAuto.copy(
+                                busy = false,
+                                error = "登录成功，但这台机器存不了密码",
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+                withContext(Dispatchers.IO) {
+                    store.cookie = session.cookie
+                    store.sessionExpired = false
+                    store.clearData()
+                }
+                onBumpGeneration()
+                state.update {
+                    it.copy(
+                        phase = Phase.Loading,
+                        snapshot = null,
+                        readOnly = false,
+                        everExpired = false,
+                        eduAuto = it.eduAuto.copy(enabled = true, busy = false, error = null),
+                        toast = "教务自动登录已开启",
+                    )
+                }
+                onRefresh(true)
+            } catch (e: Exception) {
+                if (gen != sessionGen()) return@launch
+                val message = (e as? ApiException)?.message ?: e.message ?: "教务自动登录没成功"
+                state.update {
+                    it.copy(eduAuto = it.eduAuto.copy(busy = false, error = message))
+                }
+            }
+        }
+    }
+
+    fun disableAuto() {
+        scope.launch(Dispatchers.IO) { store.secrets.forget(SecretStore.Scope.Edu) }
+        state.update {
+            it.copy(
+                eduAuto = it.eduAuto.copy(enabled = false, error = null),
+                toast = "已关闭教务自动登录",
+            )
+        }
+    }
+
+    suspend fun autoLoginMissing() {
+        val credsEdu = if (store.cookie.isBlank() && store.sessionExpired) {
+            withContext(Dispatchers.IO) { store.secrets.load(SecretStore.Scope.Edu) }
+        } else {
+            null
+        }
+        if (credsEdu != null) {
+            try {
+                val session = withContext(Dispatchers.IO) {
+                    JwAuth.login(store.appContext, credsEdu.account, credsEdu.password)
+                }
+                withContext(Dispatchers.IO) {
+                    store.cookie = session.cookie
+                    store.sessionExpired = false
+                }
+                state.update { it.copy(eduAuto = it.eduAuto.copy(error = null)) }
+            } catch (e: Exception) {
+                val message = (e as? ApiException)?.message ?: "教务自动登录失败"
+                state.update { it.copy(eduAuto = it.eduAuto.copy(error = message)) }
+            }
+        }
+    }
+
+    fun retryWithAuto(report: Boolean = false) {
+        if (eduAutoJob?.isActive == true) return
+        val gen = sessionGen()
+        eduAutoJob = scope.launch {
+            val creds = withContext(Dispatchers.IO) { store.secrets.load(SecretStore.Scope.Edu) } ?: return@launch
+            try {
+                val session = withContext(Dispatchers.IO) {
+                    JwAuth.login(store.appContext, creds.account, creds.password)
+                }
+                if (gen != sessionGen()) return@launch
+                withContext(Dispatchers.IO) {
+                    store.cookie = session.cookie
+                    store.sessionExpired = false
+                }
+                state.update { it.copy(eduAuto = it.eduAuto.copy(error = null)) }
+                delay(80)
+                if (gen != sessionGen()) return@launch
+                onRefresh(!report)
+            } catch (e: Exception) {
+                if (gen != sessionGen()) return@launch
+                val message = (e as? ApiException)?.message ?: "教务自动登录失败"
+                state.update { it.copy(eduAuto = it.eduAuto.copy(error = message)) }
+            }
+        }
+    }
+}

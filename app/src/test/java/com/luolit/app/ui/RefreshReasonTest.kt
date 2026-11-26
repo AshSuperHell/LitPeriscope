@@ -22,9 +22,9 @@ class RefreshReasonTest {
     }
 
     @Test
-    fun `只有智慧洛理失效 说智慧洛理`() {
+    fun `只有统一身份失效 说统一身份`() {
         assertEquals(
-            "智慧洛理登录已失效",
+            "统一身份需登录",
             refreshReasonLabel(jwFailed = false, cardFailed = true, jwAuthFailed = false, cardAuthFailed = true),
         )
     }
@@ -45,7 +45,7 @@ class RefreshReasonTest {
             refreshReasonLabel(jwFailed = true, cardFailed = false, jwAuthFailed = false, cardAuthFailed = false),
         )
         assertEquals(
-            "智慧洛理刷新失败",
+            "统一身份刷新失败",
             refreshReasonLabel(jwFailed = false, cardFailed = true, jwAuthFailed = false, cardAuthFailed = false),
         )
     }

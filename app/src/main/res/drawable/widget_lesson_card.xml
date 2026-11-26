@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 课程行的小卡片底托：极浅灰圆角，不割裂白底 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#0C3D9A6C" />
-    <corners android:radius="7dp" />
+    <solid android:color="@color/widget_card_bg" />
+    <corners android:radius="14dp" />
 </shape>

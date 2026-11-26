@@ -1,63 +1,123 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 一屏一天。课程区是 ScrollView 而不是集合型 ListView，这是关键：
-     ListView 会占满剩余高度，而它自己那片空白**不响应点击**（触摸被自己吃掉），
-     卡片下半部分就成了「点了没反应」的死区。ScrollView 不一样：内容少时它不
-     消费触摸，空白处的点击会冒泡到根布局，于是「点卡片任意位置换天」真的处处有效；
-     内容多时才需要滚。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root_v2"
-    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:background="@drawable/widget_background">
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingLeft="14dp" android:paddingRight="14dp"
-        android:paddingTop="12dp" android:paddingBottom="6dp">
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingTop="11dp"
+        android:paddingBottom="6dp">
 
-        <!-- 头部：日期 + 右上角「今日 / 明日」胶囊（两种规格位置统一）。胶囊写的是
-             当前显示的是哪天，不是「点了会去哪天」——后者会让 11/14 的课旁边挂着「今日」。
-             2×3 的可用宽度只有 ~98dp，所以窄卡的胶囊用更小的字号与内边距，
-             日期靠 autoSize 让位，保证两个都在一行里。 -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal" android:gravity="center_vertical"
-            android:paddingBottom="6dp">
-            <TextView android:id="@+id/widget_date_big" android:layout_width="0dp"
-                android:layout_height="wrap_content" android:layout_weight="1"
-                android:fontFamily="serif" android:textStyle="bold"
-                android:letterSpacing="-0.02" android:includeFontPadding="false"
-                android:textColor="#3D9A6C"
-                android:singleLine="true" android:maxLines="1"
-                android:autoSizeTextType="uniform"
-                android:autoSizeMinTextSize="11sp" android:autoSizeMaxTextSize="30sp"
-                android:autoSizeStepGranularity="1sp" />
-            <TextView android:id="@+id/widget_switch"
-                android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:text="今日" android:textColor="#FFFFFF" android:textSize="9sp"
-                android:textStyle="bold" android:letterSpacing="0.04"
-                android:background="@drawable/widget_today_badge"
-                android:paddingLeft="6dp" android:paddingRight="6dp"
-                android:paddingTop="2dp" android:paddingBottom="2dp" />
+        <!-- 头部：左侧日期+周次（点此直达 App 课表），右侧今日/明日胶囊（点此切天） -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingBottom="7dp">
+
+            <LinearLayout
+                android:id="@+id/widget_header_open"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/widget_date_big"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:textStyle="bold"
+                    android:letterSpacing="-0.02"
+                    android:includeFontPadding="false"
+                    android:textColor="@color/widget_text_primary"
+                    android:singleLine="true"
+                    android:maxLines="1"
+                    android:autoSizeTextType="uniform"
+                    android:autoSizeMinTextSize="11sp"
+                    android:autoSizeMaxTextSize="17sp"
+                    android:autoSizeStepGranularity="1sp" />
+
+                <TextView
+                    android:id="@+id/widget_subtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="sans-serif"
+                    android:textColor="@color/widget_text_secondary"
+                    android:textSize="10sp"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/widget_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="今日 ⇄"
+                android:textColor="@color/widget_pill_today_fg"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:background="@drawable/widget_pill_today"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp" />
         </LinearLayout>
 
-        <!-- 当天的课程。高度用 wrap_content 而不是 weight=1，这是让「空白也能点」
-             成立的关键：内容少时列表高度就贴着课程，下面那片空白属于外层容器，
-             点击会冒泡到根布局（整卡换天）；课程多到放不下时列表会被撑到卡片高度，
-             照样能上下滚。
-             （ScrollView 走不通：它不在 RemoteViews 的白名单里，inflate 直接失败，
-             桌面会静默回退成一张空白卡。） -->
-        <ListView android:id="@+id/widget_list"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:divider="@android:color/transparent" android:dividerHeight="4dp"
-            android:scrollbars="none" android:clipToPadding="false"
+        <!-- 保持 wrap_content 让列表下方空白归根布局接住，点击空白区即可切天 -->
+        <ListView
+            android:id="@+id/widget_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="5dp"
+            android:scrollbars="none"
+            android:clipToPadding="false"
             android:paddingBottom="2dp" />
 
-        <!-- 那天没课：给一句明确的「没课」，而不是留一张空白卡（空白会被当成组件坏了）。
-             这块也不绑点击 —— 点哪都走根布局的换天。 -->
-        <TextView android:id="@+id/widget_empty" android:layout_width="match_parent"
-            android:layout_height="0dp" android:layout_weight="1"
-            android:gravity="center" android:text="这天没课"
-            android:textColor="#8A8A8E" android:textSize="13sp"
-            android:visibility="gone" />
+        <LinearLayout
+            android:id="@+id/widget_empty_box"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:paddingHorizontal="6dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/widget_empty"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="今天没课"
+                android:textColor="@color/widget_text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_empty_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:textColor="@color/widget_text_secondary"
+                android:textSize="10sp"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

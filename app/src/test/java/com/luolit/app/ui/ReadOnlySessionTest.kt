@@ -70,7 +70,7 @@ class ReadOnlySessionTest {
     }
 
     @Test
-    fun `只读态下加考试被拦下并给出原因`() {
+    fun `只读态下允许本地增删手动考试并持久化`() {
         val vm = expiredWithCache()
         vm.saveManualExam(
             Exam(
@@ -82,9 +82,9 @@ class ReadOnlySessionTest {
                 manual = true,
             ),
         )
-        assertTrue("只读态不该写进列表", vm.state.value.manualExams.isEmpty())
-        assertTrue(vm.state.value.toast.orEmpty().contains("只读"))
-        assertTrue("也不该落盘", store.readManualExams().isEmpty())
+        assertEquals(1, vm.state.value.manualExams.size)
+        assertTrue(vm.state.value.toast.orEmpty().contains("已添加考试"))
+        assertEquals(1, store.readManualExams().size)
     }
 
     @Test

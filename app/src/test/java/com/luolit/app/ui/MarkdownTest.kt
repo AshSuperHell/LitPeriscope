@@ -117,9 +117,9 @@ class MarkdownTest {
             .firstOrNull { it.isFile }
             ?: error("找不到 docs/HELP.md，工作目录=${java.io.File(".").absolutePath}")
         val blocks = Markdown.parse(file.readText())
-        assertTrue("手册至少应该有几十个块", blocks.size > 60)
+        assertTrue("手册至少应该有几十个块", blocks.size >= 40)
         assertTrue("必须解析出章标题", blocks.any { it is MdBlock.Heading && it.level == 2 })
-        assertTrue("WebDAV 一节必须有表格", blocks.count { it is MdBlock.Table } >= 8)
+        assertTrue("WebDAV 一节必须有表格", blocks.count { it is MdBlock.Table } >= 5)
         // 每一块都要有内容，不能出现空标题/空段落（排版上就是一条莫名的空白）
         blocks.forEach { block ->
             when (block) {

@@ -1,40 +1,32 @@
 package com.luolit.app.ui
 
-import android.webkit.CookieManager
-
 import com.luolit.app.ui.theme.FontScale
+import com.luolit.app.ui.theme.SeedPreset
+import com.luolit.app.ui.theme.UiStyle
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.luolit.app.data.ApiException
+import com.luolit.app.data.AuthLog
 import com.luolit.app.data.CardApi
 import com.luolit.app.data.CardService
-import com.luolit.app.data.CasAuth
 import com.luolit.app.data.DataService
 import com.luolit.app.data.Exam
 import com.luolit.app.data.ImportPlan
-import com.luolit.app.data.JwAuth
 import com.luolit.app.data.ManualExam
 import com.luolit.app.data.SecretStore
 import com.luolit.app.data.Snapshot
 import com.luolit.app.data.Store
-import com.luolit.app.data.DavConfig
 import com.luolit.app.data.SyncBundle
 import com.luolit.app.data.SyncCard
-import com.luolit.app.data.SyncMerge
-import com.luolit.app.data.SyncPrefs
 import com.luolit.app.data.UpdateChecker
 import com.luolit.app.data.UpdateInfo
 import com.luolit.app.data.WebDav
-import com.luolit.app.data.WebDavClient
-import com.luolit.app.data.ZhydService
-import com.luolit.app.data.ZhydWebSession
 import com.luolit.app.data.compareVersions
 import com.luolit.app.login.WebSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +34,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -148,6 +139,20 @@ data class UiState(
     val fontScale: FontScale = FontScale.Large,
     /** 竖屏 dock 的外观：经典通栏 / 悬浮胶囊。 */
     val dockStyle: DockStyle = DockStyle.Classic,
+    /** 界面风格：Material 3 Expressive（默认） / 经典拟态 Neo。 */
+    val uiStyle: UiStyle = UiStyle.M3E,
+    /** 是否跟随 Android 12+ 壁纸动态取色（Material You）。 */
+    val dynamicColor: Boolean = true,
+    /** 种子色板 ID。 */
+    val seedColor: String = SeedPreset.GoogleBlue.id,
+    /** 纯黑 AMOLED 深色模式。 */
+    val amoled: Boolean = false,
+    /** 竖屏课表默认视图：week / day。 */
+    val scheduleViewMode: String = "week",
+    /** 整周网格无课周末自动收起。 */
+    val hideEmptyWeekend: Boolean = false,
+    /** 外部拉起指定页面（例如小组件点击跳转到 "schedule"）。 */
+    val routeHint: String? = null,
     /** 触感反馈开关，默认开。关掉后所有点击、长按都不震。 */
     val haptics: Boolean = true,
     /** 教务数据的定时刷新（只影响课表/考试/成绩）。 */
@@ -297,25 +302,6 @@ data class CardUi(
     val at: Long = 0L,
     val busy: Boolean = false,
     val error: String? = null,
-    /**
-     * 是否保存了自动登录凭证。
-     *
-     * 凭证是**校园卡与教务共用**的一对统一身份认证账号密码，所以解绑校园卡
-     * 不会影响教务那边的自动登录（界面上也写明了这条）。
-     */
-    val auto: Boolean = false,
-    /** 正在验证账号密码 / 静默自动登录中。 */
-    val autoBusy: Boolean = false,
-    /** 自动登录设置区的错误（账号密码错、滑块没过等），不影响手动绑定。 */
-    val autoError: String? = null,
-    /**
-     * 统一身份认证走到第二步：需要用户手动填企业微信动态码。
-     *
-     * 只在用户在场的手动/保存流程里出现；后台静默重登遇到它直接失败，
-     * 不会把界面挂住等人。
-     */
-    val autoCode: Boolean = false,
-    val autoCodeHint: String = "",
     /** 「该打开绑定页了」的计数器，用法同 [UiState.loginRequest]。 */
     val bindRequest: Long = 0L,
 ) {
@@ -408,6 +394,12 @@ open class TaskViewModel(
             themeMode = initialThemeMode,
             fontScale = FontScale.of(store.fontScale),
             dockStyle = DockStyle.of(store.dockStyle),
+            uiStyle = UiStyle.of(store.uiStyle),
+            dynamicColor = store.dynamicColor,
+            seedColor = SeedPreset.of(store.seedColor).id,
+            amoled = store.amoled,
+            scheduleViewMode = if (store.scheduleViewMode == "day") "day" else "week",
+            hideEmptyWeekend = store.hideEmptyWeekend,
             haptics = store.haptics,
             eduRefresh = AutoRefreshUi(
                 enabled = store.autoEduRefreshOn,
@@ -424,10 +416,10 @@ open class TaskViewModel(
             nav = NavLayout.parse(store.navOrder, store.navHidden),
             overview = OverviewLayout.parse(store.overviewOrder, store.overviewHidden),
             manualExams = store.readManualExams(),
-            card = loadCard(),
-            power = loadPower(),
+            card = CampusCardManager.readCard(store),
+            power = CampusCardManager.readPower(store),
             eduAuto = EduAutoUi(enabled = store.secrets.has(SecretStore.Scope.Edu)),
-            dav = loadDav(),
+            dav = WebDavSyncManager.readDav(store),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -465,11 +457,45 @@ open class TaskViewModel(
     /** 上一次「几秒后收回刷新标记」的协程，新的标记出现时要把旧的取消掉。 */
     private var clearMarkJob: Job? = null
 
-    /** 教务的静默重登也只跑一份，避免刷新和定时任务同时打登录接口。 */
-    private var eduAutoJob: Job? = null
+    private val davManager = WebDavSyncManager(
+        store = store,
+        scope = viewModelScope,
+        state = _state,
+        onTouchPrefs = ::touchPrefs,
+        onApplyRestoredPrefs = ::applyStoredPrefs,
+        onEnsureVisibleRoute = {
+            if (!_state.value.nav.isVisible(_route.value)) {
+                _state.value.nav.visible.firstOrNull()?.let { _route.value = it }
+            }
+        },
+    )
 
-    /** 统一身份认证第二步：等用户填动态码。 */
-    private var autoCodeDeferred: CompletableDeferred<String?>? = null
+    private val cardManager = CampusCardManager(
+        store = store,
+        scope = viewModelScope,
+        state = _state,
+        sessionGen = { sessionGeneration },
+        onUploadIfConfigured = { davManager.uploadIfConfigured() },
+    )
+
+    private val eduAuthManager = EduAuthManager(
+        store = store,
+        scope = viewModelScope,
+        state = _state,
+        sessionGen = { sessionGeneration },
+        onBumpGeneration = { sessionGeneration++ },
+        onRefresh = { silent -> refresh(silent = silent) },
+    )
+
+    private val autoRefreshScheduler = AutoRefreshScheduler(
+        store = store,
+        scope = viewModelScope,
+        state = _state,
+        onTouchPrefs = ::touchPrefs,
+        onRefreshEdu = { refresh(silent = true, withCard = false) },
+        onRefreshCard = { cardManager.refreshCard() },
+        onRefreshPower = { cardManager.fetchPower() },
+    )
 
     init {
         // 被隐藏的页面不能当启动页：上次若把「概览」藏了，这里落到第一个可见页
@@ -478,18 +504,24 @@ open class TaskViewModel(
         restore()
         // 定时刷新只在进程活着时跑：没有 WorkManager，进程没了就停。
         // 重启后第一次检查会拿开关记录的时间和系统时间比较，补上错过的那次。
-        viewModelScope.launch {
-            delay(5_000)
-            while (true) {
-                checkAutoRefresh()
-                delay(60_000)
-            }
-        }
+        autoRefreshScheduler.start()
     }
 
     fun restore() {
         val snapshot = store.readSnapshot()
         val loggedIn = store.loggedIn
+        val now = System.currentTimeMillis()
+        val cardAgeMin = if (store.cardAt > 0L) (now - store.cardAt) / 60_000 else -1L
+        val powerAgeMin = if (store.powerAt > 0L) (now - store.powerAt) / 60_000 else -1L
+        val idsKeys = AuthLog.cookieKeys(
+            runCatching { android.webkit.CookieManager.getInstance().getCookie("http://${CardApi.CAS_HOST}/authserver/") }.getOrNull(),
+        )
+        AuthLog.record(
+            "Restore",
+            "cardBound=${store.cardBound} cardEver=${store.cardEverBound} zhydBound=${store.zhydBound} " +
+                "cardAgeMin=$cardAgeMin powerAgeMin=$powerAgeMin ids=$idsKeys " +
+                "ecard=${AuthLog.cookieKeys(store.cardCookie)} zhyd=${AuthLog.cookieKeys(store.zhydCookie)}",
+        )
         // 失效标记与缓存一起判断：失效过但没缓存（比如清过数据）等于从没登录过
         val expired = store.sessionExpired && snapshot != null
         // 这次启动会不会触发一次全量刷新（下面 refresh 负责，卡片也一并在里面刷）
@@ -522,7 +554,7 @@ open class TaskViewModel(
         }
         if (willRefresh) refresh(silent = true)
         // 上次是被服务端判失效（不是用户主动退出）：存过教务密码就静默重登一次。
-        if (!willRefresh && expired && store.secrets.has(SecretStore.Scope.Edu)) retryJwWithAuto()
+        if (!willRefresh && expired && store.secrets.has(SecretStore.Scope.Edu)) eduAuthManager.retryWithAuto()
         // 校园卡：绑过就顺手更新一次，但只在放了大半天没更新时才拉 ——
         // 每次启动都请求一次，就为了看一眼余额，没必要。
         // 已经在 refresh 里一起刷过时不要再来一次：两个请求打的是同一个页面。
@@ -533,7 +565,7 @@ open class TaskViewModel(
             System.currentTimeMillis() - store.powerAt > CARD_STALE_MS &&
             (store.zhydBound || store.cardEverBound)
         ) {
-            fetchPower()
+            cardManager.fetchPower()
         }
 
         // 统一身份不做开机静默重登：失效后由用户去设置里手动登录。
@@ -545,17 +577,74 @@ open class TaskViewModel(
         }
     }
 
-    /** 从磁盘读出 WebDAV 配置（不含解密，密码只体现为 hasPassword）。 */
-    private fun loadDav(): DavUi = DavUi(
-        server = store.davServer,
-        directory = store.davDirectory,
-        user = store.davUser,
-        file = store.davFile.ifBlank { WebDav.DEFAULT_REMOTE_FILE },
-        hasPassword = store.davHasPassword,
-        autoUpload = store.davAutoUpload,
-        autoDownload = store.davAutoDownload,
-        lastAt = store.davLastSyncAt,
-    )
+    // ------------------------------------------------------------------ WebDAV 同步
+
+    /** 一键套用网盘预设（目前只有坚果云）。 */
+    fun applyDavPreset(preset: DavPreset) = davManager.applyPreset(preset)
+
+    /** 改服务器地址。只改存储、不立即联网；下次「测试连接」才验证。 */
+    open fun setDavServer(value: String) = davManager.setServer(value)
+
+    /** 远程目录。允许 `dav/luolit` 这种少前导斜杠的写法，拼接时由 [WebDav.remotePath] 补。 */
+    open fun setDavDirectory(value: String) = davManager.setDirectory(value)
+
+    open fun setDavUser(value: String) = davManager.setUser(value)
+
+    open fun setDavFile(value: String) = davManager.setFile(value)
+
+    /** 写应用密码。传空串 = 清除。密码只以「有没有」的形式进状态，从不回显明文。 */
+    fun setDavPassword(value: String) = davManager.setPassword(value)
+
+    open fun setDavAutoUpload(on: Boolean) = davManager.setAutoUpload(on)
+
+    open fun setDavAutoDownload(on: Boolean) = davManager.setAutoDownload(on)
+
+    /** 未登录时进「从网盘恢复」配置页。 */
+    fun requestDavImport() = davManager.requestImport()
+
+    /** 从「从网盘恢复」退回首屏。 */
+    fun cancelDavImport() = davManager.cancelImport()
+
+    /** 用当前填的配置探活。 */
+    fun testDav() = davManager.test()
+
+    private fun uploadIfConfigured() = davManager.uploadIfConfigured()
+
+    /** 把本机数据打包上传（不含任何登录凭据）。 */
+    fun davUpload() = davManager.upload()
+
+    /** 从网盘下载，并先放进待确认状态。 */
+    fun davDownload() = davManager.download()
+
+    open fun davConfirmImport() = davManager.confirmImport(cardManager::loadCard)
+
+    /** 测试入口：直接放入一份「已下载、待确认」的同步包。 */
+    internal var pendingImportForTest: SyncBundle?
+        get() = _state.value.dav.pendingImport?.bundle
+        set(value) = davManager.setPendingImportForTest(value)
+
+    open fun davCancelImport() = davManager.cancelPendingImport()
+
+    open fun dismissDavMessage() = davManager.dismissMessage()
+
+    // ------------------------------------------------------------------ 校园卡 & 寝室电费
+
+    open fun requestCardBind() = cardManager.requestBind()
+
+    open fun onCardCookie(cookie: String?) = cardManager.onCardCookie(cookie)
+
+    /** 概览卡片上的刷新角标 / 设置页的「刷新余额」。 */
+    open fun refreshCard() = cardManager.refreshCard()
+
+    /* ---------------- 教务自动登录 ---------------- */
+
+    open fun saveEduAuto(account: String, password: String) = eduAuthManager.saveAuto(account, password)
+
+    open fun disableEduAuto() = eduAuthManager.disableAuto()
+
+    open fun unbindCard() = cardManager.unbind()
+
+    open fun consumeCardBindRequest() = cardManager.consumeBindRequest()
 
     open fun setRoute(route: Route) {
         // 隐藏的页面不能成为当前页：页面内跳转的目标可能刚被用户藏起来
@@ -627,836 +716,6 @@ open class TaskViewModel(
     open fun jumpToWeekOfToday() = _state.update {
         it.copy(weekIndex = weekIndexOfToday(it.snapshot))
     }
-
-    // ------------------------------------------------------------------ WebDAV 同步
-
-    /**
-     * 一次同步动作的结果：要么是一次状态补丁，要么是一句错误提示。
-     *
-     * 用一个窄接口而不是抛异常表达「失败但不算异常的情况」（配置没填完、云端没文件）：
-     * 那些不是 bug，界面要显示成普通的说明文字而不是红色的错误。
-     */
-    private sealed interface DavOutcome {
-        data class Patch(val apply: (DavUi) -> DavUi) : DavOutcome
-        data class Fail(val message: String) : DavOutcome
-    }
-
-    private fun ok(patch: (DavUi) -> DavUi): DavOutcome = DavOutcome.Patch(patch)
-    private fun fail(message: String): DavOutcome = DavOutcome.Fail(message)
-
-    /**
-     * 组装一次同步要用的连接参数。
-     *
-     * 密码在 IO 线程读：它要过一遍 Keystore 解密，首次还会触发一次 KeyGenerator，
-     * 放在主线程上会让「点同步」的那一下明显卡顿。
-     */
-    private suspend fun davConfig(): DavConfig = withContext(Dispatchers.IO) {
-        DavConfig(
-            server = store.davServer,
-            directory = store.davDirectory,
-            user = store.davUser,
-            password = store.davPassword,
-            file = store.davFile.ifBlank { WebDav.DEFAULT_REMOTE_FILE },
-        )
-    }
-
-    /**
-     * 执行一次同步动作，统一维护 [DavUi.busy] 与 [DavUi.message]。
-     *
-     * 三个入口（测试连接、上传、下载）的收尾长得一样，抽出来是为了让「失败时 busy
-     * 一定要被清掉」只有一处 —— 忘了清的后果是按钮永远转圈，只能杀进程。
-     */
-    private fun launchDav(label: String, block: suspend () -> DavOutcome) {
-        if (_state.value.dav.busy) return
-        _state.update { it.copy(dav = it.dav.copy(busy = true, busyLabel = label, message = null)) }
-        viewModelScope.launch {
-            val outcome = try {
-                block()
-            } catch (e: ApiException) {
-                fail(e.message ?: "同步失败")
-            } catch (e: Exception) {
-                fail(e.message ?: "同步失败")
-            }
-            _state.update { current ->
-                current.copy(
-                    dav = when (outcome) {
-                        is DavOutcome.Patch -> outcome.apply(current.dav).copy(busy = false, busyLabel = "")
-                        is DavOutcome.Fail -> current.dav.copy(
-                            busy = false,
-                            busyLabel = "",
-                            message = outcome.message,
-                            messageOk = false,
-                        )
-                    },
-                )
-            }
-        }
-    }
-
-    /** 一键套用网盘预设（目前只有坚果云）。 */
-    fun applyDavPreset(preset: DavPreset) {
-        store.davServer = preset.server
-        store.davDirectory = preset.directory
-        _state.update {
-            it.copy(dav = it.dav.copy(server = preset.server, directory = preset.directory, tested = null))
-        }
-    }
-
-    /** 改服务器地址。只改存储、不立即联网；下次「测试连接」才验证。 */
-    open fun setDavServer(value: String) {
-        store.davServer = value
-        _state.update { it.copy(dav = it.dav.copy(server = value, tested = null)) }
-    }
-
-    /** 远程目录。允许 `dav/luolit` 这种少前导斜杠的写法，拼接时由 [WebDav.remotePath] 补。 */
-    open fun setDavDirectory(value: String) {
-        store.davDirectory = value
-        _state.update { it.copy(dav = it.dav.copy(directory = value, tested = null)) }
-    }
-
-    open fun setDavUser(value: String) {
-        store.davUser = value
-        _state.update { it.copy(dav = it.dav.copy(user = value, tested = null)) }
-    }
-
-    open fun setDavFile(value: String) {
-        val file = value.trim().ifBlank { WebDav.DEFAULT_REMOTE_FILE }
-        store.davFile = file
-        _state.update { it.copy(dav = it.dav.copy(file = file)) }
-    }
-
-    /** 写应用密码。传空串 = 清除。密码只以「有没有」的形式进状态，从不回显明文。 */
-    fun setDavPassword(value: String) {
-        store.davPassword = value
-        _state.update { it.copy(dav = it.dav.copy(hasPassword = store.davHasPassword, tested = null)) }
-    }
-
-    open fun setDavAutoUpload(on: Boolean) {
-        store.davAutoUpload = on
-        touchPrefs()
-        _state.update { it.copy(dav = it.dav.copy(autoUpload = on)) }
-    }
-
-    open fun setDavAutoDownload(on: Boolean) {
-        store.davAutoDownload = on
-        touchPrefs()
-        _state.update { it.copy(dav = it.dav.copy(autoDownload = on)) }
-    }
-
-    /**
-     * 未登录时有人的唯一出路：进「从网盘恢复」配置页。
-     *
-     * 这条路径存在的理由很具体 —— 换设备 / 重装后，本机没有 cookie 也没有快照，
-     * 而同步来的数据**本来就不含凭据**，所以完全可以先取回数据、之后（或者一直不）
-     * 再登录教务。之前同步入口只放在「设置 → 同步」里，而设置页只有登录后才能进，
-     * 新用户等于永远走不到那一步。
-     */
-    fun requestDavImport() {
-        _state.update { it.copy(phase = Phase.DavSetup, dav = it.dav.copy(message = null)) }
-    }
-
-    /** 从「从网盘恢复」退回首屏。 */
-    fun cancelDavImport() {
-        _state.update {
-            it.copy(phase = if (it.snapshot != null) Phase.Ready else Phase.NeedLogin)
-        }
-    }
-
-    /** 用当前填的配置探活。 */
-    fun testDav() = launchDav("正在连接…") {
-        val config = davConfig()
-        config.problem()?.let { return@launchDav fail(it) }
-        // probe：建目录 → 写一个探活文件 → 删掉 → 读元数据。
-        // 不能用「GET 一次目录」来判断连通性：坚果云对 /dav/ 目录本身回 403
-        // OperationNotAllowed，看起来和「账号被拒」一模一样，实测踩过。
-        val meta = WebDavClient(config).probe()
-        ok {
-            it.copy(
-                tested = true,
-                message = if (meta.exists) {
-                    "连接成功，云端已有同步文件（${meta.length} 字节）"
-                } else {
-                    "连接成功，目录可写；云端还没有同步文件"
-                },
-                messageOk = true,
-            )
-        }
-    }
-
-    /**
-     * 刷新成功后按开关决定要不要把本机数据推上云。
-     *
-     * 调用点是 [refresh]（下拉刷新 / 启动与登录后的自动刷新）与 [fetchCard]（一卡通单独刷新），
-     * 也就是**设置里那个「刷新后自动上传」管的是这两个入口**，与用户从哪个页面点刷新无关。
-     *
-     * 旧实现漏了开关本身：只判断「配没配网盘」，于是用户把开关关掉，每次刷新照样上传 ——
-     * 开关看着有、实际没接线。现在关掉后只有「上传本机」按钮会传。
-     *
-     * [launchDav] 内部有 `dav.busy` 防重入，并发触发不会重复上传。
-     */
-    private fun uploadIfConfigured() {
-        if (!store.davAutoUpload) return
-        if (_state.value.dav.configured) davUpload()
-    }
-
-    /**
-     * 把本机数据打包上传。
-     *
-     * 打包内容见 [SyncBundle]：**不含任何登录凭据**，所以只读态（cookie 失效）也能上传
-     * —— 上传的是本地快照，用不着教务账号。
-     */
-    fun davUpload() = launchDav("正在上传…") {
-        val config = davConfig()
-        config.problem()?.let { return@launchDav fail(it) }
-        val bundle = withContext(Dispatchers.IO) {
-            SyncBundle(
-                at = System.currentTimeMillis(),
-                from = android.os.Build.MODEL.orEmpty(),
-                dataAt = store.dataAt,
-                prefAt = store.prefAt,
-                snapshot = store.readSnapshot(),
-                manualExams = store.readManualExams(),
-                card = store.exportCard().takeIf { it.name.isNotBlank() || it.balance.isNotBlank() },
-                prefs = store.exportPrefs(),
-            )
-        }
-        if (!bundle.hasData && bundle.prefs.isEmpty) {
-            return@launchDav fail("本机还没有可同步的数据，先刷新一次教务")
-        }
-        withContext(Dispatchers.IO) { WebDavClient(config).upload(SyncBundle.encode(bundle)) }
-        val at = System.currentTimeMillis()
-        withContext(Dispatchers.IO) { store.davLastSyncAt = at }
-        ok {
-            it.copy(
-                tested = true,
-                lastAt = at,
-                message = "已上传 · ${bundleSummary(bundle)}",
-                messageOk = true,
-            )
-        }
-    }
-
-    /**
-     * 从网盘下载，并**先放进待确认状态**，不直接覆盖。
-     *
-     * 下载和导入分成两步：下载只是把文件读回来，导入会换掉本地数据与偏好。中间隔着
-     * 一次确认，用户才能在「云端比本机旧三天」这种情况下说不。
-     */
-    fun davDownload() = launchDav("正在下载…") {
-        val config = davConfig()
-        config.problem()?.let { return@launchDav fail(it) }
-        val file = withContext(Dispatchers.IO) { WebDavClient(config).download() }
-            ?: return@launchDav fail("云端还没有同步文件，先在这台设备上传一次")
-        val bundle = SyncBundle.decode(file.body)
-            ?: return@launchDav fail("云端文件不是洛理Lite的同步包")
-        val plan = withContext(Dispatchers.IO) {
-            SyncMerge.plan(
-                remote = bundle,
-                localDataAt = store.dataAt,
-                localHasSnapshot = store.readSnapshot() != null,
-                localPrefs = store.exportPrefs(),
-            )
-        }
-        ok {
-            it.copy(
-                tested = true,
-                pendingImport = plan,
-                message = if (plan.conflicts) "云端有可导入的数据，确认后生效" else "已准备好导入",
-                messageOk = true,
-            )
-        }
-    }
-    open fun davConfirmImport() {
-        val plan = _state.value.dav.pendingImport ?: return
-        val bundle = plan.bundle
-
-        // 1) 先落盘。快照：写进去之前先确认写得进去，失败就保留本机原数据，
-        //    绝不让「导入」把一份坏缓存盖到好的上面。
-        val snapshotOk = bundle.snapshot != null && runCatching { store.writeSnapshot(bundle.snapshot) }.isSuccess
-        val manual = bundle.manualExams.filter { it.manual }
-        // 考试信息也属于同步内容：显式导入时以云端那份为准，包含「一台设备删掉了」的情况
-        store.writeManualExams(manual)
-        bundle.card?.let { store.importCard(it) }
-        store.importPrefs(bundle.prefs)
-        val at = System.currentTimeMillis()
-        store.davLastSyncAt = at
-
-        // 2) 再把磁盘状态读回内存。偏好散在 UiState 好几个字段里，逐字段猜很容易漏，
-        //    这里统一走与启动时相同的读取路径。
-        val restored = if (snapshotOk) store.readSnapshot() else _state.value.snapshot
-        val card = loadCard()
-        val dark = loadThemeMode().let { themeDark(it) }
-        val themeMode = ThemeMode.of(store.themeMode)
-        val fontScale = FontScale.of(store.fontScale)
-        val dockStyle = DockStyle.of(store.dockStyle)
-        val haptics = store.haptics
-        val nameMode = NameMode.of(store.nameMode)
-        val nickname = store.nickname
-        val nav = NavLayout.parse(store.navOrder, store.navHidden)
-        val overview = OverviewLayout.parse(store.overviewOrder, store.overviewHidden)
-        val weekIndex = if (restored != null) weekIndexOfToday(restored) else _state.value.weekIndex
-
-        _state.update { current ->
-            // 登录门或「从网盘恢复」页进来的都算「原本进不去」：导入成功后要放行到只读浏览
-            val wasBlocked = current.phase == Phase.NeedLogin || current.phase == Phase.DavSetup
-            current.copy(
-                snapshot = restored,
-                manualExams = manual,
-                card = card,
-                dark = dark,
-                themeMode = themeMode,
-                fontScale = fontScale,
-                dockStyle = dockStyle,
-                haptics = haptics,
-                nameMode = nameMode,
-                nickname = nickname,
-                nav = nav,
-                overview = overview,
-                weekIndex = weekIndex,
-                // 从来没登录过的人导入了数据：直接进只读浏览，不把他挡在登录门上
-                phase = if (wasBlocked && restored != null) Phase.Ready else current.phase,
-                readOnly = if (wasBlocked && restored != null) true else current.readOnly,
-                lastSyncAt = store.dataAt,
-                dav = current.dav.copy(
-                    pendingImport = null,
-                    busy = false,
-                    busyLabel = "",
-                    lastAt = at,
-                    message = when {
-                        bundle.snapshot != null && !snapshotOk -> "快照写入失败，已保留本机原数据"
-                        else -> "已导入 · ${bundleSummary(bundle)}"
-                    },
-                    messageOk = true,
-                ),
-            )
-        }
-        // 导入的页面排布可能把当前页藏起来了：路由必须落到一个可见页上
-        if (!_state.value.nav.isVisible(_route.value)) {
-            _state.value.nav.visible.firstOrNull()?.let { _route.value = it }
-        }
-    }
-    /**
-     * 测试入口：直接放入一份「已下载、待确认」的同步包。
-     *
-     * 真实路径要联网（`davDownload`），而这里要验的是**确认之后的落点**
-     * （新用户导入完是进只读浏览，还是被推回登录门），与网络无关。
-     */
-    internal var pendingImportForTest: SyncBundle?
-        get() = _state.value.dav.pendingImport?.bundle
-        set(value) {
-            if (value == null) {
-                _state.update { it.copy(dav = it.dav.copy(pendingImport = null)) }
-                return
-            }
-            val plan = com.luolit.app.data.SyncMerge.plan(
-                remote = value,
-                localDataAt = store.dataAt,
-                localHasSnapshot = store.readSnapshot() != null,
-                localPrefs = store.exportPrefs(),
-            )
-            _state.update { it.copy(dav = it.dav.copy(pendingImport = plan)) }
-        }
-
-    open fun davCancelImport() = _state.update {
-        it.copy(dav = it.dav.copy(pendingImport = null, message = "已取消导入，本机数据未改动", messageOk = true))
-    }
-
-    open fun dismissDavMessage() = _state.update { it.copy(dav = it.dav.copy(message = null)) }
-
-    /** 同步包里有什么，用一句人话说清楚（上传/导入成功后显示）。 */
-    private fun bundleSummary(bundle: SyncBundle): String {
-        val bits = buildList {
-            if (bundle.snapshot != null) add("课表与成绩")
-            if (bundle.manualExams.isNotEmpty()) add("${bundle.manualExams.size} 场手动考试")
-            if (bundle.card != null) add("校园卡余额")
-            if (!bundle.prefs.isEmpty) add("外观与页面设置")
-        }
-        return if (bits.isEmpty()) "没有内容" else bits.joinToString(" · ")
-    }
-
-    // ------------------------------------------------------------------ 校园卡
-
-    /** 从存储里恢复卡片状态；余额数字和 cookie 的生命周期不一致，各读各的。 */
-    private fun loadCard(): CardUi = CardUi(
-        bound = store.cardBound,
-        // 登录态失效后 cookie 会被清掉，但**上次读到的余额留着**：
-        // 一个明确标了「上次更新于…」的旧数字，比一片空白有用
-        balance = store.cardBalance,
-        name = store.cardName,
-        cardNo = store.cardNo,
-        department = store.cardDept,
-        validUntil = store.cardValid,
-        at = store.cardAt,
-        auto = store.secrets.has(SecretStore.Scope.Sso),
-    )
-
-    /** 从存储里恢复电费状态。会话与数字分开读，理由同 [loadCard]。 */
-    private fun loadPower(): PowerUi = PowerUi(
-        building = store.powerBuilding,
-        room = store.powerRoom,
-        kwh = store.powerKwh,
-        money = store.powerMoney,
-        subsidy = store.powerSubsidy,
-        subsidyMoney = store.powerSubsidyMoney,
-        at = store.powerAt,
-    )
-
-    /**
-     * 请求绑定：只把计数器 +1，由外壳去拉起 [com.luolit.app.login.CardLoginActivity]。
-     *
-     * 页面不该自己持有 ActivityResultLauncher —— 概览和设置两处入口都要绑定，
-     * 各写一份就会有两套结果处理。
-     */
-    open fun requestCardBind() = _state.update {
-        it.copy(card = it.card.copy(error = null, bindRequest = it.card.bindRequest + 1))
-    }
-
-    /** 绑定页回来了。null = 用户取消，什么都不做。 */
-    open fun onCardCookie(cookie: String?) {
-        if (!CardApi.hasSession(cookie)) return
-        store.cardCookie = cookie!!
-        store.cardEverBound = true
-        _state.update { it.copy(card = it.card.copy(bound = true, busy = true, error = null)) }
-        fetchCard()
-        // 刚登录统一身份，CAS 会话是新的：顺手把电费会话也换一次
-        fetchPower()
-    }
-
-    /** 概览卡片上的刷新角标 / 设置页的「刷新余额」。 */
-    open fun refreshCard() {
-        // 没有会话就直接开登录页：统一身份**不做静默重登**，
-        // 因为它的登录可能触发企业微信动态码，自动尝试会打扰用户。
-        if (!store.cardBound) {
-            requestCardBind()
-            return
-        }
-        if (_state.value.card.busy) return
-        _state.update { it.copy(card = it.card.copy(busy = true, error = null)) }
-        fetchCard()
-    }
-
-    /**
-     * 设置页保存自动登录：**先真登一次再落盘**。
-     *
-     * 不能只把密码存起来就算数 —— 密码错 / 滑块过不去 / 教务改版，都要在用户
-     * 还在设置页的时候告诉他，而不是等到下次开屏静默失败。
-     */
-    open fun saveCardAuto(account: String, password: String) {
-        val user = account.trim()
-        if (user.isEmpty() || password.isEmpty()) {
-            _state.update { it.copy(card = it.card.copy(autoError = "学号和密码都要填")) }
-            return
-        }
-        if (_state.value.card.autoBusy) return
-        _state.update {
-            it.copy(card = it.card.copy(autoBusy = true, autoError = null, error = null))
-        }
-        viewModelScope.launch {
-            try {
-                val session = withContext(Dispatchers.IO) {
-                    CasAuth.login(
-                        account = user,
-                        password = password,
-                        fingerprint = store.casFingerprint,
-                        requestCode = ::requestAutoCode,
-                    )
-                }
-                val saved = withContext(Dispatchers.IO) {
-                    store.secrets.remember(SecretStore.Scope.Sso, user, password)
-                }
-                withContext(Dispatchers.IO) {
-                    store.cardCookie = session.cookie
-                    store.cardEverBound = true
-                }
-                _state.update {
-                    it.copy(
-                        card = it.card.copy(
-                            bound = true,
-                            busy = true,
-                            auto = saved,
-                            autoBusy = false,
-                            autoError = if (saved) null else "登录成功，但这台机器存不了密码",
-                            error = null,
-                        ),
-                        toast = if (saved) "已开启自动登录" else null,
-                    )
-                }
-                fetchCard()
-                // 自动登录成功也意味着 CAS 会话是新的，电费一起续上
-                fetchPower()
-            } catch (e: Exception) {
-                val message = (e as? ApiException)?.message
-                    ?: e.message
-                    ?: "自动登录没成功"
-                _state.update {
-                    it.copy(card = it.card.copy(autoBusy = false, autoError = message))
-                }
-            }
-        }
-    }
-
-    /** 关闭自动登录：删掉本机密码。已经拿到的校园卡会话和余额保留。 */
-    open fun disableCardAuto() {
-        viewModelScope.launch(Dispatchers.IO) { store.secrets.forget(SecretStore.Scope.Sso) }
-        _state.update {
-            it.copy(
-                card = it.card.copy(auto = false, autoError = null),
-                toast = "已关闭自动登录",
-            )
-        }
-    }
-
-    /* ---------------- 统一身份认证：企业微信动态码 ---------------- */
-
-    /**
-     * 等用户手动填企业微信动态码。
-     *
-     * 超时（3 分钟）或用户取消都返回 null；调用方据此中止整次登录，
-     * 不会留下半个会话，也不会一直占着 IO 线程。
-     */
-    private suspend fun requestAutoCode(hint: String): String? {
-        val deferred = CompletableDeferred<String?>()
-        autoCodeDeferred = deferred
-        _state.update {
-            it.copy(card = it.card.copy(autoCode = true, autoCodeHint = hint, autoError = null))
-        }
-        val code = withTimeoutOrNull(CODE_TIMEOUT_MS) { deferred.await() }
-        autoCodeDeferred = null
-        _state.update {
-            it.copy(card = it.card.copy(autoCode = false, autoCodeHint = ""))
-        }
-        return code?.trim()?.takeIf { it.isNotEmpty() }
-    }
-
-    /** 账户管理页里填完动态码后调用。 */
-    open fun submitCardAutoCode(code: String) {
-        autoCodeDeferred?.complete(code.trim())
-    }
-
-    open fun cancelCardAutoCode() {
-        autoCodeDeferred?.complete(null)
-    }
-
-    /* ---------------- 教务自动登录 ---------------- */
-
-    /**
-     * 保存教务自动登录：**先真登录一次再落盘**。
-     *
-     * 教务的验证码是 4 位图片字符（不是动态码），由 [JwAuth] 在后台走 OCR；
-     * 成功顺便拿到会话，直接进入已登录状态；失败不留下任何凭证。
-     */
-    open fun saveEduAuto(account: String, password: String) {
-        val user = account.trim()
-        if (user.isEmpty() || password.isEmpty()) {
-            _state.update { it.copy(eduAuto = it.eduAuto.copy(error = "学号和密码都要填")) }
-            return
-        }
-        if (_state.value.eduAuto.busy) return
-        _state.update { it.copy(eduAuto = it.eduAuto.copy(busy = true, error = null)) }
-        viewModelScope.launch {
-            try {
-                val session = withContext(Dispatchers.IO) {
-                    JwAuth.login(store.appContext, user, password)
-                }
-                val saved = withContext(Dispatchers.IO) {
-                    store.secrets.remember(SecretStore.Scope.Edu, user, password)
-                }
-                if (!saved) {
-                    _state.update {
-                        it.copy(
-                            eduAuto = it.eduAuto.copy(
-                                busy = false,
-                                error = "登录成功，但这台机器存不了密码",
-                            ),
-                        )
-                    }
-                    return@launch
-                }
-                withContext(Dispatchers.IO) {
-                    store.cookie = session.cookie
-                    store.sessionExpired = false
-                    store.clearData()
-                }
-                sessionGeneration++
-                _state.update {
-                    it.copy(
-                        phase = Phase.Loading,
-                        snapshot = null,
-                        readOnly = false,
-                        everExpired = false,
-                        eduAuto = it.eduAuto.copy(enabled = true, busy = false, error = null),
-                        toast = "教务自动登录已开启",
-                    )
-                }
-                refresh(silent = true)
-            } catch (e: Exception) {
-                val message = (e as? ApiException)?.message ?: e.message ?: "教务自动登录没成功"
-                _state.update {
-                    it.copy(eduAuto = it.eduAuto.copy(busy = false, error = message))
-                }
-            }
-        }
-    }
-
-    /** 关闭教务自动登录：删掉凭证，不动当前已经登录的会话。 */
-    open fun disableEduAuto() {
-        viewModelScope.launch(Dispatchers.IO) { store.secrets.forget(SecretStore.Scope.Edu) }
-        _state.update {
-            it.copy(
-                eduAuto = it.eduAuto.copy(enabled = false, error = null),
-                toast = "已关闭教务自动登录",
-            )
-        }
-    }
-
-    /**
-     * 静默自动登录：只用于「存过密码但没有会话」的场景。
-     *
-     * 失败不弹窗；把原因写进 [CardUi.autoError]，用户进设置能看到。
-     */
-    /**
-     * 刷新前给教务补一次静默登录：只针对「本该登录、但现在没有会话」的账户。
-     *
-     * 教务登录只有 OCR 验证码，没有手机动态码，静默重登不会打扰用户。
-     * **统一身份不在这里重登**：它的登录可能触发企业微信动态码，自动尝试会让手机
-     * 反复收到验证码；统一身份失效后一律由用户去设置里手动登录。
-     */
-    private suspend fun autoLoginMissing() {
-        val credsEdu = if (store.cookie.isBlank() && store.sessionExpired) {
-            withContext(Dispatchers.IO) { store.secrets.load(SecretStore.Scope.Edu) }
-        } else null
-        if (credsEdu != null) {
-            try {
-                val session = withContext(Dispatchers.IO) {
-                    JwAuth.login(store.appContext, credsEdu.account, credsEdu.password)
-                }
-                withContext(Dispatchers.IO) {
-                    store.cookie = session.cookie
-                    store.sessionExpired = false
-                }
-                _state.update { it.copy(eduAuto = it.eduAuto.copy(error = null)) }
-            } catch (e: Exception) {
-                val message = (e as? ApiException)?.message ?: "教务自动登录失败"
-                _state.update { it.copy(eduAuto = it.eduAuto.copy(error = message)) }
-            }
-        }
-    }
-
-    /**
-     * 教务 cookie 被服务端判失效后的自动重登。
-     *
-     * 登录成功后重新跑一次刷新，让这次下拉真的把数据带回来，而不是只换了个 cookie。
-     */
-    private fun retryJwWithAuto(report: Boolean = false) {
-        if (eduAutoJob?.isActive == true) return
-        eduAutoJob = viewModelScope.launch {
-            val creds = withContext(Dispatchers.IO) { store.secrets.load(SecretStore.Scope.Edu) } ?: return@launch
-            try {
-                val session = withContext(Dispatchers.IO) {
-                    JwAuth.login(store.appContext, creds.account, creds.password)
-                }
-                withContext(Dispatchers.IO) {
-                    store.cookie = session.cookie
-                    store.sessionExpired = false
-                }
-                _state.update { it.copy(eduAuto = it.eduAuto.copy(error = null)) }
-                // 等这一次 refresh 的 finally 把互斥锁放掉
-                delay(80)
-                // 手动下拉触发的自动重登：补跑的那次也按手动刷新反馈，
-                // 否则用户看到的还是上一条「登录已失效」，以为没修好
-                refresh(silent = !report)
-            } catch (e: Exception) {
-                val message = (e as? ApiException)?.message ?: "教务自动登录失败"
-                _state.update { it.copy(eduAuto = it.eduAuto.copy(error = message)) }
-            }
-        }
-    }
-
-    /*
-     * 统一身份**不做静默重登**。
-     *
-     * 它的登录流程可能触发企业微信动态码 —— 每次自动尝试都可能让手机收到一条验证码。
-     * 因此会话失效后只把状态写成「登录已失效，请到设置里重新登录」，
-     * 真正登录由用户在账户管理页手动完成（那里能输入动态码）。
-     */
-
-    private fun failCardAuth() {
-        store.cardCookie = ""
-        _state.update {
-            it.copy(
-                card = it.card.copy(
-                    bound = false,
-                    busy = false,
-                    auto = store.secrets.has(SecretStore.Scope.Sso),
-                    error = "登录已失效，请到设置里重新登录",
-                ),
-            )
-        }
-    }
-
-    private fun fetchCard() {
-        val cookie = store.cardCookie
-        viewModelScope.launch {
-            try {
-                val info = withContext(Dispatchers.IO) { CardService.fetch(cookie) }
-                withContext(Dispatchers.IO) {
-                    store.cardBalance = info.balance
-                    store.cardName = info.name
-                    store.cardNo = info.cardNo
-                    store.cardDept = info.department
-                    store.cardValid = info.validUntil
-                    store.cardAt = System.currentTimeMillis()
-                }
-                _state.update {
-                    it.copy(
-                        card = it.card.copy(
-                            bound = true,
-                            balance = info.balance,
-                            name = info.name,
-                            cardNo = info.cardNo,
-                            department = info.department,
-                            validUntil = info.validUntil,
-                            at = store.cardAt,
-                            busy = false,
-                            error = null,
-                        ),
-                    )
-                }
-                // **一卡通登录/刷新成功也要更新 WebDAV**：
-                // 「任何一个账户登录成功」都该把最新余额推到云端，不能只有教务刷新才传。
-                uploadIfConfigured()
-            } catch (e: ApiException) {
-                if (e.auth) {
-                    // 统一身份会话失效：不自动重登（可能触发企业微信动态码），
-                    // 交给用户去设置里手动登录
-                    failCardAuth()
-                } else {
-                    _state.update {
-                        it.copy(card = it.card.copy(busy = false, error = e.message ?: "读取余额失败"))
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * 拉一次寝室电费。
-     *
-     * 先用存下来的电费会话；失效了再拿统一身份认证的 CAS 会话换一张 ticket。
-     * **不做静默账号登录**（会触发企业微信动态码），CAS 会话也没有时只把状态写成
-     * 「需重新登录」，不碰校园卡那一块。
-     */
-    private fun fetchPower() {
-        if (_state.value.power.busy) return
-        val saved = store.zhydCookie
-        // CookieManager 是 WebView 的罐子：读操作留在主线程，读不到当成没有。
-        // 两个路径都要照顾：
-        //   ids 的 TGC / JSESSIONID 种在 `/authserver`，问根路径拿不到；
-        //   电费的 JSESSIONID 种在 `/zhyd`，同样不能被根路径过滤掉。
-        val idsCookie = runCatching {
-            CookieManager.getInstance().getCookie("http://${ZhydService.CAS_HOST}/authserver/")
-        }.getOrNull().orEmpty()
-        val webPowerCookie = runCatching {
-            CookieManager.getInstance().getCookie("http://${ZhydService.HOST}/zhyd/")
-        }.getOrNull().orEmpty()
-        _state.update { it.copy(power = it.power.copy(busy = true, error = null)) }
-        viewModelScope.launch {
-            try {
-                // WebView 里刚种下的会话最可信，其次才是上一次存下来的
-                var cookie = webPowerCookie.takeIf { it.contains("JSESSIONID") } ?: saved
-                var info: ZhydService.PowerInfo? = null
-                if (cookie.isNotBlank()) {
-                    val attempt = runCatching { withContext(Dispatchers.IO) { ZhydService.fetch(cookie) } }
-                    info = attempt.getOrNull()
-                    val failure = attempt.exceptionOrNull()
-                    // 只有「会话失效」才值得换 ticket；网络错误重试也是一样的结果
-                    if (info == null && (failure as? ApiException)?.auth != true) {
-                        throw failure ?: ApiException(false, "读取电费失败")
-                    }
-                }
-                if (info == null) {
-                    // 先试纯 HTTP 的 CAS 重定向（快）；CAS 有时候不认带出去的 TGC，
-                    // 再让 WebView 自己走一遍 —— 会话在它自己的罐子里，CAS 一定认。
-                    val session = withContext(Dispatchers.IO) { ZhydService.loginFromSso(idsCookie) }
-                        ?: ZhydWebSession.obtain(store.appContext)
-                        ?: throw ApiException(true, "统一身份认证需重新登录")
-                    cookie = session
-                    info = withContext(Dispatchers.IO) { ZhydService.fetch(cookie) }
-                }
-                val data = info ?: throw ApiException(false, "读取电费失败")
-                val at = System.currentTimeMillis()
-                withContext(Dispatchers.IO) {
-                    store.zhydCookie = cookie
-                    store.powerBuilding = data.building
-                    store.powerRoom = data.room
-                    store.powerKwh = data.kwh
-                    store.powerMoney = data.money
-                    store.powerSubsidy = data.subsidy
-                    store.powerSubsidyMoney = data.subsidyMoney
-                    store.powerAt = at
-                }
-                _state.update {
-                    it.copy(
-                        power = it.power.copy(
-                            building = data.building,
-                            room = data.room,
-                            kwh = data.kwh,
-                            money = data.money,
-                            subsidy = data.subsidy,
-                            subsidyMoney = data.subsidyMoney,
-                            at = at,
-                            busy = false,
-                            error = null,
-                        ),
-                    )
-                }
-            } catch (e: Exception) {
-                val auth = (e as? ApiException)?.auth == true
-                // 会话失效：清掉 cookie，但**上次的数字留着**（和校园卡一致）
-                if (auth) store.zhydCookie = ""
-                _state.update {
-                    it.copy(
-                        power = it.power.copy(
-                            busy = false,
-                            error = if (auth) "统一身份未登录，请重新绑定校园卡" else (e.message ?: "读取电费失败"),
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    /** 解绑：cookie 和余额一起清掉。 */
-    open fun unbindCard() {
-        store.clearCard()
-        // 电费走同一套统一身份认证：解绑时一起清掉会话与缓存数字
-        store.clearPower()
-        // 解绑也要清 WebView 会话：否则点「绑定」时会带着上一个人的一校通会话自动回跳，
-        // 拿回来的还是同一个人的卡 —— 换人绑定就成了空操作。
-        WebSession.clear()
-        // 这是用户主动退出统一身份：凭证与定时刷新一起停，否则下次开屏又会静默登回去。
-        // 教务用的是独立 Scope，不受影响。
-        viewModelScope.launch(Dispatchers.IO) { store.secrets.forget(SecretStore.Scope.Sso) }
-        store.autoCardRefreshOn = false
-        _state.update {
-            it.copy(
-                card = CardUi(),
-                power = PowerUi(),
-                cardRefresh = it.cardRefresh.copy(enabled = false),
-                toast = "已解绑校园卡",
-            )
-        }
-    }
-
-    /**
-     * 界面消费完 [CardUi.bindRequest] 后归零。
-     *
-     * 旧做法是「原样保留计数」，理由是 LaunchedEffect 认「值变了」——但 Activity
-     * 重建后 effect 会带着旧值重跑，绑定页就在没人点「绑定」时自己弹出来。
-     * 归零后下次绑定 0→1 照样触发，没有副作用。
-     */
-    open fun consumeCardBindRequest() =
-        _state.update { it.copy(card = it.card.copy(bindRequest = 0L)) }
 
     /**
      * 读取外观模式。
@@ -1534,74 +793,63 @@ open class TaskViewModel(
         _state.update { it.copy(dockStyle = style) }
     }
 
+    open fun setUiStyle(style: UiStyle) {
+        store.uiStyle = style.id
+        touchPrefs()
+        _state.update { it.copy(uiStyle = style) }
+    }
+
+    open fun setDynamicColor(on: Boolean) {
+        store.dynamicColor = on
+        touchPrefs()
+        _state.update { it.copy(dynamicColor = on) }
+    }
+
+    open fun setSeedColor(id: String) {
+        val preset = SeedPreset.of(id)
+        store.seedColor = preset.id
+        touchPrefs()
+        _state.update { it.copy(seedColor = preset.id) }
+    }
+
+    open fun setAmoled(on: Boolean) {
+        store.amoled = on
+        touchPrefs()
+        _state.update { it.copy(amoled = on) }
+    }
+
+    open fun setScheduleViewMode(mode: String) {
+        val clean = if (mode == "day") "day" else "week"
+        store.scheduleViewMode = clean
+        touchPrefs()
+        _state.update { it.copy(scheduleViewMode = clean) }
+    }
+
+    open fun setHideEmptyWeekend(on: Boolean) {
+        store.hideEmptyWeekend = on
+        touchPrefs()
+        _state.update { it.copy(hideEmptyWeekend = on) }
+    }
+
+    open fun setRouteHint(routeId: String?) {
+        val clean = routeId?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        _state.update { it.copy(routeHint = clean) }
+    }
+
+    open fun consumeRouteHint() {
+        if (_state.value.routeHint != null) {
+            _state.update { it.copy(routeHint = null) }
+        }
+    }
+
     /** 触感反馈同样是设备偏好：开关一拨，下一次点击就生效。 */
     /**
-     * 定时刷新开关。scope 只有 `edu` / `card` 两种，两句账户各一套。
-     *
-     * 打开时把「上次触发时间」记成现在：不是立刻刷一次，而是从这一刻开始计时，
-     * 用户点开关的动作不会被当成一次刷新请求。
+     * 定时刷新开关。scope 只有 `edu` / `card` 两种，两套账户各一套。
      */
-    open fun setAutoRefresh(scope: String, on: Boolean) {
-        val now = System.currentTimeMillis()
-        if (scope == "card") {
-            store.autoCardRefreshOn = on
-            if (on) store.autoCardRefreshAt = now
-            _state.update {
-                it.copy(cardRefresh = it.cardRefresh.copy(enabled = on, at = if (on) now else it.cardRefresh.at))
-            }
-        } else {
-            store.autoEduRefreshOn = on
-            if (on) store.autoEduRefreshAt = now
-            _state.update {
-                it.copy(eduRefresh = it.eduRefresh.copy(enabled = on, at = if (on) now else it.eduRefresh.at))
-            }
-        }
-        touchPrefs()
-    }
+    open fun setAutoRefresh(scope: String, on: Boolean) = autoRefreshScheduler.setEnabled(scope, on)
 
     /** 改间隔。改完重新计时，避免刚改完就立刻触发一次。 */
-    open fun setAutoRefreshMinutes(scope: String, minutes: Int) {
-        val value = minutes.coerceIn(15, 1440)
-        val now = System.currentTimeMillis()
-        if (scope == "card") {
-            store.autoCardRefreshMinutes = value
-            store.autoCardRefreshAt = now
-            _state.update { it.copy(cardRefresh = it.cardRefresh.copy(minutes = value, at = now)) }
-        } else {
-            store.autoEduRefreshMinutes = value
-            store.autoEduRefreshAt = now
-            _state.update { it.copy(eduRefresh = it.eduRefresh.copy(minutes = value, at = now)) }
-        }
-        touchPrefs()
-    }
-
-    /**
-     * 到点就只刷对应账户。
-     *
-     * 教务走 [refresh] 的 `withCard = false` 分支；统一身份走 [refreshCard]。
-     * 没登录/没绑定的账户不反复重试，只把计时推到现在。
-     */
-    private fun checkAutoRefresh() {
-        val now = System.currentTimeMillis()
-        val edu = _state.value.eduRefresh
-        if (edu.due(now)) {
-            store.autoEduRefreshAt = now
-            _state.update { it.copy(eduRefresh = it.eduRefresh.copy(at = now)) }
-            // 会话失效但存过密码：定时刷新也要能把教务自动登回来
-            val canEdu = store.cookie.isNotBlank() ||
-                (store.sessionExpired && store.secrets.has(SecretStore.Scope.Edu))
-            if (canEdu) {
-                refresh(silent = true, withCard = false)
-            }
-        }
-        val card = _state.value.cardRefresh
-        if (card.due(now)) {
-            store.autoCardRefreshAt = now
-            _state.update { it.copy(cardRefresh = it.cardRefresh.copy(at = now)) }
-            // 只刷新已有会话；**不自动登录统一身份**（可能触发企业微信动态码）
-            if (store.cardBound) refreshCard()
-        }
-    }
+    open fun setAutoRefreshMinutes(scope: String, minutes: Int) = autoRefreshScheduler.setMinutes(scope, minutes)
 
     open fun setHaptics(on: Boolean) {
         store.haptics = on
@@ -1770,16 +1018,18 @@ open class TaskViewModel(
      * 要连本地数据一起清空、回到初始登录页，用 [fullLogout]。
      */
     open fun logout() {
+        AuthLog.record("Lifecycle", "logout")
         // **两个账号一起退**：教务 + 智慧洛理。用户点的是「退出登录」，不是「退出教务」——
         // 留着另一个账号的 cookie 与余额，等于把上一个人的一卡通留在设备上。
         //
         // 清的是「登录信息」，不是「数据」：快照、手动考试、WebDAV 配置、设备偏好全留，
         // 退出后仍能浏览缓存、手动上传下载。
         store.clearCookie()
-        // 校园卡清一整份（含余额、姓名、卡号与 cardEverBound）：只清 cookie 而把余额数字
-        // 留在盘上的话，换个人登录仍能看到上一个人的消费余额 —— [Store.clearAll] 的注释
-        // 与 README 都写明了这条。
+        // 校园卡与电费清一整份（含余额、房间号与电量缓存）：只清 cookie 而把数字
+        // 留在盘上的话，换个人登录仍能看到上一个人的消费余额与宿舍房号 —— [Store.clearAll]
+        // 的注释与 README 都写明了这条。
         store.clearCard()
+        store.clearPower()
         // 主动退出登录 = 不再自动登录：两套密码一起清，否则下次开屏又静默登回去了
         store.secrets.forgetAll()
         // 姓名/学号也是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
@@ -1802,6 +1052,7 @@ open class TaskViewModel(
                 readOnly = hasCache,
                 everExpired = false,
                 card = CardUi(),
+                power = PowerUi(),
                 eduAuto = EduAutoUi(),
                 eduRefresh = it.eduRefresh.copy(enabled = false),
                 cardRefresh = it.cardRefresh.copy(enabled = false),
@@ -1818,10 +1069,17 @@ open class TaskViewModel(
      * —— 那是设备设置，不是账号数据。
      */
     open fun fullLogout() {
+        AuthLog.record("Lifecycle", "fullLogout")
         val dark = _state.value.dark
         val themeMode = _state.value.themeMode
         val fontScale = _state.value.fontScale
         val dockStyle = _state.value.dockStyle
+        val uiStyle = _state.value.uiStyle
+        val dynamicColor = _state.value.dynamicColor
+        val seedColor = _state.value.seedColor
+        val amoled = _state.value.amoled
+        val scheduleViewMode = _state.value.scheduleViewMode
+        val hideEmptyWeekend = _state.value.hideEmptyWeekend
         val nav = _state.value.nav
         val overview = _state.value.overview
         val haptics = _state.value.haptics
@@ -1840,6 +1098,12 @@ open class TaskViewModel(
                 themeMode = themeMode,
                 fontScale = fontScale,
                 dockStyle = dockStyle,
+                uiStyle = uiStyle,
+                dynamicColor = dynamicColor,
+                seedColor = seedColor,
+                amoled = amoled,
+                scheduleViewMode = scheduleViewMode,
+                hideEmptyWeekend = hideEmptyWeekend,
                 haptics = haptics,
                 nameMode = nameMode,
                 nickname = nickname,
@@ -1894,7 +1158,7 @@ open class TaskViewModel(
                 val gen = sessionGeneration
                 // 刷新时先给「该登录但会话已失效」的账户一次静默登录机会。
                 // 用户主动退出后凭证已被清掉，因此这里不会把账户又登回去。
-                autoLoginMissing()
+                eduAuthManager.autoLoginMissing()
                 if (gen != sessionGeneration) return@launch
 
                 val cookie = store.cookie
@@ -1936,7 +1200,7 @@ open class TaskViewModel(
                     }
                     // 兜底只在「确实失效」时做：主动退出的人刚看过本地数据，
                     // 再拿云端那份盖一遍，只会把更新的数据换成更旧的。
-                    if (expired) fetchFromWebDavFallback()
+                    if (expired) davManager.fetchFallback(cardManager::loadCard)
                     if (!silent) clearMarkLater()
                     return@launch
                 }
@@ -1972,8 +1236,14 @@ open class TaskViewModel(
                     )
                 }
                 if (cardAuthFailed) {
+                    val idsKeys = AuthLog.cookieKeys(
+                        runCatching { android.webkit.CookieManager.getInstance().getCookie("http://${CardApi.CAS_HOST}/authserver/") }.getOrNull(),
+                    )
+                    AuthLog.record("Refresh", "cardAuthFailed ids=$idsKeys")
                     // 和 fetchCard() 保持一致：清 cookie、留余额数字、界面给「重新绑定」
                     store.cardCookie = ""
+                } else if (hasCard && !cardOk) {
+                    AuthLog.record("Refresh", "cardError=${cardResult.exceptionOrNull()?.message}")
                 }
 
                 // **状态判定：只看「期望登录」的账户，它们这次全刷成功才对号；
@@ -2046,7 +1316,7 @@ open class TaskViewModel(
                         // 一卡通失效/成功状态**当场落地**，不用等用户进设置再点一次刷新
                         card = when {
                             cardAuthFailed -> it.card.copy(bound = false, busy = false, error = "登录已失效，请到设置里重新登录")
-                            cardOk -> loadCard()
+                            cardOk -> cardManager.loadCard()
                             else -> it.card
                         },
                     )
@@ -2054,79 +1324,40 @@ open class TaskViewModel(
                 // 教务 cookie 被服务端判掉：存过密码就静默重登一次，
                 // 成功后会自己再跑一遍刷新，把这次该拿的数据补回来。
                 if (jwAuthFailed && store.secrets.has(SecretStore.Scope.Edu)) {
-                    retryJwWithAuto(report = !silent)
+                    eduAuthManager.retryWithAuto(report = !silent)
                 }
                 // 电费与校园卡同源（统一身份认证）：这次带上了卡这一侧，就顺手把电费也续上
-                if (withCard && (store.zhydBound || store.cardEverBound)) fetchPower()
+                if (withCard && (store.zhydBound || store.cardEverBound)) cardManager.fetchPower()
                 // 校园卡会话失效不自动重登：状态里已经提示去设置手动登录
                 if (!silent) clearMarkLater()
                 // 任一方刷成功都上传：云端永远是最新一份
                 if (anySuccess) uploadIfConfigured()
                 // 两个已登录账户都失败（或压根没登录）→ WebDAV 兜底，至少能看到数据
-                if (!anySuccess) fetchFromWebDavFallback()
+                if (!anySuccess) davManager.fetchFallback(cardManager::loadCard)
             } finally {
                 refreshGuard.set(false)
             }
         }
     }
 
-    /**
-     * WebDAV 兜底：只在两个账户都失效时才走这里。
-     *
-     * 它**不**替代「刷新」——只是给一个「至少能看到数据」的退路。成功后不显示对号，
-     * 因为教务并没有真的登录；界面上的黄三角还在。
-     *
-     * **完全静默落盘，不弹任何确认、不比新旧**：
-     * 用户点「刷新」，期望是「给我数据」。刷新成功后新数据自动上传到云端，
-     * 所以云端就是最新的那份；两个账户失效时兜底拉一次，云端那份也是最新的 ——
-     * 弹一句「云端数据比本机旧、会覆盖」纯属无意义的噪音。
-     *
-     * 只有**手动点「从云端下载」**才弹确认（见 [davDownload]）：那才是用户明确
-     * 要「取一份特定版本」。
-     */
-    private fun fetchFromWebDavFallback() {
-        if (!_state.value.dav.configured) return
-        viewModelScope.launch {
-            try {
-                val file = withContext(Dispatchers.IO) { WebDavClient(davConfig()).download() } ?: return@launch
-                val bundle = SyncBundle.decode(file.body) ?: return@launch
-                // **直接落盘**：不设 pendingImport、不弹确认
-                withContext(Dispatchers.IO) {
-                    val snapshot = bundle.snapshot
-                    if (snapshot != null) store.writeSnapshot(snapshot)
-                    val manual = bundle.manualExams.filter { it.manual }
-                    if (manual.isNotEmpty()) store.writeManualExams(manual)
-                    bundle.card?.let { store.importCard(it) }
-                    store.importPrefs(bundle.prefs)
-                    store.davLastSyncAt = System.currentTimeMillis()
-                }
-                val syncedAt = store.davLastSyncAt
-                // 落盘后把内存状态刷新一遍
-                val restored = store.readSnapshot()
-                _state.update {
-                    it.copy(
-                        snapshot = restored ?: it.snapshot,
-                        manualExams = store.readManualExams(),
-                        card = loadCard(),
-                        dark = loadThemeMode().let { mode -> themeDark(mode) },
-                        themeMode = ThemeMode.of(store.themeMode),
-                        fontScale = FontScale.of(store.fontScale),
-                        dockStyle = DockStyle.of(store.dockStyle),
-                        haptics = store.haptics,
-                        nav = NavLayout.parse(store.navOrder, store.navHidden),
-                        overview = OverviewLayout.parse(store.overviewOrder, store.overviewHidden),
-                        weekIndex = if (restored != null) weekIndexOfToday(restored) else it.weekIndex,
-                        lastSyncAt = store.dataAt,
-                        // **界面读的是 state，磁盘写了不够**：同步刷新 dav.lastAt，
-                        // 否则「同步状态」里的 WebDAV 时间会停在旧值
-                        dav = it.dav.copy(lastAt = syncedAt),
-                    )
-                }
-            } catch (_: Exception) {
-                // 兜底失败不要打扰用户：黄三角已经在提醒「教务没登录」了
-            }
-        }
-    }
+    /** 从磁盘把偏好全量还原进 [UiState]，WebDAV 导入/兜底复用同一份逻辑。 */
+    private fun applyStoredPrefs(current: UiState): UiState = current.copy(
+        dark = loadThemeMode().let { themeDark(it) },
+        themeMode = ThemeMode.of(store.themeMode),
+        fontScale = FontScale.of(store.fontScale),
+        dockStyle = DockStyle.of(store.dockStyle),
+        uiStyle = UiStyle.of(store.uiStyle),
+        dynamicColor = store.dynamicColor,
+        seedColor = SeedPreset.of(store.seedColor).id,
+        amoled = store.amoled,
+        scheduleViewMode = if (store.scheduleViewMode == "day") "day" else "week",
+        hideEmptyWeekend = store.hideEmptyWeekend,
+        haptics = store.haptics,
+        nameMode = NameMode.of(store.nameMode),
+        nickname = store.nickname,
+        nav = NavLayout.parse(store.navOrder, store.navHidden),
+        overview = OverviewLayout.parse(store.overviewOrder, store.overviewHidden),
+    )
 
     /** 标记停留 1.8~4 秒后回到普通图标。 */
     private fun clearMarkLater() {
@@ -2153,9 +1384,6 @@ open class TaskViewModel(
     companion object {
         /** 卡片余额多久算「旧」：超过就顺手在启动时拉一次。 */
         private const val CARD_STALE_MS = 3 * 60 * 60 * 1000L
-
-        /** 等用户填动态码的上限；超时就当中止，避免协程一直挂着。 */
-        private const val CODE_TIMEOUT_MS = 3 * 60 * 1000L
 
         fun factory(store: Store, systemDark: Boolean = false) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")

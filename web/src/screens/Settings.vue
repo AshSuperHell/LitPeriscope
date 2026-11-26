@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import Sheet from '../components/Sheet.vue'
 import * as B from '../lib/bridge'
@@ -7,6 +7,7 @@ import AccountsPage from './settings/AccountsPage.vue'
 import InterfacePage from './settings/InterfacePage.vue'
 import DavPage from './settings/DavPage.vue'
 import UpdatedPage from './settings/UpdatedPage.vue'
+import AuthLogPage from './settings/AuthLogPage.vue'
 
 /**
  * 设置。
@@ -18,14 +19,25 @@ import UpdatedPage from './settings/UpdatedPage.vue'
 const props = defineProps({
   data: { type: Object, required: true },
   dark: Boolean,
+  initialPage: { type: String, default: '' },
 })
 const emit = defineEmits(['action'])
 
-const page = ref('')
+const page = ref(props.initialPage || '')
+watch(
+  () => props.initialPage,
+  (v) => {
+    if (!v) return
+    page.value = v
+    emit('action', 'consume-subpage')
+  },
+  { immediate: true },
+)
 const versionOpen = ref(false)
 
 const user = computed(() => props.data.user || {})
 const card = computed(() => props.data.card || {})
+const power = computed(() => props.data.power || {})
 const dav = computed(() => props.data.dav || {})
 
 const initial = computed(() => (user.value.name || '同').slice(-2, -1) || '同')
@@ -41,6 +53,12 @@ const cardStatus = computed(() => {
   if (card.value.bound) return { text: '已登录', cls: 'ok' }
   if (card.value.hasBalance) return { text: '登录已失效', cls: 'bad' }
   return { text: '未登录', cls: 'muted' }
+})
+
+const powerStatus = computed(() => {
+  if (power.value.error) return { text: '需重新登录', cls: 'bad' }
+  if (power.value.kwh) return { text: `${power.value.room || '已读取'} · ${power.value.kwh} 度`, cls: 'ok' }
+  return { text: '未读取', cls: 'muted' }
 })
 
 const davStatus = computed(() => {
@@ -61,6 +79,7 @@ function fullTime(ts) {
 const updated = computed(() => ({
   edu: fullTime(props.data.lastSync),
   card: fullTime(card.value.at),
+  power: fullTime(power.value.at),
   dav: fullTime(dav.value.lastAt),
 }))
 
@@ -69,7 +88,13 @@ function forward(name, payload) {
   emit('action', name, payload)
 }
 
-const DETAIL = { accounts: AccountsPage, interface: InterfacePage, dav: DavPage, updated: UpdatedPage }
+const DETAIL = {
+  accounts: AccountsPage,
+  interface: InterfacePage,
+  dav: DavPage,
+  updated: UpdatedPage,
+  'auth-log': AuthLogPage,
+}
 const current = computed(() => DETAIL[page.value] || null)
 
 const versionText = computed(() => props.data.version || '—')
@@ -144,45 +169,59 @@ const updateTone = computed(() => {
   <!-- 一级页 -->
   <div v-else class="wrap stack">
     <div class="group-label">同步状态</div>
-    <section class="card raised">
-      <div class="row between status-row">
-        <span class="lesson-name">教务账户</span>
-        <span class="status-line" :class="account.cls">{{ account.text }}</span>
+    <section class="card raised sync-card m3-seg-list">
+      <div class="sync-item m3-seg-item">
+        <div class="row between status-row">
+          <span class="lesson-name">教务账户</span>
+          <span class="status-line" :class="account.cls">{{ account.text }}</span>
+        </div>
+        <div class="cap-3 sync-time">更新于 {{ updated.edu }}</div>
       </div>
-      <div class="cap-3" style="padding: 0 0 6px">更新于 {{ updated.edu }}</div>
       <div class="divider" />
-      <div class="row between status-row">
-        <span class="lesson-name">统一身份账户</span>
-        <span class="status-line" :class="cardStatus.cls">{{ cardStatus.text }}</span>
+      <div class="sync-item m3-seg-item">
+        <div class="row between status-row">
+          <span class="lesson-name">统一身份账户</span>
+          <span class="status-line" :class="cardStatus.cls">{{ cardStatus.text }}</span>
+        </div>
+        <div class="cap-3 sync-time">更新于 {{ updated.card }}</div>
       </div>
-      <div class="cap-3" style="padding: 0 0 6px">更新于 {{ updated.card }}</div>
       <div class="divider" />
-      <div class="row between status-row">
-        <span class="lesson-name">WebDAV</span>
-        <span class="status-line" :class="davStatus.cls">{{ davStatus.text }}</span>
+      <div class="sync-item m3-seg-item">
+        <div class="row between status-row">
+          <span class="lesson-name">寝室电费</span>
+          <span class="status-line" :class="powerStatus.cls">{{ powerStatus.text }}</span>
+        </div>
+        <div class="cap-3 sync-time">更新于 {{ updated.power }}</div>
       </div>
-      <div class="cap-3" style="padding: 0 0 6px">更新于 {{ updated.dav }}</div>
+      <div class="divider" />
+      <div class="sync-item m3-seg-item">
+        <div class="row between status-row">
+          <span class="lesson-name">WebDAV</span>
+          <span class="status-line" :class="davStatus.cls">{{ davStatus.text }}</span>
+        </div>
+        <div class="cap-3 sync-time">更新于 {{ updated.dav }}</div>
+      </div>
     </section>
 
     <div class="group-label">数据管理</div>
-    <section class="card raised">
-      <div class="list">
-        <button type="button" class="list-row press" @click="page = 'accounts'">
+    <section class="card raised seg-section">
+      <div class="list m3-seg-list">
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'accounts'">
           <div class="icon-box inset-sm tint-blue"><Icon name="user" :size="18" /></div>
           <div class="grow"><div class="lesson-name">账户管理</div></div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </button>
-        <button type="button" class="list-row press" @click="page = 'interface'">
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'interface'">
           <div class="icon-box inset-sm tint-violet"><Icon name="sun" :size="18" /></div>
           <div class="grow"><div class="lesson-name">界面设置</div></div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </button>
-        <button type="button" class="list-row press" @click="page = 'dav'">
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'dav'">
           <div class="icon-box inset-sm tint-teal"><Icon name="download" :size="18" /></div>
           <div class="grow"><div class="lesson-name">WebDAV 配置</div></div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </button>
-        <button type="button" class="list-row press" @click="page = 'updated'">
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'updated'">
           <div class="icon-box inset-sm tint-amber"><Icon name="clock" :size="18" /></div>
           <div class="grow"><div class="lesson-name">更新时间</div></div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
@@ -191,14 +230,22 @@ const updateTone = computed(() => {
     </section>
 
     <div class="group-label">关于</div>
-    <section class="card raised">
-      <div class="list">
-        <button type="button" class="list-row press" @click="$emit('action', 'help')">
+    <section class="card raised seg-section">
+      <div class="list m3-seg-list">
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="$emit('action', 'help')">
           <div class="icon-box inset-sm tint-rose"><Icon name="book" :size="18" /></div>
           <div class="grow"><div class="lesson-name">帮助文档</div></div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </button>
-        <button type="button" class="list-row press" @click="versionOpen = true">
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'auth-log'">
+          <div class="icon-box inset-sm tint-teal"><Icon name="lock" :size="18" /></div>
+          <div class="grow">
+            <div class="lesson-name">统一身份日志</div>
+            <div class="lesson-meta">记录 CAS / 校园卡 / 电费会话状态与续期</div>
+          </div>
+          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
+        </button>
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="versionOpen = true">
           <div class="icon-box inset-sm tint-slate"><Icon name="info" :size="18" /></div>
           <div class="grow"><div class="lesson-name">版本信息</div></div>
           <span class="cap-3">{{ versionText }}</span>
@@ -213,8 +260,8 @@ const updateTone = computed(() => {
       :subtitle="`洛理 Lite ${versionText}`"
       @close="versionOpen = false"
     >
-      <div class="list">
-        <div class="list-row">
+      <div class="list m3-seg-list">
+        <div class="list-row m3-seg-item">
           <div class="icon-box inset-sm tint-slate"><Icon name="info" :size="18" /></div>
           <div class="grow">
             <div class="lesson-name">当前版本</div>
@@ -230,6 +277,7 @@ const updateTone = computed(() => {
         <span class="cap" :style="{ color: updateTone }">{{ updateText }}</span>
         <button
           v-if="update.state === 'available'"
+          v-ripple
           type="button"
           class="btn primary press"
           style="padding: 4px 12px; font-size: var(--t-xs)"
@@ -240,9 +288,9 @@ const updateTone = computed(() => {
       </div>
 
       <div class="group-label">数据来源</div>
-      <section class="card raised">
-        <div class="list">
-          <div v-for="s in SOURCES" :key="s.name" class="list-row" style="align-items: flex-start">
+      <section class="card raised seg-section">
+        <div class="list m3-seg-list">
+          <div v-for="s in SOURCES" :key="s.name" class="list-row m3-seg-item" style="align-items: flex-start">
             <div class="icon-box inset-sm" :class="s.tint"><Icon :name="s.icon" :size="18" /></div>
             <div class="grow">
               <div class="lesson-name">{{ s.name }}</div>
@@ -253,9 +301,9 @@ const updateTone = computed(() => {
       </section>
 
       <div class="group-label">开源</div>
-      <section class="card raised">
-        <div class="list">
-          <button type="button" class="list-row press" @click="B.openUrl(REPO)">
+      <section class="card raised seg-section">
+        <div class="list m3-seg-list">
+          <button v-ripple type="button" class="list-row press m3-seg-item" @click="B.openUrl(REPO)">
             <div class="icon-box inset-sm tint-violet"><Icon name="info" :size="18" /></div>
             <div class="grow">
               <div class="lesson-name">项目仓库</div>
@@ -268,7 +316,7 @@ const updateTone = computed(() => {
 
       <template #foot>
         <span class="grow" />
-        <button type="button" class="btn primary" :disabled="busy" @click="runCheck">
+        <button v-ripple type="button" class="btn primary" :disabled="busy" @click="runCheck">
           <Icon name="refresh" :size="16" :class="{ spin: busy }" />
           {{ busy ? '正在检查…' : '检查更新' }}
         </button>

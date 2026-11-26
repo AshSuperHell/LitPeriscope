@@ -9,11 +9,144 @@ import { WEEKDAYS, minutes } from './format'
 const T = (h, m) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 
 const LESSONS = [
-  { course: '高等数学 A(2)', teacher: '王建国', place: '教三 302', startTime: T(8, 0), endTime: T(9, 40), startSection: 1, endSection: 2, sectionLabel: '01-02 节' },
-  { course: '大学物理', teacher: '刘敏', place: '教二 105', startTime: T(10, 0), endTime: T(11, 40), startSection: 3, endSection: 4, sectionLabel: '03-04 节' },
-  { course: '数据结构与算法', teacher: '陈立', place: '实验楼 B401', startTime: T(14, 0), endTime: T(15, 40), startSection: 5, endSection: 6, sectionLabel: '05-06 节' },
-  { course: '大学英语视听说', teacher: 'Sarah', place: '外语楼 208', startTime: T(16, 0), endTime: T(17, 40), startSection: 7, endSection: 8, sectionLabel: '07-08 节' },
+  { course: '高等数学 A(2)', teacher: '王建国', place: '开元校区 教三 302', startTime: T(8, 0), endTime: T(9, 40), startSection: 1, endSection: 2, periods: 2, sectionLabel: '01-02 节' },
+  { course: '大学物理', teacher: '刘敏', place: '开元校区 教二 105', startTime: T(10, 0), endTime: T(11, 40), startSection: 3, endSection: 4, periods: 2, sectionLabel: '03-04 节' },
+  { course: '数据结构与算法', teacher: '陈立', place: '开元校区 实验楼 B401', startTime: T(14, 0), endTime: T(15, 40), startSection: 5, endSection: 6, periods: 2, sectionLabel: '05-06 节' },
+  { course: '大学英语视听说', teacher: 'Sarah', place: '开元校区 外语楼 208', startTime: T(16, 0), endTime: T(17, 40), startSection: 7, endSection: 8, periods: 2, sectionLabel: '07-08 节' },
+  { course: '马克思主义基本原理', teacher: '张华', place: '开元校区 公教 409', startTime: T(10, 0), endTime: T(11, 40), startSection: 3, endSection: 4, periods: 2, sectionLabel: '03-04 节' },
+  { course: '离散数学', teacher: '李明', place: '开元校区 DE201', startTime: T(8, 0), endTime: T(9, 40), startSection: 1, endSection: 2, periods: 2, sectionLabel: '01-02 节' },
+  { course: '计算机组成原理', teacher: '赵峰', place: '开元校区 实训 B203', startTime: T(14, 0), endTime: T(15, 40), startSection: 5, endSection: 6, periods: 2, sectionLabel: '05-06 节' },
+  { course: 'Python 核心编程', teacher: '周洁', place: '开元校区 信息楼 506', startTime: T(19, 0), endTime: T(20, 40), startSection: 9, endSection: 10, periods: 2, sectionLabel: '09-10 节' },
 ]
+
+const COURSE_TONES_LIGHT = {
+  c1: '#0B57D0', c2: '#5E5CE6', c3: '#146C2E', c4: '#B06000', c5: '#B3261E', c6: '#006A6A',
+  c1Bg: '#D3E3FD', c2Bg: '#E3DFFF', c3Bg: '#C4EED0', c4Bg: '#FFE0B2', c5Bg: '#FFDAD6', c6Bg: '#BCECE9',
+  c1Fg: '#041E49', c2Fg: '#1E1659', c3Fg: '#072711', c4Fg: '#381B00', c5Fg: '#410E0B', c6Fg: '#002020',
+}
+
+const COURSE_TONES_DARK = {
+  c1: '#A8C7FA', c2: '#BDB7FF', c3: '#6DD58C', c4: '#FFB86B', c5: '#F2B8B5', c6: '#80D8D6',
+  c1Bg: '#1D3354', c2Bg: '#2E295A', c3Bg: '#133C24', c4Bg: '#442C10', c5Bg: '#4F1E20', c6Bg: '#113B3B',
+  c1Fg: '#D3E3FD', c2Fg: '#E3DFFF', c3Fg: '#C4EED0', c4Fg: '#FFE0B2', c5Fg: '#FFDAD6', c6Fg: '#BCECE9',
+}
+
+const PRESETS = {
+  GoogleBlue: {
+    light: {
+      bg: '#EFF2F8', surface: '#FFFFFF', surfaceLow: '#F7F9FC', surfaceHigh: '#E4E8F1', surfaceHighest: '#DCE1EC',
+      onSurface: '#191C22', onSurfaceVariant: '#44474F',
+      primary: '#0B57D0', onPrimary: '#FFFFFF', primaryContainer: '#D3E3FD', onPrimaryContainer: '#041E49',
+      secondary: '#4A5D7A', onSecondary: '#FFFFFF', secondaryContainer: '#C2E7FF', onSecondaryContainer: '#001D35',
+      tertiary: '#146C2E', onTertiary: '#FFFFFF', tertiaryContainer: '#C4EED0', onTertiaryContainer: '#072711',
+      error: '#B3261E', onError: '#FFFFFF', errorContainer: '#F9DEDC', onErrorContainer: '#410E0B',
+      outline: '#74777F', outlineVariant: '#C4C7D0',
+    },
+    dark: {
+      bg: '#12141A', surface: '#1C1F27', surfaceLow: '#171A21', surfaceHigh: '#262A34', surfaceHighest: '#313643',
+      onSurface: '#E4E6EE', onSurfaceVariant: '#C4C7D2',
+      primary: '#A8C7FA', onPrimary: '#062E6F', primaryContainer: '#0842A0', onPrimaryContainer: '#D3E3FD',
+      secondary: '#B8C8DF', onSecondary: '#223246', secondaryContainer: '#004A77', onSecondaryContainer: '#C2E7FF',
+      tertiary: '#6DD58C', onTertiary: '#003916', tertiaryContainer: '#0F5223', onTertiaryContainer: '#C4EED0',
+      error: '#F2B8B5', onError: '#601410', errorContainer: '#8C1D18', onErrorContainer: '#F9DEDC',
+      outline: '#8E919B', outlineVariant: '#44474F',
+    },
+  },
+  LitTeal: {
+    light: {
+      bg: '#ECF3F1', surface: '#FFFFFF', surfaceLow: '#F5FAF8', surfaceHigh: '#E0EAE6', surfaceHighest: '#D6E2DD',
+      onSurface: '#161D1B', onSurfaceVariant: '#3F4946',
+      primary: '#006B5B', onPrimary: '#FFFFFF', primaryContainer: '#9EF2DE', onPrimaryContainer: '#00201A',
+      secondary: '#4A635D', onSecondary: '#FFFFFF', secondaryContainer: '#CDE8E0', onSecondaryContainer: '#06201B',
+      tertiary: '#43617A', onTertiary: '#FFFFFF', tertiaryContainer: '#C9E6FF', onTertiaryContainer: '#001E31',
+      error: '#BA1A1A', onError: '#FFFFFF', errorContainer: '#FFDAD6', onErrorContainer: '#410002',
+      outline: '#6F7976', outlineVariant: '#BFC9C5',
+    },
+    dark: {
+      bg: '#101514', surface: '#19201E', surfaceLow: '#151B19', surfaceHigh: '#232B28', surfaceHighest: '#2D3633',
+      onSurface: '#DFE4E1', onSurfaceVariant: '#BFC9C5',
+      primary: '#81D5C2', onPrimary: '#00382F', primaryContainer: '#005144', onPrimaryContainer: '#9EF2DE',
+      secondary: '#B1CCC4', onSecondary: '#1C352F', secondaryContainer: '#334B45', onSecondaryContainer: '#CDE8E0',
+      tertiary: '#ACCBE4', onTertiary: '#123449', tertiaryContainer: '#2A4A61', onTertiaryContainer: '#C9E6FF',
+      error: '#FFB4AB', onError: '#690005', errorContainer: '#93000A', onErrorContainer: '#FFDAD6',
+      outline: '#89938F', outlineVariant: '#3F4946',
+    },
+  },
+  ExpressiveViolet: {
+    light: {
+      bg: '#F2EEF9', surface: '#FFFFFF', surfaceLow: '#F9F6FD', surfaceHigh: '#E8E2F2', surfaceHighest: '#DFD8EC',
+      onSurface: '#1D1B22', onSurfaceVariant: '#494552',
+      primary: '#6750A4', onPrimary: '#FFFFFF', primaryContainer: '#EADDFF', onPrimaryContainer: '#21005D',
+      secondary: '#625B71', onSecondary: '#FFFFFF', secondaryContainer: '#E8DEF8', onSecondaryContainer: '#1D192B',
+      tertiary: '#7D5260', onTertiary: '#FFFFFF', tertiaryContainer: '#FFD8E4', onTertiaryContainer: '#31111D',
+      error: '#B3261E', onError: '#FFFFFF', errorContainer: '#F9DEDC', onErrorContainer: '#410E0B',
+      outline: '#79747E', outlineVariant: '#CAC4D0',
+    },
+    dark: {
+      bg: '#141219', surface: '#1F1C26', surfaceLow: '#1A1720', surfaceHigh: '#292632', surfaceHighest: '#34303F',
+      onSurface: '#E6E1EC', onSurfaceVariant: '#CAC4D0',
+      primary: '#D0BCFF', onPrimary: '#381E72', primaryContainer: '#4F378B', onPrimaryContainer: '#EADDFF',
+      secondary: '#CCC2DC', onSecondary: '#332D41', secondaryContainer: '#4A4458', onSecondaryContainer: '#E8DEF8',
+      tertiary: '#EFB8C8', onTertiary: '#492532', tertiaryContainer: '#633B48', onTertiaryContainer: '#FFD8E4',
+      error: '#F2B8B5', onError: '#601410', errorContainer: '#8C1D18', onErrorContainer: '#F9DEDC',
+      outline: '#938F99', outlineVariant: '#49454F',
+    },
+  },
+  Coral: {
+    light: {
+      bg: '#F9EFEA', surface: '#FFFFFF', surfaceLow: '#FCF7F4', surfaceHigh: '#F0E3DC', surfaceHighest: '#E7D8D0',
+      onSurface: '#221A17', onSurfaceVariant: '#52443E',
+      primary: '#B24322', onPrimary: '#FFFFFF', primaryContainer: '#FFDBD0', onPrimaryContainer: '#3B0B00',
+      secondary: '#77574D', onSecondary: '#FFFFFF', secondaryContainer: '#FFDBD0', onSecondaryContainer: '#2C160F',
+      tertiary: '#6A5E2F', onTertiary: '#FFFFFF', tertiaryContainer: '#F3E2A7', onTertiaryContainer: '#221B00',
+      error: '#BA1A1A', onError: '#FFFFFF', errorContainer: '#FFDAD6', onErrorContainer: '#410002',
+      outline: '#85736C', outlineVariant: '#D7C2B9',
+    },
+    dark: {
+      bg: '#191210', surface: '#251C19', surfaceLow: '#201715', surfaceHigh: '#302522', surfaceHighest: '#3B2F2B',
+      onSurface: '#EFE0DA', onSurfaceVariant: '#D7C2B9',
+      primary: '#FFB59F', onPrimary: '#601500', primaryContainer: '#8D2B0D', onPrimaryContainer: '#FFDBD0',
+      secondary: '#E7BDB0', onSecondary: '#442A21', secondaryContainer: '#5D4036', onSecondaryContainer: '#FFDBD0',
+      tertiary: '#D6C68E', onTertiary: '#393006', tertiaryContainer: '#51461A', onTertiaryContainer: '#F3E2A7',
+      error: '#FFB4AB', onError: '#690005', errorContainer: '#93000A', onErrorContainer: '#FFDAD6',
+      outline: '#9F8D85', outlineVariant: '#52443E',
+    },
+  },
+  Amber: {
+    light: {
+      bg: '#F7F1E8', surface: '#FFFFFF', surfaceLow: '#FBF8F3', surfaceHigh: '#ECE4D8', surfaceHighest: '#E3DACB',
+      onSurface: '#201B13', onSurfaceVariant: '#4E4639',
+      primary: '#855300', onPrimary: '#FFFFFF', primaryContainer: '#FFDCBA', onPrimaryContainer: '#2B1700',
+      secondary: '#715B41', onSecondary: '#FFFFFF', secondaryContainer: '#FCDEBC', onSecondaryContainer: '#281805',
+      tertiary: '#53643E', onTertiary: '#FFFFFF', tertiaryContainer: '#D6E9B9', onTertiaryContainer: '#111F03',
+      error: '#BA1A1A', onError: '#FFFFFF', errorContainer: '#FFDAD6', onErrorContainer: '#410002',
+      outline: '#807567', outlineVariant: '#D1C5B4',
+    },
+    dark: {
+      bg: '#17130E', surface: '#231E17', surfaceLow: '#1E1913', surfaceHigh: '#2E2820', surfaceHighest: '#393228',
+      onSurface: '#ECE1D4', onSurfaceVariant: '#D1C5B4',
+      primary: '#FFB964', onPrimary: '#472A00', primaryContainer: '#653E00', onPrimaryContainer: '#FFDCBA',
+      secondary: '#DEC2A2', onSecondary: '#3F2D17', secondaryContainer: '#57432B', onSecondaryContainer: '#FCDEBC',
+      tertiary: '#BACD9E', onTertiary: '#263514', tertiaryContainer: '#3B4C28', onTertiaryContainer: '#D6E9B9',
+      error: '#FFB4AB', onError: '#690005', errorContainer: '#93000A', onErrorContainer: '#FFDAD6',
+      outline: '#9A8F80', outlineVariant: '#4E4639',
+    },
+  },
+}
+
+export function resolveMockPalette({ seedColor = 'GoogleBlue', dark = false, amoled = false } = {}) {
+  const preset = PRESETS[seedColor] || PRESETS.GoogleBlue
+  const base = { ...(dark ? preset.dark : preset.light), ...(dark ? COURSE_TONES_DARK : COURSE_TONES_LIGHT) }
+  if (dark && amoled) {
+    base.bg = '#000000'
+    base.surface = '#111318'
+    base.surfaceLow = '#090B0E'
+    base.surfaceHigh = '#1A1D24'
+    base.surfaceHighest = '#242832'
+    base.outlineVariant = '#2C303A'
+  }
+  return base
+}
 
 function todayISO() {
   const d = new Date()
@@ -75,31 +208,78 @@ function summarize(terms) {
   }
 }
 
+function lessonsForDay(weekNo, dayIdx, todayIdx, todayLessons) {
+  if (weekNo >= 19) return []
+  if (weekNo === 12 && dayIdx === todayIdx) return todayLessons.map((l) => ({ ...l }))
+  // 周六/日大多无课（第 13 周周六加一节选修，方便测有课周末 vs 无课周末折叠）
+  if (dayIdx === 5) return weekNo === 13 ? [{ ...LESSONS[7] }] : []
+  if (dayIdx === 6) return []
+  const matrix = [
+    [LESSONS[0], LESSONS[2]],
+    [LESSONS[1], LESSONS[3]],
+    [LESSONS[5], LESSONS[4], LESSONS[6]],
+    [LESSONS[0], LESSONS[3]],
+    [LESSONS[2], LESSONS[7]],
+  ]
+  const base = matrix[(dayIdx + weekNo) % matrix.length]
+  return base.map((l) => ({ ...l, weekday: dayIdx + 1 }))
+}
+
 export function buildMock() {
   const today = todayISO()
   const monday = mondayOf(today)
   const weekday = (new Date(`${today}T00:00:00`).getDay() + 6) % 7
   const termLabel = '2026-2027 第一学期'
 
-  const todayLessons = LESSONS.map((l) => ({ ...l }))
+  const todayLessons = LESSONS.slice(0, 4).map((l) => ({ ...l, weekday: weekday + 1 }))
   const now = new Date()
   const nowMin = now.getHours() * 60 + now.getMinutes()
   const next = todayLessons.find((l) => minutes(l.startTime) > nowMin) || null
 
-  const weekDays = WEEKDAYS.map((label, i) => ({
-    date: shift(monday, i),
-    weekday: i,
-    label,
-    isToday: i === weekday,
-    // 只给今天排课，其余日子留空：演示"这天没有课"的空态
-    lessons: i === weekday ? todayLessons : i === (weekday + 1) % 7 ? [LESSONS[0], LESSONS[2]] : [],
-  }))
+  const totalWeeks = 20
+  const currentWeekIdx = 11 // 第 12 周
+  const allWeeks = Array.from({ length: totalWeeks }, (_, wIdx) => {
+    const no = wIdx + 1
+    const wMonday = shift(monday, (wIdx - currentWeekIdx) * 7)
+    const days = WEEKDAYS.map((label, dIdx) => {
+      const date = shift(wMonday, dIdx)
+      return {
+        date,
+        weekday: dIdx + 1,
+        label,
+        isToday: date === today,
+        lessons: lessonsForDay(no, dIdx, weekday, todayLessons),
+      }
+    })
+    return {
+      no,
+      start: wMonday,
+      end: shift(wMonday, 6),
+      days,
+    }
+  })
+
+  const weekDays = allWeeks[currentWeekIdx].days
 
   return {
     dark: false,
+    phase: 'Ready',
+    hasSnapshot: true,
     themeMode: 'Light',
-    version: 'v1.0.0',    fontScale: 1.15,
+    version: 'v2.0.0',
+    fontScale: 1.15,
     fontScaleName: 'Large',
+    routeHint: null,
+    ui: {
+      style: 'M3E',
+      dynamicColor: true,
+      seedColor: 'GoogleBlue',
+      amoled: false,
+      scheduleViewMode: 'week',
+      hideEmptyWeekend: false,
+      supportsDynamic: true,
+    },
+    palette: resolveMockPalette({ seedColor: 'GoogleBlue', dark: false, amoled: false }),
     nav: [
       { id: 'overview', label: '概览', visible: true, canHide: true },
       { id: 'schedule', label: '课表', visible: true, canHide: true },
@@ -129,28 +309,34 @@ export function buildMock() {
     week: {
       todayNo: 12,
       no: 12,
-      total: 20,
+      total: totalWeeks,
       termLabel,
       termCode: '2026-2027-1',
-      start: shift(monday, -77),
-      end: shift(monday, 49),
+      start: allWeeks[currentWeekIdx].start,
+      end: allWeeks[currentWeekIdx].end,
     },
+    weekIndex: currentWeekIdx,
+    allWeeks,
     today: { date: today, weekday, label: WEEKDAYS[weekday] },
     todayLessons,
     next,
+    nextClass: {
+      label: '明天',
+      date: shift(today, 1),
+      lessons: [LESSONS[1], LESSONS[3]],
+    },
     weekDays,
-    // 20 周的课量：得有起伏，不然「哪几周最挤」这件事在预览里看不出来
-    weekLoads: [18, 22, 20, 24, 16, 12, 14, 10, 8, 6, 4, 20, 22, 24, 18, 14, 12, 10, 8, 6],
+    weekLoads: allWeeks.map((w) => w.days.reduce((s, d) => s + d.lessons.length, 0)),
     semesterPercent: 58,
     stats: {
       todayCount: todayLessons.length,
-      weekCount: todayLessons.length + 2,
+      weekCount: allWeeks[currentWeekIdx].days.reduce((s, d) => s + d.lessons.length, 0),
       examCount: 2,
       ...summarize(GRADE_TERMS),
     },
     exams: [
       {
-        date: shift(today, 9),
+        date: shift(today, 3),
         startTime: '09:00',
         endTime: '11:00',
         course: '高等数学 A(2)',
@@ -201,11 +387,6 @@ export function buildMock() {
       at: Date.now() - 1000 * 60 * 90,
       busy: false,
       error: null,
-      auto: true,
-      autoBusy: false,
-      autoError: null,
-      autoCode: false,
-      autoCodeHint: '',
     },
     power: {
       building: '子衿学生公寓',
@@ -248,16 +429,10 @@ export function buildMock() {
   }
 }
 
-/**
- * 浏览器预览用的手册片段。
- *
- * 只放手册里真正出现过的语法（标题、列表、表格、引用、代码），用来检验排版；
- * 真机上这份内容会被 Gitee 上的完整文档替换。
- */
 export const MOCK_HELP = `# 洛理Lite 使用手册（预览）
 
 - **文档编号**：LIT-LITE-MANUAL-01
-- **适用版本**：v1.2.9 及以后
+- **适用版本**：v2.0.0 及以后
 
 ---
 
@@ -289,4 +464,3 @@ export const MOCK_HELP = `# 洛理Lite 使用手册（预览）
 
 地铁里、校园网抖动时仍可阅读缓存内容，此时来源条上会标「离线」。
 `
-

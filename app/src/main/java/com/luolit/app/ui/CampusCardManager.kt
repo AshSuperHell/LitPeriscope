@@ -1,0 +1,248 @@
+package com.luolit.app.ui
+
+import android.webkit.CookieManager
+import com.luolit.app.data.ApiException
+import com.luolit.app.data.AuthLog
+import com.luolit.app.data.CardApi
+import com.luolit.app.data.CardService
+import com.luolit.app.data.SecretStore
+import com.luolit.app.data.Store
+import com.luolit.app.data.ZhydService
+import com.luolit.app.data.ZhydWebSession
+import com.luolit.app.login.WebSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 统一身份域下的校园卡与寝室电费状态管理器。
+ */
+internal class CampusCardManager(
+    private val store: Store,
+    private val scope: CoroutineScope,
+    private val state: MutableStateFlow<UiState>,
+    private val sessionGen: () -> Int,
+    private val onUploadIfConfigured: () -> Unit,
+) {
+
+    fun loadCard(): CardUi = readCard(store)
+
+    fun loadPower(): PowerUi = readPower(store)
+
+    companion object {
+        fun readCard(store: Store): CardUi = CardUi(
+            bound = store.cardBound,
+            balance = store.cardBalance,
+            name = store.cardName,
+            cardNo = store.cardNo,
+            department = store.cardDept,
+            validUntil = store.cardValid,
+            at = store.cardAt,
+        )
+
+        fun readPower(store: Store): PowerUi = PowerUi(
+            building = store.powerBuilding,
+            room = store.powerRoom,
+            kwh = store.powerKwh,
+            money = store.powerMoney,
+            subsidy = store.powerSubsidy,
+            subsidyMoney = store.powerSubsidyMoney,
+            at = store.powerAt,
+        )
+    }
+
+    fun requestBind() = state.update {
+        it.copy(card = it.card.copy(bindRequest = it.card.bindRequest + 1))
+    }
+
+    fun consumeBindRequest() = state.update {
+        it.copy(card = it.card.copy(bindRequest = 0L))
+    }
+
+    private fun idsKeysInWebView(): String = AuthLog.cookieKeys(
+        runCatching {
+            CookieManager.getInstance().getCookie("http://${CardApi.CAS_HOST}/authserver/")
+        }.getOrNull(),
+    )
+
+    fun onCardCookie(cookie: String?) {
+        if (!CardApi.hasSession(cookie)) return
+        AuthLog.record("CardMgr", "bound cookie=${AuthLog.cookieKeys(cookie)} ids=${idsKeysInWebView()}")
+        store.cardCookie = cookie!!
+        store.cardEverBound = true
+        state.update { it.copy(card = it.card.copy(bound = true, busy = true, error = null)) }
+        fetchCard()
+        fetchPower()
+    }
+
+    fun refreshCard() {
+        if (!store.cardBound) {
+            AuthLog.record("CardMgr", "refreshCard -> not bound, opening login")
+            requestBind()
+            return
+        }
+        if (state.value.card.busy) return
+        state.update { it.copy(card = it.card.copy(busy = true, error = null)) }
+        fetchCard()
+    }
+
+    fun failAuth() {
+        AuthLog.record("CardMgr", "failAuth ids=${idsKeysInWebView()}")
+        store.cardCookie = ""
+        state.update {
+            it.copy(
+                card = it.card.copy(
+                    bound = false,
+                    busy = false,
+                    error = "登录已失效，请到设置里重新登录",
+                ),
+            )
+        }
+    }
+
+    fun fetchCard() {
+        val cookie = store.cardCookie
+        val gen = sessionGen()
+        scope.launch {
+            try {
+                val info = withContext(Dispatchers.IO) { CardService.fetch(cookie) }
+                if (gen != sessionGen()) return@launch
+                withContext(Dispatchers.IO) {
+                    store.cardBalance = info.balance
+                    store.cardName = info.name
+                    store.cardNo = info.cardNo
+                    store.cardDept = info.department
+                    store.cardValid = info.validUntil
+                    store.cardAt = System.currentTimeMillis()
+                }
+                if (gen != sessionGen()) return@launch
+                state.update {
+                    it.copy(
+                        card = it.card.copy(
+                            bound = true,
+                            balance = info.balance,
+                            name = info.name,
+                            cardNo = info.cardNo,
+                            department = info.department,
+                            validUntil = info.validUntil,
+                            at = store.cardAt,
+                            busy = false,
+                            error = null,
+                        ),
+                    )
+                }
+                onUploadIfConfigured()
+            } catch (e: ApiException) {
+                if (gen != sessionGen()) return@launch
+                if (e.auth) {
+                    failAuth()
+                } else {
+                    state.update {
+                        it.copy(card = it.card.copy(busy = false, error = e.message ?: "读取余额失败"))
+                    }
+                }
+            }
+        }
+    }
+
+    fun fetchPower() {
+        if (state.value.power.busy) return
+        val gen = sessionGen()
+        val saved = store.zhydCookie
+        val idsCookie = runCatching {
+            CookieManager.getInstance().getCookie("http://${ZhydService.CAS_HOST}/authserver/")
+        }.getOrNull().orEmpty()
+        val webPowerCookie = runCatching {
+            CookieManager.getInstance().getCookie("http://${ZhydService.HOST}/zhyd/")
+        }.getOrNull().orEmpty()
+        AuthLog.record(
+            "PowerMgr",
+            "fetchPower start saved=${AuthLog.cookieKeys(saved)} web=${AuthLog.cookieKeys(webPowerCookie)} ids=${AuthLog.cookieKeys(idsCookie)}",
+        )
+        state.update { it.copy(power = it.power.copy(busy = true, error = null)) }
+        scope.launch {
+            try {
+                var cookie = webPowerCookie.takeIf { it.contains("JSESSIONID") } ?: saved
+                var info: ZhydService.PowerInfo? = null
+                if (cookie.isNotBlank()) {
+                    val attempt = runCatching { withContext(Dispatchers.IO) { ZhydService.fetch(cookie) } }
+                    info = attempt.getOrNull()
+                    val failure = attempt.exceptionOrNull()
+                    if (info == null && (failure as? ApiException)?.auth != true) {
+                        throw failure ?: ApiException(false, "读取电费失败")
+                    }
+                }
+                if (info == null) {
+                    val session = withContext(Dispatchers.IO) { ZhydService.loginFromSso(idsCookie) }
+                        ?: ZhydWebSession.obtain(store.appContext)
+                        ?: throw ApiException(true, "统一身份认证需重新登录")
+                    cookie = session
+                    info = withContext(Dispatchers.IO) { ZhydService.fetch(cookie) }
+                }
+                if (gen != sessionGen()) return@launch
+                val data = info ?: throw ApiException(false, "读取电费失败")
+                val at = System.currentTimeMillis()
+                withContext(Dispatchers.IO) {
+                    store.zhydCookie = cookie
+                    store.powerBuilding = data.building
+                    store.powerRoom = data.room
+                    store.powerKwh = data.kwh
+                    store.powerMoney = data.money
+                    store.powerSubsidy = data.subsidy
+                    store.powerSubsidyMoney = data.subsidyMoney
+                    store.powerAt = at
+                }
+                if (gen != sessionGen()) return@launch
+                state.update {
+                    it.copy(
+                        power = it.power.copy(
+                            building = data.building,
+                            room = data.room,
+                            kwh = data.kwh,
+                            money = data.money,
+                            subsidy = data.subsidy,
+                            subsidyMoney = data.subsidyMoney,
+                            at = at,
+                            busy = false,
+                            error = null,
+                        ),
+                    )
+                }
+                AuthLog.record("PowerMgr", "fetchPower ok")
+            } catch (e: Exception) {
+                if (gen != sessionGen()) return@launch
+                val auth = (e as? ApiException)?.auth == true
+                AuthLog.record("PowerMgr", "fetchPower failed auth=$auth msg=${e.message}")
+                if (auth) store.zhydCookie = ""
+                state.update {
+                    it.copy(
+                        power = it.power.copy(
+                            busy = false,
+                            error = if (auth) "统一身份未登录，请重新绑定校园卡" else (e.message ?: "读取电费失败"),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun unbind() {
+        AuthLog.record("CardMgr", "unbind card & power")
+        store.clearCard()
+        store.clearPower()
+        WebSession.clear()
+        scope.launch(Dispatchers.IO) { store.secrets.forget(SecretStore.Scope.Sso) }
+        store.autoCardRefreshOn = false
+        state.update {
+            it.copy(
+                card = CardUi(),
+                power = PowerUi(),
+                cardRefresh = it.cardRefresh.copy(enabled = false),
+                toast = "已解绑校园卡",
+            )
+        }
+    }
+}

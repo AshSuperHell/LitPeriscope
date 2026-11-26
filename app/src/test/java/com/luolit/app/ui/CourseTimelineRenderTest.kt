@@ -17,8 +17,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.luolit.app.data.Lesson
 import com.luolit.app.ui.theme.LitKbTheme
-import com.luolit.app.ui.theme.ThemeMode
-import com.luolit.app.ui.theme.ThemeSpec
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -78,7 +76,7 @@ class CourseTimelineRenderTest {
         expandTitle: String? = null,
     ) {
         rule.setContent {
-            LitKbTheme(spec = ThemeSpec(mode = if (dark) ThemeMode.Dark else ThemeMode.Light)) {
+            LitKbTheme(dark = dark) {
                 Box(
                     Modifier
                         .fillMaxSize()

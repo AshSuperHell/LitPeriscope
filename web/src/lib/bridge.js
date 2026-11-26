@@ -41,12 +41,30 @@ export const setFontScale = (name) => call('setFontScale', name)
 export const openLogin = () => call('openLogin')
 export const refresh = () => call('refresh')
 export const logout = () => call('logout')
+export const fullLogout = () => call('fullLogout')
+export const ready = () => call('ready')
 export const haptic = (kind = 'tap') => call('haptic', kind)
 export const toast = (text) => call('toast', text)
 export const consumeToast = () => call('consumeToast')
 export const stepWeek = (delta) => call('stepWeek', delta)
 /** 定位到某一周（0 基）并打开课表。 */
 export const jumpWeek = (index) => call('jumpWeek', Number(index) || 0)
+/** 直接同步当前查看的周索引（0 基），用于滑动翻周后持久化。 */
+export const setWeekIndex = (index) => call('setWeekIndex', Number(index) || 0)
+/** 界面风格：'M3E' | 'Neo'。 */
+export const setUiStyle = (style) => call('setUiStyle', String(style || 'M3E'))
+/** 动态取色开关（Android 12+ Material You）。 */
+export const setDynamicColor = (on) => call('setDynamicColor', !!on)
+/** 内置种子色 ID。 */
+export const setSeedColor = (id) => call('setSeedColor', String(id || 'GoogleBlue'))
+/** 纯黑 AMOLED 深色模式。 */
+export const setAmoled = (on) => call('setAmoled', !!on)
+/** 竖屏课表默认视图：'week' | 'day'。 */
+export const setScheduleViewMode = (mode) => call('setScheduleViewMode', String(mode || 'week'))
+/** 无课周末自动收起。 */
+export const setHideEmptyWeekend = (on) => call('setHideEmptyWeekend', !!on)
+/** 消费一次性的启动路由提示（如从桌面小组件点进课表）。 */
+export const consumeRouteHint = () => call('consumeRouteHint')
 /**
  * 检查更新。
  *
@@ -91,12 +109,6 @@ export const setAutoRefreshMinutes = (scope, minutes) =>
 export const bindCard = () => call('bindCard')
 export const refreshCard = () => call('refreshCard')
 export const unbindCard = () => call('unbindCard')
-/** 保存并验证自动登录（统一身份认证学号 + 密码，用于校园卡）。 */
-export const saveCardAuto = (account, password) => call('saveCardAuto', account, password)
-export const clearCardAuto = () => call('clearCardAuto')
-/** 统一身份认证第二步：手动填企业微信动态码。 */
-export const submitCardAutoCode = (code) => call('submitCardAutoCode', String(code || ''))
-export const cancelCardAutoCode = () => call('cancelCardAutoCode')
 
 /* ---- 教务自动登录 ---- */
 
@@ -136,6 +148,12 @@ export function helpDoc() {
 
 /** 触发后台拉取；结果异步走 [onHelp]。 */
 export const fetchHelp = () => call('fetchHelp')
+
+/* ---- 统一身份诊断日志 ---- */
+
+export const authLog = () => String(call('authLog') || '')
+export const clearAuthLog = () => call('clearAuthLog')
+export const copyText = (text) => !!call('copyText', String(text || ''))
 
 /**
  * 原生把新状态推过来时走这里。

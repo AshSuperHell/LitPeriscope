@@ -1,6 +1,7 @@
 package com.luolit.app.login
 
 import android.webkit.CookieManager
+import com.luolit.app.data.AuthLog
 
 /**
  * 内置 WebView 里的会话 cookie。
@@ -29,6 +30,7 @@ object WebSession {
      * 老 cookie 会从磁盘恢复回来。
      */
     fun clear() {
+        AuthLog.record("WebSession", "clear CookieManager")
         runCatching {
             CookieManager.getInstance().apply {
                 removeAllCookies(null)

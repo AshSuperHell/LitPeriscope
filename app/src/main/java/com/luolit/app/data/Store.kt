@@ -34,6 +34,10 @@ class Store(private val context: Context) {
     /** 自动登录用的学号/密码（Keystore 加密）。教务与统一身份各存一份。 */
     val secrets by lazy { SecretStore(context) }
 
+    init {
+        AuthLog.attach(context)
+    }
+
     /**
      * 偏好读取直接看「磁盘上实际是什么类型」，而不是让 `getString` / `getInt` 去强转。
      *
@@ -104,6 +108,36 @@ class Store(private val context: Context) {
     var haptics: Boolean
         get() = str(KEY_HAPTIC, "on") != "off"
         set(value) = prefs.edit { putString(KEY_HAPTIC, if (value) "on" else "off") }
+
+    /** 界面风格（M3E / Neo）。默认 M3E（Material 3 Expressive）。 */
+    var uiStyle: String
+        get() = str(KEY_UI_STYLE, "M3E")
+        set(value) = prefs.edit { putString(KEY_UI_STYLE, value) }
+
+    /** 是否跟随 Android 12+ 壁纸动态取色（Material You），默认开。 */
+    var dynamicColor: Boolean
+        get() = str(KEY_DYNAMIC_COLOR, "on") != "off"
+        set(value) = prefs.edit { putString(KEY_DYNAMIC_COLOR, if (value) "on" else "off") }
+
+    /** 关闭动态取色（或 Android 12 以下）时使用的种子色板名。 */
+    var seedColor: String
+        get() = str(KEY_SEED_COLOR, "GoogleBlue")
+        set(value) = prefs.edit { putString(KEY_SEED_COLOR, value) }
+
+    /** 纯黑 AMOLED 深色模式，默认关。 */
+    var amoled: Boolean
+        get() = str(KEY_AMOLED) == "on"
+        set(value) = prefs.edit { putString(KEY_AMOLED, if (value) "on" else "off") }
+
+    /** 课表竖屏默认视图：week（整周网格） / day（单日时间轴）。 */
+    var scheduleViewMode: String
+        get() = str(KEY_SCHEDULE_VIEW, "week")
+        set(value) = prefs.edit { putString(KEY_SCHEDULE_VIEW, value) }
+
+    /** 整周网格在该周周末无课时自动收起周末列（7 列变 5 列），默认关。 */
+    var hideEmptyWeekend: Boolean
+        get() = str(KEY_HIDE_WEEKEND) == "on"
+        set(value) = prefs.edit { putString(KEY_HIDE_WEEKEND, if (value) "on" else "off") }
 
     /* ---- 定时刷新（教务 / 统一身份各一套） ---------------------------- */
 
@@ -271,6 +305,12 @@ class Store(private val context: Context) {
         overviewHidden = overviewHidden,
         nameMode = nameMode,
         nickname = nickname,
+        uiStyle = str(KEY_UI_STYLE),
+        dynamicColor = str(KEY_DYNAMIC_COLOR),
+        seedColor = str(KEY_SEED_COLOR),
+        amoled = str(KEY_AMOLED),
+        scheduleViewMode = str(KEY_SCHEDULE_VIEW),
+        hideEmptyWeekend = str(KEY_HIDE_WEEKEND),
     )
 
     /**
@@ -298,6 +338,12 @@ class Store(private val context: Context) {
             // 昵称允许是空串（用户清空 = 回到「同学」），所以它按「不带这一项」判断：
             // 空串跳过，与其它字段一致；要清空请显式改称呼方式。
             if (incoming.nickname.isNotBlank()) putString(KEY_NICKNAME, incoming.nickname)
+            if (incoming.uiStyle.isNotBlank()) putString(KEY_UI_STYLE, incoming.uiStyle)
+            if (incoming.dynamicColor.isNotBlank()) putString(KEY_DYNAMIC_COLOR, incoming.dynamicColor)
+            if (incoming.seedColor.isNotBlank()) putString(KEY_SEED_COLOR, incoming.seedColor)
+            if (incoming.amoled.isNotBlank()) putString(KEY_AMOLED, incoming.amoled)
+            if (incoming.scheduleViewMode.isNotBlank()) putString(KEY_SCHEDULE_VIEW, incoming.scheduleViewMode)
+            if (incoming.hideEmptyWeekend.isNotBlank()) putString(KEY_HIDE_WEEKEND, incoming.hideEmptyWeekend)
         }
         prefAt = System.currentTimeMillis()
     }
@@ -581,6 +627,12 @@ class Store(private val context: Context) {
         const val KEY_FONT = "fontScale"
         const val KEY_DOCK = "dockStyle"
         const val KEY_HAPTIC = "haptics"
+        const val KEY_UI_STYLE = "uiStyle"
+        const val KEY_DYNAMIC_COLOR = "dynamicColor"
+        const val KEY_SEED_COLOR = "seedColor"
+        const val KEY_AMOLED = "amoled"
+        const val KEY_SCHEDULE_VIEW = "scheduleViewMode"
+        const val KEY_HIDE_WEEKEND = "hideEmptyWeekend"
         const val KEY_AUTO_EDU_ON = "autoEduRefreshOn"
         const val KEY_AUTO_EDU_MIN = "autoEduRefreshMinutes"
         const val KEY_AUTO_EDU_AT = "autoEduRefreshAt"

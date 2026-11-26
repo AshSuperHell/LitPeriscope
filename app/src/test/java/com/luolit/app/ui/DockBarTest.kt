@@ -16,8 +16,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.luolit.app.ui.theme.LitKbTheme
-import com.luolit.app.ui.theme.ThemeMode
-import com.luolit.app.ui.theme.ThemeSpec
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -48,7 +46,7 @@ class DockBarTest {
 
     private fun render(name: String, dark: Boolean, style: DockStyle) {
         rule.setContent {
-            LitKbTheme(spec = ThemeSpec(mode = if (dark) ThemeMode.Dark else ThemeMode.Light)) {
+            LitKbTheme(dark = dark) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Box(Modifier.align(Alignment.BottomCenter)) {
                         // 高亮与指示器都读分页状态：给一个停在「课表」的 PagerState

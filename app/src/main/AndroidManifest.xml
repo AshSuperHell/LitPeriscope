@@ -41,11 +41,19 @@
              画在卡片下方当名字，写什么都多一行字。零宽空格既不是空串（空串会让
              launcher 回退去显示应用名「洛理Lite」），又画不出任何字形。 -->
         <receiver android:name="com.luolit.app.widget.ScheduleWidget" android:exported="true" android:label="&#8203;">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_info" />
         </receiver>
         <receiver android:name="com.luolit.app.widget.WideScheduleWidget" android:exported="true" android:label="&#8203;">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_wide_info" />
         </receiver>
 

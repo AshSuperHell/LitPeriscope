@@ -90,6 +90,12 @@ function closeEdu() {
   eduPass.value = ''
 }
 
+const confirmFullLogout = ref(false)
+function doFullLogout() {
+  confirmFullLogout.value = false
+  emit('action', 'full-logout')
+}
+
 /* ---------------- 统一身份认证：只保留手动登录 ---------------- */
 </script>
 
@@ -105,6 +111,7 @@ function closeEdu() {
           <div class="cap-3" style="margin-top: 3px">{{ user.id || '—' }}</div>
         </div>
         <button
+          v-ripple
           type="button"
           class="btn press"
           :class="needLogin ? 'primary' : 'ghost'"
@@ -121,6 +128,7 @@ function closeEdu() {
         <span class="status-line" :class="accountStatus.cls">{{ accountStatus.text }}</span>
         <button
           v-if="signedIn || user.readOnly"
+          v-ripple
           type="button"
           class="btn danger press"
           style="height: 34px"
@@ -142,6 +150,7 @@ function closeEdu() {
         <span v-if="eduAuto.busy" class="spin" />
         <button
           v-else-if="eduAuto.enabled"
+          v-ripple
           type="button"
           class="btn ghost press"
           style="height: 34px"
@@ -151,6 +160,7 @@ function closeEdu() {
         </button>
         <button
           v-else
+          v-ripple
           type="button"
           class="btn press"
           style="height: 34px"
@@ -191,6 +201,7 @@ function closeEdu() {
         </label>
         <div class="row" style="gap: 8px; margin-top: 12px">
           <button
+            v-ripple
             type="submit"
             class="btn primary press"
             style="height: 36px"
@@ -198,7 +209,7 @@ function closeEdu() {
           >
             {{ eduAuto.busy ? '正在登录验证…' : '保存并验证' }}
           </button>
-          <button type="button" class="btn ghost press" style="height: 36px" @click="closeEdu">
+          <button v-ripple type="button" class="btn ghost press" style="height: 36px" @click="closeEdu">
             取消
           </button>
         </div>
@@ -226,11 +237,13 @@ function closeEdu() {
           <button
             v-for="opt in INTERVALS"
             :key="opt.minutes"
+            v-ripple
             type="button"
             class="chip inset-sm press"
             :class="{ on: eduRefresh.minutes === opt.minutes }"
             @click="$emit('action', 'auto-refresh-minutes', { scope: 'edu', minutes: opt.minutes })"
           >
+            <Icon v-if="eduRefresh.minutes === opt.minutes" name="check" :size="13" class="chip-check" />
             {{ opt.label }}
           </button>
         </div>
@@ -264,6 +277,7 @@ function closeEdu() {
         <span v-if="card.busy" class="spin" />
         <button
           v-else
+          v-ripple
           type="button"
           class="btn press"
           :class="card.bound ? 'ghost' : 'primary'"
@@ -284,6 +298,7 @@ function closeEdu() {
           <div class="row" style="gap: 8px">
             <button
               v-if="card.bound"
+              v-ripple
               type="button"
               class="btn ghost press"
               style="height: 34px"
@@ -292,6 +307,7 @@ function closeEdu() {
               刷新
             </button>
             <button
+              v-ripple
               type="button"
               class="btn danger press"
               style="height: 34px"
@@ -329,11 +345,13 @@ function closeEdu() {
           <button
             v-for="opt in INTERVALS"
             :key="opt.minutes"
+            v-ripple
             type="button"
             class="chip inset-sm press"
             :class="{ on: cardRefresh.minutes === opt.minutes }"
             @click="$emit('action', 'auto-refresh-minutes', { scope: 'card', minutes: opt.minutes })"
           >
+            <Icon v-if="cardRefresh.minutes === opt.minutes" name="check" :size="13" class="chip-check" />
             {{ opt.label }}
           </button>
         </div>
@@ -353,6 +371,45 @@ function closeEdu() {
         只刷新已有统一身份会话；不会自动登录（登录可能触发企业微信动态码），会话失效时会提示你手动登录。
         只在 App 进程存活时执行，进程被回收后下次打开按记录时间补刷一次。
       </p>
+    </section>
+
+    <!-- ---------------------------- 完全退出 ---------------------------- -->
+    <div class="group-label">重置本机</div>
+    <section class="card raised">
+      <div class="row between" style="gap: 12px">
+        <div class="grow" style="min-width: 0">
+          <div class="lesson-name">完全退出</div>
+          <div class="lesson-meta" style="margin-top: 3px">
+            清空本地课表成绩缓存、两个账户的登录态与自动登录密码，并清除 WebDAV 配置
+          </div>
+        </div>
+        <button
+          v-if="!confirmFullLogout"
+          v-ripple
+          type="button"
+          class="btn danger press"
+          style="height: 36px; flex: 0 0 auto"
+          @click="confirmFullLogout = true"
+        >
+          完全退出
+        </button>
+      </div>
+
+      <template v-if="confirmFullLogout">
+        <div class="divider" />
+        <p class="cap-3" style="margin: 0; color: var(--danger); line-height: 1.5">
+          确认要完全退出吗？清空后将无法在离线只读模式下查看旧课表，界面偏好（主题、字号、排布）会保留。
+        </p>
+        <div class="row" style="margin-top: 12px; gap: 10px">
+          <span class="grow" />
+          <button v-ripple type="button" class="btn ghost press" style="height: 34px" @click="confirmFullLogout = false">
+            取消
+          </button>
+          <button v-ripple type="button" class="btn danger press" style="height: 34px" @click="doFullLogout">
+            确认完全退出
+          </button>
+        </div>
+      </template>
     </section>
   </DetailPage>
 </template>

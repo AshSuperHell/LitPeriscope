@@ -52,17 +52,16 @@ function fmt(v, digits = 1) {
         <span class="num">{{ fmt(stat.avg) }}</span>
         <span class="cap-3">加权均分</span>
       </div>
-      <div class="kpi raised-sm">
+      <div class="kpi raised-sm kpi--gpa">
         <span class="num">{{ fmt(stat.gpa, 2) }}</span>
         <span class="cap-3">GPA</span>
       </div>
     </div>
 
-    <!-- 输入框是凹槽，不是"带边框的白框"：拟态里描边是最扎眼的东西 -->
     <div class="search inset">
       <Icon name="search" :size="18" style="color: var(--ink-3)" />
       <input v-model="query" type="search" placeholder="搜索课程" enterkeyhint="search" />
-      <button v-if="query" type="button" class="clear" @click="query = ''">
+      <button v-if="query" v-ripple type="button" class="clear" @click="query = ''">
         <Icon name="chevron-left" :size="16" style="transform: rotate(90deg)" />
       </button>
     </div>
@@ -71,33 +70,31 @@ function fmt(v, digits = 1) {
       <button
         v-for="o in options"
         :key="o.code"
+        v-ripple
         type="button"
         class="chip press"
         :class="term === o.code ? 'on raised-sm' : 'inset-sm'"
         @click="term = o.code"
       >
+        <Icon v-if="term === o.code" name="check" :size="13" class="chip-check" />
         {{ o.label }}
       </button>
     </div>
 
-    <section class="card raised">
+    <section class="card raised grades-card">
       <div class="card-head">
         <h2 class="h3">课程成绩</h2>
         <span class="cap-3">{{ items.length }} 门</span>
       </div>
 
-      <div v-if="items.length" class="list">
-        <!--
-          学分、绩点、分数各占一列，右对齐：一列一列往下扫能直接比大小，
-          原来把学分/绩点挤在课名下面，数字是散的，永远对不齐。
-        -->
+      <div v-if="items.length" class="list m3-seg-list grades-list">
         <div class="grade-head">
           <span class="grow">课程</span>
           <span class="gc">学分</span>
           <span class="gc">绩点</span>
           <span class="gc gc-score">分数</span>
         </div>
-        <div v-for="(c, i) in items" :key="i" class="grade-row">
+        <div v-for="(c, i) in items" :key="i" class="grade-row m3-seg-item">
           <div class="grow" style="min-width: 0">
             <div class="lesson-name ellipsis">{{ c.course }}</div>
           </div>

@@ -14,6 +14,9 @@ import android.os.Looper;
 import android.view.View;
 import android.widget.RemoteViews;
 
+import androidx.core.content.ContextCompat;
+
+import com.luolit.app.MainActivity;
 import com.luolit.app.R;
 
 import java.time.LocalDate;
@@ -21,26 +24,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 桌面课表小组件（2×3 / 4×3，横竖都能拖大拖小）：**一屏一天，点卡片任意位置换天**。
+ * 桌面课表小组件（2×3 / 4×3）：
  *
- * 交互只有一条：点卡片上任何地方（日期、课程、课程下面的空白）都在今天和明天之间
- * 切换，**不跳转 App** —— 想进 App 从桌面图标进，桌面上这张卡只负责「今天/明天上什么」。
+ * 交互分工：
+ * - 点击右上角「今日 ⇄ / 明日 ⇄」胶囊，或课程列表下方的空白区 → 切换今天 / 明天；
+ * - 点击左上角日期与周次区，或点击具体课程卡片 → 直达 App 主界面并定位到课表页。
  *
- * 为什么换天是「点一下」而不是「左右滑」：小组件的视图是 {@link RemoteViews}，
- * 由桌面进程代理渲染，**拿不到任何手势回调**（没有 onTouch / onFling），能绑的只有
- * 点击 PendingIntent。水平翻页在原生 AppWidget 里没有可行实现。
- *
- * 课程区用 ListView 但高度是 **wrap_content** 而不是 weight=1，这一点决定了
- * 「点空白也能换天」成不成立：
- *  - ListView 占满剩余高度时，它自己那片空白**不响应点击**（触摸被它吃掉），
- *    卡片下半部分就是死区；
- *  - 改成 wrap_content，内容少时列表高度贴着课程，下面的空白归外层 LinearLayout，
- *    点击冒泡到根布局 → 换天；课程多到放不下时列表被撑到卡片底部，照样能滚。
- *  （试过 ScrollView，它**不在 RemoteViews 白名单里**，inflate 会抛
- *  「Class not allowed to be inflated」，桌面只会静默显示一张空白卡。）
- *
- * 当前选到哪天按实例存在 SharedPreferences（`day_offset_<appWidgetId>`），存的是
- * **相对今天的偏移**而不是绝对日期 —— 这样过了零点「今日」自动是新的一天。
+ * 底层机制继续严格保留已验证的 HyperOS/MIUI 稳定方案：
+ * 1. ListView 使用 wrap_content，让下方空白把点击事件冒泡给根布局 #widget_root_v2；
+ * 2. push() 先 notifyAppWidgetViewDataChanged 再 updateAppWidget；
+ * 3. postPush() 在 400ms 后补推一次容器视图，绕开 HyperOS 延迟重建导致的文字不刷新问题。
  */
 public class ScheduleWidget extends AppWidgetProvider {
 
@@ -51,10 +44,15 @@ public class ScheduleWidget extends AppWidgetProvider {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (ACTION_TOGGLE.equals(intent.getAction())) {
+        String action = intent.getAction();
+        if (ACTION_TOGGLE.equals(action)) {
             int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,
                     AppWidgetManager.INVALID_APPWIDGET_ID);
             if (id != AppWidgetManager.INVALID_APPWIDGET_ID) toggleDay(context, id);
+            return;
+        }
+        if (Intent.ACTION_DATE_CHANGED.equals(action) || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+            refresh(context);
             return;
         }
         super.onReceive(context, intent);
@@ -62,17 +60,12 @@ public class ScheduleWidget extends AppWidgetProvider {
 
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
-        // 用户拖动改了大小：外壳重画一遍，列表也要重新量一次高度（wrap_content 会跟着变）。
-        // 走 push：先让列表重绑、再推容器，顺序与换天一致（见 toggleDay 的注释）。
         push(context, id);
         postPush(context, id);
     }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
-        // 与换天同一条推送路径：容器 + 列表 + 一次延后补推。
-        // 桌面每 30 分钟（updatePeriodMillis）叫醒我们一次，那时也可能撞上同一个
-        // deferred 问题，所以这里不能只推容器。
         for (int id : ids) {
             push(context, id);
             postPush(context, id);
@@ -96,16 +89,6 @@ public class ScheduleWidget extends AppWidgetProvider {
     private static void toggleDay(Context context, int appWidgetId) {
         int next = WidgetRows.nextOffset(dayOffset(context, appWidgetId));
         prefs(context).edit().putInt(KEY_OFFSET + appWidgetId, next).apply();
-
-        // 顺序有讲究，不是随便排的：
-        //  - 先通知列表换数据，桌面会**重建**整套视图（小米桌面在这里会重新 inflate
-        //    容器，日志里是一次 MOUNTED_REGISTER）；
-        //  - 再推容器（日期、胶囊、空态文案），此时它落在刚重建的那棵树上才会显示；
-        //  - 最后补一次延后的容器推送：小米桌面（HyperOS）在「集合型小组件」上会把
-        //    容器更新 deferred 掉，紧接着的列表重建又用回旧容器动作 —— 结果就是
-        //    「点了有反应（状态存下去了）但卡片一个字没变」。400ms 后这次补推
-        //    正好落在它重建完之后，纯文本更新即可生效，其他桌面收到重复的同内容
-        //    更新也无害。
         push(context, appWidgetId);
         postPush(context, appWidgetId);
     }
@@ -113,12 +96,10 @@ public class ScheduleWidget extends AppWidgetProvider {
     /** 推一次当前的容器 + 列表数据。 */
     private static void push(Context context, int appWidgetId) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        // 刚加的卡片此时还没有 collection adapter 可用，系统会忽略这次通知 ——
-        // 部分 ROM 会顺手抛 IllegalArgumentException，所以不赌它「只是忽略」。
         try {
             manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_list);
         } catch (Exception ignored) {
-            // 首次 onUpdate：adapter 还没绑定，下一行 updateAppWidget 就会把它建起来
+            // 首次 onUpdate 时 adapter 尚未绑定
         }
         manager.updateAppWidget(appWidgetId, buildViews(context, appWidgetId));
     }
@@ -129,7 +110,7 @@ public class ScheduleWidget extends AppWidgetProvider {
             try {
                 push(app, appWidgetId);
             } catch (Exception ignored) {
-                // 桌面已经把这块删了（点了删除又赶上补推）：什么都不用做
+                // 小组件已被移除
             }
         }, 400L);
     }
@@ -142,23 +123,43 @@ public class ScheduleWidget extends AppWidgetProvider {
 
     static RemoteViews buildViews(Context context, int appWidgetId) {
         boolean wide = isWide(context, appWidgetId);
-        RemoteViews views = new RemoteViews(context.getPackageName(),
-                wide ? R.layout.schedule_widget_wide : R.layout.schedule_widget);
+        RemoteViews views = new RemoteViews(
+                context.getPackageName(),
+                wide ? R.layout.schedule_widget_wide : R.layout.schedule_widget
+        );
 
         int offset = dayOffset(context, appWidgetId);
         LocalDate day = WidgetRows.dayOf(offset);
+        WidgetRows.DaySummary summary = WidgetRows.summarize(context, offset);
+
         views.setTextViewText(R.id.widget_date_big,
                 WidgetRows.dateLabel(day) + "  " + WidgetRows.weekLabel(day));
-        views.setTextViewText(R.id.widget_switch, WidgetRows.switchLabel(offset));
+        views.setTextViewText(R.id.widget_subtitle, WidgetRows.subtitleLabel(summary, offset));
 
-        // 这一天没课就整块换成文案；有课才把列表放出来（列表自己不占多余高度，
-        // 见类注释里 wrap_content 的理由）。
-        boolean empty = !WidgetRows.hasLesson(context, offset);
+        views.setTextViewText(R.id.widget_switch, WidgetRows.switchLabel(offset));
+        views.setInt(
+                R.id.widget_switch,
+                "setBackgroundResource",
+                offset == WidgetRows.TODAY ? R.drawable.widget_pill_today : R.drawable.widget_pill_tomorrow
+        );
+        views.setTextColor(
+                R.id.widget_switch,
+                ContextCompat.getColor(
+                        context,
+                        offset == WidgetRows.TODAY ? R.color.widget_pill_today_fg : R.color.widget_pill_tomorrow_fg
+                )
+        );
+
+        boolean empty = summary.totalCount == 0;
         views.setViewVisibility(R.id.widget_list, empty ? View.GONE : View.VISIBLE);
-        views.setViewVisibility(R.id.widget_empty, empty ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_empty_box, empty ? View.VISIBLE : View.GONE);
         views.setTextViewText(R.id.widget_empty, WidgetRows.emptyLabel(offset));
 
-        // 每个小组件实例给一个独立的 service intent（data 不同才不会被桌面复用成同一个）
+        String emptySub = WidgetRows.emptySubLabel(summary, offset);
+        views.setTextViewText(R.id.widget_empty_sub, emptySub);
+        views.setViewVisibility(R.id.widget_empty_sub, emptySub.isEmpty() ? View.GONE : View.VISIBLE);
+
+        // 每个小组件实例独立 service intent，防止多实例数据串台
         Intent service = new Intent(context, WidgetService.class);
         service.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
         service.putExtra(WidgetService.EXTRA_ID, appWidgetId);
@@ -166,38 +167,60 @@ public class ScheduleWidget extends AppWidgetProvider {
         service.setData(Uri.fromParts("luolit-widget", String.valueOf(appWidgetId), null));
         views.setRemoteAdapter(R.id.widget_list, service);
 
-        // 整张卡都是切换热区：日期、胶囊、课程下方的空白由根布局接住。
+        // 点击分层：
+        // 1. 胶囊 & 空白区 → 切换今日/明日
         PendingIntent toggle = toggle(context, appWidgetId);
         views.setOnClickPendingIntent(R.id.widget_root_v2, toggle);
         views.setOnClickPendingIntent(R.id.widget_switch, toggle);
-        // 课程行自己会吃掉触摸，根布局收不到，所以再挂一层模板 —— 两者必须指向同一个动作。
-        // 模板必须 FLAG_MUTABLE，否则 RemoteViewsService 填进去的意图会被丢掉。
-        views.setPendingIntentTemplate(R.id.widget_list, toggleTemplate(context, appWidgetId));
+
+        // 2. 头部日期区 & 具体课程行 → 直接进入 App 课表页
+        views.setOnClickPendingIntent(R.id.widget_header_open, openSchedule(context, appWidgetId));
+        views.setPendingIntentTemplate(R.id.widget_list, openScheduleTemplate(context, appWidgetId));
 
         return views;
     }
 
-    /**
-     * 换天用的广播 PendingIntent。
-     *
-     * **requestCode 必须逐实例唯一**：PendingIntent 的相等性不看 extra，
-     * 只按 requestCode + Intent 匹配，两个实例共用会互相收边。
-     */
+    /** 换天广播 PendingIntent：requestCode 逐实例错开。 */
     private static PendingIntent toggle(Context context, int appWidgetId) {
-        return PendingIntent.getBroadcast(context, appWidgetId, toggleIntent(context, appWidgetId),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getBroadcast(
+                context,
+                appWidgetId * 8 + 1,
+                toggleIntent(context, appWidgetId),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
     }
 
-    /** 列表项用的模板：requestCode 与 [toggle] 错开，避免互相覆盖。 */
-    private static PendingIntent toggleTemplate(Context context, int appWidgetId) {
-        return PendingIntent.getBroadcast(context, appWidgetId * 4 + 1, toggleIntent(context, appWidgetId),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+    /** 点击头部日期区打开 App 课表页。 */
+    private static PendingIntent openSchedule(Context context, int appWidgetId) {
+        return PendingIntent.getActivity(
+                context,
+                appWidgetId * 8 + 2,
+                openScheduleIntent(context),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+    }
+
+    /** 列表项点击模板：FLAG_MUTABLE 让 RemoteViewsService 填充的空 Intent 生效。 */
+    private static PendingIntent openScheduleTemplate(Context context, int appWidgetId) {
+        return PendingIntent.getActivity(
+                context,
+                appWidgetId * 8 + 3,
+                openScheduleIntent(context),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE
+        );
     }
 
     private static Intent toggleIntent(Context context, int appWidgetId) {
         Intent intent = new Intent(context, ScheduleWidget.class);
         intent.setAction(ACTION_TOGGLE);
         intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        return intent;
+    }
+
+    private static Intent openScheduleIntent(Context context) {
+        Intent intent = new Intent(context, MainActivity.class);
+        intent.putExtra(MainActivity.EXTRA_ROUTE, "schedule");
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return intent;
     }
 
@@ -209,7 +232,7 @@ public class ScheduleWidget extends AppWidgetProvider {
         return false;
     }
 
-    /** 数据变了：两张卡都重画，并让列表重新读一次快照。 */
+    /** 数据或日期变更：全部小组件重画。 */
     public static void refresh(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         List<Integer> ids = new ArrayList<>();

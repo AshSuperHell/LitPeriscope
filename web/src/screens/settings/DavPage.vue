@@ -29,6 +29,11 @@ function savePassword() {
   emit('action', 'dav-password', password.value)
   password.value = ''
 }
+
+function clearPassword() {
+  password.value = ''
+  emit('action', 'dav-password', '')
+}
 </script>
 
 <template>
@@ -42,15 +47,15 @@ function savePassword() {
       <p class="lesson-meta" style="margin: 0">{{ dav.pendingImport.summary }}</p>
       <div class="row" style="margin-top: 14px; gap: 10px">
         <span class="grow" />
-        <button type="button" class="btn ghost" @click="$emit('action', 'dav-cancel')">取消</button>
-        <button type="button" class="btn primary" @click="$emit('action', 'dav-confirm')">覆盖并导入</button>
+        <button v-ripple type="button" class="btn ghost" @click="$emit('action', 'dav-cancel')">取消</button>
+        <button v-ripple type="button" class="btn primary" @click="$emit('action', 'dav-confirm')">覆盖并导入</button>
       </div>
     </section>
 
     <section class="card raised">
       <div class="card-head">
         <h2 class="h3">连接</h2>
-        <button type="button" class="chip inset-sm press" @click="$emit('action', 'dav-preset', 'Jianguoyun')">
+        <button v-ripple type="button" class="chip inset-sm press" @click="$emit('action', 'dav-preset', 'Jianguoyun')">
           坚果云预设
         </button>
       </div>
@@ -82,7 +87,19 @@ function savePassword() {
       </label>
 
       <label class="field" style="margin-top: 12px">
-        <span class="field-label">应用密码</span>
+        <div class="row between">
+          <span class="field-label">应用密码</span>
+          <button
+            v-if="dav.hasPassword"
+            v-ripple
+            type="button"
+            class="btn ghost press"
+            style="height: 24px; padding: 0 8px; font-size: var(--t-xs); color: var(--danger)"
+            @click="clearPassword"
+          >
+            清除密码
+          </button>
+        </div>
         <input
           v-model="password"
           type="password"
@@ -114,15 +131,15 @@ function savePassword() {
       </div>
 
       <div class="row" style="gap: 10px; flex-wrap: wrap">
-        <button type="button" class="btn ghost" :disabled="dav.busy" @click="$emit('action', 'dav-test')">
+        <button v-ripple type="button" class="btn ghost" :disabled="dav.busy" @click="$emit('action', 'dav-test')">
           <Icon name="wallet" :size="16" />
           测试连接
         </button>
-        <button type="button" class="btn ghost" :disabled="dav.busy || !dav.configured" @click="$emit('action', 'dav-upload')">
+        <button v-ripple type="button" class="btn ghost" :disabled="dav.busy || !dav.configured" @click="$emit('action', 'dav-upload')">
           <Icon name="download" :size="16" style="transform: rotate(180deg)" />
           上传到网盘
         </button>
-        <button type="button" class="btn ghost" :disabled="dav.busy" @click="$emit('action', 'dav-download')">
+        <button v-ripple type="button" class="btn ghost" :disabled="dav.busy" @click="$emit('action', 'dav-download')">
           <Icon name="download" :size="16" />
           从网盘下载
         </button>
@@ -135,7 +152,7 @@ function savePassword() {
 
       <div v-else-if="dav.message" class="dav-msg" :class="messageTone">
         <span class="grow">{{ dav.message }}</span>
-        <button type="button" class="icon-btn" style="width: 26px; height: 26px" @click="$emit('action', 'dav-dismiss')">
+        <button v-ripple type="button" class="icon-btn" style="width: 26px; height: 26px" @click="$emit('action', 'dav-dismiss')">
           <Icon name="chevron-right" :size="14" style="transform: rotate(90deg)" />
         </button>
       </div>
