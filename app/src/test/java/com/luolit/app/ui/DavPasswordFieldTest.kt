@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import com.luolit.app.ui.theme.LitKbTheme
-import com.luolit.app.ui.theme.ThemeSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -45,7 +44,7 @@ class DavPasswordFieldTest {
         onCommit: (String) -> Unit,
     ) {
         rule.setContent {
-            LitKbTheme(spec = ThemeSpec()) {
+            LitKbTheme() {
                 androidx.compose.foundation.layout.Box(Modifier.padding(16.dp)) {
                     DavPasswordField(
                         hasPassword = hasPassword,

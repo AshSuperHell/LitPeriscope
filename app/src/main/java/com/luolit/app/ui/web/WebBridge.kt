@@ -2,10 +2,14 @@ package com.luolit.app.ui.web
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.HapticFeedbackConstants
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Toast
+import com.luolit.app.data.AuthLog
 import com.luolit.app.data.HelpDoc
 import com.luolit.app.data.ManualExam
 import com.luolit.app.data.Store
@@ -16,11 +20,14 @@ import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.ThemeMode
 import com.luolit.app.ui.UiState
 import com.luolit.app.ui.theme.FontScale
+import com.luolit.app.ui.theme.UiStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -56,6 +63,9 @@ class WebBridge(
 ) {
 
     private var web: WebView? = null
+    @Volatile private var webReady = false
+    @Volatile private var latestState: UiState? = null
+    private var pushJob: Job? = null
 
     /**
      * 只有"拉手册"用得到的一支协程。
@@ -93,11 +103,26 @@ class WebBridge(
     fun logout() = onUi { vm.logout() }
 
     @JavascriptInterface
+    fun fullLogout() = onUi { vm.fullLogout() }
+
+    /** Web 挂载完 `window.__neo` 后主动握手，立刻把最新状态推过去，不再靠死等固定延迟。 */
+    @JavascriptInterface
+    fun ready() = onUi { onPageReady() }
+
+    @JavascriptInterface
     fun stepWeek(delta: Int) = onUi {
         val weeks = vm.state.value.snapshot?.data?.weeks
         if (!weeks.isNullOrEmpty()) {
             vm.onWeek((vm.state.value.weekIndex + delta).coerceIn(0, weeks.lastIndex))
         }
+    }
+
+    @JavascriptInterface
+    fun setWeekIndex(index: Int) = onUi {
+        val weeks = vm.state.value.snapshot?.data?.weeks
+        if (weeks.isNullOrEmpty()) return@onUi
+        val target = index.coerceIn(0, weeks.lastIndex)
+        if (vm.state.value.weekIndex != target) vm.onWeek(target)
     }
 
     /** 概览学期进度条的上滑跳转：定位到某一周并切到课表页。 */
@@ -108,6 +133,27 @@ class WebBridge(
         vm.onWeek(index.coerceIn(0, weeks.lastIndex))
         vm.onRoute(Route.Week)
     }
+
+    @JavascriptInterface
+    fun setUiStyle(style: String) = onUi { vm.setUiStyle(UiStyle.of(style)) }
+
+    @JavascriptInterface
+    fun setDynamicColor(on: Boolean) = onUi { vm.setDynamicColor(on) }
+
+    @JavascriptInterface
+    fun setSeedColor(id: String) = onUi { vm.setSeedColor(id) }
+
+    @JavascriptInterface
+    fun setAmoled(on: Boolean) = onUi { vm.setAmoled(on) }
+
+    @JavascriptInterface
+    fun setScheduleViewMode(mode: String) = onUi { vm.setScheduleViewMode(mode) }
+
+    @JavascriptInterface
+    fun setHideEmptyWeekend(on: Boolean) = onUi { vm.setHideEmptyWeekend(on) }
+
+    @JavascriptInterface
+    fun consumeRouteHint() = onUi { vm.consumeRouteHint() }
 
     @JavascriptInterface
     fun consumeToast() = onUi { vm.consumeToast() }
@@ -235,20 +281,6 @@ class WebBridge(
     @JavascriptInterface
     fun unbindCard() = onUi { vm.unbindCard() }
 
-    @JavascriptInterface
-    fun saveCardAuto(account: String, password: String) = onUi {
-        vm.saveCardAuto(account, password)
-    }
-
-    @JavascriptInterface
-    fun clearCardAuto() = onUi { vm.disableCardAuto() }
-
-    @JavascriptInterface
-    fun submitCardAutoCode(code: String) = onUi { vm.submitCardAutoCode(code) }
-
-    @JavascriptInterface
-    fun cancelCardAutoCode() = onUi { vm.cancelCardAutoCode() }
-
     /* ---------------- 教务自动登录 ---------------- */
 
     @JavascriptInterface
@@ -352,6 +384,21 @@ class WebBridge(
     @JavascriptInterface
     fun checkUpdate() = onUi { vm.checkUpdate(version) }
 
+    /* ---------------- 统一身份诊断日志 ---------------- */
+
+    @JavascriptInterface
+    fun authLog(): String = AuthLog.readAll()
+
+    @JavascriptInterface
+    fun clearAuthLog() = AuthLog.clear()
+
+    @JavascriptInterface
+    fun copyText(text: String): Boolean {
+        val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        cm.setPrimaryClip(ClipData.newPlainText("luolit-auth-log", text))
+        return true
+    }
+
     /**
      * 用系统浏览器打开一个 http(s) 地址。
      *
@@ -373,17 +420,33 @@ class WebBridge(
     /* ---------------------------------------------------------------- */
 
     private fun snapshot(): String =
-        WebState.snapshot(vm.state.value, version, store.cookie.isNotBlank())
+        WebState.snapshot(vm.state.value, version, store.cookie.isNotBlank(), activity)
+
+    fun onPageReady() {
+        webReady = true
+        latestState?.let { push(it) }
+    }
 
     /**
      * 状态变了就推一次。
      *
+     * JSON 序列化放在 [Dispatchers.Default] 上跑，避免每次小状态变更都在主线程全量序列化
+     * 整学期课表；并发更新时取消前一次未完成的序列化，保证只送达最新一份。
      * JSON 先 quote 成字符串常量再交给 JS 解析，而不是直接把对象字面量塞进脚本：
      * 课程名里出现引号、反斜杠、U+2028 都不会把脚本撕开（那类字符在 JS 里是换行符）。
      */
     fun push(state: UiState) {
-        deliver(WebState.snapshot(state, version, store.cookie.isNotBlank())) {
-            "window.__neo&&window.__neo.apply(${JSONObject.quote(it)})"
+        latestState = state
+        val view = web ?: return
+        if (!webReady) return
+        val loggedIn = store.cookie.isNotBlank()
+        pushJob?.cancel()
+        pushJob = scope.launch {
+            val payload = withContext(Dispatchers.Default) {
+                WebState.snapshot(state, version, loggedIn, activity)
+            }
+            val code = "window.__neo&&window.__neo.apply(${JSONObject.quote(payload)})"
+            view.post { runCatching { view.evaluateJavascript(code, null) } }
         }
     }
 
@@ -404,7 +467,9 @@ class WebBridge(
      * 拉手册是一次网络请求，页面都没了还往回推，等于持有一个已经 detach 的 WebView。
      */
     fun release() {
+        pushJob?.cancel()
         scope.cancel()
+        webReady = false
         web = null
     }
 

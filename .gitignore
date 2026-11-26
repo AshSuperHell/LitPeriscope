@@ -10,6 +10,8 @@ local.properties
 keystore.properties
 *.jks
 *.keystore
+*.zip
+洛理Lite-签名密钥.zip
 
 # 本机环境备忘（工具链路径、平板联调记录，只对自己有意义）
 DEVICE-SETUP.md

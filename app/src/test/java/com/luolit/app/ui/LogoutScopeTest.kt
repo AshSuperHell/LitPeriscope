@@ -37,6 +37,11 @@ class LogoutScopeTest {
     private fun seeded(): TaskViewModel {
         store.cookie = "JSESSIONID=JW"
         store.cardCookie = "JSESSIONID=CARD"
+        store.zhydCookie = "JSESSIONID=POWER"
+        store.powerBuilding = "子衿公寓"
+        store.powerRoom = "子衿楼-220"
+        store.powerKwh = "116.07"
+        store.powerMoney = "65.00"
         store.writeSnapshot(Snapshot(data = TimetableData(), user = User("李小明", "B24000001")))
         store.davServer = "https://dav.jianguoyun.com/dav/"
         store.davUser = "me@example.com"
@@ -49,9 +54,13 @@ class LogoutScopeTest {
         val vm = seeded()
         vm.logout()
 
-        // 登录态清了
+        // 登录态清了（含校园卡与寝室电费）
         assertTrue(store.cookie.isBlank())
         assertTrue(store.cardCookie.isBlank())
+        assertTrue(store.zhydCookie.isBlank())
+        assertTrue(store.powerRoom.isBlank())
+        assertTrue(store.powerKwh.isBlank())
+        assertEquals(PowerUi(), vm.state.value.power)
         // 缓存还在
         assertNotNullSnapshot(store.readSnapshot())
         // WebDAV 配置还在（密码走 Keystore 加密，Robolectric 下不可靠，只验明文项）

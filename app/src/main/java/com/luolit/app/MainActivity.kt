@@ -1,5 +1,6 @@
 package com.luolit.app
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -10,6 +11,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,10 +34,13 @@ private const val USE_WEB_UI = true
 
 class MainActivity : ComponentActivity() {
 
+    private var pendingRoute by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         hideSystemBars()
+        pendingRoute = intent?.getStringExtra(EXTRA_ROUTE)
         val store = Store(applicationContext)
         com.luolit.app.widget.ScheduleWidget.refresh(applicationContext)
 
@@ -45,6 +51,11 @@ class MainActivity : ComponentActivity() {
             val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(store, systemDark))
             val state by vm.state.collectAsState()
             LaunchedEffect(systemDark) { vm.onSystemDark(systemDark) }
+            LaunchedEffect(pendingRoute) {
+                val target = pendingRoute ?: return@LaunchedEffect
+                vm.setRouteHint(target)
+                pendingRoute = null
+            }
 
             if (USE_WEB_UI) {
                 LitKbTheme(dark = state.dark, fontScale = state.fontScale) {
@@ -59,6 +70,12 @@ class MainActivity : ComponentActivity() {
                 LitKbApp(state = state, vm = vm)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute = it }
     }
 
     /**
@@ -90,5 +107,9 @@ class MainActivity : ComponentActivity() {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_ROUTE = "extra_route"
     }
 }

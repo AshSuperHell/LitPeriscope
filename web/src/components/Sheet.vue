@@ -40,7 +40,7 @@ onBeforeUnmount(() => popBack(close))
             <h2 class="h2">{{ title }}</h2>
             <p v-if="subtitle" class="cap-3" style="margin: 4px 0 0">{{ subtitle }}</p>
           </div>
-          <button v-if="!bare" type="button" class="icon-btn raised-sm press" @click="close">
+          <button v-if="!bare" v-ripple type="button" class="icon-btn raised-sm press" @click="close">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
               <path d="M6 6l12 12M18 6 6 18" />
             </svg>

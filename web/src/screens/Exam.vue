@@ -1,23 +1,14 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import Sheet from '../components/Sheet.vue'
 import { splitDate } from '../lib/format'
 import * as B from '../lib/bridge'
 
-/**
- * 考试安排。
- *
- * 数据两路：教务只发布**公共课统考**，专业课期末由任课老师口头通知，得自己记。
- * 两路合并（同一天同一时刻同一门课以教务为准）后**按学期分组**，学期倒序——
- * 这里关心的是"接下来要考什么"，刚加的考次不该沉到底部。
- *
- * 排布照原生页：标题下方的学期筛选胶囊、一张考试一张卡（左侧日期块）、
- * 手动记录带「手动」标记且可点开修改。教务来的没有 id，改不了也不给入口。
- */
 const props = defineProps({
   data: { type: Object, required: true },
   dark: Boolean,
+  prefillCourse: { type: Object, default: null },
 })
 const emit = defineEmits(['action'])
 
@@ -110,13 +101,13 @@ function isoShift(iso, days) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-function add() {
+function add(courseName = '') {
   editing.value = null
   confirming.value = false
   error.value = ''
   form.value = {
     id: '',
-    course: '',
+    course: typeof courseName === 'string' ? courseName : '',
     // 学期取"当前学期"而不是当前筛选：正在翻旧学期的人忽然记一场，多半是给本学期记的
     term: props.data.week?.termCode || '',
     date: isoShift(props.data.today?.date, 7),
@@ -128,6 +119,16 @@ function add() {
   }
   open.value = true
 }
+
+watch(
+  () => props.prefillCourse,
+  (val) => {
+    if (!val || !val.course) return
+    add(val.course)
+    emit('action', 'exam-prefill-clear')
+  },
+  { immediate: true },
+)
 
 function edit(exam) {
   editing.value = exam
@@ -201,16 +202,18 @@ function remove() {
         <button
           v-for="t in terms"
           :key="t.code"
+          v-ripple
           type="button"
           class="chip inset-sm press"
           :class="{ on: selected === t.code }"
           @click="$emit('action', 'exam-term', t.code)"
         >
+          <Icon v-if="selected === t.code" name="check" :size="13" class="chip-check" />
           {{ t.label }}
         </button>
       </div>
       <!-- 手动考试只存本地，不依赖登录态：只读浏览时也要能记 -->
-      <button type="button" class="icon-btn exam-add raised-sm press" aria-label="添加考试" @click="add">
+      <button v-ripple type="button" class="icon-btn exam-add raised-sm press" aria-label="添加考试" @click="add()">
         <Icon name="plus" :size="17" />
       </button>
     </div>
@@ -218,39 +221,48 @@ function remove() {
     <div v-if="shown.length" class="stack" style="gap: 12px">
       <template v-for="g in groups" :key="g[0]">
         <div class="term-head">{{ termName(g[0]) }}</div>
-        <section
-          v-for="e in g[1]"
-          :key="e.id || `${e.date}|${e.startTime}|${e.course}`"
-          class="card raised exam-card"
-          :class="{ press: e.manual }"
-          @click="e.manual && edit(e)"
-        >
-          <div class="exam-date">
-            <span class="m">{{ splitDate(e.date).month }}月</span>
-            <span class="d">{{ splitDate(e.date).day }}</span>
-            <span class="w">{{ weekShort(e.date) }}</span>
-          </div>
-
-          <div class="grow" style="min-width: 0">
-            <div class="row" style="gap: 8px">
-              <span class="lesson-name ellipsis grow">{{ e.course }}</span>
-              <span v-if="e.manual" class="badge soft">手动</span>
+        <div class="m3-seg-list exam-group-list">
+          <section
+            v-for="e in g[1]"
+            :key="e.id || `${e.date}|${e.startTime}|${e.course}`"
+            v-ripple="!!e.manual"
+            class="card raised exam-card m3-seg-item"
+            :class="{ press: e.manual }"
+            @click="e.manual && edit(e)"
+          >
+            <div
+              class="exam-date"
+              :class="{
+                soon: daysLeft(e.date) != null && daysLeft(e.date) >= 0 && daysLeft(e.date) <= 7,
+                past: daysLeft(e.date) != null && daysLeft(e.date) < 0,
+              }"
+            >
+              <span class="m">{{ splitDate(e.date).month }}月</span>
+              <span class="d">{{ splitDate(e.date).day }}</span>
+              <span class="w">{{ weekShort(e.date) }}</span>
             </div>
 
-            <div class="cap-3" style="margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">
-              <span v-if="e.note" style="color: var(--primary); font-weight: 700">{{ e.note }} · </span>
-              {{ e.startTime }}–{{ e.endTime }} · {{ e.place || '待定' }}
+            <div class="grow" style="min-width: 0">
+              <div class="row" style="gap: 8px">
+                <span class="lesson-name ellipsis grow">{{ e.course }}</span>
+                <span v-if="e.manual" class="badge soft">手动</span>
+              </div>
+
+              <div class="cap-3" style="margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">
+                <span v-if="e.note" style="color: var(--primary); font-weight: 700">{{ e.note }} · </span>
+                {{ e.startTime }}–{{ e.endTime }} · {{ e.place || '待定' }}
+              </div>
+
+              <div v-if="e.seat || e.week" class="cap-3" style="margin-top: 2px">
+                {{ [e.seat, e.week].filter(Boolean).join(' · ') }}
+              </div>
             </div>
 
-            <div v-if="e.seat || e.week" class="cap-3" style="margin-top: 2px">
-              {{ [e.seat, e.week].filter(Boolean).join(' · ') }}
-            </div>
-          </div>
-
-          <span v-if="statusText(e.date)" class="exam-status" :class="{ soon: daysLeft(e.date) >= 0 && daysLeft(e.date) <= 7 }">
-            {{ statusText(e.date) }}
-          </span>
-        </section>
+            <span v-if="statusText(e.date)" class="exam-status" :class="{ soon: daysLeft(e.date) >= 0 && daysLeft(e.date) <= 7 }">
+              {{ statusText(e.date) }}
+            </span>
+          </section>
+        </div>
       </template>
     </div>
 
@@ -258,11 +270,16 @@ function remove() {
       <div class="empty">
         <Icon name="exam" :size="26" style="color: var(--ink-3)" />
         <div style="margin-top: 8px">暂无考试安排</div>
-        <button v-if="!selected" type="button" class="btn primary" style="margin-top: 16px" @click="add">
+        <button v-if="!selected" v-ripple type="button" class="btn primary" style="margin-top: 16px" @click="add()">
           手动添加考试
         </button>
       </div>
     </section>
+
+    <!-- M3E 悬浮按钮：手动记考试 -->
+    <button v-ripple type="button" class="m3-fab press" aria-label="添加考试" @click="add()">
+      <Icon name="plus" :size="24" />
+    </button>
 
     <Sheet
       v-if="open"
@@ -279,11 +296,13 @@ function remove() {
           <button
             v-for="c in courseOptions"
             :key="c"
+            v-ripple
             type="button"
             class="chip inset-sm press"
             :class="{ on: form.course === c }"
             @click="form.course = c"
           >
+            <Icon v-if="form.course === c" name="check" :size="13" class="chip-check" />
             {{ c }}
           </button>
         </div>
@@ -294,11 +313,13 @@ function remove() {
             <button
               v-for="t in termOptions"
               :key="t.code"
+              v-ripple
               type="button"
               class="chip inset-sm press"
               :class="{ on: form.term === t.code }"
               @click="form.term = t.code"
             >
+              <Icon v-if="form.term === t.code" name="check" :size="13" class="chip-check" />
               {{ t.label }}
             </button>
           </div>
@@ -341,13 +362,13 @@ function remove() {
       </div>
 
       <template #foot>
-        <button v-if="editing" type="button" class="btn danger" @click="remove">
+        <button v-if="editing" v-ripple type="button" class="btn danger" @click="remove">
           <Icon name="trash" :size="16" />
           {{ confirming ? '确认删除' : '删除' }}
         </button>
         <span class="grow" />
-        <button type="button" class="btn ghost" @click="open = false">取消</button>
-        <button type="button" class="btn primary" @click="save">保存</button>
+        <button v-ripple type="button" class="btn ghost" @click="open = false">取消</button>
+        <button v-ripple type="button" class="btn primary" @click="save">保存</button>
       </template>
     </Sheet>
   </div>

@@ -6,18 +6,18 @@ import android.view.View;
 import android.widget.RemoteViews;
 import android.widget.RemoteViewsService;
 
+import androidx.core.content.ContextCompat;
+
 import com.luolit.app.R;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 小组件里那个列表的数据源（集合型小组件必须经过 RemoteViewsService）。
+ * 小组件课程列表的数据源（RemoteViewsService）。
  *
- * 每个实例只显示一天，具体哪天由 {@link ScheduleWidget#dayOffset} 决定；点头部胶囊
- * 改了偏移后，桌面会发 {@code notifyAppWidgetViewDataChanged} 走到
- * {@link #onDataSetChanged()}，这里重新读一遍偏移与 `snapshot.json`，列表就换成
- * 那一天的课。
+ * 根据 wide 标志分别使用「2×3 紧凑两行模板」与「4×3 时间轴卡片模板」，
+ * 并按课程实时状态（进行中 / 待上 / 已结束）渲染三态卡片与 6 色课程竖条。
  */
 public class WidgetService extends RemoteViewsService {
 
@@ -26,22 +26,24 @@ public class WidgetService extends RemoteViewsService {
 
     @Override
     public RemoteViewsFactory onGetViewFactory(Intent intent) {
-        return new RowsFactory(getApplicationContext(),
+        return new RowsFactory(
+                getApplicationContext(),
                 intent.getIntExtra(EXTRA_ID, -1),
-                intent.getIntExtra(EXTRA_WIDE, 0) == 1);
+                intent.getIntExtra(EXTRA_WIDE, 0) == 1
+        );
     }
 
     private static final class RowsFactory implements RemoteViewsFactory {
 
         private final Context context;
         private final int appWidgetId;
+        private final boolean wide;
         private List<WidgetRows.Row> rows = new ArrayList<>();
 
         RowsFactory(Context context, int appWidgetId, boolean wide) {
             this.context = context;
             this.appWidgetId = appWidgetId;
-            // wide 目前不影响行布局（行内是 autoSize，跟着卡片宽度自己缩），
-            // 留着是为了将来按尺寸换行高——工厂按实例创建，加参数不用再改调用方。
+            this.wide = wide;
         }
 
         @Override
@@ -50,7 +52,6 @@ public class WidgetService extends RemoteViewsService {
 
         @Override
         public void onDataSetChanged() {
-            // 偏移每次现读：用户点胶囊只改 SharedPreferences，不会重建这个工厂
             int offset = appWidgetId < 0 ? WidgetRows.TODAY : ScheduleWidget.dayOffset(context, appWidgetId);
             rows = WidgetRows.build(context, offset);
         }
@@ -70,14 +71,71 @@ public class WidgetService extends RemoteViewsService {
             if (position < 0 || position >= rows.size()) return null;
             WidgetRows.Row row = rows.get(position);
 
-            RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.schedule_widget_lesson);
-            views.setTextViewText(R.id.widget_lesson_name, row.title);
-            views.setTextViewText(R.id.widget_lesson_time, row.time);
-            views.setTextViewText(R.id.widget_lesson_place, row.place);
-            views.setViewVisibility(R.id.widget_lesson_time, row.time.isEmpty() ? View.GONE : View.VISIBLE);
-            views.setViewVisibility(R.id.widget_lesson_place, row.place.isEmpty() ? View.GONE : View.VISIBLE);
+            RemoteViews views = new RemoteViews(
+                    context.getPackageName(),
+                    wide ? R.layout.schedule_widget_lesson_wide : R.layout.schedule_widget_lesson_compact
+            );
 
-            // 点这一行 → 换天（与点卡片其它位置同一个动作，真正的 PendingIntent 在模板里）
+            // 三态卡片背景 & 文字对比度
+            int cardBg;
+            int titleColor;
+            int subColor;
+            if (row.state == WidgetRows.LessonState.ONGOING) {
+                cardBg = R.drawable.widget_lesson_card_ongoing;
+                titleColor = ContextCompat.getColor(context, R.color.widget_text_ongoing);
+                subColor = titleColor;
+            } else if (row.state == WidgetRows.LessonState.ENDED) {
+                cardBg = R.drawable.widget_lesson_card_ended;
+                titleColor = ContextCompat.getColor(context, R.color.widget_text_ended);
+                subColor = titleColor;
+            } else {
+                cardBg = R.drawable.widget_lesson_card;
+                titleColor = ContextCompat.getColor(context, R.color.widget_text_primary);
+                subColor = ContextCompat.getColor(context, R.color.widget_text_secondary);
+            }
+
+            views.setInt(R.id.widget_lesson_root, "setBackgroundResource", cardBg);
+            views.setInt(R.id.widget_lesson_bar, "setBackgroundResource", toneDrawable(row.toneIndex));
+
+            views.setTextViewText(R.id.widget_lesson_name, row.title);
+            views.setTextColor(R.id.widget_lesson_name, titleColor);
+
+            // 状态胶囊：进行中 / 下一节，其余隐藏保持界面干净
+            if (row.state == WidgetRows.LessonState.ONGOING) {
+                views.setViewVisibility(R.id.widget_lesson_badge, View.VISIBLE);
+                views.setTextViewText(R.id.widget_lesson_badge, "上课中");
+                views.setInt(R.id.widget_lesson_badge, "setBackgroundResource", R.drawable.widget_badge_ongoing);
+                views.setTextColor(R.id.widget_lesson_badge, ContextCompat.getColor(context, R.color.widget_pill_today_fg));
+            } else if (row.isNext) {
+                views.setViewVisibility(R.id.widget_lesson_badge, View.VISIBLE);
+                views.setTextViewText(R.id.widget_lesson_badge, "下一节");
+                views.setInt(R.id.widget_lesson_badge, "setBackgroundResource", R.drawable.widget_badge_next);
+                views.setTextColor(R.id.widget_lesson_badge, ContextCompat.getColor(context, R.color.widget_pill_tomorrow_fg));
+            } else {
+                views.setViewVisibility(R.id.widget_lesson_badge, View.GONE);
+            }
+
+            if (wide) {
+                views.setTextViewText(R.id.widget_lesson_start, row.startTime);
+                views.setTextColor(R.id.widget_lesson_start, titleColor);
+                views.setViewVisibility(R.id.widget_lesson_start, row.startTime.isEmpty() ? View.GONE : View.VISIBLE);
+
+                views.setTextViewText(R.id.widget_lesson_end, row.endTime);
+                views.setTextColor(R.id.widget_lesson_end, subColor);
+                views.setViewVisibility(R.id.widget_lesson_end, row.endTime.isEmpty() ? View.GONE : View.VISIBLE);
+
+                String meta = WidgetRows.wideMeta(row);
+                views.setTextViewText(R.id.widget_lesson_meta, meta);
+                views.setTextColor(R.id.widget_lesson_meta, subColor);
+                views.setViewVisibility(R.id.widget_lesson_meta, meta.isEmpty() ? View.GONE : View.VISIBLE);
+            } else {
+                String meta = WidgetRows.compactMeta(row);
+                views.setTextViewText(R.id.widget_lesson_meta, meta);
+                views.setTextColor(R.id.widget_lesson_meta, subColor);
+                views.setViewVisibility(R.id.widget_lesson_meta, meta.isEmpty() ? View.GONE : View.VISIBLE);
+            }
+
+            // 点具体课程行 → 打开 App 课表页（真正的 PendingIntent 在列表模板里）
             views.setOnClickFillInIntent(R.id.widget_lesson_root, new Intent());
             return views;
         }
@@ -100,6 +158,17 @@ public class WidgetService extends RemoteViewsService {
         @Override
         public boolean hasStableIds() {
             return false;
+        }
+
+        private static int toneDrawable(int toneIndex) {
+            return switch (toneIndex) {
+                case 2 -> R.drawable.widget_tone_2;
+                case 3 -> R.drawable.widget_tone_3;
+                case 4 -> R.drawable.widget_tone_4;
+                case 5 -> R.drawable.widget_tone_5;
+                case 6 -> R.drawable.widget_tone_6;
+                default -> R.drawable.widget_tone_1;
+            };
         }
     }
 }

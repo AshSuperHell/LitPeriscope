@@ -12,8 +12,7 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * 教务自有登录口（`POST /new/login`）的纯接口登录。
  *
- * 和 [CasAuth] 不是同一条路：
- *  - 这里只要一张 4 位字符验证码（`GET /yzm`），没有滑块、没有企业微信动态码；
+ *  - 只要一张 4 位字符验证码（`GET /yzm`），没有滑块、没有企业微信动态码；
  *  - 密码加密是 AES-ECB，key = 验证码重复四次（16 字节），输出小写 hex；
  *  - 登录成功返回 `code >= 0`，会话是 `lljw` 域的 `JSESSIONID`。
  *
@@ -122,7 +121,7 @@ object JwAuth {
     }
 
     /** 教务登录页的密码加密：key = 验证码 ×4，AES/ECB/PKCS5，输出小写 hex。 */
-    private fun encryptPassword(password: String, code: String): String {
+    internal fun encryptPassword(password: String, code: String): String {
         val key = (code + code + code + code).toByteArray(Charsets.UTF_8)
         require(key.size == 16) { "验证码不是 4 位" }
         val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")

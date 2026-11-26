@@ -1,7 +1,8 @@
 # 架构说明
 
-> 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端）。
+> 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端，v2.0.0 混合架构）。
 > 本文回答四个问题：代码怎么分层、依赖往哪边走、新功能该往哪加、现在欠了什么。
+> 注：v2.0.0 主表现层已由 `WebShell` + `web/`（Vue 3 + Vite，M3 Expressive / Neo 双风格）承担，原有 Compose `*Screen` 暂留作拟态对照；数据层新增 `JwAuth`、`ZhydService`、`ZhydWebSession`、`SecretStore`、`MonetPalette`。
 
 ## 1. 定位与边界
 

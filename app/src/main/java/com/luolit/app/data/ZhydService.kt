@@ -56,13 +56,33 @@ object ZhydService {
 
     /** 带已有会话读一次电量页。会话失效时抛 `auth = true`。 */
     fun fetch(cookie: String): PowerInfo {
+        val t0 = System.currentTimeMillis()
         val response = request(SYDL, cookie)
-        if (response.code in 300..399) throw ApiException(true, "电费登录已失效")
-        if (response.code !in 200..299) throw ApiException(false, "电费服务返回 HTTP ${response.code}")
+        val ms = System.currentTimeMillis() - t0
+        if (response.code in 300..399) {
+            AuthLog.record(
+                "ZhydService",
+                "fetch code=${response.code} ms=$ms loc=${AuthLog.sanitizeUrl(response.location)} keys=${AuthLog.cookieKeys(cookie)}",
+            )
+            throw ApiException(true, "电费登录已失效")
+        }
+        if (response.code !in 200..299) {
+            AuthLog.record("ZhydService", "fetch code=${response.code} ms=$ms")
+            throw ApiException(false, "电费服务返回 HTTP ${response.code}")
+        }
         val html = String(response.body, Charsets.UTF_8)
         // 服务端偶尔不 302、而是把登录页直接吐出来
-        if (html.contains(CAS_HOST)) throw ApiException(true, "电费登录已失效")
-        return parse(html) ?: throw ApiException(false, "没从这个页面读到电量")
+        if (html.contains(CAS_HOST)) {
+            AuthLog.record("ZhydService", "fetch cas-in-body code=${response.code} ms=$ms keys=${AuthLog.cookieKeys(cookie)}")
+            throw ApiException(true, "电费登录已失效")
+        }
+        val info = parse(html)
+        if (info == null) {
+            AuthLog.record("ZhydService", "fetch parse-failed code=${response.code} ms=$ms len=${html.length}")
+            throw ApiException(false, "没从这个页面读到电量")
+        }
+        AuthLog.record("ZhydService", "fetch ok code=${response.code} ms=$ms")
+        return info
     }
 
     /**
@@ -75,7 +95,11 @@ object ZhydService {
      * 直接回给我们。停在 ids 主机（登录页）就说明会话没了。
      */
     fun loginFromSso(idsCookie: String): String? {
-        if (idsCookie.isBlank()) return null
+        if (idsCookie.isBlank()) {
+            AuthLog.record("ZhydSso", "skip: idsCookie blank")
+            return null
+        }
+        AuthLog.record("ZhydSso", "start ids=${AuthLog.cookieKeys(idsCookie)}")
         val jar = CookieJar()
         jar.seed(CAS_HOST, idsCookie)
 
@@ -85,15 +109,32 @@ object ZhydService {
             val response = request(url, jar.header(url))
             jar.absorb(url, response.setCookies)
             if (response.code in 300..399) {
-                val next = response.location ?: return null
+                val next = response.location
+                AuthLog.record(
+                    "ZhydSso",
+                    "hop=$hop code=${response.code} from=${AuthLog.sanitizeUrl(url)} to=${AuthLog.sanitizeUrl(next)}",
+                )
+                if (next == null) return null
                 url = URL(URL(url), next).toString()
                 continue
             }
-            if (response.code !in 200..299) return null
+            if (response.code !in 200..299) {
+                AuthLog.record("ZhydSso", "abort hop=$hop code=${response.code} url=${AuthLog.sanitizeUrl(url)}")
+                return null
+            }
             // 停在统一身份认证登录页 = 没有可复用的 CAS 会话
-            if (URL(url).host.equals(CAS_HOST, ignoreCase = true)) return null
-            return jar.header("http://$HOST/").takeIf { it.contains("JSESSIONID") }
+            if (URL(url).host.equals(CAS_HOST, ignoreCase = true)) {
+                AuthLog.record("ZhydSso", "stopped at CAS hop=$hop (TGC expired)")
+                return null
+            }
+            val zhydCookie = jar.header("http://$HOST/").takeIf { it.contains("JSESSIONID") }
+            AuthLog.record(
+                "ZhydSso",
+                "end hop=$hop url=${AuthLog.sanitizeUrl(url)} zhyd=${AuthLog.cookieKeys(zhydCookie)}",
+            )
+            return zhydCookie
         }
+        AuthLog.record("ZhydSso", "too many hops")
         return null
     }
 

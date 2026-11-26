@@ -129,6 +129,7 @@ object CardApi {
 object CardService {
 
     fun fetch(cookie: String): CardApi.CardInfo {
+        val t0 = System.currentTimeMillis()
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(CardApi.HOME).openConnection() as HttpURLConnection).apply {
@@ -141,18 +142,40 @@ object CardService {
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
             }
             val code = conn.responseCode
-            if (code in 300..399) throw ApiException(true, "校园卡登录已失效，请重新绑定")
-            if (code >= 400) throw ApiException(false, "校园卡服务返回 HTTP $code")
+            val ms = System.currentTimeMillis() - t0
+            if (code in 300..399) {
+                val loc = AuthLog.sanitizeUrl(conn.getHeaderField("Location"))
+                AuthLog.record("CardService", "fetch code=$code ms=$ms loc=$loc keys=${AuthLog.cookieKeys(cookie)}")
+                throw ApiException(true, "校园卡登录已失效，请重新绑定")
+            }
+            if (code >= 400) {
+                AuthLog.record("CardService", "fetch code=$code ms=$ms")
+                throw ApiException(false, "校园卡服务返回 HTTP $code")
+            }
             val html = conn.inputStream?.readBytes()?.toString(Charsets.UTF_8).orEmpty()
-            if (html.isBlank()) throw ApiException(false, "校园卡服务返回空页面")
+            if (html.isBlank()) {
+                AuthLog.record("CardService", "fetch empty body code=$code ms=$ms")
+                throw ApiException(false, "校园卡服务返回空页面")
+            }
             // 万一服务端这次没给 302、而是把登录页直接吐出来
-            if (html.contains(CardApi.CAS_HOST)) throw ApiException(true, "校园卡登录已失效，请重新绑定")
-            return CardApi.parse(html) ?: throw ApiException(false, "没从这个页面读到余额")
+            if (html.contains(CardApi.CAS_HOST)) {
+                AuthLog.record("CardService", "fetch cas-in-body code=$code ms=$ms keys=${AuthLog.cookieKeys(cookie)}")
+                throw ApiException(true, "校园卡登录已失效，请重新绑定")
+            }
+            val parsed = CardApi.parse(html)
+            if (parsed == null) {
+                AuthLog.record("CardService", "fetch parse-failed code=$code ms=$ms len=${html.length}")
+                throw ApiException(false, "没从这个页面读到余额")
+            }
+            AuthLog.record("CardService", "fetch ok code=$code ms=$ms")
+            return parsed
         } catch (e: ApiException) {
             throw e
         } catch (e: IOException) {
+            AuthLog.record("CardService", "fetch io-error=${e.javaClass.simpleName}:${e.message}")
             throw ApiException(false, "网络请求失败：${e.message ?: "连接中断"}")
         } catch (e: Exception) {
+            AuthLog.record("CardService", "fetch error=${e.javaClass.simpleName}:${e.message}")
             throw ApiException(false, "网络请求失败：${e.message ?: e.javaClass.simpleName}")
         } finally {
             conn?.disconnect()

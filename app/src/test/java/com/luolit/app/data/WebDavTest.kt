@@ -407,4 +407,23 @@ class SyncBundleTest {
         val empty = SyncBundle()
         assertTrue(empty.isEmpty)
     }
+
+    @Test
+    fun `chunked 响应体解码支持多块与扩展头`() {
+        val wire = "5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\nX-Trailer: ok\r\n\r\n"
+        val body = HttpDavTransport.readBody(
+            wire.byteInputStream(Charsets.UTF_8),
+            mapOf("Transfer-Encoding" to "chunked"),
+        )
+        assertEquals("hello world", String(body, Charsets.UTF_8))
+    }
+
+    @Test
+    fun `Content-Length 响应体按长度完整读取`() {
+        val body = HttpDavTransport.readBody(
+            "{\"ok\":true}extra".byteInputStream(Charsets.UTF_8),
+            mapOf("Content-Length" to "11"),
+        )
+        assertEquals("{\"ok\":true}", String(body, Charsets.UTF_8))
+    }
 }

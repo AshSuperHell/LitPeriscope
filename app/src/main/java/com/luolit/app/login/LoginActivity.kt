@@ -25,6 +25,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.luolit.app.data.CaptchaOcr
+import com.luolit.app.data.JwAuth
 import com.luolit.app.data.LitApi
 import com.luolit.app.data.SecretStore
 import org.json.JSONObject
@@ -32,8 +33,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
-import javax.crypto.Cipher
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * 内置登录页。
@@ -259,7 +258,7 @@ class LoginActivity : ComponentActivity() {
         submits++
         Log.i(TAG, "识别结果 '$code'，提交第 $submits 次")
 
-        val encrypted = encryptJw(creds.password, code)
+        val encrypted = JwAuth.encryptPassword(creds.password, code)
         val body = "account=" + URLEncoder.encode(creds.account, "UTF-8") +
             "&pwd=" + encrypted +
             "&verifycode=" + URLEncoder.encode(code, "UTF-8")
@@ -342,21 +341,6 @@ class LoginActivity : ComponentActivity() {
         Log.w(TAG, "自动登录放弃：$reason")
         // 页面保持原样、学号密码已经填好：识别失败时提示一句，用户补验证码就能继续
         runOnUiThread { toast("自动登录未完成：$reason") }
-    }
-
-    /** 教务登录页的密码加密：key = 验证码 ×4，AES/ECB/PKCS5，输出小写 hex。 */
-    private fun encryptJw(password: String, code: String): String {
-        val key = (code + code + code + code).toByteArray(Charsets.UTF_8)
-        val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"))
-        val bytes = cipher.doFinal(password.toByteArray(Charsets.UTF_8))
-        return buildString(bytes.size * 2) {
-            for (b in bytes) {
-                val v = b.toInt() and 0xFF
-                append("0123456789abcdef"[v shr 4])
-                append("0123456789abcdef"[v and 0x0F])
-            }
-        }
     }
 
     private inner class Bridge {

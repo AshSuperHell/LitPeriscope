@@ -1,5 +1,7 @@
 package com.luolit.app.ui.web
 
+import android.content.Context
+import android.os.Build
 import com.luolit.app.data.Exam
 import com.luolit.app.data.GradeTerm
 import com.luolit.app.data.Lesson
@@ -15,6 +17,8 @@ import com.luolit.app.ui.UpdateState
 import com.luolit.app.ui.nextClassDay
 import com.luolit.app.ui.nextDayLabel
 import com.luolit.app.ui.semesterProgress
+import com.luolit.app.ui.upcomingExams as upcomingExamCountdowns
+import com.luolit.app.ui.theme.MonetPalette
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -74,33 +78,67 @@ object WebState {
     fun sectionOf(id: String): OverviewSection? =
         OverviewSection.entries.firstOrNull { sectionId(it) == id }
 
-    fun snapshot(state: UiState, version: String, loggedIn: Boolean): String {
+    fun snapshot(
+        state: UiState,
+        version: String,
+        loggedIn: Boolean,
+        context: Context? = null,
+        today: LocalDate = LocalDate.now(),
+        nowMinute: Int = LocalTime.now().let { it.hour * 60 + it.minute },
+    ): String {
         val data = state.snapshot?.data
-        val today = LocalDate.now()
-        val week = pickWeek(state, data?.weeks, data?.currentWeek)
-        val todayLessons = week?.lessons?.filter { it.date == today.toString() }?.sortedBy { it.startMinute } ?: emptyList()
-        val nowMinute = LocalTime.now().let { it.hour * 60 + it.minute }
+        val todayStr = today.toString()
+        val weeks = data?.weeks.orEmpty()
+        // 「今天所在周」与「课表正在查看的周」严格分离：概览的今日课程、这一周缩略格
+        // 永远锚定 todayWeek，课表翻周不会再把概览刷成“今天没课”。
+        val todayWeek = weeks.firstOrNull { it.no == data?.currentWeek }
+            ?: weeks.firstOrNull { w -> w.days.any { it.date == todayStr } }
+            ?: weeks.firstOrNull()
+        val clampedWeekIdx = if (weeks.isEmpty()) 0 else state.weekIndex.coerceIn(0, weeks.lastIndex)
+        val browsedWeek = weeks.getOrNull(clampedWeekIdx) ?: todayWeek
+        val todayLessons = todayWeek?.lessons?.filter { it.date == todayStr }?.sortedBy { it.startMinute } ?: emptyList()
         val upcoming = todayLessons.firstOrNull { it.startMinute > nowMinute }
         val exams = mergeExams(state)
-        val upcomingExams = exams.filter { it.date >= today.toString() }
+        val upcomingExams = upcomingExamCountdowns(exams, today, nowMinute, Int.MAX_VALUE)
         val grades = data?.grades
 
         val stat = grades?.stat ?: Stat()
-        val weekCount = week?.lessons?.size ?: 0
+        val weekCount = todayWeek?.lessons?.size ?: 0
         // 学期进度：和原生 SemesterTimeline 用同一个算法，两套界面不能各算一份百分比
-        val nextClass = nextClassDay(data?.weeks.orEmpty(), today, nowMinute)
+        val nextClass = nextClassDay(weeks, today, nowMinute)
         val semesterPercent = semesterProgress(
-            weeks = data?.weeks.orEmpty(),
+            weeks = weeks,
             currentNo = data?.currentWeek ?: 0,
             today = today,
         )?.percent ?: 0
+        val palette = MonetPalette.resolve(
+            context = context,
+            dark = state.dark,
+            uiStyle = state.uiStyle,
+            dynamicColor = state.dynamicColor,
+            seedId = state.seedColor,
+            amoled = state.amoled,
+        )
 
         return buildJsonObject {
             put("dark", state.dark)
+            put("phase", state.phase.name)
+            put("hasSnapshot", state.snapshot != null)
             put("themeMode", state.themeMode.name)
             put("fontScale", state.fontScale.scale.toDouble())
             put("fontScaleName", state.fontScale.name)
             put("version", version)
+            put("routeHint", state.routeHint?.let { JsonPrimitive(it) } ?: JsonNull)
+            put("ui", buildJsonObject {
+                put("style", state.uiStyle.id)
+                put("dynamicColor", state.dynamicColor)
+                put("seedColor", state.seedColor)
+                put("amoled", state.amoled)
+                put("scheduleViewMode", state.scheduleViewMode)
+                put("hideEmptyWeekend", state.hideEmptyWeekend)
+                put("supportsDynamic", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            })
+            put("palette", palette.toJsonObject())
 
             /*
              * 手动检查更新的结果。
@@ -157,20 +195,21 @@ object WebState {
             })
 
             put("week", buildJsonObject {
-                put("no", week?.no ?: data?.currentWeek ?: 0)
+                put("no", browsedWeek?.no ?: data?.currentWeek ?: 0)
                 // 今天是第几周（和「周日」配对用）：课表可以翻到别的周去看，
                 // 首页页头写的却是"今天"，跟着翻页跑就会出现"第 13 周 · 周日 11月22日"。
-                put("todayNo", data?.currentWeek ?: week?.no ?: 0)
-                put("total", data?.weeks?.size ?: 0)
+                put("todayNo", todayWeek?.no ?: data?.currentWeek ?: 0)
+                put("total", weeks.size)
                 put("termLabel", data?.term?.label.orEmpty())
                 // 学期代码：手动考试默认记到"本学期"，靠它落分组
                 put("termCode", TermCode.key(data?.term?.code.orEmpty()))
-                put("start", week?.monday.orEmpty())
-                put("end", week?.sunday.orEmpty())
+                put("start", todayWeek?.monday.orEmpty())
+                put("end", todayWeek?.sunday.orEmpty())
             })
+            put("weekIndex", clampedWeekIdx)
 
             put("today", buildJsonObject {
-                put("date", today.toString())
+                put("date", todayStr)
                 put("weekday", today.dayOfWeek.value - 1)
                 put("label", WEEKDAYS.getOrElse(today.dayOfWeek.value - 1) { "" })
             })
@@ -195,23 +234,22 @@ object WebState {
 
             // 学期进度卡：每周的课量画成一根竖条，本周高亮、已过高亮减半。
             put("weekLoads", buildJsonArray {
-                data?.weeks?.forEach { w -> add(JsonPrimitive(w.lessons.size)) }
+                weeks.forEach { w -> add(JsonPrimitive(w.lessons.size)) }
             })
             put("semesterPercent", semesterPercent)
 
-            put("weekDays", buildJsonArray {
-                val w = week
-                if (w != null) {
-                    w.days.forEach { d ->
-                        add(buildJsonObject {
-                            put("date", d.date)
-                            put("weekday", d.weekday)
-                            // 快照里的 weekday 是 1..7（周一=1），数组是 0 基
-                        put("label", WEEKDAYS.getOrElse(d.weekday - 1) { "" })
-                            put("isToday", d.date == today.toString())
-                            put("lessons", lessons(w.lessonsOn(d.date)))
-                        })
-                    }
+            // 概览页「这一周」始终使用 todayWeek，不受课表翻周影响
+            put("weekDays", weekDaysArray(todayWeek, todayStr))
+
+            // 课表页整学期周数组，供横向滑动日期条与竖屏整周网格 60fps 本地切换
+            put("allWeeks", buildJsonArray {
+                weeks.forEach { w ->
+                    add(buildJsonObject {
+                        put("no", w.no)
+                        put("start", w.monday)
+                        put("end", w.sunday)
+                        put("days", weekDaysArray(w, todayStr))
+                    })
                 }
             })
 
@@ -313,11 +351,6 @@ object WebState {
                 put("at", state.card.at)
                 put("busy", state.card.busy)
                 put("error", state.card.error?.let { JsonPrimitive(it) } ?: JsonNull)
-                put("auto", state.card.auto)
-                put("autoBusy", state.card.autoBusy)
-                put("autoError", state.card.autoError?.let { JsonPrimitive(it) } ?: JsonNull)
-                put("autoCode", state.card.autoCode)
-                put("autoCodeHint", state.card.autoCodeHint)
             })
 
             // 寝室电费：概览 hero 里和校园卡上下并列的那一条
@@ -390,10 +423,19 @@ object WebState {
 
     /* ---------------------------------------------------------------- */
 
-    private fun pickWeek(state: UiState, weeks: List<Week>?, current: Int?): Week? {
-        if (weeks.isNullOrEmpty()) return null
-        weeks.getOrNull(state.weekIndex)?.let { return it }
-        return weeks.firstOrNull { it.no == current } ?: weeks.first()
+    private fun weekDaysArray(w: Week?, todayStr: String) = buildJsonArray {
+        if (w != null) {
+            w.days.forEach { d ->
+                add(buildJsonObject {
+                    put("date", d.date)
+                    put("weekday", d.weekday)
+                    // 快照里的 weekday 是 1..7（周一=1），数组是 0 基
+                    put("label", WEEKDAYS.getOrElse(d.weekday - 1) { "" })
+                    put("isToday", d.date == todayStr)
+                    put("lessons", lessons(w.lessonsOn(d.date)))
+                })
+            }
+        }
     }
 
     private fun lessons(list: List<Lesson>) = buildJsonArray {

@@ -23,8 +23,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.luolit.app.data.ApiException
+import com.luolit.app.data.AuthLog
 import com.luolit.app.data.CardApi
 import com.luolit.app.data.CardService
+import com.luolit.app.data.ZhydService
 
 /**
  * 校园卡绑定页：只做一件事 —— 让用户登录一次，然后把 cookie 交回去。
@@ -146,8 +148,10 @@ class CardLoginActivity : ComponentActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
+                val matched = CardApi.isLoggedInUrl(url)
+                AuthLog.record("CardLogin", "pageFinished url=${AuthLog.sanitizeUrl(url)} matched=$matched")
                 if (finished || autoTried) return
-                if (!CardApi.isLoggedInUrl(url)) return
+                if (!matched) return
                 autoTried = true
                 // 落地后页面还会跑一段前端脚本，稍等一下再取，免得拿到登录跳转中途的 cookie
                 view.postDelayed({ grab(manual = false) }, 500)
@@ -159,6 +163,7 @@ class CardLoginActivity : ComponentActivity() {
         root.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         applyBarAppearance(night)
+        AuthLog.record("CardLogin", "open login WebView")
         webView.loadUrl(CardApi.HOME)
 
         onBackPressedDispatcher.addCallback(
@@ -188,6 +193,16 @@ class CardLoginActivity : ComponentActivity() {
         if (!manual && !CardApi.isLoggedInUrl(view.url)) return
 
         val cookie = CookieManager.getInstance().getCookie(CardApi.BASE)
+        val idsKeys = AuthLog.cookieKeys(
+            runCatching { CookieManager.getInstance().getCookie("http://${CardApi.CAS_HOST}/authserver/") }.getOrNull(),
+        )
+        val zhydKeys = AuthLog.cookieKeys(
+            runCatching { CookieManager.getInstance().getCookie("http://${ZhydService.HOST}/zhyd/") }.getOrNull(),
+        )
+        AuthLog.record(
+            "CardLogin",
+            "grab manual=$manual ecard=${AuthLog.cookieKeys(cookie)} ids=$idsKeys zhyd=$zhydKeys",
+        )
         if (CardApi.hasSession(cookie)) {
             verifyThenFinish(cookie!!, manual)
             return
@@ -237,6 +252,7 @@ class CardLoginActivity : ComponentActivity() {
     private fun finishWith(cookie: String) {
         if (finished) return
         finished = true
+        AuthLog.record("CardLogin", "finish ok ecard=${AuthLog.cookieKeys(cookie)}")
         setResult(RESULT_OK, Intent().putExtra(RESULT_COOKIE, cookie))
         finish()
     }
@@ -244,6 +260,7 @@ class CardLoginActivity : ComponentActivity() {
     private fun cancel() {
         if (finished) return
         finished = true
+        AuthLog.record("CardLogin", "cancelled")
         setResult(RESULT_CANCELED)
         finish()
     }

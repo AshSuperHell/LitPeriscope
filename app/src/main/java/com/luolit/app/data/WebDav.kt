@@ -2,12 +2,15 @@ package com.luolit.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
 import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import java.util.Base64
@@ -224,11 +227,8 @@ data class DavResponse(val code: Int, val headers: Map<String, String>, val body
  *  - OkHttp 能发任意方法，但要新增一个不小的依赖，且本仓的构建是离线的。
  *
  * 同步一次只有三四个请求、每个都是「发一个短请求收一个小响应」，手写这一层也就百来行：
- * 拼请求行与头、按 Content-Length 读响应体、TLS 交给 `SSLSocket`。
- *
- * 明确的边界：只支持 HTTP/1.1，不处理 chunked 响应（坚果云的同步接口都是
- * Content-Length 响应）；遇到 chunked 会按空正文处理，最坏结果是「云端还没有文件」，
- * 然后由 PUT 重建，不会产生错误数据。
+ * 拼请求行与头、按 Content-Length 或 Transfer-Encoding: chunked 读响应体、TLS 交给 `SSLSocket`
+ * 并开启 HTTPS 主机名校验。
  */
 object HttpDavTransport : DavTransport {
 
@@ -255,7 +255,16 @@ object HttpDavTransport : DavTransport {
             val ssl = if (https) {
                 (SSLSocketFactory.getDefault() as SSLSocketFactory)
                     .createSocket(raw, host, port, true)
-                    .also { (it as SSLSocket).startHandshake() }
+                    .also { s ->
+                        val sslSocket = s as SSLSocket
+                        sslSocket.sslParameters = sslSocket.sslParameters.apply {
+                            endpointIdentificationAlgorithm = "HTTPS"
+                        }
+                        sslSocket.startHandshake()
+                        if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, sslSocket.session)) {
+                            throw SSLPeerUnverifiedException("HTTPS 证书主机名与 $host 不匹配")
+                        }
+                    }
             } else {
                 raw
             }
@@ -294,24 +303,7 @@ object HttpDavTransport : DavTransport {
                 val idx = line.indexOf(':')
                 if (idx > 0) headers[line.substring(0, idx).trim()] = line.substring(idx + 1).trim()
             }
-            val length = headers.entries
-                .firstOrNull { it.key.equals("Content-Length", ignoreCase = true) }
-                ?.value?.toIntOrNull() ?: -1
-            val body = if (length > 0) {
-                if (length > WebDav.MAX_BYTES) {
-                    throw ApiException(false, "云端文件超过 ${WebDav.MAX_BYTES / 1024 / 1024} MB，不像同步快照")
-                }
-                val buf = ByteArray(length)
-                var read = 0
-                while (read < length) {
-                    val n = input.read(buf, read, length - read)
-                    if (n < 0) break
-                    read += n
-                }
-                if (read == length) buf else buf.copyOf(read)
-            } else {
-                ByteArray(0)
-            }
+            val body = readBody(input, headers)
             return DavResponse(code, headers, body)
         } catch (e: ApiException) {
             throw e
@@ -322,6 +314,68 @@ object HttpDavTransport : DavTransport {
         } finally {
             runCatching { socket?.close() }
         }
+    }
+
+    internal fun readBody(input: InputStream, headers: Map<String, String>): ByteArray {
+        val transferEncoding = headers.entries
+            .firstOrNull { it.key.equals("Transfer-Encoding", ignoreCase = true) }
+            ?.value
+            ?.lowercase()
+            .orEmpty()
+        if ("chunked" in transferEncoding) {
+            return decodeChunked(input)
+        }
+        val length = headers.entries
+            .firstOrNull { it.key.equals("Content-Length", ignoreCase = true) }
+            ?.value?.toIntOrNull() ?: -1
+        return if (length > 0) {
+            if (length > WebDav.MAX_BYTES) {
+                throw ApiException(false, "云端文件超过 ${WebDav.MAX_BYTES / 1024 / 1024} MB，不像同步快照")
+            }
+            val buf = ByteArray(length)
+            var read = 0
+            while (read < length) {
+                val n = input.read(buf, read, length - read)
+                if (n < 0) break
+                read += n
+            }
+            if (read == length) buf else buf.copyOf(read)
+        } else {
+            ByteArray(0)
+        }
+    }
+
+    private fun decodeChunked(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val sizeLine = readLine(input) ?: break
+            val hex = sizeLine.substringBefore(';').trim()
+            if (hex.isEmpty()) continue
+            val chunkSize = hex.toIntOrNull(16)
+                ?: throw ApiException(false, "无法解析 chunked 分块长度：$sizeLine")
+            if (chunkSize == 0) {
+                // 吞掉可选 trailer 行直至空行
+                while (true) {
+                    val trailer = readLine(input) ?: break
+                    if (trailer.isEmpty()) break
+                }
+                break
+            }
+            if (out.size() + chunkSize > WebDav.MAX_BYTES) {
+                throw ApiException(false, "云端文件超过 ${WebDav.MAX_BYTES / 1024 / 1024} MB，不像同步快照")
+            }
+            var remaining = chunkSize
+            val buf = ByteArray(minOf(chunkSize, 8192))
+            while (remaining > 0) {
+                val n = input.read(buf, 0, minOf(buf.size, remaining))
+                if (n < 0) throw ApiException(false, "chunked 响应体提前结束")
+                out.write(buf, 0, n)
+                remaining -= n
+            }
+            // 每块后面的 CRLF
+            readLine(input)
+        }
+        return out.toByteArray()
     }
 
     /** 读一行（以 CRLF 结尾），超长直接放弃，避免被畸形响应拖死。 */

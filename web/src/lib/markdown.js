@@ -24,7 +24,10 @@ function inline(text) {
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   s = s.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, label, href) => {
+    if (!/^https?:\/\//i.test(href)) return full
+    return `<a href="${href}" target="_blank" rel="noreferrer">${label}</a>`
+  })
   return s
 }
 

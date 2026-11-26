@@ -17,8 +17,6 @@ import androidx.compose.ui.unit.dp
 import com.luolit.app.data.Week
 import com.luolit.app.data.WeekDay
 import com.luolit.app.ui.theme.LitKbTheme
-import com.luolit.app.ui.theme.ThemeMode
-import com.luolit.app.ui.theme.ThemeSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -63,7 +61,7 @@ class SemesterTimelineTest {
 
     private fun render(onJump: (Int) -> Unit) {
         rule.setContent {
-            LitKbTheme(spec = ThemeSpec(mode = ThemeMode.Light)) {
+            LitKbTheme(dark = false) {
                 Box(
                     Modifier
                         .fillMaxSize()

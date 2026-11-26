@@ -29,9 +29,9 @@ class OverviewLayoutTest {
         assertEquals(
             listOf(
                 OverviewSection.Timeline,
-                OverviewSection.Exams,
-                OverviewSection.Semester,
                 OverviewSection.Card,
+                OverviewSection.Semester,
+                OverviewSection.Exams,
                 OverviewSection.ThisWeek,
                 OverviewSection.Grades,
             ),
@@ -52,7 +52,7 @@ class OverviewLayoutTest {
         assertFalse(hidden.isVisible(OverviewSection.Exams))
         assertFalse(hidden.visible.contains(OverviewSection.Exams))
         // 顺序里还在原位：重新打开时不用再挪一遍
-        assertEquals(OverviewSection.Exams, hidden.order[1])
+        assertEquals(OverviewSection.Exams, hidden.order[2])
         assertEquals(5, hidden.visible.size)
     }
 
@@ -103,8 +103,8 @@ class OverviewLayoutTest {
             listOf(
                 OverviewSection.Semester,
                 OverviewSection.Timeline,
-                OverviewSection.Exams,
                 OverviewSection.Card,
+                OverviewSection.Exams,
                 OverviewSection.ThisWeek,
                 OverviewSection.Grades,
             ),

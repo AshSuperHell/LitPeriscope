@@ -150,8 +150,9 @@ export function placePartsOf(place) {
   return [text]
 }
 
-/** 一节课的卡片最少要多高：课名 1 行 + 地点行数（最多 2 行）。 */
-export function cardHeightFor(lesson) {
+/** 一节课的卡片最少要多高：横屏紧凑 1 行课名 + 地点；竖屏整周给足 3–4 行自然折行高度。 */
+export function cardHeightFor(lesson, compact = false) {
+  if (compact) return 96
   return (1 + placePartsOf(lesson.place).length) * LINE_HEIGHT + CARD_PADDING
 }
 
@@ -161,12 +162,12 @@ export function cardHeightFor(lesson) {
  * 每节课的高度 = 时长 × scale，这个高度必须装得下它的文字；
  * 于是取「需要高度 / 时长」的最大值 —— 最短的课也不会把文字挤掉，长课自然更宽松。
  */
-export function autoScale(lessons, min = 1, max = 1.5) {
+export function autoScale(lessons, min = 1, max = 1.5, compact = false) {
   let scale = min
   lessons.forEach((l) => {
     const duration = l.endMinute - l.startMinute
     if (duration <= 0) return
-    const need = cardHeightFor(l) / duration
+    const need = cardHeightFor(l, compact) / duration
     if (need > scale) scale = need
   })
   return Math.min(max, scale)

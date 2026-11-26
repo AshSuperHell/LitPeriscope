@@ -109,7 +109,7 @@ onBeforeUnmount(() => {
           <div class="cap">使用手册</div>
           <h1 class="h1" style="margin-top: 4px">帮助</h1>
         </div>
-        <button type="button" class="icon-btn raised-sm press" @click="pull">
+        <button v-ripple type="button" class="icon-btn raised-sm press" @click="pull">
           <Icon name="refresh" :size="18" />
         </button>
       </header>
@@ -133,7 +133,7 @@ onBeforeUnmount(() => {
             <div class="empty">
               <Icon name="help" :size="26" style="color: var(--ink-3)" />
               <div style="margin-top: 8px">{{ error }}</div>
-              <button type="button" class="btn primary" style="margin-top: 14px" @click="pull">重试</button>
+              <button v-ripple type="button" class="btn primary" style="margin-top: 14px" @click="pull">重试</button>
             </div>
           </section>
 

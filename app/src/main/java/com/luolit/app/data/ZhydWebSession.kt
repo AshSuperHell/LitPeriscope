@@ -34,9 +34,10 @@ object ZhydWebSession {
         var settled = false
         lateinit var timeout: Runnable
 
-        fun settle(cookie: String?) {
+        fun settle(cookie: String?, reason: String) {
             if (settled) return
             settled = true
+            AuthLog.record("ZhydWeb", "settled reason=$reason zhyd=${AuthLog.cookieKeys(cookie)}")
             main.removeCallbacks(timeout)
             main.post {
                 view?.stopLoading()
@@ -46,7 +47,8 @@ object ZhydWebSession {
             if (cont.isActive) cont.resume(cookie)
         }
 
-        timeout = Runnable { settle(null) }
+        AuthLog.record("ZhydWeb", "obtain start")
+        timeout = Runnable { settle(null, "timeout") }
         main.postDelayed(timeout, TIMEOUT_MS)
         main.post {
             if (!cont.isActive) return@post
@@ -57,20 +59,33 @@ object ZhydWebSession {
             web.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(v: WebView, url: String?) {
                     val host = runCatching { URL(url ?: "").host }.getOrNull()
+                    val idsKeys = AuthLog.cookieKeys(
+                        runCatching { CookieManager.getInstance().getCookie("http://${ZhydService.CAS_HOST}/authserver/") }.getOrNull(),
+                    )
                     if (host.equals(ZhydService.HOST, ignoreCase = true)) {
                         // 必须用**落地的这个 URL**去问：电费的 JSESSIONID 作用路径是 /zhyd，
                         // 问根路径（BASE）的话 CookieManager 会按路径把它过滤掉。
                         val cookie = CookieManager.getInstance().getCookie(url)
+                        AuthLog.record(
+                            "ZhydWeb",
+                            "pageFinished url=${AuthLog.sanitizeUrl(url)} zhyd=${AuthLog.cookieKeys(cookie)} ids=$idsKeys",
+                        )
                         // 落到电费域但还没有会话：多半是页面还没跑完，等超时兜底
-                        if (cookie != null && cookie.contains("JSESSIONID")) settle(cookie) else settle(null)
+                        if (cookie != null && cookie.contains("JSESSIONID")) settle(cookie, "zhyd-session-ok")
                     } else if (host.equals(ZhydService.CAS_HOST, ignoreCase = true)) {
+                        AuthLog.record(
+                            "ZhydWeb",
+                            "pageFinished at CAS url=${AuthLog.sanitizeUrl(url)} ids=$idsKeys",
+                        )
                         // 停在统一身份认证登录页 = WebView 里也没有可复用的会话了
-                        settle(null)
+                        settle(null, "cas-login-page")
+                    } else {
+                        AuthLog.record("ZhydWeb", "pageFinished other url=${AuthLog.sanitizeUrl(url)} ids=$idsKeys")
                     }
                 }
             }
             web.loadUrl(ZhydService.HOME)
         }
-        cont.invokeOnCancellation { main.post { settle(null) } }
+        cont.invokeOnCancellation { main.post { settle(null, "cancelled") } }
     }
 }

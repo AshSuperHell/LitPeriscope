@@ -47,7 +47,8 @@ import com.luolit.app.login.CardLoginActivity
 import com.luolit.app.login.LoginActivity
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.UiState
-import kotlinx.coroutines.delay
+import com.luolit.app.ui.theme.MonetPalette
+import com.luolit.app.ui.theme.UiStyle
 
 /**
  * Compose 只留一个壳：一块 WebView，加两件只有原生能做对的事。
@@ -127,8 +128,7 @@ fun WebShell(
     /* ---------------- 状态推送 ---------------- */
 
     LaunchedEffect(state) {
-        // 首帧 WebView 还没 loadUrl 完，push 会落空；等一帧再推，之后每次 state 变化都推
-        delay(60)
+        // 状态由 WebBridge 在后台线程序列化；页面未 ready 前会暂存最新一份，ready() / onPageFinished 时立即下发
         bridge.push(state)
     }
 
@@ -180,17 +180,25 @@ fun WebShell(
         }
     }
 
+    val palette = MonetPalette.resolve(
+        context = context,
+        dark = state.dark,
+        uiStyle = state.uiStyle,
+        dynamicColor = state.dynamicColor,
+        seedId = state.seedColor,
+        amoled = state.amoled,
+    )
+
     Box(
         Modifier
             .fillMaxSize()
             .drawBehind {
+                if (state.uiStyle == UiStyle.M3E) {
+                    drawRect(Color(palette.bgArgb))
+                    return@drawBehind
+                }
                 /*
-                 * body 的背景：radial-gradient(120% 80% at 18% -10%, face-top 0%, 透明 55%)
-                 * 叠在 base 上 —— 数值必须和 neo.css 一字不差。WebView 只让出左右挖孔
-                 * 和底部手势条，这几条边露出的就是这层底色，两边差一点就是一条接缝。
-                 *
-                 * CSS 那个是椭圆（rx=1.2w、ry=0.8h），Compose 的 radialGradient 是圆。
-                 * 把画布横向拉伸 rx/ry 再画半径 ry 的圆，落回真实坐标就是同一个椭圆。
+                 * Neo 模式 body 背景：radial-gradient(120% 80% at 18% -10%, face-top 0%, 透明 55%)
                  */
                 val dark = state.dark
                 drawRect(if (dark) Color(0xFF24262C) else Color(0xFFE7EAF1))
@@ -215,7 +223,7 @@ fun WebShell(
                 .fillMaxSize()
                 .padding(sideBottom),
             factory = { ctx ->
-                createWebView(ctx, bridge, state.dark).also {
+                createWebView(ctx, bridge, palette.bgArgb).also {
                     webView = it
                     bridge.attach(it)
                     // 带上安装时间戳：WebView 会缓存拦截到的 https 响应，
@@ -225,7 +233,7 @@ fun WebShell(
             },
             update = { view ->
                 // 只改底色：加载中/透明区域不该闪白，尤其在深色下
-                view.setBackgroundColor(if (state.dark) 0xFF24262C.toInt() else 0xFFE7EAF1.toInt())
+                view.setBackgroundColor(palette.bgArgb)
             },
         )
     }
@@ -237,17 +245,17 @@ fun WebShell(
  *   开着等于给 XSS 留一条读本地文件的退路。
  * - `textZoom = 100`：字号由 CSS 变量控制。系统字号再乘一次会出现"设置里选大、
  *   实际变大两档"，而且和原生页的字号对不上。
- * - `cacheMode = LOAD_DEFAULT`：页面本身在 assets 里，不参与缓存；这里管的是接口数据，
- *   默认行为即可，别设 NO_CACHE（会拖慢登录页的图片）。
+ * - `cacheMode = LOAD_NO_CACHE`：页面本身在 assets 里，不走 HTTP 缓存；WebView 会把拦截
+ *   请求当成可缓存资源导致换包后吃到旧 JS，所以显式禁用缓存（配合 `?v=installStamp`）。
  */
 @SuppressLint("SetJavaScriptEnabled")
-private fun createWebView(context: Context, bridge: WebBridge, dark: Boolean): WebView {
+private fun createWebView(context: Context, bridge: WebBridge, bgArgb: Int): WebView {
     val loader = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
         .build()
 
     return WebView(context).apply {
-        setBackgroundColor(if (dark) 0xFF24262C.toInt() else 0xFFE7EAF1.toInt())
+        setBackgroundColor(bgArgb)
         overScrollMode = View.OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
@@ -298,6 +306,7 @@ private fun createWebView(context: Context, bridge: WebBridge, dark: Boolean): W
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
+                bridge.onPageReady()
                 // 白屏时没有 DevTools 可用：把页面自己的诊断结果打到 logcat。
                 // 只在 debug 打，线上不往日志里写课程名/姓名。
                 if (BuildConfig.DEBUG) {
@@ -316,16 +325,21 @@ private fun createWebView(context: Context, bridge: WebBridge, dark: Boolean): W
                 val url = request.url
                 // 自己的页面（assets）继续在 WebView 里走
                 if (url.host == "appassets.androidplatform.net") return false
-                // 外链（帮助文档、Gitee）交给系统浏览器：WebView 里没有地址栏，出不去
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
+                // 仅放行 http/https 外链（帮助文档、Gitee）交给系统浏览器，拦截其它自定义 scheme
+                val scheme = url.scheme?.lowercase()
+                if (scheme == "http" || scheme == "https") {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url)) }
+                }
                 return true
             }
         }
 
         webChromeClient = object : WebChromeClient() {
-            // 没有 DevTools 的机器上，控制台是唯一能看到白屏原因的地方
+            // 仅在 debug 包输出控制台日志，避免 release 环境泄漏信息或产生额外日志开销
             override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
-                android.util.Log.i("WebConsole", "${msg.messageLevel()} ${msg.message()} @${msg.lineNumber()}")
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.i("WebConsole", "${msg.messageLevel()} ${msg.message()} @${msg.lineNumber()}")
+                }
                 return true
             }
         }

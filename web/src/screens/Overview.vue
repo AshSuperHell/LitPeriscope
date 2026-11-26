@@ -38,6 +38,9 @@ const stats = computed(() => props.data.stats || {})
 const card = computed(() => props.data.card || {})
 const power = computed(() => props.data.power || {})
 const days = computed(() => props.data.weekDays || [])
+const showColdStart = computed(
+  () => props.data.hasSnapshot === false && !props.data.user?.loggedIn,
+)
 
 const lessons = computed(() =>
   [...(props.data.todayLessons || [])].sort((a, b) => minutes(a.startTime) - minutes(b.startTime)),
@@ -94,10 +97,15 @@ const deckAnchor = computed(() => {
 const deck = computed(() => {
   const ids = sections.value.map((s) => s.id)
   return {
-    card: ids.includes('card') && (card.value.bound || card.value.hasBalance),
+    card: ids.includes('card'),
     grades: ids.includes('grades'),
   }
 })
+
+function onCardTap() {
+  if (card.value.bound) emit('action', 'card-refresh')
+  else emit('action', 'card-bind')
+}
 
 /* ---------------- 表盘 ---------------- */
 
@@ -483,12 +491,25 @@ const progress = computed(() => {
 
 /* ---------------- 其它卡 ---------------- */
 
-const upcomingExams = computed(() =>
-  [...(props.data.exams || [])]
-    .filter((e) => !today.value.date || String(e.date) >= String(today.value.date))
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-    .slice(0, 3),
-)
+const upcomingExams = computed(() => {
+  const todayStr = String(today.value.date || '')
+  return [...(props.data.exams || [])]
+    .filter((e) => {
+      if (!todayStr) return true
+      const d = String(e.date || '')
+      if (!d || d < todayStr) return false
+      // 与原生 OverviewLogic.upcomingExams 一致：今天这场已过结束时刻就不再挂在概览
+      if (d === todayStr && e.endTime && minutes(e.endTime) <= now.value) return false
+      return true
+    })
+    .sort(
+      (a, b) =>
+        String(a.date).localeCompare(String(b.date)) ||
+        minutes(a.startTime) - minutes(b.startTime) ||
+        String(a.course).localeCompare(String(b.course)),
+    )
+    .slice(0, 3)
+})
 
 function daysLeft(iso) {
   const d = new Date(`${iso}T00:00:00`)
@@ -506,7 +527,8 @@ function dayLabel(iso) {
 const loads = computed(() => props.data.weekLoads || [])
 const maxLoad = computed(() => Math.max(1, ...loads.value))
 const semesterPercent = computed(() => props.data.semesterPercent ?? 0)
-const currentIndex = computed(() => Math.max(0, Number(week.value.no || 1) - 1))
+const todayWeekNo = computed(() => Number(week.value.todayNo || week.value.no || 1))
+const currentIndex = computed(() => Math.max(0, todayWeekNo.value - 1))
 
 /* ---------------- 学期进度条手势 ---------------- */
 
@@ -650,11 +672,35 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
   <div class="wrap stack">
     <!-- 伪装状态栏已上移到 App.vue，五个页面共用，这里不再重复 -->
 
+    <!-- 新装/完全退出且无缓存：引导直接登录或从 WebDAV 网盘恢复 -->
+    <section v-if="showColdStart" class="card raised-lg">
+      <div class="card-head">
+        <h2 class="h3">欢迎使用洛理 Lite</h2>
+        <span class="badge soft">未登录</span>
+      </div>
+      <p class="lesson-meta" style="margin: 0; line-height: 1.55">
+        本机目前还没有课表、考试和成绩数据。你可以登录教务账号实时拉取，或先从 WebDAV 网盘恢复此前的数据与设置。
+      </p>
+      <div class="row" style="margin-top: 14px; gap: 10px; flex-wrap: wrap">
+        <button v-ripple type="button" class="btn primary press" @click="$emit('action', 'login')">
+          登录教务账号
+        </button>
+        <button v-ripple type="button" class="btn ghost press" @click="$emit('action', 'open-dav')">
+          从 WebDAV 恢复
+        </button>
+      </div>
+    </section>
+
     <template v-for="s in sections" :key="s.id">
       <!-- 课程状态：整页只有这一张用 large 影，它是首屏的主角 -->
-      <section v-if="s.id === 'timeline'" class="card raised-lg">
+      <section
+        v-if="s.id === 'timeline'"
+        class="card raised-lg tl-hero"
+        :class="{ 'tl-running': !!running, 'tl-next': !running && !!next, 'tl-free': free }"
+      >
         <div
-          class="row"
+          v-ripple
+          class="row tl-hero-head"
           style="gap: 12px; align-items: center; cursor: pointer"
           @click="expanded = !expanded"
         >
@@ -756,14 +802,19 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
       </section>
 
       <!-- 考试倒计时 -->
-      <section v-else-if="s.id === 'exams' && upcomingExams.length" class="card raised">
+      <section v-else-if="s.id === 'exams' && upcomingExams.length" class="card raised exams-overview-card">
         <div class="card-head">
           <h2 class="h3">考试倒计时</h2>
           <span class="cap-3">{{ stats.examCount ?? upcomingExams.length }} 场</span>
         </div>
 
-        <div class="list">
-          <div v-for="(e, i) in upcomingExams" :key="e.id || i" class="row" style="padding: 12px 0; align-items: flex-start">
+        <div class="list m3-seg-list">
+          <div
+            v-for="(e, i) in upcomingExams"
+            :key="e.id || i"
+            class="row m3-seg-item ov-exam-row"
+            style="padding: 12px 0; align-items: flex-start"
+          >
             <div class="exam-day" :class="{ soon: daysLeft(e.date) <= 3 }">
               <span class="tabular">{{ dayLabel(e.date) }}</span>
             </div>
@@ -825,9 +876,15 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
         </div>
 
         <div class="hero-side">
-          <div v-if="deck.card" class="hero-card">
+          <div
+            v-if="deck.card"
+            v-ripple
+            class="hero-card hero-card--card press"
+            role="button"
+            tabindex="0"
+            @click="onCardTap"
+          >
             <span class="hero-tag">校园卡</span>
-            <!-- 余额位数是可变的（9.35 / 1280.00），字号按这一行实际宽度收，不靠砍字 -->
             <b v-fit class="hero-bal tabular" data-fit-min="0.55">
               {{ card.hasBalance ? `¥${card.balance}` : '未登录' }}
             </b>
@@ -838,7 +895,7 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
             </div>
           </div>
 
-          <div v-if="deck.grades" class="hero-card">
+          <div v-if="deck.grades" class="hero-card hero-card--power">
             <span class="hero-tag">寝室电费</span>
             <b v-fit class="hero-bal tabular" data-fit-min="0.55">{{ power.kwh || '—'
               }}<span v-if="power.kwh" class="hero-unit"> 度</span></b>
@@ -851,11 +908,11 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
         </div>
       </section>
 
-      <!-- 学期进度：本周的课量画成一根根竖条，右上角是学期代号 -->
+      <!-- 学期进度：本周的课量画成一根竖条，右上角是学期代号 -->
       <section v-else-if="s.id === 'semester'" class="card raised semester-card">
         <div class="row between" style="position: relative; z-index: 1">
           <div class="row" style="gap: 10px">
-            <span class="sem-week">第 {{ weekDragging ? dragIndex + 1 : week.no }} 周</span>
+            <span class="sem-week">第 {{ weekDragging ? dragIndex + 1 : todayWeekNo }} 周</span>
             <span v-if="weekLessons || weekDragging" class="cap">
               {{ weekDragging ? loads[dragIndex] || 0 : weekLessons }} 节
             </span>
