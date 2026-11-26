@@ -111,7 +111,7 @@ onMounted(reload)
 .auth-log-pre {
   margin: 0;
   padding: 2px;
-  max-height: 58vh;
+  max-height: calc(var(--app-h, 640px) * 0.58);
   overflow: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11.5px;

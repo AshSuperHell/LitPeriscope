@@ -62,19 +62,30 @@ class LitApi(private val cookie: String) {
                 conn.outputStream.use { it.write(body) }
             }
             val code = conn.responseCode
-            if (code in 300..399) throw ApiException(true, "登录态已失效，请重新登录")
+            if (code in 300..399) {
+                AuthLog.record("LitApi", "$method $path code=$code loc=${AuthLog.sanitizeUrl(conn.getHeaderField("Location"))}")
+                throw ApiException(true, "登录态已失效，请重新登录")
+            }
             val stream = if (code >= 400) conn.errorStream else conn.inputStream
             val text = stream?.readBytes()?.toString(Charsets.UTF_8) ?: ""
             val head = text.trimStart()
-            if (head.isEmpty()) throw ApiException(false, "接口返回空内容")
+            if (head.isEmpty()) {
+                AuthLog.record("LitApi", "$method $path empty body code=$code")
+                throw ApiException(false, "接口返回空内容")
+            }
             // 返回 HTML 不等于「掉登录」：教务维护页、500 错误页、网关拦截页都是一段
             // HTML。只有页面里出现统一身份认证的痕迹时才算掉登录态 —— 否则一次 502
             // 就会清掉用户的 cookie、把人踢进只读，还得重新登录一遍。
             if (head.first() == '<') {
-                val auth = text.contains("ids.lit.edu.cn") || text.contains("统一身份认证")
+                val auth = text.contains("ids.lit.edu.cn") || text.contains("统一身份认证") ||
+                    text.contains("L_account") || text.contains("/new/login") || text.contains("/new/ssoLogin")
+                AuthLog.record("LitApi", "$method $path html auth=$auth code=$code len=${text.length}")
                 throw ApiException(auth, if (auth) "登录态已失效，请重新登录" else "接口返回了网页而不是数据")
             }
-            if (code >= 400) throw ApiException(false, "接口返回 HTTP $code")
+            if (code >= 400) {
+                AuthLog.record("LitApi", "$method $path httpError code=$code")
+                throw ApiException(false, "接口返回 HTTP $code")
+            }
             return text
         } catch (e: ApiException) {
             throw e
@@ -98,6 +109,7 @@ class LitApi(private val cookie: String) {
             if (code != null && code < 0) {
                 val message = parsed["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val auth = code == -401L || code == -302L || code == -1L || message.contains("登录")
+                AuthLog.record("LitApi", "json error code=$code auth=$auth msg=${message.take(40)}")
                 throw ApiException(auth, if (auth && message.isEmpty()) "登录态已失效，请重新登录" else "接口返回错误 $code：$message")
             }
         }

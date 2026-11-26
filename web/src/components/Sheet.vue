@@ -16,6 +16,7 @@ defineProps({
   subtitle: { type: String, default: '' },
   /** 纯信息面板：不要顶部短杠与右上角的叉，只靠点遮罩/返回键关闭。 */
   bare: { type: Boolean, default: false },
+  sheetClass: { type: String, default: '' },
 })
 
 const emit = defineEmits(['close'])
@@ -33,7 +34,7 @@ onBeforeUnmount(() => popBack(close))
   -->
   <Teleport to="body">
     <div class="sheet-mask" @click.self="close">
-      <div class="sheet raised" role="dialog" aria-modal="true">
+      <div class="sheet raised" :class="sheetClass" role="dialog" aria-modal="true">
         <div v-if="!bare" class="sheet-grip" />
         <header class="sheet-head">
           <div class="grow">

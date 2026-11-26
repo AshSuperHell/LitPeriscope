@@ -83,6 +83,35 @@ internal class EduAuthManager(
         }
     }
 
+    fun saveLocalOnly(account: String, password: String) {
+        val user = account.trim()
+        if (user.isEmpty() || password.isEmpty()) {
+            state.update { it.copy(eduAuto = it.eduAuto.copy(error = "学号和密码都要填")) }
+            return
+        }
+        if (state.value.eduAuto.busy) return
+        val gen = sessionGen()
+        state.update { it.copy(eduAuto = it.eduAuto.copy(busy = true, error = null)) }
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                store.secrets.remember(SecretStore.Scope.Edu, user, password)
+            }
+            if (gen != sessionGen()) return@launch
+            if (!saved) {
+                state.update {
+                    it.copy(eduAuto = it.eduAuto.copy(busy = false, error = "这台机器存不了本地加密凭证"))
+                }
+            } else {
+                state.update {
+                    it.copy(
+                        eduAuto = EduAutoUi(enabled = true, busy = false, error = null),
+                        toast = "教务账号密码已加密存本机（不上传）",
+                    )
+                }
+            }
+        }
+    }
+
     fun disableAuto() {
         scope.launch(Dispatchers.IO) { store.secrets.forget(SecretStore.Scope.Edu) }
         state.update {

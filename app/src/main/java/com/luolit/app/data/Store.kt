@@ -26,6 +26,10 @@ class Store(private val context: Context) {
      */
     private val examFile = File(context.filesDir, "manual-exams.json")
     private val examListCodec = ListSerializer(Exam.serializer())
+    private val powerHistoryFile = File(context.filesDir, "power-history.json")
+    private val powerHistoryCodec = ListSerializer(PowerSample.serializer())
+    private val powerDailyFile = File(context.filesDir, "power-daily.json")
+    private val powerDailyCodec = ListSerializer(ZhydService.DailyUsage.serializer())
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** 给需要 Context 的协作者用（例如 OCR 读 assets）；只取 applicationContext。 */
@@ -477,6 +481,8 @@ class Store(private val context: Context) {
 
     /** 清掉电费会话与缓存数字：解绑统一身份 / 完全退出时用。 */
     fun clearPower() {
+        runCatching { powerHistoryFile.delete() }
+        runCatching { powerDailyFile.delete() }
         prefs.edit {
             remove(KEY_ZHYD_COOKIE)
             remove(KEY_POWER_BUILDING)
@@ -487,6 +493,33 @@ class Store(private val context: Context) {
             remove(KEY_POWER_SUBSIDY_MONEY)
             remove(KEY_POWER_AT)
         }
+    }
+
+    fun readPowerDaily(): List<ZhydService.DailyUsage> {
+        if (!powerDailyFile.exists()) return emptyList()
+        return runCatching { json.decodeFromString(powerDailyCodec, powerDailyFile.readText()) }
+            .getOrDefault(emptyList())
+    }
+
+    fun writePowerDaily(list: List<ZhydService.DailyUsage>) {
+        runCatching { powerDailyFile.writeText(json.encodeToString(powerDailyCodec, list)) }
+    }
+
+    fun readPowerHistory(): List<PowerSample> {
+        if (!powerHistoryFile.exists()) return emptyList()
+        return runCatching { json.decodeFromString(powerHistoryCodec, powerHistoryFile.readText()) }
+            .getOrDefault(emptyList())
+    }
+
+    fun recordPowerSample(info: ZhydService.PowerInfo, at: Long): List<PowerSample> {
+        val kwh = info.kwh.trim().toDoubleOrNull() ?: return readPowerHistory()
+        val money = info.money.trim().toDoubleOrNull()
+        val updated = PowerForecast.appendSample(
+            readPowerHistory(),
+            PowerSample(at = at, kwh = kwh, money = money, room = info.room),
+        )
+        runCatching { powerHistoryFile.writeText(json.encodeToString(powerHistoryCodec, updated)) }
+        return updated
     }
 
     /**

@@ -374,6 +374,245 @@
   font-weight: 750;
 }
 
+/* 概览单张电费卡：四行结构 + 底部微底色引导条 */
+.hero-side--single {
+  justify-content: center;
+}
+.hero-side--single .hero-card--power {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 7px;
+  padding: 12px 13px 10px;
+}
+.power-card-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.power-card-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.power-card-label {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+  opacity: 0.84;
+  white-space: nowrap;
+}
+.power-card-right {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+  flex: none;
+}
+.power-card-val {
+  font-size: clamp(14.5px, 4.2vw, 17px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.power-card-unit {
+  font-size: var(--t-xs);
+  font-weight: 650;
+  opacity: 0.86;
+}
+.power-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.055);
+  color: var(--ink-2);
+}
+:root[data-theme='dark'] .power-card-foot {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* 寝室电费二级页：紧凑高度 + 柱状图 / 折线图切换 */
+.power-sheet {
+  max-height: 74%;
+}
+.power-chart-select-wrap {
+  position: relative;
+  margin-bottom: 8px;
+}
+.power-chart-picker {
+  width: 100%;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: var(--t-sm);
+  font-weight: 650;
+}
+.power-chart-picker-label {
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+}
+.power-chart-picker-val {
+  margin-left: auto;
+  color: var(--primary);
+  font-weight: 750;
+}
+.power-chart-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+  padding: 5px;
+}
+.power-chart-opt {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  color: var(--ink);
+  font-size: var(--t-sm);
+  font-weight: 650;
+  border-radius: 11px;
+  background: transparent;
+}
+.power-chart-opt.on {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 750;
+}
+.power-chart-stage {
+  height: 196px;
+  position: relative;
+}
+.power-bar-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+.power-bar-row {
+  gap: 12px;
+  padding-block: 8px !important;
+  min-height: 38px;
+}
+.power-bar-date {
+  min-width: 84px;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+.power-bar-val {
+  min-width: 56px;
+  text-align: right;
+  font-weight: 700;
+}
+.power-chart-empty {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+}
+.power-line-box {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.power-line-readout {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 4px;
+}
+.power-line-readout-val {
+  font-size: var(--t-sm);
+  font-weight: 750;
+  color: var(--primary);
+}
+.power-line-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+.power-line-scroll::-webkit-scrollbar {
+  display: none;
+}
+.power-line-svg {
+  display: block;
+  color: var(--primary);
+}
+.power-line-axis {
+  stroke: var(--hairline);
+  stroke-width: 1;
+}
+.power-line-stroke {
+  stroke: var(--primary);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.power-line-guide {
+  stroke: var(--primary);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
+  opacity: 0.5;
+}
+.power-line-dot {
+  fill: var(--card);
+  stroke: var(--primary);
+  stroke-width: 2.2;
+  transition: r 0.14s ease;
+}
+.power-line-dot.on {
+  fill: var(--primary);
+  stroke: var(--card);
+  stroke-width: 2.4;
+}
+.power-line-tip text {
+  font-size: 11px;
+  font-weight: 750;
+  fill: var(--primary);
+}
+.power-line-date {
+  font-size: 10.5px;
+  fill: var(--ink-3);
+}
+.power-line-date.on {
+  fill: var(--primary);
+  font-weight: 750;
+}
+
 /* ================================================================== */
 /* 2. Material Design 3 Expressive 完整设计系统（data-ui="m3e"）       */
 /* ================================================================== */
@@ -896,6 +1135,12 @@
   border: 1px solid var(--md-outline-variant);
   box-shadow: none;
 }
+:root[data-ui='m3e'] .sb-ring {
+  top: -1px;
+  left: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+}
 :root[data-ui='m3e'] .sb-pill.ok {
   background: var(--md-tertiary-container);
   color: var(--md-on-tertiary-container);
@@ -943,6 +1188,7 @@
   width: 58px;
   height: 32px;
   border-radius: 999px;
+  overflow: hidden;
 }
 .m3-nav-pill {
   position: absolute;
@@ -950,8 +1196,7 @@
   border-radius: 999px;
   background: var(--md-secondary-container);
   opacity: 0;
-  transform: scaleX(0.45);
-  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.16s ease;
+  transition: opacity 0.16s ease;
   z-index: 0;
 }
 :root[data-ui='m3e'] .dock-ico svg {
@@ -964,7 +1209,9 @@
 }
 :root[data-ui='m3e'] .dock-item.on .m3-nav-pill {
   opacity: 1;
-  transform: scaleX(1);
+}
+:root[data-ui='m3e'] .dock-item.press:active {
+  transform: none;
 }
 :root[data-ui='m3e'] .dock-item.on .dock-ico {
   color: var(--md-on-secondary-container);
@@ -1023,9 +1270,66 @@
   border-radius: 28px;
 }
 :root[data-ui='m3e'] .hero-clock {
-  background: var(--md-surface-low);
+  background: transparent;
   box-shadow: none;
-  border: 1px solid var(--md-outline-variant);
+  border: none;
+  border-radius: 50%;
+}
+:root[data-ui='m3e'] .hero-dial--m3 {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+:root[data-ui='m3e'] .m3-dial-face-base {
+  fill: var(--md-bg);
+}
+:root[data-ui='m3e'] .m3-dial-face-tint {
+  fill: var(--md-primary-container);
+  fill-opacity: 0.28;
+}
+:root[data-ui='m3e'] .m3-dial-nums-base {
+  fill: var(--md-primary-container);
+}
+:root[data-ui='m3e'] .m3-dial-nums-tint {
+  fill: var(--md-primary);
+  fill-opacity: 0.22;
+}
+:root[data-ui='m3e'] .m3-dial-hand {
+  stroke-linecap: round;
+}
+:root[data-ui='m3e'] .m3-dial-hour {
+  stroke: var(--md-on-surface-variant);
+  stroke-width: 14.5;
+}
+:root[data-ui='m3e'] .m3-dial-min {
+  stroke: var(--md-primary);
+  stroke-width: 4.5;
+}
+:root[data-ui='m3e'] .m3-dial-sec {
+  stroke: var(--md-on-surface-variant);
+  stroke-opacity: 0.8;
+  stroke-width: 1.4;
+}
+:root[data-ui='m3e'] .m3-dial-dot {
+  fill: var(--md-tertiary);
+}
+:root[data-ui='m3e'][data-theme='dark'] .m3-dial-face-base {
+  fill: var(--md-surface-high);
+}
+:root[data-ui='m3e'][data-theme='dark'] .m3-dial-face-tint {
+  fill: var(--md-primary-container);
+  fill-opacity: 0.16;
+}
+:root[data-ui='m3e'][data-theme='dark'] .m3-dial-nums-base {
+  fill: var(--md-primary-container);
+  fill-opacity: 0.9;
+}
+:root[data-ui='m3e'][data-theme='dark'] .m3-dial-nums-tint {
+  fill: var(--md-primary);
+  fill-opacity: 0.24;
+}
+:root[data-ui='m3e'][data-theme='dark'] .m3-dial-hour {
+  stroke: var(--md-on-surface);
 }
 :root[data-ui='m3e'] .hero-card {
   box-shadow: none;
@@ -1048,13 +1352,33 @@
 :root[data-ui='m3e'] .hero-card--power .hero-tag,
 :root[data-ui='m3e'] .hero-card--power .hero-meta,
 :root[data-ui='m3e'] .hero-card--power .hero-dim,
-:root[data-ui='m3e'] .hero-card--power .hero-unit {
+:root[data-ui='m3e'] .hero-card--power .hero-unit,
+:root[data-ui='m3e'] .hero-card--power .power-card-label,
+:root[data-ui='m3e'] .hero-card--power .power-card-unit,
+:root[data-ui='m3e'] .hero-card--power .power-card-foot {
   color: var(--md-on-secondary-container);
-  opacity: 0.82;
+}
+:root[data-ui='m3e'] .hero-card--power .power-card-foot {
+  background: rgba(0, 0, 0, 0.065);
+}
+:root[data-ui='m3e'][data-theme='dark'] .hero-card--power .power-card-foot {
+  background: rgba(255, 255, 255, 0.12);
 }
 :root[data-ui='m3e'] .hero-warn {
   background: var(--md-error-container);
   color: var(--md-on-error-container);
+}
+:root[data-ui='m3e'] .power-chart-picker {
+  background: var(--md-surface-high);
+  box-shadow: none;
+}
+:root[data-ui='m3e'] .power-chart-menu {
+  background: var(--md-surface-high);
+  border-color: var(--md-outline-variant);
+}
+:root[data-ui='m3e'] .power-chart-opt.on {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
 }
 
 :root[data-ui='m3e'] .exams-overview-card {

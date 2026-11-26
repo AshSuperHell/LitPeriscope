@@ -149,14 +149,13 @@ const mapUrl = ref(LENS_MAP)
       <button
         v-for="t in tabs"
         :key="t.id"
-        v-ripple
         type="button"
         class="dock-item press"
         :class="{ on: modelValue === t.id }"
         :style="isNeo ? { '--accent': accentOf(t.id) } : null"
         @click="choose(t.id)"
       >
-        <span class="dock-ico">
+        <span v-ripple="!isNeo" class="dock-ico">
           <span v-if="!isNeo" class="m3-nav-pill" aria-hidden="true" />
           <DockIcon :name="t.id" :size="22" />
         </span>

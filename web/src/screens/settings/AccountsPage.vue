@@ -25,6 +25,7 @@ const emit = defineEmits(['close', 'action'])
 const user = computed(() => props.data.user || {})
 const card = computed(() => props.data.card || {})
 const eduAuto = computed(() => props.data.eduAuto || {})
+const ssoAuto = computed(() => props.data.ssoAuto || {})
 const eduRefresh = computed(() => props.data.eduRefresh || {})
 const cardRefresh = computed(() => props.data.cardRefresh || {})
 
@@ -85,9 +86,43 @@ function submitEduAuto() {
   })
 }
 
+function submitEduLocal() {
+  if (!eduUser.value.trim() || !eduPass.value) return
+  emit('action', 'edu-local-save', {
+    account: eduUser.value.trim(),
+    password: eduPass.value,
+  })
+}
+
 function closeEdu() {
   eduOpen.value = false
   eduPass.value = ''
+}
+
+const ssoOpen = ref(false)
+const ssoUser = ref('')
+const ssoPass = ref('')
+
+watch(
+  () => ssoAuto.value.enabled,
+  (on) => {
+    if (!on) return
+    ssoOpen.value = false
+    ssoPass.value = ''
+  },
+)
+
+function submitSsoAuto() {
+  if (!ssoUser.value.trim() || !ssoPass.value) return
+  emit('action', 'sso-auto-save', {
+    account: ssoUser.value.trim(),
+    password: ssoPass.value,
+  })
+}
+
+function closeSso() {
+  ssoOpen.value = false
+  ssoPass.value = ''
 }
 
 const confirmFullLogout = ref(false)
@@ -199,22 +234,32 @@ function doFullLogout() {
             placeholder="教务登录密码"
           />
         </label>
-        <div class="row" style="gap: 8px; margin-top: 12px">
+        <div class="row" style="gap: 8px; margin-top: 12px; flex-wrap: wrap">
           <button
             v-ripple
-            type="submit"
+            type="button"
             class="btn primary press"
             style="height: 36px"
             :disabled="eduAuto.busy || !eduUser.trim() || !eduPass"
+            @click="submitEduLocal"
           >
-            {{ eduAuto.busy ? '正在登录验证…' : '保存并验证' }}
+            仅保存（自动填写）
+          </button>
+          <button
+            v-ripple
+            type="submit"
+            class="btn ghost press"
+            style="height: 36px"
+            :disabled="eduAuto.busy || !eduUser.trim() || !eduPass"
+          >
+            {{ eduAuto.busy ? '正在登录验证…' : '保存并验证登录' }}
           </button>
           <button v-ripple type="button" class="btn ghost press" style="height: 36px" @click="closeEdu">
             取消
           </button>
         </div>
         <p class="cap-3" style="margin: 8px 0 0; line-height: 1.55">
-          保存前会真的登录一次教务（含验证码识别），成功才留下凭证；失败不会存任何东西。
+          账号密码通过 Android Keystore 加密只保存在本机，绝不上传 WebDAV 或云端；也可直接在教务登录页勾选记住密码。
         </p>
       </form>
 
@@ -319,11 +364,79 @@ function doFullLogout() {
         </div>
       </template>
 
-      <!-- 统一身份不做静默重登：登录可能触发企业微信动态码，自动尝试会打扰用户 -->
+      <!-- 统一身份本地保存账号密码：只自动填写，不自动提交 -->
       <div class="divider" />
-      <p class="cap-3" style="margin: 0; line-height: 1.55">
-        统一身份登录请点上方「登录」手动完成。因为登录流程可能触发企业微信动态码，
-        这里不提供静默自动登录，避免自动刷新时反复收到验证码。
+      <div class="row between">
+        <div class="grow" style="min-width: 0">
+          <div class="lesson-name">记住账号密码（自动填写）</div>
+          <div class="lesson-meta" style="margin-top: 3px">
+            {{ ssoAuto.enabled ? '已保存本机 · 打开统一身份页时自动填入（不自动提交）' : '仅存本机加密区，绝不上传' }}
+          </div>
+        </div>
+        <button
+          v-if="ssoAuto.enabled"
+          v-ripple
+          type="button"
+          class="btn ghost press"
+          style="height: 34px"
+          @click="$emit('action', 'sso-auto-off')"
+        >
+          清除
+        </button>
+        <button
+          v-else
+          v-ripple
+          type="button"
+          class="btn press"
+          style="height: 34px"
+          @click="ssoOpen = !ssoOpen"
+        >
+          {{ ssoOpen ? '收起' : '设置' }}
+        </button>
+      </div>
+
+      <p v-if="ssoAuto.error" class="cap-3" style="margin: 8px 0 0; color: var(--danger)">
+        {{ ssoAuto.error }}
+      </p>
+
+      <form v-if="ssoOpen && !ssoAuto.enabled" style="margin-top: 12px" @submit.prevent="submitSsoAuto">
+        <label class="field">
+          <span class="field-label">统一身份学号</span>
+          <input
+            v-model="ssoUser"
+            class="field-input inset-sm"
+            autocomplete="username"
+            placeholder="统一身份认证学号/工号"
+          />
+        </label>
+        <label class="field" style="margin-top: 10px">
+          <span class="field-label">统一身份密码</span>
+          <input
+            v-model="ssoPass"
+            type="password"
+            class="field-input inset-sm"
+            autocomplete="current-password"
+            placeholder="统一身份认证密码"
+          />
+        </label>
+        <div class="row" style="gap: 8px; margin-top: 12px">
+          <button
+            v-ripple
+            type="submit"
+            class="btn primary press"
+            style="height: 36px"
+            :disabled="!ssoUser.trim() || !ssoPass"
+          >
+            仅保存本机
+          </button>
+          <button v-ripple type="button" class="btn ghost press" style="height: 36px" @click="closeSso">
+            取消
+          </button>
+        </div>
+      </form>
+
+      <p class="cap-3" style="margin: 8px 0 0; line-height: 1.55">
+        统一身份登录可能触发企业微信动态码，因此只负责自动填入账号密码、不自动点击登录；凭证只存本机 Keystore，不上传任何服务器。
       </p>
 
       <!-- 定时刷新：只刷新统一身份账户的数据，与教务那套互不影响 -->

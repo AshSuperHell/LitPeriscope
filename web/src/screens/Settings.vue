@@ -6,7 +6,6 @@ import * as B from '../lib/bridge'
 import AccountsPage from './settings/AccountsPage.vue'
 import InterfacePage from './settings/InterfacePage.vue'
 import DavPage from './settings/DavPage.vue'
-import UpdatedPage from './settings/UpdatedPage.vue'
 import AuthLogPage from './settings/AuthLogPage.vue'
 
 /**
@@ -37,7 +36,6 @@ const versionOpen = ref(false)
 
 const user = computed(() => props.data.user || {})
 const card = computed(() => props.data.card || {})
-const power = computed(() => props.data.power || {})
 const dav = computed(() => props.data.dav || {})
 
 const initial = computed(() => (user.value.name || '同').slice(-2, -1) || '同')
@@ -53,12 +51,6 @@ const cardStatus = computed(() => {
   if (card.value.bound) return { text: '已登录', cls: 'ok' }
   if (card.value.hasBalance) return { text: '登录已失效', cls: 'bad' }
   return { text: '未登录', cls: 'muted' }
-})
-
-const powerStatus = computed(() => {
-  if (power.value.error) return { text: '需重新登录', cls: 'bad' }
-  if (power.value.kwh) return { text: `${power.value.room || '已读取'} · ${power.value.kwh} 度`, cls: 'ok' }
-  return { text: '未读取', cls: 'muted' }
 })
 
 const davStatus = computed(() => {
@@ -79,7 +71,6 @@ function fullTime(ts) {
 const updated = computed(() => ({
   edu: fullTime(props.data.lastSync),
   card: fullTime(card.value.at),
-  power: fullTime(power.value.at),
   dav: fullTime(dav.value.lastAt),
 }))
 
@@ -92,7 +83,6 @@ const DETAIL = {
   accounts: AccountsPage,
   interface: InterfacePage,
   dav: DavPage,
-  updated: UpdatedPage,
   'auth-log': AuthLogPage,
 }
 const current = computed(() => DETAIL[page.value] || null)
@@ -188,14 +178,6 @@ const updateTone = computed(() => {
       <div class="divider" />
       <div class="sync-item m3-seg-item">
         <div class="row between status-row">
-          <span class="lesson-name">寝室电费</span>
-          <span class="status-line" :class="powerStatus.cls">{{ powerStatus.text }}</span>
-        </div>
-        <div class="cap-3 sync-time">更新于 {{ updated.power }}</div>
-      </div>
-      <div class="divider" />
-      <div class="sync-item m3-seg-item">
-        <div class="row between status-row">
           <span class="lesson-name">WebDAV</span>
           <span class="status-line" :class="davStatus.cls">{{ davStatus.text }}</span>
         </div>
@@ -219,11 +201,6 @@ const updateTone = computed(() => {
         <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'dav'">
           <div class="icon-box inset-sm tint-teal"><Icon name="download" :size="18" /></div>
           <div class="grow"><div class="lesson-name">WebDAV 配置</div></div>
-          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
-        </button>
-        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'updated'">
-          <div class="icon-box inset-sm tint-amber"><Icon name="clock" :size="18" /></div>
-          <div class="grow"><div class="lesson-name">更新时间</div></div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </button>
       </div>

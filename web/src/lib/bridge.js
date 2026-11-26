@@ -108,13 +108,17 @@ export const setAutoRefreshMinutes = (scope, minutes) =>
 
 export const bindCard = () => call('bindCard')
 export const refreshCard = () => call('refreshCard')
+export const refreshPower = () => call('refreshPower')
 export const unbindCard = () => call('unbindCard')
 
-/* ---- 教务自动登录 ---- */
+/* ---- 教务自动登录 / 本地记住密码 ---- */
 
 /** 保存并验证教务自动登录（教务登录口学号 + 密码）。 */
 export const saveEduAuto = (account, password) => call('saveEduAuto', account, password)
+export const saveEduLocal = (account, password) => call('saveEduLocal', account, password)
 export const clearEduAuto = () => call('clearEduAuto')
+export const saveSsoAuto = (account, password) => call('saveSsoAuto', account, password)
+export const clearSsoAuto = () => call('clearSsoAuto')
 
 /* ---- WebDAV ---- */
 

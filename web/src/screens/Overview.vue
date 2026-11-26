@@ -1,6 +1,7 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
+import Sheet from '../components/Sheet.vue'
 import * as B from '../lib/bridge'
 import { useClock } from '../lib/clock'
 import { courseTone, minutes, splitDate } from '../lib/format'
@@ -32,10 +33,11 @@ const expanded = ref(false)
  */
 const { time: clockTime, now } = useClock({ every: 1000 })
 
+const isM3e = computed(() => props.data.ui?.style !== 'Neo')
+
 const today = computed(() => props.data.today || {})
 const week = computed(() => props.data.week || {})
 const stats = computed(() => props.data.stats || {})
-const card = computed(() => props.data.card || {})
 const power = computed(() => props.data.power || {})
 const days = computed(() => props.data.weekDays || [])
 const showColdStart = computed(
@@ -68,11 +70,7 @@ const sections = computed(() => {
   const visible = list.filter((s) => s.visible && DEFAULT_SECTIONS.includes(s.id))
 
   /*
-   * 考试倒计时永远在时钟/校园卡那张合成卡之后。
-   *
-   * 旧版持久化的排布是「课程状态 → 考试 → 校园卡」，原生那边的迁移一旦没命中
-   * （设备上存过自定义顺序），考试卡就还会顶在首屏。这里最后再兜一次：
-   * 顺序表把它排到前面也不照做，保证「时钟卡下面才是考试」。
+   * 考试倒计时永远在时钟/电费卡片之后。
    */
   const deckAt = visible.findIndex((s) => s.id === 'card' || s.id === 'grades')
   const examAt = visible.findIndex((s) => s.id === 'exams')
@@ -83,29 +81,180 @@ const sections = computed(() => {
   return visible
 })
 
-/**
- * 校园卡与寝室电费合成一张「叠层卡」。
- *
- * 两张小卡各自占一块 22px 圆角，摞起来才像同一块料上削出来的；分开摆就是列表。
- * 顺序仍听设置：先出现的当锚点，另一个不再单独渲染。
- */
 const DECK = ['card', 'grades']
 const deckAnchor = computed(() => {
   const ids = sections.value.map((s) => s.id)
+  if (!ids.includes('grades')) return ''
   return DECK.find((id) => ids.includes(id)) || ''
 })
-const deck = computed(() => {
-  const ids = sections.value.map((s) => s.id)
-  return {
-    card: ids.includes('card'),
-    grades: ids.includes('grades'),
-  }
+
+const powerSheet = ref(false)
+const recentUsage = computed(() => power.value.recentUsage || [])
+const maxDailyKwh = computed(() =>
+  Math.max(1, ...recentUsage.value.map((d) => Number(d.kwh) || 0)),
+)
+const powerDepleteDate = computed(() => {
+  if (power.value.depleteDate) return power.value.depleteDate
+  if (power.value.daysLeft === 0) return '今日'
+  return ''
 })
 
-function onCardTap() {
-  if (card.value.bound) emit('action', 'card-refresh')
-  else emit('action', 'card-bind')
+const chartMode = ref('bar')
+const chartMenuOpen = ref(false)
+const chartModeLabel = computed(() => (chartMode.value === 'line' ? '折线图' : '柱状图'))
+const lineScroller = ref(null)
+const lineViewportW = ref(320)
+const selectedChartDate = ref('')
+
+function pickChartMode(mode) {
+  chartMode.value = mode
+  chartMenuOpen.value = false
 }
+
+function localIsoToday() {
+  const d = clockTime.value
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+function shiftIso(iso, deltaDays) {
+  const [y, m, d] = iso.split('-').map(Number)
+  const dt = new Date(y, m - 1, d)
+  dt.setDate(dt.getDate() + deltaDays)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`
+}
+
+const lineSeries = computed(() => {
+  const map = new Map()
+  for (const item of recentUsage.value) {
+    if (item?.date != null) {
+      const kwh = Number(item.kwh)
+      if (Number.isFinite(kwh)) map.set(String(item.date), kwh)
+    }
+  }
+  const todayStr = localIsoToday()
+  const dates = [...map.keys()].sort()
+  const maxRecord = dates.length ? dates[dates.length - 1] : ''
+  const endDate = maxRecord > todayStr ? maxRecord : todayStr
+  const sevenStart = shiftIso(endDate, -6)
+  const minRecord = dates.length ? dates[0] : ''
+  const startDate = minRecord && minRecord < sevenStart ? minRecord : sevenStart
+
+  const out = []
+  let cur = startDate
+  let guard = 0
+  while (cur <= endDate && guard++ < 90) {
+    out.push({
+      date: cur,
+      short: cur.slice(5),
+      kwh: map.has(cur) ? map.get(cur) : null,
+    })
+    cur = shiftIso(cur, 1)
+  }
+  return out
+})
+
+const LINE_SVG_H = 160
+const LINE_TOP_PAD = 24
+const LINE_BASE_Y = 134
+const LINE_LABEL_Y = 152
+
+const lineColW = computed(() => Math.max(40, lineViewportW.value / 7))
+const lineSvgW = computed(() => Math.max(lineViewportW.value, lineSeries.value.length * lineColW.value))
+const lineMaxKwh = computed(() => Math.max(1, ...lineSeries.value.map((p) => p.kwh ?? 0)))
+
+const linePoints = computed(() => {
+  const cw = lineColW.value
+  const max = lineMaxKwh.value
+  const span = LINE_BASE_Y - LINE_TOP_PAD
+  return lineSeries.value.map((pt, i) => ({
+    ...pt,
+    x: i * cw + cw / 2,
+    y: pt.kwh != null ? LINE_BASE_Y - (pt.kwh / max) * span : null,
+  }))
+})
+
+const lineSegments = computed(() => {
+  const segs = []
+  let cur = []
+  for (const pt of linePoints.value) {
+    if (pt.y != null) {
+      cur.push(pt)
+    } else if (cur.length) {
+      segs.push(cur)
+      cur = []
+    }
+  }
+  if (cur.length) segs.push(cur)
+  return segs.map((pts, idx) => {
+    const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
+    const first = pts[0]
+    const last = pts[pts.length - 1]
+    const areaPath =
+      pts.length >= 2
+        ? `${linePath} L${last.x.toFixed(1)} ${LINE_BASE_Y} L${first.x.toFixed(1)} ${LINE_BASE_Y} Z`
+        : ''
+    return { key: idx, linePath, areaPath }
+  })
+})
+
+const selectedChartPoint = computed(() => {
+  const pts = linePoints.value
+  if (!pts.length) return null
+  const hit = pts.find((p) => p.date === selectedChartDate.value)
+  if (hit) return hit
+  return [...pts].reverse().find((p) => p.kwh != null) || pts[pts.length - 1]
+})
+
+function selectChartPoint(pt) {
+  selectedChartDate.value = pt.date
+}
+
+let lineObserver = null
+
+function syncLineScroller() {
+  const el = lineScroller.value
+  if (!el) return
+  if (el.clientWidth > 0) lineViewportW.value = el.clientWidth
+  el.scrollLeft = el.scrollWidth
+}
+
+watch(
+  [powerSheet, chartMode, () => lineSeries.value.length],
+  ([open, mode]) => {
+    if (!open) {
+      chartMenuOpen.value = false
+      lineObserver?.disconnect()
+      lineObserver = null
+      return
+    }
+    if (mode === 'line') {
+      const latest = [...lineSeries.value].reverse().find((p) => p.kwh != null) || lineSeries.value[lineSeries.value.length - 1]
+      if (latest) selectedChartDate.value = latest.date
+      nextTick(() => {
+        const el = lineScroller.value
+        if (!el) return
+        lineObserver?.disconnect()
+        if (typeof ResizeObserver !== 'undefined') {
+          lineObserver = new ResizeObserver(() => {
+            if (el.clientWidth > 0) lineViewportW.value = el.clientWidth
+          })
+          lineObserver.observe(el)
+        }
+        syncLineScroller()
+      })
+    } else {
+      lineObserver?.disconnect()
+      lineObserver = null
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  lineObserver?.disconnect()
+  lineObserver = null
+})
 
 /* ---------------- 表盘 ---------------- */
 
@@ -115,7 +264,13 @@ function onCardTap() {
 const hands = computed(() => {
   const d = clockTime.value
   const m = d.getMinutes()
-  return { h: (d.getHours() % 12) * 30 + m * 0.5, m: m * 6 }
+  const s = d.getSeconds()
+  return {
+    h: (d.getHours() % 12) * 30 + m * 0.5,
+    m: m * 6,
+    ms: m * 6 + s * 0.1,
+    s: s * 6,
+  }
 })
 
 const ARC_C = 2 * Math.PI * 86
@@ -829,14 +984,63 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
       </section>
 
       <!--
-        时钟 + 校园卡 + 寝室电费：一块卡切三区。
-        左：表盘 —— 圆环上那段弧是当前这节课的剩余时长，会随时间缩短；
-        右上：校园卡一行（余额 / 卡号 / 有效期）；
-        右下：寝室电费一行（剩余电量 / 剩余金额 / 房间）。
+        时钟 + 寝室电费：左表盘，右寝室电费卡片。
       -->
       <section v-else-if="s.id === deckAnchor" class="hero">
         <div class="hero-clock">
-          <svg class="hero-dial" viewBox="0 0 200 200" aria-hidden="true">
+          <svg v-if="isM3e" class="hero-dial hero-dial--m3" viewBox="0 0 200 200" aria-hidden="true">
+            <defs>
+              <g id="m3-dial-numerals">
+                <g transform="translate(64 18) rotate(-7 36 30)">
+                  <path d="M 11 1 L 28 1 L 28 59 L 11 59 L 11 19 L 3.5 23.5 L 0 11.5 Z" />
+                  <path d="M 32 18 C 33 6, 41 0, 52 0 C 65 0, 73 7, 73 19 C 73 28, 66 35, 51 45 L 73 45 L 73 59 L 31 59 L 31 47 C 46 35, 56 27, 56 19 C 56 15, 53 13, 50 13 C 46 13, 44 16, 43 20 Z" />
+                </g>
+                <g transform="translate(134 67) rotate(9 24 33)">
+                  <path d="M 4 15 C 7 5, 15 0, 26 0 C 39 0, 47 7, 47 18 C 47 25, 42 30, 35 32 C 43 34, 49 40, 49 49 C 49 59, 40 66, 25 66 C 12 66, 4 60, 1 50 L 15 45 C 17 50, 20 52, 25 52 C 30 52, 33 49, 33 45 C 33 40, 29 38, 22 38 L 16 38 L 16 26 L 22 26 C 28 26, 31 23, 31 19 C 31 15, 28 13, 24 13 C 20 13, 18 15, 16 19 Z" />
+                </g>
+                <g transform="translate(76 121) rotate(3 24 34)">
+                  <path fill-rule="evenodd" d="M 27 0 L 40 7 L 28 24 C 41 25, 49 34, 49 46 C 49 59, 39 67, 24.5 67 C 10 67, 0 58, 0 44 C 0 34, 5 25, 12 16 Z M 24.5 39 A 6.8 6.8 0 1 0 24.5 52.6 A 6.8 6.8 0 1 0 24.5 39 Z" />
+                </g>
+                <g transform="translate(18 67) rotate(190 24.5 33.5)">
+                  <path fill-rule="evenodd" d="M 27 0 L 40 7 L 28 24 C 41 25, 49 34, 49 46 C 49 59, 39 67, 24.5 67 C 10 67, 0 58, 0 44 C 0 34, 5 25, 12 16 Z M 24.5 39 A 6.8 6.8 0 1 0 24.5 52.6 A 6.8 6.8 0 1 0 24.5 39 Z" />
+                </g>
+              </g>
+            </defs>
+
+            <circle class="m3-dial-face-base" cx="100" cy="100" r="98" />
+            <circle class="m3-dial-face-tint" cx="100" cy="100" r="98" />
+
+            <use href="#m3-dial-numerals" class="m3-dial-nums-base" />
+            <use href="#m3-dial-numerals" class="m3-dial-nums-tint" />
+
+            <line
+              class="m3-dial-hand m3-dial-hour"
+              x1="100"
+              y1="100"
+              x2="100"
+              y2="58"
+              :transform="`rotate(${hands.h} 100 100)`"
+            />
+            <line
+              class="m3-dial-hand m3-dial-min"
+              x1="100"
+              y1="100"
+              x2="100"
+              y2="31"
+              :transform="`rotate(${hands.ms} 100 100)`"
+            />
+            <line
+              class="m3-dial-hand m3-dial-sec"
+              x1="100"
+              y1="100"
+              x2="100"
+              y2="27"
+              :transform="`rotate(${hands.s} 100 100)`"
+            />
+            <circle class="m3-dial-dot" cx="100" cy="100" r="3.8" />
+          </svg>
+
+          <svg v-else class="hero-dial" viewBox="0 0 200 200" aria-hidden="true">
             <circle class="dial-track" cx="100" cy="100" r="86" />
             <path
               v-for="seg in dialSegs"
@@ -875,34 +1079,41 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
           </svg>
         </div>
 
-        <div class="hero-side">
+        <div class="hero-side hero-side--single">
           <div
-            v-if="deck.card"
             v-ripple
-            class="hero-card hero-card--card press"
+            class="hero-card hero-card--power press"
             role="button"
             tabindex="0"
-            @click="onCardTap"
+            @click="powerSheet = true"
           >
-            <span class="hero-tag">校园卡</span>
-            <b v-fit class="hero-bal tabular" data-fit-min="0.55">
-              {{ card.hasBalance ? `¥${card.balance}` : '未登录' }}
-            </b>
-            <div class="hero-meta">
-              <span class="ellipsis">{{ card.cardNo || '点击登录' }}</span>
-              <span v-if="card.validUntil" class="hero-dim">至 {{ card.validUntil.slice(0, 4) }}</span>
-              <span v-if="card.error" class="hero-warn" :title="card.error">需重新登录</span>
+            <div class="power-card-rows">
+              <div class="power-card-row">
+                <span class="power-card-label">寝室电费</span>
+                <span class="power-card-right">
+                  <span class="power-card-val tabular">{{ power.kwh || '—' }}</span>
+                  <span v-if="power.kwh" class="power-card-unit">度</span>
+                </span>
+              </div>
+              <div class="power-card-row">
+                <span class="power-card-label ellipsis">{{ power.room || '未读取' }}</span>
+                <span class="power-card-right">
+                  <span class="power-card-val tabular">{{ power.money || '—' }}</span>
+                  <span v-if="power.money" class="power-card-unit">元</span>
+                </span>
+              </div>
+              <div class="power-card-row">
+                <span class="power-card-label">{{ power.error ? '账户状态' : '预计用完' }}</span>
+                <span v-if="power.error" class="hero-warn" :title="power.error">需重新登录</span>
+                <span v-else class="power-card-right">
+                  <span v-if="powerDepleteDate" class="power-card-val tabular">{{ powerDepleteDate }}</span>
+                  <span v-else class="power-card-unit">暂无估算</span>
+                </span>
+              </div>
             </div>
-          </div>
-
-          <div v-if="deck.grades" class="hero-card hero-card--power">
-            <span class="hero-tag">寝室电费</span>
-            <b v-fit class="hero-bal tabular" data-fit-min="0.55">{{ power.kwh || '—'
-              }}<span v-if="power.kwh" class="hero-unit"> 度</span></b>
-            <div class="hero-meta">
-              <span class="ellipsis">{{ power.room || '未读取' }}</span>
-              <span v-if="power.money" class="hero-dim">¥{{ power.money }}</span>
-              <span v-if="power.error" class="hero-warn" :title="power.error">需重新登录</span>
+            <div class="power-card-foot">
+              <span class="power-card-label">点击卡片查看更多</span>
+              <Icon name="chevron-right" :size="14" style="opacity: 0.78" />
             </div>
           </div>
         </div>
@@ -975,5 +1186,199 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
         </div>
       </section>
     </template>
+
+    <Sheet
+      v-if="powerSheet"
+      sheet-class="power-sheet"
+      title="寝室电费与用电明细"
+      :subtitle="[power.building, power.room].filter(Boolean).join(' · ') || '尚未绑定寝室电费'"
+      @close="powerSheet = false"
+    >
+      <div class="list m3-seg-list" style="margin-bottom: 10px">
+        <div class="list-row m3-seg-item">
+          <div class="grow">
+            <div class="lesson-name">剩余电量</div>
+            <div v-if="power.money" class="lesson-meta">剩余金额 ¥{{ power.money }}</div>
+          </div>
+          <span class="num" style="font-size: var(--t-lg)">{{ power.kwh ? `${power.kwh} 度` : '—' }}</span>
+        </div>
+        <div v-if="power.forecastText" class="list-row m3-seg-item">
+          <div class="grow">
+            <div class="lesson-name">消耗估算</div>
+            <div class="lesson-meta">{{ power.forecastText }}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row between" style="margin: 6px 0 8px">
+        <span class="group-label" style="margin: 0">近期每日耗电量</span>
+        <button
+          v-ripple
+          type="button"
+          class="btn ghost press"
+          style="height: 30px"
+          :disabled="power.busy"
+          @click="$emit('action', 'power-refresh')"
+        >
+          {{ power.busy ? '刷新中…' : '刷新电费' }}
+        </button>
+      </div>
+
+      <div class="power-chart-select-wrap">
+        <button
+          v-ripple
+          type="button"
+          class="power-chart-picker inset-sm press"
+          :aria-expanded="chartMenuOpen"
+          @click="chartMenuOpen = !chartMenuOpen"
+        >
+          <span class="power-chart-picker-label">图表样式</span>
+          <span class="power-chart-picker-val">{{ chartModeLabel }}</span>
+          <Icon :name="chartMenuOpen ? 'chevron-up' : 'chevron-down'" :size="16" />
+        </button>
+
+        <div v-if="chartMenuOpen" class="power-chart-menu" role="listbox">
+          <button
+            v-ripple
+            type="button"
+            class="power-chart-opt press"
+            :class="{ on: chartMode === 'bar' }"
+            @click="pickChartMode('bar')"
+          >
+            <span class="grow">柱状图</span>
+            <Icon v-if="chartMode === 'bar'" name="check" :size="16" />
+          </button>
+          <button
+            v-ripple
+            type="button"
+            class="power-chart-opt press"
+            :class="{ on: chartMode === 'line' }"
+            @click="pickChartMode('line')"
+          >
+            <span class="grow">折线图</span>
+            <Icon v-if="chartMode === 'line'" name="check" :size="16" />
+          </button>
+        </div>
+      </div>
+
+      <div class="power-chart-stage" @click="chartMenuOpen = false">
+        <template v-if="chartMode === 'bar'">
+          <div v-if="recentUsage.length" class="power-bar-scroll">
+            <div class="list m3-seg-list">
+              <div v-for="item in recentUsage" :key="item.date" class="list-row m3-seg-item power-bar-row">
+                <span class="tabular power-bar-date">{{ item.date }}</span>
+                <div class="bar inset grow">
+                  <i :style="{ width: `${Math.min(100, Math.round((item.kwh / maxDailyKwh) * 100))}%` }" />
+                </div>
+                <span class="tabular power-bar-val">{{ Number(item.kwh).toFixed(2) }} 度</span>
+              </div>
+            </div>
+          </div>
+          <div v-else class="power-chart-empty">
+            <p class="cap-3" style="margin: 0; line-height: 1.55; text-align: center">
+              暂无每日用电明细，点右上角「刷新电费」即可从智慧用电同步历史日用量。
+            </p>
+          </div>
+        </template>
+
+        <div v-else class="power-line-box">
+          <div class="power-line-readout">
+            <span v-if="selectedChartPoint" class="tabular power-line-readout-val">
+              {{ selectedChartPoint.date }} ·
+              {{ selectedChartPoint.kwh != null ? `${Number(selectedChartPoint.kwh).toFixed(2)} 度` : '暂无记录' }}
+            </span>
+            <span class="cap-3">
+              {{ lineSeries.length > 7 ? '左右滑动 · 点击查看用量' : '点击折线查看用量' }}
+            </span>
+          </div>
+
+          <div ref="lineScroller" class="power-line-scroll">
+            <svg
+              class="power-line-svg"
+              :width="lineSvgW"
+              :height="LINE_SVG_H"
+              :viewBox="`0 0 ${lineSvgW} ${LINE_SVG_H}`"
+            >
+              <defs>
+                <linearGradient id="power-line-grad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="currentColor" stop-opacity="0.22" />
+                  <stop offset="100%" stop-color="currentColor" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+
+              <line
+                class="power-line-axis"
+                x1="0"
+                :y1="LINE_BASE_Y"
+                :x2="lineSvgW"
+                :y2="LINE_BASE_Y"
+              />
+
+              <template v-for="seg in lineSegments" :key="seg.key">
+                <path v-if="seg.areaPath" :d="seg.areaPath" fill="url(#power-line-grad)" />
+                <path
+                  class="power-line-stroke"
+                  fill="none"
+                  :d="seg.linePath"
+                />
+              </template>
+
+              <template v-for="pt in linePoints" :key="pt.date">
+                <line
+                  v-if="selectedChartPoint && selectedChartPoint.date === pt.date"
+                  class="power-line-guide"
+                  :x1="pt.x"
+                  :y1="LINE_TOP_PAD - 4"
+                  :x2="pt.x"
+                  :y2="LINE_BASE_Y"
+                />
+
+                <circle
+                  v-if="pt.y != null"
+                  class="power-line-dot"
+                  :class="{ on: selectedChartPoint && selectedChartPoint.date === pt.date }"
+                  :cx="pt.x"
+                  :cy="pt.y"
+                  :r="selectedChartPoint && selectedChartPoint.date === pt.date ? 5 : 3.4"
+                />
+
+                <g
+                  v-if="selectedChartPoint && selectedChartPoint.date === pt.date && pt.y != null"
+                  class="power-line-tip"
+                >
+                  <text
+                    :x="Math.max(24, Math.min(lineSvgW - 24, pt.x))"
+                    :y="Math.max(13, pt.y - 10)"
+                    text-anchor="middle"
+                  >
+                    {{ Number(pt.kwh).toFixed(2) }}度
+                  </text>
+                </g>
+
+                <text
+                  class="power-line-date tabular"
+                  :class="{ on: selectedChartPoint && selectedChartPoint.date === pt.date }"
+                  :x="pt.x"
+                  :y="LINE_LABEL_Y"
+                  text-anchor="middle"
+                >
+                  {{ pt.short }}
+                </text>
+
+                <rect
+                  :x="pt.x - lineColW / 2"
+                  y="0"
+                  :width="lineColW"
+                  :height="LINE_SVG_H"
+                  fill="transparent"
+                  style="cursor: pointer"
+                  @click.stop="selectChartPoint(pt)"
+                />
+              </template>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </Sheet>
   </div>
 </template>

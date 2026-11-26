@@ -1,8 +1,11 @@
 package com.luolit.app.data
 
+import kotlinx.serialization.Serializable
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 /**
  * 寝室电费（智慧用电，`zhyd.sec.lit.edu.cn`）。
@@ -26,6 +29,7 @@ object ZhydService {
     const val BASE = "http://zhyd.sec.lit.edu.cn"
     const val HOME = "$BASE/zhyd/"
     const val SYDL = "$BASE/zhyd/sydl/index"
+    const val YDMX = "$BASE/zhyd/ydmx/index"
 
     /** 电费域名（cookie 按它分组）。 */
     const val HOST = "zhyd.sec.lit.edu.cn"
@@ -54,6 +58,21 @@ object ZhydService {
         """(绑定楼栋|绑定房间|剩余电量|剩余金额|剩余补助金额|剩余补助)\s*<span[^>]*>([^<]*)</span>""",
     )
 
+    /** 一条每日用电明细（来自 `/zhyd/ydmx/index`）。[date] 统一为 `yyyy-MM-dd`。 */
+    @Serializable
+    data class DailyUsage(
+        val date: String,
+        val kwh: Double,
+    )
+
+    private val DAILY_ROW = Regex(
+        """<li[^>]*class=["'][^"']*mui-table-view-cell[^"']*["'][^>]*>\s*(\d{4}[/-]\d{1,2}[/-]\d{1,2})\s+\d{1,2}:\d{2}:\d{2}\s*<span[^>]*>([^<]*)</span>""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val DATE_OUT_FMT = DateTimeFormatter.ISO_LOCAL_DATE
+
+    private val MENU_HREF = Regex("""href\s*=\s*["']([^"'#]+)["']""", RegexOption.IGNORE_CASE)
+
     /** 带已有会话读一次电量页。会话失效时抛 `auth = true`。 */
     fun fetch(cookie: String): PowerInfo {
         val t0 = System.currentTimeMillis()
@@ -81,8 +100,62 @@ object ZhydService {
             AuthLog.record("ZhydService", "fetch parse-failed code=${response.code} ms=$ms len=${html.length}")
             throw ApiException(false, "没从这个页面读到电量")
         }
-        AuthLog.record("ZhydService", "fetch ok code=${response.code} ms=$ms")
+        val links = MENU_HREF.findAll(html)
+            .map { it.groupValues[1].trim() }
+            .filter { it.contains("zhyd", ignoreCase = true) || (!it.startsWith("http") && !it.endsWith(".css") && !it.endsWith(".js")) }
+            .map { AuthLog.sanitizeUrl(it) }
+            .distinct()
+            .take(10)
+            .joinToString(",")
+        AuthLog.record("ZhydService", "fetch ok code=${response.code} ms=$ms links=[$links]")
         return info
+    }
+
+    /** 拉取 `/zhyd/ydmx/index` 每日用电明细，按日期倒序去重。失败或过期返回空列表，不打断主电量展示。 */
+    fun fetchDailyHistory(cookie: String): List<DailyUsage> {
+        if (cookie.isBlank()) return emptyList()
+        val t0 = System.currentTimeMillis()
+        val response = request(YDMX, cookie)
+        val ms = System.currentTimeMillis() - t0
+        if (response.code !in 200..299) {
+            AuthLog.record("ZhydYdmx", "fetch code=${response.code} ms=$ms")
+            return emptyList()
+        }
+        val html = String(response.body, Charsets.UTF_8)
+        if (html.contains(CAS_HOST)) {
+            AuthLog.record("ZhydYdmx", "fetch cas-in-body ms=$ms")
+            return emptyList()
+        }
+        val records = parseDailyHistory(html)
+        AuthLog.record("ZhydYdmx", "fetch ok count=${records.size} ms=$ms")
+        return records
+    }
+
+    /** 从 `/zhyd/ydmx/index` 页面解析每日耗电量列表（如 `2026/11/26 0:01:37` + `<span class="mui-badge...">4.22</span>`）。 */
+    fun parseDailyHistory(html: String): List<DailyUsage> {
+        if (html.isBlank()) return emptyList()
+        val byDate = linkedMapOf<String, Double>()
+        for (match in DAILY_ROW.findAll(html)) {
+            val rawDate = match.groupValues[1].trim()
+            val rawKwh = match.groupValues[2].trim()
+            val kwh = rawKwh.toDoubleOrNull() ?: continue
+            if (!kwh.isFinite() || kwh < 0.0) continue
+            val iso = normalizeDate(rawDate) ?: continue
+            byDate.putIfAbsent(iso, kwh)
+        }
+        return byDate.entries
+            .map { DailyUsage(date = it.key, kwh = it.value) }
+            .sortedByDescending { it.date }
+            .take(60)
+    }
+
+    private fun normalizeDate(raw: String): String? {
+        val parts = raw.split('/', '-')
+        if (parts.size != 3) return null
+        val y = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val d = parts[2].toIntOrNull() ?: return null
+        return runCatching { LocalDate.of(y, m, d).format(DATE_OUT_FMT) }.getOrNull()
     }
 
     /**
@@ -94,49 +167,14 @@ object ZhydService {
      * 整个过程只走重定向，不提交任何表单：CAS 认得 `ids` 域的会话，会把 ticket
      * 直接回给我们。停在 ids 主机（登录页）就说明会话没了。
      */
-    fun loginFromSso(idsCookie: String): String? {
-        if (idsCookie.isBlank()) {
-            AuthLog.record("ZhydSso", "skip: idsCookie blank")
-            return null
-        }
-        AuthLog.record("ZhydSso", "start ids=${AuthLog.cookieKeys(idsCookie)}")
-        val jar = CookieJar()
-        jar.seed(CAS_HOST, idsCookie)
-
-        var url = HOME
-        var hop = 0
-        while (hop++ < 8) {
-            val response = request(url, jar.header(url))
-            jar.absorb(url, response.setCookies)
-            if (response.code in 300..399) {
-                val next = response.location
-                AuthLog.record(
-                    "ZhydSso",
-                    "hop=$hop code=${response.code} from=${AuthLog.sanitizeUrl(url)} to=${AuthLog.sanitizeUrl(next)}",
-                )
-                if (next == null) return null
-                url = URL(URL(url), next).toString()
-                continue
-            }
-            if (response.code !in 200..299) {
-                AuthLog.record("ZhydSso", "abort hop=$hop code=${response.code} url=${AuthLog.sanitizeUrl(url)}")
-                return null
-            }
-            // 停在统一身份认证登录页 = 没有可复用的 CAS 会话
-            if (URL(url).host.equals(CAS_HOST, ignoreCase = true)) {
-                AuthLog.record("ZhydSso", "stopped at CAS hop=$hop (TGC expired)")
-                return null
-            }
-            val zhydCookie = jar.header("http://$HOST/").takeIf { it.contains("JSESSIONID") }
-            AuthLog.record(
-                "ZhydSso",
-                "end hop=$hop url=${AuthLog.sanitizeUrl(url)} zhyd=${AuthLog.cookieKeys(zhydCookie)}",
-            )
-            return zhydCookie
-        }
-        AuthLog.record("ZhydSso", "too many hops")
-        return null
-    }
+    fun loginFromSso(idsCookie: String): String? = CasSso.loginFromSso(
+        homeUrl = HOME,
+        targetHost = HOST,
+        cookieScopeUrl = "http://$HOST/",
+        idsCookie = idsCookie,
+        userAgent = UA,
+        logTag = "ZhydSso",
+    )
 
     /** 从「剩余用电」页面里抠出楼栋 / 房间 / 电量 / 金额；抠不到电量返回 null。 */
     fun parse(html: String): PowerInfo? {

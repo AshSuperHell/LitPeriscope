@@ -23,6 +23,7 @@ import com.luolit.app.data.SyncCard
 import com.luolit.app.data.UpdateChecker
 import com.luolit.app.data.UpdateInfo
 import com.luolit.app.data.WebDav
+import com.luolit.app.data.ZhydService
 import com.luolit.app.data.compareVersions
 import com.luolit.app.login.WebSession
 import kotlinx.coroutines.Dispatchers
@@ -242,6 +243,8 @@ data class UiState(
      * 统一身份认证走 CAS（滑块 + 可选企业微信动态码），两套凭证分开存、分开开关。
      */
     val eduAuto: EduAutoUi = EduAutoUi(),
+    /** 统一身份认证（CAS）本地记住密码状态：只自动填写、不自动提交，绝不上传。 */
+    val ssoAuto: EduAutoUi = EduAutoUi(),
     /**
      * WebDAV 同步（默认坚果云）。
      *
@@ -326,6 +329,12 @@ data class PowerUi(
     val at: Long = 0L,
     val busy: Boolean = false,
     val error: String? = null,
+    val dailyKwh: Double? = null,
+    val daysLeft: Int? = null,
+    val depleteDate: String = "",
+    val forecastText: String = "",
+    val sampleCount: Int = 0,
+    val recentUsage: List<ZhydService.DailyUsage> = emptyList(),
 ) {
     val hasData: Boolean get() = kwh.isNotBlank()
 }
@@ -419,6 +428,7 @@ open class TaskViewModel(
             card = CampusCardManager.readCard(store),
             power = CampusCardManager.readPower(store),
             eduAuto = EduAutoUi(enabled = store.secrets.has(SecretStore.Scope.Edu)),
+            ssoAuto = EduAutoUi(enabled = store.secrets.has(SecretStore.Scope.Sso)),
             dav = WebDavSyncManager.readDav(store),
         ),
     )
@@ -636,11 +646,19 @@ open class TaskViewModel(
     /** 概览卡片上的刷新角标 / 设置页的「刷新余额」。 */
     open fun refreshCard() = cardManager.refreshCard()
 
+    open fun refreshPower() = cardManager.fetchPower()
+
     /* ---------------- 教务自动登录 ---------------- */
 
     open fun saveEduAuto(account: String, password: String) = eduAuthManager.saveAuto(account, password)
 
+    open fun saveEduLocal(account: String, password: String) = eduAuthManager.saveLocalOnly(account, password)
+
     open fun disableEduAuto() = eduAuthManager.disableAuto()
+
+    open fun saveSsoAuto(account: String, password: String) = cardManager.saveSsoCredentials(account, password)
+
+    open fun disableSsoAuto() = cardManager.clearSsoCredentials()
 
     open fun unbindCard() = cardManager.unbind()
 
@@ -991,6 +1009,7 @@ open class TaskViewModel(
             }
             return
         }
+        AuthLog.record("EduLogin", "onLoginResult keys=${AuthLog.cookieKeys(cookie)}")
         store.cookie = cookie
         store.sessionExpired = false
         store.clearData()
@@ -1005,7 +1024,7 @@ open class TaskViewModel(
                 toast = "登录成功",
             )
         }
-        refresh(silent = true)
+        refresh(silent = false)
     }
 
     /**
@@ -1054,6 +1073,7 @@ open class TaskViewModel(
                 card = CardUi(),
                 power = PowerUi(),
                 eduAuto = EduAutoUi(),
+                ssoAuto = EduAutoUi(),
                 eduRefresh = it.eduRefresh.copy(enabled = false),
                 cardRefresh = it.cardRefresh.copy(enabled = false),
                 toast = if (hasCache) "已退出登录，仍可浏览本地数据" else "已退出登录",
@@ -1164,8 +1184,15 @@ open class TaskViewModel(
                 val cookie = store.cookie
                 // 定时刷新可以只刷教务：这时不要把校园卡的 cookie 带进来，也不要它参与成败判定
                 val cardCookie = if (withCard) store.cardCookie else ""
+                val idsCookie = if (withCard) {
+                    runCatching {
+                        android.webkit.CookieManager.getInstance().getCookie("http://${CardApi.CAS_HOST}/authserver/")
+                    }.getOrNull().orEmpty()
+                } else {
+                    ""
+                }
                 val hasJw = cookie.isNotBlank()
-                val hasCard = withCard && cardCookie.isNotBlank()
+                val hasCard = withCard && (cardCookie.isNotBlank() || (store.cardEverBound && idsCookie.contains("TGC")))
 
                 if (!hasJw && !hasCard) {
                     // 两个账户都没有：**故意延迟 800ms 再切状态** —— 让「转圈」至少可见一下。
@@ -1207,7 +1234,10 @@ open class TaskViewModel(
 
                 val jwResult = if (hasJw) {
                     runCatching { withContext(Dispatchers.IO) { DataService.build(cookie) } }
-                        .onFailure { if ((it as? ApiException)?.auth == true) { store.clearCookie(); store.sessionExpired = true } }
+                        .onFailure {
+                            AuthLog.record("Refresh", "jwError auth=${(it as? ApiException)?.auth} msg=${it.message}")
+                            if ((it as? ApiException)?.auth == true) { store.clearCookie(); store.sessionExpired = true }
+                        }
                 } else {
                     Result.failure(ApiException(true, "教务未登录"))
                 }
@@ -1215,11 +1245,10 @@ open class TaskViewModel(
                 val snapshot = jwResult.getOrNull()
                 // 拉数据这段时间里用户退出了：这次结果已经作废，别往盘上写
                 if (gen != sessionGeneration) return@launch
-                // 一卡通单独刷余额（不管教务成败）。**保留异常**，别用 isSuccess 吞掉 ——
-                // 否则「一卡通登录态失效」检测不到，界面还显示「已绑定」，要等用户手动
-                // 进设置点一次「刷新余额」（走 fetchCard）才纠正过来。
+                // 一卡通单独刷余额（不管教务成败）。先走 fetchOrRenewCard 尝试 CAS 静默续签；
+                // 若仍提示 auth = true，**保留异常**，让界面能如实检测到「登录失效」。
                 val cardResult = if (hasCard) {
-                    runCatching { withContext(Dispatchers.IO) { CardService.fetch(store.cardCookie) } }
+                    runCatching { cardManager.fetchOrRenewCard(cardCookie, idsCookie) }
                 } else {
                     // 「从未绑定」不是「登录失效」，用 auth=false 免得被算进 cardAuthFailed
                     Result.failure(ApiException(false, "校园卡未绑定"))
