@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import Sheet from '../components/Sheet.vue'
 import { splitDate } from '../lib/format'
+import { currentTermCourseOptions, examFormTermOptions } from '../lib/exam'
 import * as B from '../lib/bridge'
 
 const props = defineProps({
@@ -38,16 +39,11 @@ const groups = computed(() => {
   return [...map.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0])))
 })
 
-/** 课表里出现过的课程名，用作"少打字"的候选。 */
-const courseOptions = computed(() => {
-  const set = new Set()
-  for (const d of props.data.weekDays || []) for (const l of d.lessons || []) if (l.course) set.add(l.course)
-  for (const e of props.data.exams || []) if (e.course) set.add(e.course)
-  return [...set].sort().slice(0, 14)
-})
+/** 本学期课表里出现过的课程名，用作"少打字"的候选（未排考的排前面）。 */
+const courseOptions = computed(() => currentTermCourseOptions(props.data))
 
-/** 可选的学期（去掉「全部学期」那一项）。 */
-const termOptions = computed(() => terms.value.filter((t) => t.code))
+/** 录入弹窗里的可选学期（去掉「全部学期」，当前学期显示为「本学期」）。 */
+const termOptions = computed(() => examFormTermOptions(terms.value, props.data.week?.termCode || ''))
 
 function daysLeft(iso) {
   const today = props.data.today?.date
