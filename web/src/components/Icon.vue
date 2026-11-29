@@ -51,6 +51,10 @@ const PATHS = {
   download: '<path d="M12 4v11M7.6 10.6 12 15l4.4-4.4"/><path d="M4.6 19.6h14.8"/>',
   book:
     '<path d="M4.6 5.6a2.2 2.2 0 0 1 2.2-2.2h12.6v13.4H6.8a2.2 2.2 0 0 0-2.2 2.2z"/><path d="M4.6 5.6v11.8"/>',
+  bell:
+    '<path d="M6.4 15.2V10a5.6 5.6 0 0 1 11.2 0v5.2l1.6 2.2H4.8z"/><path d="M9.6 17.4a2.4 2.4 0 0 0 4.8 0"/>',
+  share:
+    '<circle cx="17.5" cy="5.5" r="2.3"/><circle cx="6.5" cy="12" r="2.3"/><circle cx="17.5" cy="18.5" r="2.3"/><path d="m8.6 10.9 6.8-4.2M8.6 13.1l6.8 4.2"/>',
   exam: '<rect x="5" y="3.6" width="14" height="17.2" rx="3"/><path d="M9.2 3.2h5.6v2.8H9.2zM8.4 11h7.2M8.4 15h4.6"/>',
   info: '<circle cx="12" cy="12" r="8.4"/><path d="M12 11v5.2"/><circle cx="12" cy="7.9" r=".9" fill="currentColor" stroke="none"/>',
   wallet: '<rect x="3" y="6" width="18" height="12.4" rx="3.2"/><path d="M3 10.4h18M16.4 14.6h1.6"/>',

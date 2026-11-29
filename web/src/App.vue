@@ -583,6 +583,65 @@ function onAction(name, payload) {
       if (B.isNative()) B.dismissDavMessage()
       else patchDav({ message: null })
       break
+    case 'class-reminder': {
+      const on = !!payload
+      patch({ notify: { ...(data.value?.notify || {}), classReminderOn: on } })
+      if (B.isNative()) {
+        B.setClassReminder(on)
+        if (on && !data.value?.notify?.notificationsAllowed) B.requestNotificationPermission()
+      } else {
+        flash(on ? '课前 15 分钟提醒已开（仅预览）' : '课前提醒已关（仅预览）')
+      }
+      break
+    }
+    case 'power-low-alert': {
+      const on = !!payload
+      patch({ notify: { ...(data.value?.notify || {}), powerLowAlertOn: on } })
+      if (B.isNative()) {
+        B.setPowerLowAlert(on)
+        if (on && !data.value?.notify?.notificationsAllowed) B.requestNotificationPermission()
+      } else {
+        flash(on ? '低于 10 度电费提醒已开（仅预览）' : '低电费提醒已关（仅预览）')
+      }
+      break
+    }
+    case 'keep-alive': {
+      const on = !!payload
+      patch({
+        notify: {
+          ...(data.value?.notify || {}),
+          keepAliveOn: on,
+          keepAliveScheduled: on,
+        },
+      })
+      if (B.isNative()) B.setKeepAlive(on)
+      else flash(on ? '后台保活探针已开（仅预览）' : '后台保活探针已关（仅预览）')
+      break
+    }
+    case 'keep-alive-now':
+      if (B.isNative()) B.runKeepAliveNow()
+      else flash('立即探测只在 App 内可用')
+      break
+    case 'health-refresh':
+      if (B.isNative()) B.refreshBackgroundHealth()
+      else flash('已刷新状态（仅预览）')
+      break
+    case 'req-notify-perm':
+      if (B.isNative()) B.requestNotificationPermission()
+      else flash('权限申请只在 App 内可用')
+      break
+    case 'req-battery-opt':
+      if (B.isNative()) B.requestBatteryOptimization()
+      else flash('电池优化设置只在 App 内可用')
+      break
+    case 'req-exact-alarm':
+      if (B.isNative()) B.requestExactAlarmPermission()
+      else flash('闹钟权限设置只在 App 内可用')
+      break
+    case 'open-app-settings':
+      if (B.isNative()) B.openAppDetailsSettings()
+      else flash('应用详情设置只在 App 内可用')
+      break
     default:
       break
   }

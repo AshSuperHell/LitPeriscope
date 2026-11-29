@@ -1,9 +1,11 @@
 package com.luolit.app.ui.web
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebChromeClient
@@ -11,6 +13,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,12 +42,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import com.luolit.app.BuildConfig
 import com.luolit.app.data.Store
 import com.luolit.app.login.CardLoginActivity
 import com.luolit.app.login.LoginActivity
+import com.luolit.app.notify.AppNotifier
+import com.luolit.app.notify.BackgroundHealth
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.UiState
 import com.luolit.app.ui.theme.MonetPalette
@@ -78,11 +86,104 @@ fun WebShell(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val lifecycleOwner = LocalLifecycleOwner.current
     val bridge = remember { WebBridge(activity ?: context as Activity, vm, store, version) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var pendingLogContent by remember { mutableStateOf<String?>(null) }
 
-    // 页面走了就把桥上的后台任务停掉：拉手册是网络请求，不该拖着一个已经 detach 的 WebView
-    DisposableEffect(bridge) { onDispose { bridge.release() } }
+    val notifyPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted && !AppNotifier.canPostNotifications(context)) {
+            runCatching { context.startActivity(BackgroundHealth.notificationSettingsIntent(context)) }
+        }
+        vm.refreshBackgroundHealth()
+    }
+
+    val settingsReturnLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        vm.refreshBackgroundHealth()
+    }
+
+    val createLogDocLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        val content = pendingLogContent
+        pendingLogContent = null
+        if (uri != null && content != null) {
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(content.toByteArray(Charsets.UTF_8))
+                }
+            }.isSuccess
+            Toast.makeText(context, if (ok) "日志已导出" else "导出日志失败", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    DisposableEffect(bridge) {
+        bridge.onRequestNotificationPermission = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (AppNotifier.canPostNotifications(context)) {
+                    vm.refreshBackgroundHealth()
+                } else {
+                    runCatching { notifyPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                        .onFailure {
+                            runCatching {
+                                settingsReturnLauncher.launch(BackgroundHealth.notificationSettingsIntent(context))
+                            }
+                        }
+                }
+            } else {
+                runCatching {
+                    settingsReturnLauncher.launch(BackgroundHealth.notificationSettingsIntent(context))
+                }
+            }
+        }
+        bridge.onRequestBatteryOptimization = {
+            runCatching {
+                settingsReturnLauncher.launch(BackgroundHealth.ignoreBatteryOptimizationIntent(context))
+            }.onFailure {
+                runCatching {
+                    settingsReturnLauncher.launch(BackgroundHealth.batteryOptimizationListIntent())
+                }.onFailure {
+                    runCatching {
+                        settingsReturnLauncher.launch(BackgroundHealth.appDetailsIntent(context))
+                    }
+                }
+            }
+        }
+        bridge.onRequestExactAlarmPermission = {
+            runCatching {
+                settingsReturnLauncher.launch(BackgroundHealth.exactAlarmSettingsIntent(context))
+            }
+        }
+        bridge.onExportLogDocument = { fileName, content ->
+            pendingLogContent = content
+            runCatching { createLogDocLauncher.launch(fileName) }
+                .onFailure {
+                    pendingLogContent = null
+                    Toast.makeText(context, "无法打开文件选择器", Toast.LENGTH_SHORT).show()
+                }
+        }
+        onDispose {
+            bridge.onRequestNotificationPermission = null
+            bridge.onRequestBatteryOptimization = null
+            bridge.onRequestExactAlarmPermission = null
+            bridge.onExportLogDocument = null
+            bridge.release()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshBackgroundHealth()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     /* ---------------- 登录：原生 Activity 去，Cookie 回来 ---------------- */
 

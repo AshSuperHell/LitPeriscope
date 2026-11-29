@@ -2,6 +2,7 @@ package com.luolit.app.data
 
 import kotlinx.serialization.Serializable
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
@@ -201,6 +202,38 @@ object PowerForecast {
             summary = "预计 $dateStr 用完（约 ${daysLeft} 天 · 日均 ${formatOne(dailyKwh)} 度）",
             sampleCount = sorted.size,
         )
+    }
+
+    /**
+     * 判断是否需要重新拉取 `/zhyd/ydmx/index` 每日用电明细。
+     *
+     * 学校电表每天凌晨 00:00~00:10 结算前一日用量，日内其它时间明细不会变化；
+     * 因此当天拉到今日记录后即走本地缓存，避免每次刷新额外阻塞 2~3 秒。
+     */
+    fun shouldFetchDaily(
+        cached: List<ZhydService.DailyUsage>,
+        cachedRoom: String,
+        cachedAt: Long,
+        currentRoom: String,
+        nowAt: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (cached.isEmpty() || cachedAt <= 0L) return true
+        if (cachedRoom.isNotBlank() && currentRoom.isNotBlank() && cachedRoom != currentRoom) return true
+        val nowTime = Instant.ofEpochMilli(nowAt).atZone(zone)
+        val todayStr = nowTime.toLocalDate().toString()
+        val latestDate = cached.maxOfOrNull { it.date }.orEmpty()
+        if (latestDate >= todayStr) return false
+
+        val cachedTime = Instant.ofEpochMilli(cachedAt).atZone(zone)
+        if (cachedTime.toLocalDate() != nowTime.toLocalDate()) return true
+        val elapsedMs = nowAt - cachedAt
+        if (elapsedMs < MIN_DEDUPE_MS) return false
+        // 若今天凌晨 00:30 前（电表尚未结算时）拉过一次，00:15 之后允许补拉一次
+        if (cachedTime.toLocalTime() < LocalTime.of(0, 30) && nowTime.toLocalTime() >= LocalTime.of(0, 15)) {
+            return true
+        }
+        return elapsedMs >= 6 * 3_600_000L
     }
 
     private fun roundOneDecimal(v: Double): Double = (v * 10.0).roundToInt() / 10.0

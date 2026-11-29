@@ -2918,6 +2918,22 @@ input {
   border-radius: var(--r-pill);
   padding: 3px 7px;
 }
+.hero-card--power.low {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--danger) 12%, var(--card)),
+    color-mix(in srgb, var(--danger) 20%, var(--card))
+  );
+  border: 1.5px solid color-mix(in srgb, var(--danger) 55%, transparent);
+}
+.hero-card--power.low .power-card-val,
+.hero-card--power.low .power-card-unit {
+  color: var(--danger);
+}
+.hero-card--power.low .power-card-foot {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
 
 /* 右下：寝室电费，和校园卡同一种横条，只是数字后面跟了一个单位 */
 .hero-unit {

@@ -1,5 +1,6 @@
 package com.luolit.app.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -25,19 +26,22 @@ import java.time.format.DateTimeFormatter
  * 对应旧版本里的 LitApi.java，行为保持一致：只读、不写任何教务数据，
  * 登录态失效统一抛 ApiException(auth = true)。
  */
-class LitApi(private val cookie: String) {
+class LitApi(
+    private val cookie: String,
+    private val baseUrl: String = BASE,
+) {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private fun connection(path: String, method: String): HttpURLConnection {
-        val conn = URL(BASE + path).openConnection() as HttpURLConnection
+        val conn = URL(baseUrl + path).openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000
         conn.readTimeout = 25_000
         conn.instanceFollowRedirects = false
         conn.requestMethod = method
         conn.setRequestProperty("User-Agent", UA)
         conn.setRequestProperty("Cookie", cookie)
-        conn.setRequestProperty("Referer", "$BASE/new/welcome.page")
+        conn.setRequestProperty("Referer", "$baseUrl/new/welcome.page")
         conn.setRequestProperty("X-Requested-With", "XMLHttpRequest")
         conn.setRequestProperty("Accept", "application/json, text/javascript, */*; q=0.01")
         return conn
@@ -109,7 +113,7 @@ class LitApi(private val cookie: String) {
             if (code != null && code < 0) {
                 val message = parsed["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val auth = code == -401L || code == -302L || code == -1L || message.contains("登录")
-                AuthLog.record("LitApi", "json error code=$code auth=$auth msg=${message.take(40)}")
+                AuthLog.record("LitApi", "json error code=$code auth=$auth msg=${AuthLog.sanitizeMessage(message).take(40)}")
                 throw ApiException(auth, if (auth && message.isEmpty()) "登录态已失效，请重新登录" else "接口返回错误 $code：$message")
             }
         }
@@ -159,9 +163,16 @@ class LitApi(private val cookie: String) {
         val out = LinkedHashSet<String>()
         var month = LocalDate.now().withDayOfMonth(1)
         repeat(months) {
-            val parsed = runCatching {
+            val parsed = try {
                 parse(get("/new/curMonthXnxq", "month=%04d-%02d".format(month.year, month.monthValue)))
-            }.getOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.auth) throw e
+                null
+            } catch (_: Exception) {
+                null
+            }
             val rows: JsonArray? = when (parsed) {
                 is JsonArray -> parsed
                 is JsonObject -> parsed["data"] as? JsonArray

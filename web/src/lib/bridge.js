@@ -153,10 +153,22 @@ export function helpDoc() {
 /** 触发后台拉取；结果异步走 [onHelp]。 */
 export const fetchHelp = () => call('fetchHelp')
 
-/* ---- 统一身份诊断日志 ---- */
+/* ---- 统一身份诊断日志与提醒/后台保活 ---- */
+
+export const setClassReminder = (on) => call('setClassReminder', !!on)
+export const setPowerLowAlert = (on) => call('setPowerLowAlert', !!on)
+export const setKeepAlive = (on) => call('setKeepAlive', !!on)
+export const runKeepAliveNow = () => call('runKeepAliveNow')
+export const refreshBackgroundHealth = () => call('refreshBackgroundHealth')
+export const requestNotificationPermission = () => call('requestNotificationPermission')
+export const requestBatteryOptimization = () => call('requestBatteryOptimization')
+export const requestExactAlarmPermission = () => call('requestExactAlarmPermission')
+export const openAppDetailsSettings = () => call('openAppDetailsSettings')
 
 export const authLog = () => String(call('authLog') || '')
 export const clearAuthLog = () => call('clearAuthLog')
+export const exportAuthLog = () => call('exportAuthLog')
+export const shareAuthLog = () => call('shareAuthLog')
 export const copyText = (text) => !!call('copyText', String(text || ''))
 
 /**

@@ -25,6 +25,10 @@ object AuthLog {
 
     private val lock = Any()
     private val fmt = ThreadLocal.withInitial { SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US) }
+    private val URL_JSESSIONID = Regex(""";jsessionid=[^/?#]*""", RegexOption.IGNORE_CASE)
+    private val MSG_ACCOUNT_BRACKET = Regex("""(帐号|账号)\s*\[[^\]]+\]""")
+    private val MSG_ID_BRACKET = Regex("""\[[A-Za-z]?\d{6,14}\]""")
+    private val MSG_STU_ID = Regex("""\b[A-Za-z]\d{7,12}\b""")
 
     @Volatile
     private var logFile: File? = null
@@ -39,9 +43,10 @@ object AuthLog {
     }
 
     fun record(scope: String, message: String) {
+        val safeMessage = sanitizeMessage(message)
         val stamp = fmt.get()?.format(Date()) ?: ""
-        val line = "$stamp [$scope] $message"
-        runCatching { Log.i(TAG, "[$scope] $message") }
+        val line = "$stamp [$scope] $safeMessage"
+        runCatching { Log.i(TAG, "[$scope] $safeMessage") }
         val file = logFile ?: return
         synchronized(lock) {
             runCatching {
@@ -88,7 +93,8 @@ object AuthLog {
         return runCatching {
             val uri = URI.create(url)
             val host = uri.host ?: "?"
-            val path = uri.rawPath.orEmpty().ifEmpty { "/" }
+            val rawPath = uri.rawPath.orEmpty().ifEmpty { "/" }
+            val path = URL_JSESSIONID.replace(rawPath, ";jsessionid=***")
             val query = uri.rawQuery.orEmpty()
             val tags = buildList {
                 if (query.contains("ticket=")) add("ticket")
@@ -97,6 +103,15 @@ object AuthLog {
             }
             if (tags.isEmpty()) "$host$path" else "$host$path?[${tags.joinToString(",")}]"
         }.getOrElse { "invalid-url" }
+    }
+
+    /** 脱敏错误消息里的学号/账号（如 `您的帐号[B24041316]已在别处登录`）。 */
+    fun sanitizeMessage(message: String?): String {
+        if (message.isNullOrBlank()) return ""
+        return message
+            .let { MSG_ACCOUNT_BRACKET.replace(it, "$1[***]") }
+            .let { MSG_ID_BRACKET.replace(it, "[***]") }
+            .let { MSG_STU_ID.replace(it, "***") }
     }
 
     private fun trimIfNeeded(file: File) {

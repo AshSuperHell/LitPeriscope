@@ -39,6 +39,13 @@ const today = computed(() => props.data.today || {})
 const week = computed(() => props.data.week || {})
 const stats = computed(() => props.data.stats || {})
 const power = computed(() => props.data.power || {})
+const powerKwhNum = computed(() => {
+  const raw = String(power.value?.kwh ?? '').trim()
+  if (!raw) return null
+  const n = Number(raw)
+  return Number.isFinite(n) ? n : null
+})
+const isLowPower = computed(() => powerKwhNum.value !== null && powerKwhNum.value < 10)
 const days = computed(() => props.data.weekDays || [])
 const showColdStart = computed(
   () => props.data.hasSnapshot === false && !props.data.user?.loggedIn,
@@ -1083,6 +1090,7 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
           <div
             v-ripple
             class="hero-card hero-card--power press"
+            :class="{ low: isLowPower }"
             role="button"
             tabindex="0"
             @click="powerSheet = true"
@@ -1200,7 +1208,10 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
             <div class="lesson-name">剩余电量</div>
             <div v-if="power.money" class="lesson-meta">剩余金额 ¥{{ power.money }}</div>
           </div>
-          <span class="num" style="font-size: var(--t-lg)">{{ power.kwh ? `${power.kwh} 度` : '—' }}</span>
+          <span v-if="isLowPower" class="hero-warn" style="margin-right: 8px">不足 10 度</span>
+          <span class="num" :style="{ fontSize: 'var(--t-lg)', color: isLowPower ? 'var(--danger)' : '' }">
+            {{ power.kwh ? `${power.kwh} 度` : '—' }}
+          </span>
         </div>
         <div v-if="power.forecastText" class="list-row m3-seg-item">
           <div class="grow">

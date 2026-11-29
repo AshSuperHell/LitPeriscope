@@ -28,6 +28,7 @@ import com.luolit.app.data.ApiException
 import com.luolit.app.data.AuthLog
 import com.luolit.app.data.CardApi
 import com.luolit.app.data.CardService
+import com.luolit.app.data.CasSso
 import com.luolit.app.data.SecretStore
 import com.luolit.app.data.ZhydService
 import org.json.JSONObject
@@ -243,9 +244,7 @@ class CardLoginActivity : ComponentActivity() {
         if (!manual && !CardApi.isLoggedInUrl(view.url)) return
 
         val cookie = CookieManager.getInstance().getCookie(CardApi.BASE)
-        val idsKeys = AuthLog.cookieKeys(
-            runCatching { CookieManager.getInstance().getCookie("http://${CardApi.CAS_HOST}/authserver/") }.getOrNull(),
-        )
+        val idsKeys = AuthLog.cookieKeys(CasSso.readIdsCookie())
         val zhydKeys = AuthLog.cookieKeys(
             runCatching { CookieManager.getInstance().getCookie("http://${ZhydService.HOST}/zhyd/") }.getOrNull(),
         )

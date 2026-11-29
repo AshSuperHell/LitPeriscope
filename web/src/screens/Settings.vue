@@ -7,6 +7,7 @@ import AccountsPage from './settings/AccountsPage.vue'
 import InterfacePage from './settings/InterfacePage.vue'
 import DavPage from './settings/DavPage.vue'
 import AuthLogPage from './settings/AuthLogPage.vue'
+import RemindersPage from './settings/RemindersPage.vue'
 
 /**
  * 设置。
@@ -46,6 +47,7 @@ const account = computed(() => {
   if (!user.value.loggedIn) return { text: '未登录', cls: 'muted' }
   return { text: user.value.realName || '已登录', cls: 'ok' }
 })
+const eduNeedLogin = computed(() => !user.value.loggedIn || !!user.value.readOnly)
 
 const cardStatus = computed(() => {
   if (card.value.bound) return { text: '已登录', cls: 'ok' }
@@ -81,6 +83,7 @@ function forward(name, payload) {
 
 const DETAIL = {
   accounts: AccountsPage,
+  reminders: RemindersPage,
   interface: InterfacePage,
   dav: DavPage,
   'auth-log': AuthLogPage,
@@ -163,7 +166,18 @@ const updateTone = computed(() => {
       <div class="sync-item m3-seg-item">
         <div class="row between status-row">
           <span class="lesson-name">教务账户</span>
-          <span class="status-line" :class="account.cls">{{ account.text }}</span>
+          <div class="row sync-right">
+            <span class="status-line" :class="account.cls">{{ account.text }}</span>
+            <button
+              v-if="eduNeedLogin"
+              v-ripple
+              type="button"
+              class="btn primary press sync-login-btn"
+              @click="$emit('action', 'login')"
+            >
+              登录
+            </button>
+          </div>
         </div>
         <div class="cap-3 sync-time">更新于 {{ updated.edu }}</div>
       </div>
@@ -171,7 +185,19 @@ const updateTone = computed(() => {
       <div class="sync-item m3-seg-item">
         <div class="row between status-row">
           <span class="lesson-name">统一身份账户</span>
-          <span class="status-line" :class="cardStatus.cls">{{ cardStatus.text }}</span>
+          <div class="row sync-right">
+            <span class="status-line" :class="cardStatus.cls">{{ cardStatus.text }}</span>
+            <button
+              v-if="!card.bound"
+              v-ripple
+              type="button"
+              class="btn primary press sync-login-btn"
+              :disabled="!!card.busy"
+              @click="$emit('action', 'card-bind')"
+            >
+              {{ card.busy ? '登录中…' : '登录' }}
+            </button>
+          </div>
         </div>
         <div class="cap-3 sync-time">更新于 {{ updated.card }}</div>
       </div>
@@ -191,6 +217,14 @@ const updateTone = computed(() => {
         <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'accounts'">
           <div class="icon-box inset-sm tint-blue"><Icon name="user" :size="18" /></div>
           <div class="grow"><div class="lesson-name">账户管理</div></div>
+          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
+        </button>
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'reminders'">
+          <div class="icon-box inset-sm tint-amber"><Icon name="bell" :size="18" /></div>
+          <div class="grow">
+            <div class="lesson-name">提醒与后台保活</div>
+            <div class="lesson-meta">课前 15 分钟 · 低电费告警 · 统一身份探针</div>
+          </div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </button>
         <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'interface'">
@@ -301,3 +335,16 @@ const updateTone = computed(() => {
     </Sheet>
   </div>
 </template>
+
+<style scoped>
+.sync-right {
+  gap: 8px;
+}
+
+.sync-login-btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: var(--t-xs);
+  border-radius: 999px;
+}
+</style>

@@ -54,6 +54,27 @@ function clearAll() {
   if (B.isNative()) B.toast('已清空诊断日志')
 }
 
+function exportLog() {
+  if (!text.value) return
+  if (B.isNative()) {
+    B.exportAuthLog()
+    return
+  }
+  const blob = new Blob([text.value], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'luolit-auth-log.txt'
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+function shareLog() {
+  if (!text.value) return
+  if (B.isNative()) B.shareAuthLog()
+  else exportLog()
+}
+
 onMounted(reload)
 </script>
 
@@ -77,6 +98,28 @@ onMounted(reload)
           v-ripple
           type="button"
           class="btn primary press"
+          style="height: 34px"
+          :disabled="!text"
+          @click="exportLog"
+        >
+          <Icon name="download" :size="15" />
+          导出文件
+        </button>
+        <button
+          v-ripple
+          type="button"
+          class="btn ghost press"
+          style="height: 34px"
+          :disabled="!text"
+          @click="shareLog"
+        >
+          <Icon name="share" :size="15" />
+          分享
+        </button>
+        <button
+          v-ripple
+          type="button"
+          class="btn ghost press"
           style="height: 34px"
           :disabled="!text"
           @click="copyAll"
