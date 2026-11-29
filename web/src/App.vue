@@ -339,6 +339,12 @@ function onAction(name, payload) {
       if (B.isNative()) B.setHideEmptyWeekend(on)
       break
     }
+    case 'schedule-days': {
+      const days = Number(payload) === 7 ? 7 : 5
+      patchUi({ scheduleDays: days })
+      if (B.isNative()) B.setScheduleDays(days)
+      break
+    }
     case 'week-index': {
       const weeks = data.value?.allWeeks || []
       const idx = weeks.length ? Math.max(0, Math.min(weeks.length - 1, Number(payload) || 0)) : Math.max(0, Number(payload) || 0)

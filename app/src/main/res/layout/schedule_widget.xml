@@ -41,8 +41,8 @@
                     android:singleLine="true"
                     android:maxLines="1"
                     android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="11sp"
-                    android:autoSizeMaxTextSize="17sp"
+                    android:autoSizeMinTextSize="14sp"
+                    android:autoSizeMaxTextSize="19sp"
                     android:autoSizeStepGranularity="1sp" />
 
                 <TextView
@@ -52,7 +52,7 @@
                     android:layout_marginTop="2dp"
                     android:fontFamily="sans-serif"
                     android:textColor="@color/widget_text_secondary"
-                    android:textSize="10sp"
+                    android:textSize="12sp"
                     android:includeFontPadding="false"
                     android:singleLine="true"
                     android:maxLines="1"
@@ -66,12 +66,12 @@
                 android:layout_marginStart="6dp"
                 android:text="今日 ⇄"
                 android:textColor="@color/widget_pill_today_fg"
-                android:textSize="10sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:includeFontPadding="false"
                 android:background="@drawable/widget_pill_today"
-                android:paddingLeft="8dp"
-                android:paddingRight="8dp"
+                android:paddingLeft="9dp"
+                android:paddingRight="9dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp" />
         </LinearLayout>
@@ -102,9 +102,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="今天没课"
+                android:text="今天没有课，好好休息吧"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -114,7 +114,7 @@
                 android:layout_marginTop="4dp"
                 android:gravity="center"
                 android:textColor="@color/widget_text_secondary"
-                android:textSize="10sp"
+                android:textSize="11.5sp"
                 android:maxLines="2"
                 android:ellipsize="end"
                 android:visibility="gone" />

@@ -29,7 +29,7 @@ const week = computed(() => props.data.week || {})
 const ui = computed(() => props.data.ui || {})
 const isM3e = computed(() => ui.value.style !== 'Neo')
 const scheduleViewMode = computed(() => (ui.value.scheduleViewMode === 'day' ? 'day' : 'week'))
-const hideEmptyWeekend = computed(() => !!ui.value.hideEmptyWeekend)
+const scheduleDays = computed(() => (Number(ui.value.scheduleDays) === 7 ? 7 : 5))
 
 /* ---------------- 横竖屏与视图模式 ---------------- */
 
@@ -82,12 +82,22 @@ const activeWeek = computed(() => weeks.value[activeWeekIdx.value] || weeks.valu
 const weekNo = computed(() => Math.max(1, Number(activeWeek.value?.no) || 1))
 const activeDays = computed(() => activeWeek.value?.days || [])
 
+function visibleDaysOf(w) {
+  const days = w?.days || []
+  if (scheduleDays.value === 5 && days.length >= 5) {
+    return days.slice(0, 5)
+  }
+  return days
+}
+
+const activeVisibleDays = computed(() => visibleDaysOf(activeWeek.value))
+
 /* ---------------- 单日时间轴选中日 ---------------- */
 
-const pick = ref(Math.max(0, activeDays.value.findIndex((d) => d.isToday)))
+const pick = ref(Math.max(0, activeVisibleDays.value.findIndex((d) => d.isToday)))
 
-watch(activeWeekIdx, () => {
-  const days = activeDays.value
+watch([activeWeekIdx, scheduleDays], () => {
+  const days = activeVisibleDays.value
   const todayIdx = days.findIndex((d) => d.isToday)
   if (todayIdx >= 0) {
     pick.value = todayIdx
@@ -96,28 +106,19 @@ watch(activeWeekIdx, () => {
   }
 })
 
-const day = computed(() => activeDays.value[pick.value] || activeDays.value[0] || null)
+const day = computed(() => activeVisibleDays.value[pick.value] || activeVisibleDays.value[0] || null)
 const date = computed(() => splitDate(day.value?.date))
 const isToday = computed(() => !!day.value?.isToday)
+
+function onPickDay(i) {
+  pick.value = i
+}
 
 function total(list) {
   return list.reduce((s, l) => s + Math.max(1, Math.round((minutes(l.endTime) - minutes(l.startTime)) / 45)), 0)
 }
 
-/* ---------------- 周末折叠与时间轴指标 ---------------- */
-
-function hasWeekendLessons(w) {
-  const days = w?.days || []
-  return (days[5]?.lessons?.length || 0) > 0 || (days[6]?.lessons?.length || 0) > 0
-}
-
-function visibleDaysOf(w) {
-  const days = w?.days || []
-  if (hideEmptyWeekend.value && !hasWeekendLessons(w) && days.length >= 5) {
-    return days.slice(0, 5)
-  }
-  return days
-}
+/* ---------------- 时间轴指标 ---------------- */
 
 function monthTagOf(w) {
   const iso = w?.start || w?.days?.[0]?.date || ''
@@ -349,7 +350,7 @@ watch(snapshotWeekIdx, (val) => {
   }
 })
 
-watch([showWeekGrid, hideEmptyWeekend, () => weeks.value.length], () => {
+watch([showWeekGrid, scheduleDays, () => weeks.value.length], () => {
   nextTick(() => snapContainersTo(activeWeekIdx.value, false))
 })
 
@@ -411,123 +412,150 @@ function addExamForCourse() {
 </script>
 
 <template>
-  <div class="wrap stack" :class="{ 'is-wide': wide, 'is-week-grid': showWeekGrid }">
+  <div class="wrap stack sched-wrap" :class="{ 'is-wide': wide, 'is-week-grid': showWeekGrid }">
     <header class="topbar page-head sched-topbar" :style="{ '--hdr': hdr }">
-      <div class="grow row sched-left" style="gap: 10px; min-width: 0">
+      <div v-if="week.termLabel" class="sched-meta-row">
         <div class="cap page-sub ellipsis">{{ week.termLabel }}</div>
-
-        <!-- 竖屏提供周/日快捷切换；横屏固定整周 -->
-        <div v-if="!wide" class="sched-mode-seg inset-sm" role="group" aria-label="课表视图">
-          <button
-            v-ripple
-            type="button"
-            :class="{ on: showWeekGrid }"
-            @click="$emit('action', 'schedule-view', 'week')"
-          >
-            周
-          </button>
-          <button
-            v-ripple
-            type="button"
-            :class="{ on: !showWeekGrid }"
-            @click="$emit('action', 'schedule-view', 'day')"
-          >
-            日
-          </button>
-        </div>
       </div>
 
-      <div class="row sched-right" style="gap: 8px; flex: 0 0 auto">
-        <button
-          v-if="weekNo !== curWeek"
-          v-ripple
-          type="button"
-          class="chip raised-sm press back-today-pill"
-          @click="goCurrentWeek"
-        >
-          回本周
-        </button>
+      <div class="sched-ctrl-row">
+        <div class="sched-ctrl-left">
+          <!-- 竖屏提供周/日快捷切换；横屏固定整周 -->
+          <div v-if="!wide" class="sched-mode-seg inset-sm" role="group" aria-label="课表视图">
+            <button
+              v-ripple
+              type="button"
+              :class="{ on: showWeekGrid }"
+              @click="$emit('action', 'schedule-view', 'week')"
+            >
+              周
+            </button>
+            <button
+              v-ripple
+              type="button"
+              :class="{ on: !showWeekGrid }"
+              @click="$emit('action', 'schedule-view', 'day')"
+            >
+              日
+            </button>
+          </div>
 
-        <!-- 周次：点开选择整学期任意周 -->
-        <div class="week-pick">
+          <!-- 5天/7天切换（默认5天） -->
+          <div class="sched-mode-seg sched-days-seg inset-sm" role="group" aria-label="每周显示天数">
+            <button
+              v-ripple
+              type="button"
+              :class="{ on: scheduleDays === 5 }"
+              @click="$emit('action', 'schedule-days', 5)"
+            >
+              5天
+            </button>
+            <button
+              v-ripple
+              type="button"
+              :class="{ on: scheduleDays === 7 }"
+              @click="$emit('action', 'schedule-days', 7)"
+            >
+              7天
+            </button>
+          </div>
+        </div>
+
+        <div class="row sched-right" style="gap: 6px; flex: 0 0 auto">
           <button
+            v-if="weekNo !== curWeek"
             v-ripple
             type="button"
-            class="chip raised-sm press week-no-pill"
-            :class="{ on: weekOpen }"
-            aria-label="选择周次"
-            @click="weekOpen = !weekOpen"
+            class="chip raised-sm press back-today-pill"
+            @click="goCurrentWeek"
           >
-            <span>第</span>
-            <Transition name="wk-num" mode="out-in">
-              <span :key="weekNo" class="wk-num-val tabular">{{ weekNo }}</span>
-            </Transition>
-            <span>周</span>
-            <Icon
-              name="chevron-down"
-              :size="14"
-              :style="{
-                transform: weekOpen ? 'rotate(180deg)' : 'none',
-                transition: 'transform .18s ease',
-              }"
-            />
+            回本周
           </button>
 
-          <template v-if="!isM3e">
-            <div v-if="weekOpen" class="week-pop-backdrop" @click="weekOpen = false" />
-            <div v-if="weekOpen" class="week-pop raised">
-              <div class="week-pop-head">
-                <span>跳到第几周</span>
-                <span class="cap-3">本周 {{ curWeek }} · 共 {{ totalWeeks }} 周</span>
+          <!-- 周次：点开选择整学期任意周 -->
+          <div class="week-pick">
+            <button
+              v-ripple
+              type="button"
+              class="chip raised-sm press week-no-pill"
+              :class="{ on: weekOpen }"
+              aria-label="选择周次"
+              @click="weekOpen = !weekOpen"
+            >
+              <span>第</span>
+              <Transition name="wk-num" mode="out-in">
+                <span :key="weekNo" class="wk-num-val tabular">{{ weekNo }}</span>
+              </Transition>
+              <span>周</span>
+              <Icon
+                name="chevron-down"
+                :size="14"
+                :style="{
+                  transform: weekOpen ? 'rotate(180deg)' : 'none',
+                  transition: 'transform .18s ease',
+                }"
+              />
+            </button>
+
+            <template v-if="!isM3e">
+              <div v-if="weekOpen" class="week-pop-backdrop" @click="weekOpen = false" />
+              <div v-if="weekOpen" class="week-pop raised">
+                <div class="week-pop-head">
+                  <span>跳到第几周</span>
+                  <span class="cap-3">本周 {{ curWeek }} · 共 {{ totalWeeks }} 周</span>
+                </div>
+                <div class="week-pop-grid">
+                  <button
+                    v-for="n in totalWeeks"
+                    :key="n"
+                    type="button"
+                    class="press"
+                    :class="{ past: n < curWeek, now: n === curWeek, pick: n === weekNo && n !== curWeek }"
+                    @click="jumpTo(n)"
+                  >
+                    {{ n }}
+                  </button>
+                </div>
               </div>
-              <div class="week-pop-grid">
-                <button
-                  v-for="n in totalWeeks"
-                  :key="n"
-                  type="button"
-                  class="press"
-                  :class="{ past: n < curWeek, now: n === curWeek, pick: n === weekNo && n !== curWeek }"
-                  @click="jumpTo(n)"
-                >
-                  {{ n }}
-                </button>
-              </div>
-            </div>
-          </template>
+            </template>
+          </div>
         </div>
       </div>
     </header>
 
+    <!-- 统一的可左右滑动日期横轴：周视图与日视图共用，对齐几何与独立悬浮卡片样式完全一致 -->
+    <div
+      ref="stripRef"
+      class="week-strip-pager day-strip-pager inset"
+      :style="{ '--time-col': `${timeColPx}px` }"
+      @scroll="onStripScroll"
+    >
+      <div
+        v-for="(w, wIdx) in weeks"
+        :key="`strip-${w.no}`"
+        class="week-strip-page day-strip-page"
+      >
+        <div class="wg-corner">
+          <span>{{ monthTagOf(w) }}</span>
+        </div>
+        <button
+          v-for="(d, i) in visibleDaysOf(w)"
+          :key="`h-${w.no}-${d.date}`"
+          v-ripple
+          type="button"
+          class="day-cell"
+          :class="{ on: !showWeekGrid && wIdx === activeWeekIdx && i === pick, today: d.isToday }"
+          @click="onPickDay(i)"
+        >
+          <span class="wd">{{ d.label.replace('周', '') }}</span>
+          <span class="dd tabular">{{ splitDate(d.date).day }}</span>
+          <i v-if="d.lessons && d.lessons.length" class="dot" />
+        </button>
+      </div>
+    </div>
+
     <!-- 整周网格视图（横屏 + 竖屏默认） -->
     <section v-if="showWeekGrid" class="week-card raised" :class="{ 'is-compact': !wide }">
-      <!-- 顶部可左右滑动日期条：每个周页内左侧角标 + 每日列与下方课表网格像素级对齐 -->
-      <div
-        ref="stripRef"
-        class="week-strip-pager"
-        :style="{ '--time-col': `${timeColPx}px` }"
-        @scroll="onStripScroll"
-      >
-        <div
-          v-for="w in weeks"
-          :key="`strip-${w.no}`"
-          class="week-strip-page week-head"
-        >
-          <div class="wg-corner">
-            <span>{{ monthTagOf(w) }}</span>
-          </div>
-          <div
-            v-for="d in visibleDaysOf(w)"
-            :key="`h-${w.no}-${d.date}`"
-            class="wg-day"
-            :class="{ today: d.isToday }"
-          >
-            <span class="wd">{{ d.label.replace('周', '') }}</span>
-            <span class="dd tabular">{{ splitDate(d.date).day }}</span>
-            <i v-if="d.lessons && d.lessons.length" class="ws-dot" />
-          </div>
-        </div>
-      </div>
-
       <div class="week-scroll">
         <div
           ref="gridPagerRef"
@@ -622,34 +650,7 @@ function addExamForCourse() {
     </section>
 
     <!-- 竖屏单日时间轴模式 -->
-    <template v-else>
-      <div
-        ref="stripRef"
-        class="week-strip-pager day-strip-pager inset"
-        @scroll="onStripScroll"
-      >
-        <div
-          v-for="(w, wIdx) in weeks"
-          :key="`daystrip-${w.no}`"
-          class="week-strip-page day-strip-page"
-        >
-          <button
-            v-for="(d, i) in w.days"
-            :key="d.date"
-            v-ripple
-            type="button"
-            class="day-cell"
-            :class="{ on: wIdx === activeWeekIdx && i === pick, today: d.isToday }"
-            @click="pick = i"
-          >
-            <span class="wd">{{ d.label.replace('周', '') }}</span>
-            <span class="dd tabular">{{ splitDate(d.date).day }}</span>
-            <i v-if="d.lessons && d.lessons.length" class="dot" />
-          </button>
-        </div>
-      </div>
-
-      <section class="card raised">
+    <section v-else class="card raised">
         <div class="card-head">
           <div>
             <h2 class="h3">{{ date.month }}月{{ date.day }}日 · {{ day?.label }}</h2>
@@ -689,8 +690,7 @@ function addExamForCourse() {
           <Icon name="calendar" :size="26" style="color: var(--ink-3)" />
           <div style="margin-top: 8px">这天没有课</div>
         </div>
-      </section>
-    </template>
+    </section>
 
     <!-- M3E 周次选择 BottomSheet -->
     <Sheet

@@ -120,13 +120,14 @@ data class SyncPrefs(
     val amoled: String = "",
     val scheduleViewMode: String = "",
     val hideEmptyWeekend: String = "",
+    val scheduleDays: String = "",
 ) {
     /** 有没有任何一项偏好可导入。 */
     val isEmpty: Boolean
         get() = listOf(
             themeMode, themeLight, themeDark, fontScale, dockStyle, haptics,
             navOrder, navHidden, overviewOrder, overviewHidden, nameMode, nickname,
-            uiStyle, dynamicColor, seedColor, amoled, scheduleViewMode, hideEmptyWeekend,
+            uiStyle, dynamicColor, seedColor, amoled, scheduleViewMode, hideEmptyWeekend, scheduleDays,
         ).all { it.isBlank() }
 }
 

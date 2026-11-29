@@ -111,7 +111,7 @@ final class WidgetRows {
 
     /** 那天没课时的主文案。 */
     static String emptyLabel(int offset) {
-        return clampOffset(offset) == TODAY ? "今天没课" : "明天没课";
+        return clampOffset(offset) == TODAY ? "今天没有课，好好休息吧" : "明天没有课，好好休息吧";
     }
 
     /** 那天没课时的副文案（预告明日首节或提示切回）。 */
@@ -123,7 +123,7 @@ final class WidgetRows {
                 }
                 return "明日还有 " + summary.tomorrowCount + " 节课 · 点空白切换";
             }
-            return "好好休息 · 点右上角可看明日";
+            return "点右上角或空白区可看明日";
         }
         return "点右上角或空白区切回今日";
     }
@@ -147,6 +147,54 @@ final class WidgetRows {
             return prefix + "明日无课";
         }
         return prefix + "共 " + summary.totalCount + " 节";
+    }
+
+    /** 4×3 双栏卡片列头副标题（精简表达，适配半宽列）。 */
+    static String dualColumnSubtitle(DaySummary summary, int offset) {
+        String prefix = summary.weekNo > 0 ? "第" + summary.weekNo + "周 · " : "";
+        if (clampOffset(offset) == TODAY) {
+            if (summary.totalCount == 0) {
+                return prefix + "今日无课";
+            }
+            if (summary.remainingCount == 0) {
+                return prefix + "今日 " + summary.totalCount + " 节已结束";
+            }
+            if (summary.remainingCount < summary.totalCount) {
+                return prefix + "剩 " + summary.remainingCount + "/" + summary.totalCount + " 节";
+            }
+            return prefix + "共 " + summary.totalCount + " 节";
+        }
+        if (summary.totalCount == 0) {
+            return prefix + "明日无课";
+        }
+        return prefix + "共 " + summary.totalCount + " 节";
+    }
+
+    private static final String[] CAMPUS_SUFFIXES = {"校区本部", "校区", "教学区", "本部"};
+
+    /** 去掉地点里的校区前缀（如「开元校区 XD415」→「XD415」）；仅校区无教室时保留原串。 */
+    static String stripCampus(String place) {
+        if (place == null) return "";
+        String trimmed = place.trim();
+        if (trimmed.isEmpty()) return "";
+        for (String suffix : CAMPUS_SUFFIXES) {
+            int idx = trimmed.indexOf(suffix);
+            if (idx >= 0) {
+                String rest = trimmed.substring(idx + suffix.length());
+                int start = 0;
+                while (start < rest.length()) {
+                    char ch = rest.charAt(start);
+                    if (ch == ' ' || ch == '\t' || ch == '-' || ch == '·' || ch == '—' || ch == '/' || ch == ':' || ch == '：') {
+                        start++;
+                    } else {
+                        break;
+                    }
+                }
+                String clean = rest.substring(start).trim();
+                return clean.isEmpty() ? trimmed : clean;
+            }
+        }
+        return trimmed;
     }
 
     static String compactMeta(Row row) {
@@ -241,7 +289,7 @@ final class WidgetRows {
             String course = lesson.optString("course", "课程");
             String start = lesson.optString("startTime", "");
             String end = lesson.optString("endTime", "");
-            String place = lesson.optString("place", "");
+            String place = stripCampus(lesson.optString("place", ""));
             String sectionLabel = buildSectionLabel(lesson);
             int tone = courseTone(course);
 

@@ -63,6 +63,8 @@ export const setAmoled = (on) => call('setAmoled', !!on)
 export const setScheduleViewMode = (mode) => call('setScheduleViewMode', String(mode || 'week'))
 /** 无课周末自动收起。 */
 export const setHideEmptyWeekend = (on) => call('setHideEmptyWeekend', !!on)
+/** 课表每周显示天数：5 | 7。 */
+export const setScheduleDays = (days) => call('setScheduleDays', Number(days) === 7 ? 7 : 5)
 /** 消费一次性的启动路由提示（如从桌面小组件点进课表）。 */
 export const consumeRouteHint = () => call('consumeRouteHint')
 /**

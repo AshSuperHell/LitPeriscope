@@ -38,20 +38,22 @@ class ZhydServiceTest {
     }
 
     @Test
-    fun `解析 ydmx 用电明细列表并标准化日期`() {
+    fun `解析 ydmx 用电明细列表并标准化为上一天日期`() {
         val html = """
             <ul class="mui-table-view content-box">
               <div class="mui-scroll-wrapper"><div class="mui-scroll">
                 <li class="mui-table-view-cell"> 2026/11/26 0:01:37 <span class="mui-badge mui-badge-primary">4.22</span> </li>
                 <li class="mui-table-view-cell"> 2026/11/25 0:07:03 <span class="mui-badge mui-badge-primary">4.59</span> </li>
                 <li class="mui-table-view-cell"> 2026/11/9 0:09:28 <span class="mui-badge mui-badge-primary">5.57</span> </li>
+                <li class="mui-table-view-cell"> 2026/11/1 0:01:05 <span class="mui-badge mui-badge-primary">3.88</span> </li>
               </div></div>
             </ul>
         """.trimIndent()
         val list = ZhydService.parseDailyHistory(html)
-        assertEquals(3, list.size)
-        assertEquals(ZhydService.DailyUsage("2026-11-26", 4.22), list[0])
-        assertEquals(ZhydService.DailyUsage("2026-11-25", 4.59), list[1])
-        assertEquals(ZhydService.DailyUsage("2026-11-09", 5.57), list[2])
+        assertEquals(4, list.size)
+        assertEquals(ZhydService.DailyUsage("2026-11-25", 4.22), list[0])
+        assertEquals(ZhydService.DailyUsage("2026-11-24", 4.59), list[1])
+        assertEquals(ZhydService.DailyUsage("2026-11-08", 5.57), list[2])
+        assertEquals(ZhydService.DailyUsage("2026-10-31", 3.88), list[3])
     }
 }

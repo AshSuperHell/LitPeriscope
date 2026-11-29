@@ -221,9 +221,9 @@ object PowerForecast {
         if (cached.isEmpty() || cachedAt <= 0L) return true
         if (cachedRoom.isNotBlank() && currentRoom.isNotBlank() && cachedRoom != currentRoom) return true
         val nowTime = Instant.ofEpochMilli(nowAt).atZone(zone)
-        val todayStr = nowTime.toLocalDate().toString()
+        val yesterdayStr = nowTime.toLocalDate().minusDays(1).toString()
         val latestDate = cached.maxOfOrNull { it.date }.orEmpty()
-        if (latestDate >= todayStr) return false
+        if (latestDate >= yesterdayStr) return false
 
         val cachedTime = Instant.ofEpochMilli(cachedAt).atZone(zone)
         if (cachedTime.toLocalDate() != nowTime.toLocalDate()) return true

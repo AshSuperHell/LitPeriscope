@@ -21,4 +21,5 @@
     <color name="widget_tone_4">#FFB86B</color>
     <color name="widget_tone_5">#F2B8B5</color>
     <color name="widget_tone_6">#80D8D6</color>
+    <color name="widget_divider">#323643</color>
 </resources>
