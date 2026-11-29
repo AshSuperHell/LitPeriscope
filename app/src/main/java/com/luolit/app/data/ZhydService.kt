@@ -21,7 +21,7 @@ import java.time.format.DateTimeFormatter
  * GET  /zhyd/sydl/index                  服务端渲染的电量页（不是 AJAX）
  * ```
  *
- * 所以这里只做两件事：[loginFromSso] 用统一身份的会话换一张电费会话，[fetch] 读电量。
+ * 所以这里只做电费页面拉取与解析（[fetch]、[fetchDailyHistory]）；CAS 静默换票由 [ZhydWebSession] 走无界面 WebView 完成。
  * 解析规则来自真实页面：标签后面紧跟一枚 `mui-badge` 徽标。
  */
 object ZhydService {
@@ -158,24 +158,6 @@ object ZhydService {
         return runCatching { LocalDate.of(y, m, d).format(DATE_OUT_FMT) }.getOrNull()
     }
 
-    /**
-     * 用统一身份认证的 CAS 会话换一个电费会话。
-     *
-     * @param idsCookie `CookieManager.getCookie("http://ids.lit.edu.cn")`
-     * @return 电费域的 cookie（形如 `JSESSIONID=...`）；CAS 会话也失效时返回 null。
-     *
-     * 整个过程只走重定向，不提交任何表单：CAS 认得 `ids` 域的会话，会把 ticket
-     * 直接回给我们。停在 ids 主机（登录页）就说明会话没了。
-     */
-    fun loginFromSso(idsCookie: String): String? = CasSso.loginFromSso(
-        homeUrl = HOME,
-        targetHost = HOST,
-        cookieScopeUrl = "http://$HOST/",
-        idsCookie = idsCookie,
-        userAgent = UA,
-        logTag = "ZhydSso",
-    )
-
     /** 从「剩余用电」页面里抠出楼栋 / 房间 / 电量 / 金额；抠不到电量返回 null。 */
     fun parse(html: String): PowerInfo? {
         val fields = BADGE.findAll(html).associate { match ->
@@ -196,7 +178,6 @@ object ZhydService {
         val code: Int,
         val body: ByteArray,
         val location: String?,
-        val setCookies: List<String>,
     )
 
     private fun request(url: String, cookie: String): Response {
@@ -214,47 +195,11 @@ object ZhydService {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-            val cookies = conn.headerFields
-                .filterKeys { it?.equals("Set-Cookie", ignoreCase = true) == true }
-                .values
-                .flatten()
-            return Response(code, bytes, conn.getHeaderField("Location"), cookies)
+            return Response(code, bytes, conn.getHeaderField("Location"))
         } catch (e: IOException) {
             throw ApiException(false, "网络请求失败：${e.message ?: "连接中断"}")
         } finally {
             conn?.disconnect()
-        }
-    }
-
-    /**
-     * 极简 cookie jar：按主机分组，顺手把响应里的 Set-Cookie 收进来。
-     *
-     * 不能只把一段 cookie 串在所有请求上：ids 的会话发给电费域没有意义，
-     * 电费域的 JSESSIONID 发回 ids 更是串味。按主机分开最不容易出错。
-     */
-    private class CookieJar {
-        private val byHost = mutableMapOf<String, MutableMap<String, String>>()
-
-        fun seed(host: String, cookie: String) {
-            val values = byHost.getOrPut(host.lowercase()) { mutableMapOf() }
-            cookie.split(';').forEach { part ->
-                val name = part.substringBefore('=', "").trim()
-                if (name.isNotEmpty()) values[name] = part.substringAfter('=', "").trim()
-            }
-        }
-
-        fun absorb(url: String, lines: List<String>) {
-            val values = byHost.getOrPut(URL(url).host.lowercase()) { mutableMapOf() }
-            lines.forEach { line ->
-                val first = line.substringBefore(';')
-                val name = first.substringBefore('=', "").trim()
-                if (name.isNotEmpty()) values[name] = first.substringAfter('=', "").trim()
-            }
-        }
-
-        fun header(url: String): String {
-            val values = byHost[URL(url).host.lowercase()] ?: return ""
-            return values.entries.joinToString("; ") { "${it.key}=${it.value}" }
         }
     }
 }

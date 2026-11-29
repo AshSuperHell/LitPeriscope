@@ -413,6 +413,18 @@ export function buildMock() {
     },
     eduRefresh: { enabled: false, minutes: 60, at: 0 },
     cardRefresh: { enabled: false, minutes: 60, at: 0 },
+    notify: {
+      classReminderOn: false,
+      powerLowAlertOn: false,
+      keepAliveOn: false,
+      keepAliveLastAt: 0,
+      keepAliveLastSummary: '',
+      notificationsAllowed: true,
+      ignoringBatteryOptimizations: false,
+      exactAlarmAllowed: true,
+      keepAliveScheduled: false,
+      probeBusy: false,
+    },
     dav: {
       server: 'https://dav.jianguoyun.com/dav',
       directory: '/luolit',

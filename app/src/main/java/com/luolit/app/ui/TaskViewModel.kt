@@ -11,6 +11,7 @@ import com.luolit.app.data.ApiException
 import com.luolit.app.data.AuthLog
 import com.luolit.app.data.CardApi
 import com.luolit.app.data.CardService
+import com.luolit.app.data.CasSso
 import com.luolit.app.data.DataService
 import com.luolit.app.data.Exam
 import com.luolit.app.data.ImportPlan
@@ -26,6 +27,11 @@ import com.luolit.app.data.WebDav
 import com.luolit.app.data.ZhydService
 import com.luolit.app.data.compareVersions
 import com.luolit.app.login.WebSession
+import com.luolit.app.notify.AppNotifier
+import com.luolit.app.notify.BackgroundHealth
+import com.luolit.app.notify.ClassReminderScheduler
+import com.luolit.app.notify.KeepAliveProbeJob
+import com.luolit.app.notify.KeepAliveScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -245,6 +251,8 @@ data class UiState(
     val eduAuto: EduAutoUi = EduAutoUi(),
     /** 统一身份认证（CAS）本地记住密码状态：只自动填写、不自动提交，绝不上传。 */
     val ssoAuto: EduAutoUi = EduAutoUi(),
+    /** 提醒与统一身份后台保活探针状态。 */
+    val notify: NotifyUi = NotifyUi(),
     /**
      * WebDAV 同步（默认坚果云）。
      *
@@ -352,6 +360,22 @@ data class EduAutoUi(
 )
 
 /**
+ * 提醒（课前 15 分钟 / 电费不足 10 度）与统一身份定期后台保活探针状态。
+ */
+data class NotifyUi(
+    val classReminderOn: Boolean = false,
+    val powerLowAlertOn: Boolean = false,
+    val keepAliveOn: Boolean = false,
+    val keepAliveLastAt: Long = 0L,
+    val keepAliveLastSummary: String = "",
+    val notificationsAllowed: Boolean = false,
+    val ignoringBatteryOptimizations: Boolean = false,
+    val exactAlarmAllowed: Boolean = true,
+    val keepAliveScheduled: Boolean = false,
+    val probeBusy: Boolean = false,
+)
+
+/**
  * WebDAV 网盘预设。
  *
  * 目前只有坚果云：它的地址、目录约定和「应用密码」这套说法已经踩过一遍坑，
@@ -429,6 +453,7 @@ open class TaskViewModel(
             power = CampusCardManager.readPower(store),
             eduAuto = EduAutoUi(enabled = store.secrets.has(SecretStore.Scope.Edu)),
             ssoAuto = EduAutoUi(enabled = store.secrets.has(SecretStore.Scope.Sso)),
+            notify = readNotifyUi(),
             dav = WebDavSyncManager.readDav(store),
         ),
     )
@@ -504,7 +529,11 @@ open class TaskViewModel(
         onTouchPrefs = ::touchPrefs,
         onRefreshEdu = { refresh(silent = true, withCard = false) },
         onRefreshCard = { cardManager.refreshCard() },
-        onRefreshPower = { cardManager.fetchPower() },
+        onRefreshPower = {
+            if (store.zhydBound || CasSso.hasTgc(CasSso.readIdsCookie())) {
+                cardManager.fetchPower()
+            }
+        },
     )
 
     init {
@@ -523,9 +552,7 @@ open class TaskViewModel(
         val now = System.currentTimeMillis()
         val cardAgeMin = if (store.cardAt > 0L) (now - store.cardAt) / 60_000 else -1L
         val powerAgeMin = if (store.powerAt > 0L) (now - store.powerAt) / 60_000 else -1L
-        val idsKeys = AuthLog.cookieKeys(
-            runCatching { android.webkit.CookieManager.getInstance().getCookie("http://${CardApi.CAS_HOST}/authserver/") }.getOrNull(),
-        )
+        val idsKeys = AuthLog.cookieKeys(CasSso.readIdsCookie())
         AuthLog.record(
             "Restore",
             "cardBound=${store.cardBound} cardEver=${store.cardEverBound} zhydBound=${store.zhydBound} " +
@@ -585,6 +612,9 @@ open class TaskViewModel(
         if (snapshot == null && _state.value.dav.autoDownload && _state.value.dav.configured) {
             davDownload()
         }
+        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
+        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
+        refreshBackgroundHealth()
     }
 
     // ------------------------------------------------------------------ WebDAV 同步
@@ -663,6 +693,100 @@ open class TaskViewModel(
     open fun unbindCard() = cardManager.unbind()
 
     open fun consumeCardBindRequest() = cardManager.consumeBindRequest()
+
+    /* ---------------- 提醒与统一身份后台保活探针 ---------------- */
+
+    private fun readNotifyUi(probeBusy: Boolean = false): NotifyUi {
+        val health = runCatching { BackgroundHealth.check(store.appContext) }
+            .getOrDefault(BackgroundHealth.Snapshot())
+        return NotifyUi(
+            classReminderOn = store.classReminderOn,
+            powerLowAlertOn = store.powerLowAlertOn,
+            keepAliveOn = store.keepAliveOn,
+            keepAliveLastAt = store.keepAliveLastAt,
+            keepAliveLastSummary = store.keepAliveLastSummary,
+            notificationsAllowed = health.notificationsAllowed,
+            ignoringBatteryOptimizations = health.ignoringBatteryOptimizations,
+            exactAlarmAllowed = health.exactAlarmAllowed,
+            keepAliveScheduled = health.keepAliveScheduled,
+            probeBusy = probeBusy,
+        )
+    }
+
+    open fun refreshBackgroundHealth() {
+        _state.update { it.copy(notify = readNotifyUi(probeBusy = it.notify.probeBusy)) }
+    }
+
+    open fun setClassReminder(on: Boolean) {
+        store.classReminderOn = on
+        if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
+        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
+        _state.update {
+            it.copy(
+                notify = readNotifyUi(probeBusy = it.notify.probeBusy),
+                toast = if (on) {
+                    if (AppNotifier.canPostNotifications(store.appContext)) {
+                        "已开启课前 15 分钟提醒"
+                    } else {
+                        "已开启课前提醒，请授予通知权限"
+                    }
+                } else {
+                    "已关闭课前提醒"
+                },
+            )
+        }
+    }
+
+    open fun setPowerLowAlert(on: Boolean) {
+        store.powerLowAlertOn = on
+        if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
+        _state.update {
+            it.copy(
+                notify = readNotifyUi(probeBusy = it.notify.probeBusy),
+                toast = if (on) {
+                    if (AppNotifier.canPostNotifications(store.appContext)) {
+                        "已开启低于 10 度电费提醒"
+                    } else {
+                        "已开启电费提醒，请授予通知权限"
+                    }
+                } else {
+                    "已关闭低电费提醒"
+                },
+            )
+        }
+    }
+
+    open fun setKeepAlive(on: Boolean) {
+        store.keepAliveOn = on
+        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
+        _state.update {
+            it.copy(
+                notify = readNotifyUi(probeBusy = it.notify.probeBusy),
+                toast = if (on) "已开启统一身份后台保活探针（每 15 分钟）" else "已关闭统一身份后台保活探针",
+            )
+        }
+    }
+
+    open fun runKeepAliveNow() {
+        if (_state.value.notify.probeBusy) return
+        val gen = sessionGeneration
+        _state.update { it.copy(notify = it.notify.copy(probeBusy = true)) }
+        viewModelScope.launch {
+            val result = runCatching {
+                KeepAliveProbeJob.runProbe(store.appContext, store, source = "manual")
+            }
+            if (gen != sessionGeneration) return@launch
+            val summary = result.getOrNull()?.summary
+            _state.update {
+                it.copy(
+                    card = CampusCardManager.readCard(store),
+                    power = CampusCardManager.readPower(store),
+                    notify = readNotifyUi(probeBusy = false),
+                    toast = if (summary != null) "探针完成：$summary" else "探针执行失败",
+                )
+            }
+        }
+    }
 
     open fun setRoute(route: Route) {
         // 隐藏的页面不能成为当前页：页面内跳转的目标可能刚被用户藏起来
@@ -1109,6 +1233,8 @@ open class TaskViewModel(
         store.clearDav()
         // 连 WebView 的会话一起清：完全退出之后点「登录」必须重新输密码
         WebSession.clear()
+        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
+        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         sessionGeneration++
         _route.value = nav.visible.firstOrNull() ?: Route.Overview
         _state.update {
@@ -1129,6 +1255,7 @@ open class TaskViewModel(
                 nickname = nickname,
                 nav = nav,
                 overview = overview,
+                notify = readNotifyUi(),
                 toast = "已完全退出，本地数据与网盘配置已清除",
             )
         }
@@ -1184,15 +1311,9 @@ open class TaskViewModel(
                 val cookie = store.cookie
                 // 定时刷新可以只刷教务：这时不要把校园卡的 cookie 带进来，也不要它参与成败判定
                 val cardCookie = if (withCard) store.cardCookie else ""
-                val idsCookie = if (withCard) {
-                    runCatching {
-                        android.webkit.CookieManager.getInstance().getCookie("http://${CardApi.CAS_HOST}/authserver/")
-                    }.getOrNull().orEmpty()
-                } else {
-                    ""
-                }
+                val idsCookie = if (withCard) CasSso.readIdsCookie() else ""
                 val hasJw = cookie.isNotBlank()
-                val hasCard = withCard && (cardCookie.isNotBlank() || (store.cardEverBound && idsCookie.contains("TGC")))
+                val hasCard = withCard && (cardCookie.isNotBlank() || (store.cardEverBound && CasSso.hasTgc(idsCookie)))
 
                 if (!hasJw && !hasCard) {
                     // 两个账户都没有：**故意延迟 800ms 再切状态** —— 让「转圈」至少可见一下。
@@ -1265,9 +1386,7 @@ open class TaskViewModel(
                     )
                 }
                 if (cardAuthFailed) {
-                    val idsKeys = AuthLog.cookieKeys(
-                        runCatching { android.webkit.CookieManager.getInstance().getCookie("http://${CardApi.CAS_HOST}/authserver/") }.getOrNull(),
-                    )
+                    val idsKeys = AuthLog.cookieKeys(CasSso.readIdsCookie())
                     AuthLog.record("Refresh", "cardAuthFailed ids=$idsKeys")
                     // 和 fetchCard() 保持一致：清 cookie、留余额数字、界面给「重新绑定」
                     store.cardCookie = ""
@@ -1310,6 +1429,7 @@ open class TaskViewModel(
                 if (snapshot != null) {
                     withContext(Dispatchers.IO) { store.writeSnapshot(snapshot) }
                     store.sessionExpired = false
+                    runCatching { ClassReminderScheduler.sync(store.appContext, store) }
                 }
                 _state.update {
                     val hasCache = (snapshot ?: it.snapshot) != null

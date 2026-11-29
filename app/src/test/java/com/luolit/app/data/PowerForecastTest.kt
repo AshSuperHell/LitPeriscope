@@ -1,10 +1,12 @@
 package com.luolit.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDateTime
 import java.time.ZoneId
 
 class PowerForecastTest {
@@ -61,5 +63,44 @@ class PowerForecastTest {
         assertEquals(5.0, est.dailyKwh!!, 0.05)
         assertEquals(10, est.daysLeft)
         assertTrue(est.summary.contains("5.0 度"))
+    }
+
+    @Test
+    fun `当天已拉到今日明细后不再重复请求`() {
+        val daily = listOf(ZhydService.DailyUsage("2026-11-29", 4.5))
+        val tMorning = LocalDateTime.of(2026, 11, 29, 8, 0).atZone(zone).toInstant().toEpochMilli()
+        val tNoon = LocalDateTime.of(2026, 11, 29, 12, 30).atZone(zone).toInstant().toEpochMilli()
+        assertFalse(
+            PowerForecast.shouldFetchDaily(
+                cached = daily,
+                cachedRoom = "子衿楼-122",
+                cachedAt = tMorning,
+                currentRoom = "子衿楼-122",
+                nowAt = tNoon,
+                zone = zone,
+            ),
+        )
+        // 换房间时立即重拉
+        assertTrue(
+            PowerForecast.shouldFetchDaily(
+                cached = daily,
+                cachedRoom = "子衿楼-122",
+                cachedAt = tMorning,
+                currentRoom = "子衿楼-220",
+                nowAt = tNoon,
+                zone = zone,
+            ),
+        )
+    }
+
+    @Test
+    fun `零点刚过未结算时拉过一次，稍后仍可补拉但不会高频连刷`() {
+        val stale = listOf(ZhydService.DailyUsage("2026-11-28", 4.5))
+        val t0002 = LocalDateTime.of(2026, 11, 29, 0, 2).atZone(zone).toInstant().toEpochMilli()
+        val t0005 = LocalDateTime.of(2026, 11, 29, 0, 5).atZone(zone).toInstant().toEpochMilli()
+        val t0800 = LocalDateTime.of(2026, 11, 29, 8, 0).atZone(zone).toInstant().toEpochMilli()
+
+        assertFalse(PowerForecast.shouldFetchDaily(stale, "122", t0002, "122", nowAt = t0005, zone = zone))
+        assertTrue(PowerForecast.shouldFetchDaily(stale, "122", t0002, "122", nowAt = t0800, zone = zone))
     }
 }

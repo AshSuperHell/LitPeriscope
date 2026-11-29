@@ -1,5 +1,6 @@
 package com.luolit.app.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -67,13 +68,19 @@ object DataService {
         val examList = ArrayList<Exam>()
         val termCodes = LinkedHashSet<String>().apply {
             add(termCode)
-            runCatching { api.terms(24) }.getOrNull()?.let { addAll(it) }
+            runCatching { api.terms(24) }
+                .onFailure { if (it.isAuthOrCancel()) throw it }
+                .getOrNull()
+                ?.let { addAll(it) }
         }
         for (code in termCodes) {
             if (code.isBlank()) continue
             val s = termStart(code) ?: continue
             val e = s.plusMonths(6)
-            val rows = runCatching { api.examEvents(s, e) }.getOrNull().orEmpty()
+            val rows = runCatching { api.examEvents(s, e) }
+                .onFailure { if (it.isAuthOrCancel()) throw it }
+                .getOrNull()
+                .orEmpty()
             examList.addAll(rows.map { toExam(it, code) })
         }
 
@@ -106,10 +113,14 @@ object DataService {
         val counts = HashMap<String, Int>()
         var month = today.minusDays(100).withDayOfMonth(1)
         repeat(4) {
-            runCatching { api.monthWeekMap(month) }.getOrNull()?.values?.forEach { row ->
-                val code = LitApi.str(row, "xnxqdm")
-                if (code.isNotEmpty()) counts[code] = (counts[code] ?: 0) + 1
-            }
+            runCatching { api.monthWeekMap(month) }
+                .onFailure { if (it.isAuthOrCancel()) throw it }
+                .getOrNull()
+                ?.values
+                ?.forEach { row ->
+                    val code = LitApi.str(row, "xnxqdm")
+                    if (code.isNotEmpty()) counts[code] = (counts[code] ?: 0) + 1
+                }
             month = month.plusMonths(1)
         }
         return counts.maxByOrNull { it.value }?.key.orEmpty()
@@ -122,7 +133,10 @@ object DataService {
         var misses = 0
         var month = start.withDayOfMonth(1)
         for (i in 0 until 10) {
-            val table = runCatching { api.monthWeekMap(month) }.getOrNull() ?: break
+            val table = runCatching { api.monthWeekMap(month) }
+                .onFailure { if (it.isAuthOrCancel()) throw it }
+                .getOrNull()
+                ?: break
             val hits = table.entries.mapNotNull { entry ->
                 if (LitApi.str(entry.value, "xnxqdm") == termCode) {
                     runCatching { LocalDate.parse(entry.key) }.getOrNull()
@@ -306,6 +320,9 @@ object DataService {
     }
 
     // -- 小工具 ------------------------------------------------------------ //
+
+    private fun Throwable.isAuthOrCancel(): Boolean =
+        this is CancellationException || (this is ApiException && auth)
 
     fun round2(v: Double): Double = Math.round(v * 100.0) / 100.0
 

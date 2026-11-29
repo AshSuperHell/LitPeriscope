@@ -404,6 +404,19 @@ object WebState {
                 put("at", state.cardRefresh.at)
             })
 
+            put("notify", buildJsonObject {
+                put("classReminderOn", state.notify.classReminderOn)
+                put("powerLowAlertOn", state.notify.powerLowAlertOn)
+                put("keepAliveOn", state.notify.keepAliveOn)
+                put("keepAliveLastAt", state.notify.keepAliveLastAt)
+                put("keepAliveLastSummary", state.notify.keepAliveLastSummary)
+                put("notificationsAllowed", state.notify.notificationsAllowed)
+                put("ignoringBatteryOptimizations", state.notify.ignoringBatteryOptimizations)
+                put("exactAlarmAllowed", state.notify.exactAlarmAllowed)
+                put("keepAliveScheduled", state.notify.keepAliveScheduled)
+                put("probeBusy", state.notify.probeBusy)
+            })
+
             put("dav", buildJsonObject {
                 put("server", state.dav.server)
                 put("directory", state.dav.directory)

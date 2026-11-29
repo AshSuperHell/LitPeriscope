@@ -4,15 +4,22 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.HapticFeedbackConstants
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import com.luolit.app.data.AuthLog
 import com.luolit.app.data.HelpDoc
 import com.luolit.app.data.ManualExam
 import com.luolit.app.data.Store
+import com.luolit.app.notify.BackgroundHealth
 import com.luolit.app.ui.DavPreset
 import com.luolit.app.ui.NameMode
 import com.luolit.app.ui.Route
@@ -36,6 +43,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Web 与原生之间的那层桥。
@@ -66,6 +77,11 @@ class WebBridge(
     @Volatile private var webReady = false
     @Volatile private var latestState: UiState? = null
     private var pushJob: Job? = null
+
+    var onRequestNotificationPermission: (() -> Unit)? = null
+    var onRequestBatteryOptimization: (() -> Unit)? = null
+    var onRequestExactAlarmPermission: (() -> Unit)? = null
+    var onExportLogDocument: ((fileName: String, content: String) -> Unit)? = null
 
     /**
      * 只有"拉手册"用得到的一支协程。
@@ -400,13 +416,121 @@ class WebBridge(
     @JavascriptInterface
     fun checkUpdate() = onUi { vm.checkUpdate(version) }
 
-    /* ---------------- 统一身份诊断日志 ---------------- */
+    /* ---------------- 统一身份诊断日志与提醒/后台保活 ---------------- */
+
+    @JavascriptInterface
+    fun setClassReminder(on: Boolean) = onUi { vm.setClassReminder(on) }
+
+    @JavascriptInterface
+    fun setPowerLowAlert(on: Boolean) = onUi { vm.setPowerLowAlert(on) }
+
+    @JavascriptInterface
+    fun setKeepAlive(on: Boolean) = onUi { vm.setKeepAlive(on) }
+
+    @JavascriptInterface
+    fun runKeepAliveNow() = onUi { vm.runKeepAliveNow() }
+
+    @JavascriptInterface
+    fun refreshBackgroundHealth() = onUi { vm.refreshBackgroundHealth() }
+
+    @JavascriptInterface
+    fun requestNotificationPermission() = onUi { onRequestNotificationPermission?.invoke() }
+
+    @JavascriptInterface
+    fun requestBatteryOptimization() = onUi { onRequestBatteryOptimization?.invoke() }
+
+    @JavascriptInterface
+    fun requestExactAlarmPermission() = onUi { onRequestExactAlarmPermission?.invoke() }
+
+    @JavascriptInterface
+    fun openAppDetailsSettings() = onUi {
+        runCatching { activity.startActivity(BackgroundHealth.appDetailsIntent(activity)) }
+    }
 
     @JavascriptInterface
     fun authLog(): String = AuthLog.readAll()
 
     @JavascriptInterface
     fun clearAuthLog() = AuthLog.clear()
+
+    @JavascriptInterface
+    fun exportAuthLog() = onUi {
+        val text = AuthLog.readAll()
+        if (text.isBlank()) {
+            Toast.makeText(activity, "暂无诊断日志可导出", Toast.LENGTH_SHORT).show()
+            return@onUi
+        }
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val fileName = "luolit-auth-log-$stamp.txt"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { saveToDownloadsQ(fileName, text) }
+                Toast.makeText(
+                    activity,
+                    if (ok) "已导出到下载目录：$fileName" else "导出日志失败",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        } else {
+            onExportLogDocument?.invoke(fileName, text)
+        }
+    }
+
+    @JavascriptInterface
+    fun shareAuthLog() = onUi {
+        val text = AuthLog.readAll()
+        if (text.isBlank()) {
+            Toast.makeText(activity, "暂无诊断日志可分享", Toast.LENGTH_SHORT).show()
+            return@onUi
+        }
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val fileName = "luolit-auth-log-$stamp.txt"
+        scope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(activity.cacheDir, "logs").apply { mkdirs() }
+                    File(dir, fileName).apply { writeText(text, Charsets.UTF_8) }
+                }.getOrNull()
+            }
+            if (file == null) {
+                Toast.makeText(activity, "生成日志文件失败", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            runCatching {
+                val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, fileName)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                activity.startActivity(Intent.createChooser(intent, "分享诊断日志"))
+            }.onFailure {
+                Toast.makeText(activity, "无法调起系统分享", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun saveToDownloadsQ(fileName: String, content: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        return runCatching {
+            val resolver = activity.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+            resolver.openOutputStream(uri)?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+            } ?: return false
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            true
+        }.getOrDefault(false)
+    }
 
     @JavascriptInterface
     fun copyText(text: String): Boolean {

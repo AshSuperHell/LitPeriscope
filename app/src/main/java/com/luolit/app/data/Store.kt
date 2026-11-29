@@ -177,6 +177,36 @@ class Store(private val context: Context) {
         get() = num(KEY_AUTO_CARD_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_AUTO_CARD_AT, value) }
 
+    /* ---- 提醒与后台保活探针 ------------------------------------------ */
+
+    var classReminderOn: Boolean
+        get() = str(KEY_CLASS_REMINDER_ON) == "on"
+        set(value) = prefs.edit { putString(KEY_CLASS_REMINDER_ON, if (value) "on" else "off") }
+
+    var lastClassReminderKey: String
+        get() = str(KEY_CLASS_REMINDER_LAST_KEY)
+        set(value) = prefs.edit { putString(KEY_CLASS_REMINDER_LAST_KEY, value) }
+
+    var powerLowAlertOn: Boolean
+        get() = str(KEY_POWER_LOW_ALERT_ON) == "on"
+        set(value) = prefs.edit { putString(KEY_POWER_LOW_ALERT_ON, if (value) "on" else "off") }
+
+    var powerLowAlertAt: Long
+        get() = num(KEY_POWER_LOW_ALERT_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_POWER_LOW_ALERT_AT, value) }
+
+    var keepAliveOn: Boolean
+        get() = str(KEY_KEEP_ALIVE_ON) == "on"
+        set(value) = prefs.edit { putString(KEY_KEEP_ALIVE_ON, if (value) "on" else "off") }
+
+    var keepAliveLastAt: Long
+        get() = num(KEY_KEEP_ALIVE_LAST_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_KEEP_ALIVE_LAST_AT, value) }
+
+    var keepAliveLastSummary: String
+        get() = str(KEY_KEEP_ALIVE_LAST_SUMMARY)
+        set(value) = prefs.edit { putString(KEY_KEEP_ALIVE_LAST_SUMMARY, value) }
+
     /**
      * 导航页面的排布：顺序与隐藏项，各存一行逗号分隔的名字。
      *
@@ -479,6 +509,14 @@ class Store(private val context: Context) {
         get() = num(KEY_POWER_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_POWER_AT, value) }
 
+    var powerDailyAt: Long
+        get() = num(KEY_POWER_DAILY_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_POWER_DAILY_AT, value) }
+
+    var powerDailyRoom: String
+        get() = str(KEY_POWER_DAILY_ROOM)
+        set(value) = prefs.edit { putString(KEY_POWER_DAILY_ROOM, value) }
+
     /** 清掉电费会话与缓存数字：解绑统一身份 / 完全退出时用。 */
     fun clearPower() {
         runCatching { powerHistoryFile.delete() }
@@ -492,6 +530,9 @@ class Store(private val context: Context) {
             remove(KEY_POWER_SUBSIDY)
             remove(KEY_POWER_SUBSIDY_MONEY)
             remove(KEY_POWER_AT)
+            remove(KEY_POWER_DAILY_AT)
+            remove(KEY_POWER_DAILY_ROOM)
+            remove(KEY_POWER_LOW_ALERT_AT)
         }
     }
 
@@ -501,8 +542,16 @@ class Store(private val context: Context) {
             .getOrDefault(emptyList())
     }
 
-    fun writePowerDaily(list: List<ZhydService.DailyUsage>) {
+    fun writePowerDaily(
+        list: List<ZhydService.DailyUsage>,
+        room: String = "",
+        at: Long = System.currentTimeMillis(),
+    ) {
         runCatching { powerDailyFile.writeText(json.encodeToString(powerDailyCodec, list)) }
+        if (list.isNotEmpty()) {
+            powerDailyAt = at
+            if (room.isNotBlank()) powerDailyRoom = room
+        }
     }
 
     fun readPowerHistory(): List<PowerSample> {
@@ -626,6 +675,10 @@ class Store(private val context: Context) {
             remove(KEY_AUTO_CARD_ON)
             remove(KEY_AUTO_CARD_MIN)
             remove(KEY_AUTO_CARD_AT)
+            remove(KEY_CLASS_REMINDER_LAST_KEY)
+            remove(KEY_POWER_LOW_ALERT_AT)
+            remove(KEY_KEEP_ALIVE_LAST_AT)
+            remove(KEY_KEEP_ALIVE_LAST_SUMMARY)
         }
     }
 
@@ -672,6 +725,13 @@ class Store(private val context: Context) {
         const val KEY_AUTO_CARD_ON = "autoCardRefreshOn"
         const val KEY_AUTO_CARD_MIN = "autoCardRefreshMinutes"
         const val KEY_AUTO_CARD_AT = "autoCardRefreshAt"
+        const val KEY_CLASS_REMINDER_ON = "classReminderOn"
+        const val KEY_CLASS_REMINDER_LAST_KEY = "classReminderLastKey"
+        const val KEY_POWER_LOW_ALERT_ON = "powerLowAlertOn"
+        const val KEY_POWER_LOW_ALERT_AT = "powerLowAlertAt"
+        const val KEY_KEEP_ALIVE_ON = "keepAliveOn"
+        const val KEY_KEEP_ALIVE_LAST_AT = "keepAliveLastAt"
+        const val KEY_KEEP_ALIVE_LAST_SUMMARY = "keepAliveLastSummary"
         const val KEY_NAV_ORDER = "navOrder"
         const val KEY_NAV_HIDDEN = "navHidden"
         const val KEY_OVERVIEW_ORDER = "overviewOrder"
@@ -700,6 +760,8 @@ class Store(private val context: Context) {
         const val KEY_POWER_SUBSIDY = "powerSubsidy"
         const val KEY_POWER_SUBSIDY_MONEY = "powerSubsidyMoney"
         const val KEY_POWER_AT = "powerAt"
+        const val KEY_POWER_DAILY_AT = "powerDailyAt"
+        const val KEY_POWER_DAILY_ROOM = "powerDailyRoom"
         const val KEY_PREF_AT = "prefAt"
         // WebDAV 同步。服务器地址与目录是**账号无关的设备配置**，退出登录不清；
         // 应用密码同理（它属于用户与网盘的约定，不是教务账号数据）。
