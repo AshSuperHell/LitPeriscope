@@ -209,4 +209,22 @@ class StoreTest {
         assertEquals("", reopened.cardBalance)
         assertEquals("", reopened.cookie)
     }
+
+    @Test
+    fun `旧版每日电费缓存读取时一次性迁移为上一天且不重复偏移`() {
+        prefs.edit().clear().commit()
+        val dailyFile = java.io.File(context.filesDir, "power-daily.json")
+        dailyFile.writeText("""[{"date":"2026-11-26","kwh":4.22},{"date":"2026-11-01","kwh":3.88}]""")
+
+        val store = Store(context)
+        val firstRead = store.readPowerDaily()
+        assertEquals(2, firstRead.size)
+        assertEquals("2026-11-25", firstRead[0].date)
+        assertEquals("2026-10-31", firstRead[1].date)
+
+        val secondRead = Store(context).readPowerDaily()
+        assertEquals("2026-11-25", secondRead[0].date)
+        assertEquals("2026-10-31", secondRead[1].date)
+        dailyFile.delete()
+    }
 }

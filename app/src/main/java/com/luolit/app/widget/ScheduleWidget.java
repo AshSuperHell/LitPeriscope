@@ -39,6 +39,10 @@ public class ScheduleWidget extends AppWidgetProvider {
 
     static final String ACTION_TOGGLE = "com.luolit.app.widget.action.TOGGLE_DAY";
 
+    static final int MODE_SMALL = 0;
+    static final int MODE_LARGE = 1;
+    static final int MODE_WIDE_DUAL = 2;
+
     private static final String PREFS = "widget_state";
     private static final String KEY_OFFSET = "day_offset_";
 
@@ -96,12 +100,18 @@ public class ScheduleWidget extends AppWidgetProvider {
     /** 推一次当前的容器 + 列表数据。 */
     private static void push(Context context, int appWidgetId) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        try {
-            manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_list);
-        } catch (Exception ignored) {
-            // 首次 onUpdate 时 adapter 尚未绑定
-        }
+        notifyListChanged(manager, appWidgetId, R.id.widget_list);
+        notifyListChanged(manager, appWidgetId, R.id.widget_list_today);
+        notifyListChanged(manager, appWidgetId, R.id.widget_list_tomorrow);
         manager.updateAppWidget(appWidgetId, buildViews(context, appWidgetId));
+    }
+
+    private static void notifyListChanged(AppWidgetManager manager, int appWidgetId, int listId) {
+        try {
+            manager.notifyAppWidgetViewDataChanged(appWidgetId, listId);
+        } catch (Exception ignored) {
+            // 首次 onUpdate 或当前布局不含该列表 ID 时忽略
+        }
     }
 
     private static void postPush(Context context, int appWidgetId) {
@@ -121,12 +131,45 @@ public class ScheduleWidget extends AppWidgetProvider {
 
     // ---------------------------------------------------------------- 渲染
 
+    static int resolveMode(boolean isWideProvider, int minWidthDp, int maxHeightDp, int minHeightDp) {
+        int portraitH = maxHeightDp > 0 ? maxHeightDp : minHeightDp;
+        if (minWidthDp > 0 && portraitH > 0 && minWidthDp < 200 && portraitH < 200) {
+            return MODE_SMALL;
+        }
+        if ((isWideProvider && (minWidthDp <= 0 || minWidthDp >= 220))
+                || (!isWideProvider && minWidthDp >= 240)) {
+            return MODE_WIDE_DUAL;
+        }
+        return MODE_LARGE;
+    }
+
     static RemoteViews buildViews(Context context, int appWidgetId) {
-        boolean wide = isWide(context, appWidgetId);
-        RemoteViews views = new RemoteViews(
-                context.getPackageName(),
-                wide ? R.layout.schedule_widget_wide : R.layout.schedule_widget
-        );
+        boolean wideProvider = isWide(context, appWidgetId);
+        Bundle opts = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId);
+        int minW = opts == null ? 0 : opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+        int maxH = opts == null ? 0 : opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+        int minH = opts == null ? 0 : opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
+        return buildViews(context, appWidgetId, wideProvider, minW, maxH, minH);
+    }
+
+    static RemoteViews buildViews(
+            Context context,
+            int appWidgetId,
+            boolean isWideProvider,
+            int minWidthDp,
+            int maxHeightDp,
+            int minHeightDp
+    ) {
+        int mode = resolveMode(isWideProvider, minWidthDp, maxHeightDp, minHeightDp);
+        if (mode == MODE_WIDE_DUAL) {
+            return buildWideDualViews(context, appWidgetId);
+        }
+        return buildSingleViews(context, appWidgetId, mode);
+    }
+
+    private static RemoteViews buildSingleViews(Context context, int appWidgetId, int mode) {
+        int layoutId = mode == MODE_SMALL ? R.layout.schedule_widget_small : R.layout.schedule_widget;
+        RemoteViews views = new RemoteViews(context.getPackageName(), layoutId);
 
         int offset = dayOffset(context, appWidgetId);
         LocalDate day = WidgetRows.dayOf(offset);
@@ -159,23 +202,75 @@ public class ScheduleWidget extends AppWidgetProvider {
         views.setTextViewText(R.id.widget_empty_sub, emptySub);
         views.setViewVisibility(R.id.widget_empty_sub, emptySub.isEmpty() ? View.GONE : View.VISIBLE);
 
-        // 每个小组件实例独立 service intent，防止多实例数据串台
         Intent service = new Intent(context, WidgetService.class);
         service.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
         service.putExtra(WidgetService.EXTRA_ID, appWidgetId);
-        service.putExtra(WidgetService.EXTRA_WIDE, wide ? 1 : 0);
-        service.setData(Uri.fromParts("luolit-widget", String.valueOf(appWidgetId), null));
+        service.putExtra(WidgetService.EXTRA_MODE, mode);
+        service.putExtra(WidgetService.EXTRA_FIXED_OFFSET, -1);
+        service.setData(Uri.fromParts("luolit-widget", appWidgetId + "-mode" + mode + "-single", null));
         views.setRemoteAdapter(R.id.widget_list, service);
 
-        // 点击分层：
-        // 1. 胶囊 & 空白区 → 切换今日/明日
         PendingIntent toggle = toggle(context, appWidgetId);
         views.setOnClickPendingIntent(R.id.widget_root_v2, toggle);
         views.setOnClickPendingIntent(R.id.widget_switch, toggle);
 
-        // 2. 头部日期区 & 具体课程行 → 直接进入 App 课表页
         views.setOnClickPendingIntent(R.id.widget_header_open, openSchedule(context, appWidgetId));
         views.setPendingIntentTemplate(R.id.widget_list, openScheduleTemplate(context, appWidgetId));
+
+        return views;
+    }
+
+    private static RemoteViews buildWideDualViews(Context context, int appWidgetId) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.schedule_widget_wide);
+
+        LocalDate todayDate = WidgetRows.dayOf(WidgetRows.TODAY);
+        LocalDate tomorrowDate = WidgetRows.dayOf(WidgetRows.TOMORROW);
+        WidgetRows.DaySummary todaySummary = WidgetRows.summarize(context, WidgetRows.TODAY);
+        WidgetRows.DaySummary tomorrowSummary = WidgetRows.summarize(context, WidgetRows.TOMORROW);
+
+        views.setTextViewText(R.id.widget_date_today,
+                WidgetRows.dateLabel(todayDate) + " " + WidgetRows.weekLabel(todayDate));
+        views.setTextViewText(R.id.widget_subtitle_today,
+                WidgetRows.dualColumnSubtitle(todaySummary, WidgetRows.TODAY));
+
+        views.setTextViewText(R.id.widget_date_tomorrow,
+                WidgetRows.dateLabel(tomorrowDate) + " " + WidgetRows.weekLabel(tomorrowDate));
+        views.setTextViewText(R.id.widget_subtitle_tomorrow,
+                WidgetRows.dualColumnSubtitle(tomorrowSummary, WidgetRows.TOMORROW));
+
+        boolean todayEmpty = todaySummary.totalCount == 0;
+        views.setViewVisibility(R.id.widget_list_today, todayEmpty ? View.GONE : View.VISIBLE);
+        views.setViewVisibility(R.id.widget_empty_today_box, todayEmpty ? View.VISIBLE : View.GONE);
+        views.setTextViewText(R.id.widget_empty_today, WidgetRows.emptyLabel(WidgetRows.TODAY));
+
+        boolean tomorrowEmpty = tomorrowSummary.totalCount == 0;
+        views.setViewVisibility(R.id.widget_list_tomorrow, tomorrowEmpty ? View.GONE : View.VISIBLE);
+        views.setViewVisibility(R.id.widget_empty_tomorrow_box, tomorrowEmpty ? View.VISIBLE : View.GONE);
+        views.setTextViewText(R.id.widget_empty_tomorrow, WidgetRows.emptyLabel(WidgetRows.TOMORROW));
+
+        Intent todayService = new Intent(context, WidgetService.class);
+        todayService.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        todayService.putExtra(WidgetService.EXTRA_ID, appWidgetId);
+        todayService.putExtra(WidgetService.EXTRA_MODE, MODE_WIDE_DUAL);
+        todayService.putExtra(WidgetService.EXTRA_FIXED_OFFSET, WidgetRows.TODAY);
+        todayService.setData(Uri.fromParts("luolit-widget", appWidgetId + "-dual-today", null));
+        views.setRemoteAdapter(R.id.widget_list_today, todayService);
+
+        Intent tomorrowService = new Intent(context, WidgetService.class);
+        tomorrowService.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        tomorrowService.putExtra(WidgetService.EXTRA_ID, appWidgetId);
+        tomorrowService.putExtra(WidgetService.EXTRA_MODE, MODE_WIDE_DUAL);
+        tomorrowService.putExtra(WidgetService.EXTRA_FIXED_OFFSET, WidgetRows.TOMORROW);
+        tomorrowService.setData(Uri.fromParts("luolit-widget", appWidgetId + "-dual-tomorrow", null));
+        views.setRemoteAdapter(R.id.widget_list_tomorrow, tomorrowService);
+
+        PendingIntent open = openSchedule(context, appWidgetId);
+        PendingIntent openTemplate = openScheduleTemplate(context, appWidgetId);
+        views.setOnClickPendingIntent(R.id.widget_root_v2, open);
+        views.setOnClickPendingIntent(R.id.widget_header_today, open);
+        views.setOnClickPendingIntent(R.id.widget_header_tomorrow, open);
+        views.setPendingIntentTemplate(R.id.widget_list_today, openTemplate);
+        views.setPendingIntentTemplate(R.id.widget_list_tomorrow, openTemplate);
 
         return views;
     }

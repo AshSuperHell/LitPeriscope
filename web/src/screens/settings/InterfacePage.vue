@@ -45,7 +45,7 @@ const supportsDynamic = computed(() => ui.value.supportsDynamic !== false)
 const seedColor = computed(() => ui.value.seedColor || 'GoogleBlue')
 const amoled = computed(() => !!ui.value.amoled)
 const scheduleViewMode = computed(() => (ui.value.scheduleViewMode === 'day' ? 'day' : 'week'))
-const hideEmptyWeekend = computed(() => !!ui.value.hideEmptyWeekend)
+const scheduleDays = computed(() => (Number(ui.value.scheduleDays) === 7 ? 7 : 5))
 
 const styles = [
   { id: 'M3E', label: 'Material 3 Expressive' },
@@ -63,6 +63,11 @@ const seeds = [
 const scheduleViews = [
   { id: 'week', label: '整周课表' },
   { id: 'day', label: '单日时间轴' },
+]
+
+const scheduleDaysList = [
+  { id: 5, label: '五天（周一至周五）' },
+  { id: 7, label: '七天（含周末）' },
 ]
 
 const fonts = computed(() => props.data.fontScaleName || 'Large')
@@ -270,12 +275,22 @@ function pickSeed(id) {
 
       <div class="divider" />
 
-      <div class="row between">
-        <div class="grow" style="min-width: 0">
-          <div class="lesson-name">无课周末自动收起</div>
-          <div class="lesson-meta" style="margin-top: 2px">该周周六日均无课时折叠为 5 列，课程格更宽敞</div>
-        </div>
-        <Switch :on="hideEmptyWeekend" @toggle="$emit('action', 'hide-weekend', !hideEmptyWeekend)" />
+      <div class="row between" style="margin-bottom: 10px">
+        <div class="lesson-name">每周显示天数</div>
+        <span class="cap-3">{{ scheduleDays === 7 ? '七天' : '五天' }}</span>
+      </div>
+      <div class="seg inset-sm">
+        <button
+          v-for="d in scheduleDaysList"
+          :key="d.id"
+          v-ripple
+          type="button"
+          :class="{ on: scheduleDays === d.id }"
+          @click="$emit('action', 'schedule-days', d.id)"
+        >
+          <Icon v-if="scheduleDays === d.id" name="check" :size="14" class="seg-check" />
+          {{ d.label }}
+        </button>
       </div>
     </section>
 

@@ -158,6 +158,8 @@ data class UiState(
     val scheduleViewMode: String = "week",
     /** 整周网格无课周末自动收起。 */
     val hideEmptyWeekend: Boolean = false,
+    /** 课表每周显示天数：5（周一至周五）或 7（含周末）。 */
+    val scheduleDays: Int = 5,
     /** 外部拉起指定页面（例如小组件点击跳转到 "schedule"）。 */
     val routeHint: String? = null,
     /** 触感反馈开关，默认开。关掉后所有点击、长按都不震。 */
@@ -433,6 +435,7 @@ open class TaskViewModel(
             amoled = store.amoled,
             scheduleViewMode = if (store.scheduleViewMode == "day") "day" else "week",
             hideEmptyWeekend = store.hideEmptyWeekend,
+            scheduleDays = store.scheduleDays,
             haptics = store.haptics,
             eduRefresh = AutoRefreshUi(
                 enabled = store.autoEduRefreshOn,
@@ -973,6 +976,13 @@ open class TaskViewModel(
         _state.update { it.copy(hideEmptyWeekend = on) }
     }
 
+    open fun setScheduleDays(days: Int) {
+        val clean = if (days == 7) 7 else 5
+        store.scheduleDays = clean
+        touchPrefs()
+        _state.update { it.copy(scheduleDays = clean) }
+    }
+
     open fun setRouteHint(routeId: String?) {
         val clean = routeId?.trim()?.takeIf { it.isNotEmpty() } ?: return
         _state.update { it.copy(routeHint = clean) }
@@ -1224,6 +1234,7 @@ open class TaskViewModel(
         val amoled = _state.value.amoled
         val scheduleViewMode = _state.value.scheduleViewMode
         val hideEmptyWeekend = _state.value.hideEmptyWeekend
+        val scheduleDays = _state.value.scheduleDays
         val nav = _state.value.nav
         val overview = _state.value.overview
         val haptics = _state.value.haptics
@@ -1250,6 +1261,7 @@ open class TaskViewModel(
                 amoled = amoled,
                 scheduleViewMode = scheduleViewMode,
                 hideEmptyWeekend = hideEmptyWeekend,
+                scheduleDays = scheduleDays,
                 haptics = haptics,
                 nameMode = nameMode,
                 nickname = nickname,
@@ -1501,6 +1513,7 @@ open class TaskViewModel(
         amoled = store.amoled,
         scheduleViewMode = if (store.scheduleViewMode == "day") "day" else "week",
         hideEmptyWeekend = store.hideEmptyWeekend,
+        scheduleDays = store.scheduleDays,
         haptics = store.haptics,
         nameMode = NameMode.of(store.nameMode),
         nickname = store.nickname,

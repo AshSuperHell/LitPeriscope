@@ -140,10 +140,10 @@ const lineSeries = computed(() => {
       if (Number.isFinite(kwh)) map.set(String(item.date), kwh)
     }
   }
-  const todayStr = localIsoToday()
+  const yesterdayStr = shiftIso(localIsoToday(), -1)
   const dates = [...map.keys()].sort()
   const maxRecord = dates.length ? dates[dates.length - 1] : ''
-  const endDate = maxRecord > todayStr ? maxRecord : todayStr
+  const endDate = maxRecord > yesterdayStr ? maxRecord : yesterdayStr
   const sevenStart = shiftIso(endDate, -6)
   const minRecord = dates.length ? dates[0] : ''
   const startDate = minRecord && minRecord < sevenStart ? minRecord : sevenStart

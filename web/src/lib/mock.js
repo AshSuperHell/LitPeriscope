@@ -277,6 +277,7 @@ export function buildMock() {
       amoled: false,
       scheduleViewMode: 'week',
       hideEmptyWeekend: false,
+      scheduleDays: 5,
       supportsDynamic: true,
     },
     palette: resolveMockPalette({ seedColor: 'GoogleBlue', dark: false, amoled: false }),
@@ -402,7 +403,7 @@ export function buildMock() {
       daysLeft: 24,
       forecastText: '预计 12-20 用完（约 24 天 · 日均 4.8 度）',
       recentUsage: [4.22, 4.59, 3.65, 6.46, 5.12, 4.88, 3.94, 5.36, 4.71, 6.08, 4.15, 5.02, 4.44, 3.89].map((kwh, idx) => ({
-        date: shift(today, -idx),
+        date: shift(today, -(idx + 1)),
         kwh,
       })),
     },

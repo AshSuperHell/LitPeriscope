@@ -63,12 +63,40 @@ class WidgetRenderTest {
 
         val empty = root.findViewById<TextView>(R.id.widget_empty)
         val emptySub = root.findViewById<TextView>(R.id.widget_empty_sub)
-        assertTrue("要有「今天没课」这行字", empty != null && empty.text.isNotEmpty())
+        assertEquals("今天没有课，好好休息吧", empty?.text?.toString())
         assertTrue("要有副文案", emptySub != null && emptySub.text.isNotEmpty())
     }
 
     @Test
-    fun `紧凑和宽卡课程行模板均满足 RemoteViews 白名单`() {
+    fun `2x2 小号与 4x3 双栏布局均能正常 apply 且符合尺寸判定`() {
+        assertEquals(ScheduleWidget.MODE_SMALL, ScheduleWidget.resolveMode(false, 130, 140, 130))
+        assertEquals(ScheduleWidget.MODE_LARGE, ScheduleWidget.resolveMode(false, 130, 260, 180))
+        assertEquals(ScheduleWidget.MODE_WIDE_DUAL, ScheduleWidget.resolveMode(true, 260, 260, 180))
+
+        seed(LocalDate.now())
+
+        val smallViews = ScheduleWidget.buildViews(context, 1, false, 130, 140, 130)
+        val smallRoot = smallViews.apply(context, FrameLayout(context)) as ViewGroup
+        assertTrue(smallRoot.findViewById<TextView>(R.id.widget_date_big) != null)
+
+        val dualViews = ScheduleWidget.buildViews(context, 2, true, 280, 260, 180)
+        val dualRoot = dualViews.apply(context, FrameLayout(context)) as ViewGroup
+        val todayDate = dualRoot.findViewById<TextView>(R.id.widget_date_today)
+        val tomorrowDate = dualRoot.findViewById<TextView>(R.id.widget_date_tomorrow)
+        val emptyTomorrow = dualRoot.findViewById<TextView>(R.id.widget_empty_tomorrow)
+        assertTrue(todayDate != null && todayDate.text.isNotEmpty())
+        assertTrue(tomorrowDate != null && tomorrowDate.text.isNotEmpty())
+        assertEquals("明天没有课，好好休息吧", emptyTomorrow?.text?.toString())
+    }
+
+    @Test
+    fun `小号 2x3 与 4x3 课程行模板均满足 RemoteViews 白名单`() {
+        val small = RemoteViews(context.packageName, R.layout.schedule_widget_lesson_small)
+        small.setTextViewText(R.id.widget_lesson_name, "高等数学")
+        small.setTextViewText(R.id.widget_lesson_meta, "08:00–09:40 · A302")
+        val smallRoot = small.apply(context, FrameLayout(context)) as ViewGroup
+        assertTrue(smallRoot.findViewById<TextView>(R.id.widget_lesson_bar) != null)
+
         val compact = RemoteViews(context.packageName, R.layout.schedule_widget_lesson_compact)
         compact.setTextViewText(R.id.widget_lesson_name, "高等数学")
         compact.setTextViewText(R.id.widget_lesson_meta, "08:00–09:40 · A302")
@@ -76,11 +104,10 @@ class WidgetRenderTest {
         assertTrue(compactRoot.findViewById<TextView>(R.id.widget_lesson_bar) != null)
 
         val wide = RemoteViews(context.packageName, R.layout.schedule_widget_lesson_wide)
-        wide.setTextViewText(R.id.widget_lesson_start, "08:00")
-        wide.setTextViewText(R.id.widget_lesson_end, "09:40")
         wide.setTextViewText(R.id.widget_lesson_name, "高等数学")
-        wide.setTextViewText(R.id.widget_lesson_meta, "A302 · 01-02节")
+        wide.setTextViewText(R.id.widget_lesson_meta, "08:00–09:40 · A302")
         val wideRoot = wide.apply(context, FrameLayout(context)) as ViewGroup
-        assertTrue(wideRoot.findViewById<TextView>(R.id.widget_lesson_start) != null)
+        assertTrue(wideRoot.findViewById<TextView>(R.id.widget_lesson_name) != null)
+        assertTrue(wideRoot.findViewById<TextView>(R.id.widget_lesson_meta) != null)
     }
 }

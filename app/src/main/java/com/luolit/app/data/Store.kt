@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.time.LocalDate
 
 /**
  * 应用私有存储。
@@ -142,6 +143,11 @@ class Store(private val context: Context) {
     var hideEmptyWeekend: Boolean
         get() = str(KEY_HIDE_WEEKEND) == "on"
         set(value) = prefs.edit { putString(KEY_HIDE_WEEKEND, if (value) "on" else "off") }
+
+    /** 课表每周显示天数：5（周一至周五，默认）或 7（含周末）。 */
+    var scheduleDays: Int
+        get() = if (str(KEY_SCHEDULE_DAYS, "5") == "7") 7 else 5
+        set(value) = prefs.edit { putString(KEY_SCHEDULE_DAYS, if (value == 7) "7" else "5") }
 
     /* ---- 定时刷新（教务 / 统一身份各一套） ---------------------------- */
 
@@ -345,6 +351,7 @@ class Store(private val context: Context) {
         amoled = str(KEY_AMOLED),
         scheduleViewMode = str(KEY_SCHEDULE_VIEW),
         hideEmptyWeekend = str(KEY_HIDE_WEEKEND),
+        scheduleDays = str(KEY_SCHEDULE_DAYS),
     )
 
     /**
@@ -378,6 +385,7 @@ class Store(private val context: Context) {
             if (incoming.amoled.isNotBlank()) putString(KEY_AMOLED, incoming.amoled)
             if (incoming.scheduleViewMode.isNotBlank()) putString(KEY_SCHEDULE_VIEW, incoming.scheduleViewMode)
             if (incoming.hideEmptyWeekend.isNotBlank()) putString(KEY_HIDE_WEEKEND, incoming.hideEmptyWeekend)
+            if (incoming.scheduleDays.isNotBlank()) putString(KEY_SCHEDULE_DAYS, incoming.scheduleDays)
         }
         prefAt = System.currentTimeMillis()
     }
@@ -517,6 +525,10 @@ class Store(private val context: Context) {
         get() = str(KEY_POWER_DAILY_ROOM)
         set(value) = prefs.edit { putString(KEY_POWER_DAILY_ROOM, value) }
 
+    private var powerDailySchema: Int
+        get() = num(KEY_POWER_DAILY_SCHEMA, 1L).toInt()
+        set(value) = prefs.edit { putInt(KEY_POWER_DAILY_SCHEMA, value) }
+
     /** 清掉电费会话与缓存数字：解绑统一身份 / 完全退出时用。 */
     fun clearPower() {
         runCatching { powerHistoryFile.delete() }
@@ -532,14 +544,29 @@ class Store(private val context: Context) {
             remove(KEY_POWER_AT)
             remove(KEY_POWER_DAILY_AT)
             remove(KEY_POWER_DAILY_ROOM)
+            remove(KEY_POWER_DAILY_SCHEMA)
             remove(KEY_POWER_LOW_ALERT_AT)
         }
     }
 
     fun readPowerDaily(): List<ZhydService.DailyUsage> {
         if (!powerDailyFile.exists()) return emptyList()
-        return runCatching { json.decodeFromString(powerDailyCodec, powerDailyFile.readText()) }
+        val list = runCatching { json.decodeFromString(powerDailyCodec, powerDailyFile.readText()) }
             .getOrDefault(emptyList())
+        if (powerDailySchema < POWER_DAILY_SCHEMA) {
+            if (list.isNotEmpty()) {
+                val migrated = list.map { item ->
+                    val shifted = runCatching { LocalDate.parse(item.date).minusDays(1).toString() }
+                        .getOrDefault(item.date)
+                    item.copy(date = shifted)
+                }
+                runCatching { powerDailyFile.writeText(json.encodeToString(powerDailyCodec, migrated)) }
+                powerDailySchema = POWER_DAILY_SCHEMA
+                return migrated
+            }
+            powerDailySchema = POWER_DAILY_SCHEMA
+        }
+        return list
     }
 
     fun writePowerDaily(
@@ -548,6 +575,7 @@ class Store(private val context: Context) {
         at: Long = System.currentTimeMillis(),
     ) {
         runCatching { powerDailyFile.writeText(json.encodeToString(powerDailyCodec, list)) }
+        powerDailySchema = POWER_DAILY_SCHEMA
         if (list.isNotEmpty()) {
             powerDailyAt = at
             if (room.isNotBlank()) powerDailyRoom = room
@@ -705,6 +733,7 @@ class Store(private val context: Context) {
     private companion object {
         /** 快照结构/派生统计口径的版本，改口径就 +1 让旧缓存失效。 */
         const val SCHEMA = 2
+        const val POWER_DAILY_SCHEMA = 2
         const val KEY_COOKIE = "cookie"
         const val KEY_THEME_MODE = "themeMode"
         const val KEY_THEME_LIGHT = "themeLight"
@@ -719,6 +748,7 @@ class Store(private val context: Context) {
         const val KEY_AMOLED = "amoled"
         const val KEY_SCHEDULE_VIEW = "scheduleViewMode"
         const val KEY_HIDE_WEEKEND = "hideEmptyWeekend"
+        const val KEY_SCHEDULE_DAYS = "scheduleDays"
         const val KEY_AUTO_EDU_ON = "autoEduRefreshOn"
         const val KEY_AUTO_EDU_MIN = "autoEduRefreshMinutes"
         const val KEY_AUTO_EDU_AT = "autoEduRefreshAt"
@@ -762,6 +792,7 @@ class Store(private val context: Context) {
         const val KEY_POWER_AT = "powerAt"
         const val KEY_POWER_DAILY_AT = "powerDailyAt"
         const val KEY_POWER_DAILY_ROOM = "powerDailyRoom"
+        const val KEY_POWER_DAILY_SCHEMA = "powerDailySchema"
         const val KEY_PREF_AT = "prefAt"
         // WebDAV 同步。服务器地址与目录是**账号无关的设备配置**，退出登录不清；
         // 应用密码同理（它属于用户与网盘的约定，不是教务账号数据）。

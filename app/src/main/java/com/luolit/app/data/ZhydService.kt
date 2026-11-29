@@ -131,7 +131,7 @@ object ZhydService {
         return records
     }
 
-    /** 从 `/zhyd/ydmx/index` 页面解析每日耗电量列表（如 `2026/11/26 0:01:37` + `<span class="mui-badge...">4.22</span>`）。 */
+    /** 从 `/zhyd/ydmx/index` 页面解析每日耗电量列表（如 `2026/11/26 0:01:37` 实际结算 `2026-11-25` 用电量 + `<span class="mui-badge...">4.22</span>`）。 */
     fun parseDailyHistory(html: String): List<DailyUsage> {
         if (html.isBlank()) return emptyList()
         val byDate = linkedMapOf<String, Double>()
@@ -149,13 +149,14 @@ object ZhydService {
             .take(60)
     }
 
+    /** 智慧用电在次日凌晨 00:00~00:10 结算前一日总用电量，因此记录日期统一减一天。 */
     private fun normalizeDate(raw: String): String? {
         val parts = raw.split('/', '-')
         if (parts.size != 3) return null
         val y = parts[0].toIntOrNull() ?: return null
         val m = parts[1].toIntOrNull() ?: return null
         val d = parts[2].toIntOrNull() ?: return null
-        return runCatching { LocalDate.of(y, m, d).format(DATE_OUT_FMT) }.getOrNull()
+        return runCatching { LocalDate.of(y, m, d).minusDays(1).format(DATE_OUT_FMT) }.getOrNull()
     }
 
     /** 从「剩余用电」页面里抠出楼栋 / 房间 / 电量 / 金额；抠不到电量返回 null。 */

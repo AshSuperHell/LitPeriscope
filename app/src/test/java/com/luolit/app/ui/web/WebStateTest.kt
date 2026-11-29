@@ -132,6 +132,16 @@ class WebStateTest {
         assertEquals(2, root["stats"]!!.jsonObject["examCount"]!!.jsonPrimitive.int)
         assertTrue(root["hasSnapshot"]!!.jsonPrimitive.boolean)
         assertEquals("Ready", root["phase"]!!.jsonPrimitive.content)
+        assertEquals(5, root["ui"]!!.jsonObject["scheduleDays"]!!.jsonPrimitive.int)
+
+        val sevenDayRoot = Json.parseToJsonElement(
+            WebState.snapshot(
+                state = state.copy(scheduleDays = 7),
+                version = "2.0.0",
+                loggedIn = true,
+            ),
+        ).jsonObject
+        assertEquals(7, sevenDayRoot["ui"]!!.jsonObject["scheduleDays"]!!.jsonPrimitive.int)
     }
 
     @Test

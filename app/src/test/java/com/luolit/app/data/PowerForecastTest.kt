@@ -66,8 +66,8 @@ class PowerForecastTest {
     }
 
     @Test
-    fun `当天已拉到今日明细后不再重复请求`() {
-        val daily = listOf(ZhydService.DailyUsage("2026-11-29", 4.5))
+    fun `当天已拉到昨日结算明细后不再重复请求`() {
+        val daily = listOf(ZhydService.DailyUsage("2026-11-28", 4.5))
         val tMorning = LocalDateTime.of(2026, 11, 29, 8, 0).atZone(zone).toInstant().toEpochMilli()
         val tNoon = LocalDateTime.of(2026, 11, 29, 12, 30).atZone(zone).toInstant().toEpochMilli()
         assertFalse(
@@ -95,7 +95,7 @@ class PowerForecastTest {
 
     @Test
     fun `零点刚过未结算时拉过一次，稍后仍可补拉但不会高频连刷`() {
-        val stale = listOf(ZhydService.DailyUsage("2026-11-28", 4.5))
+        val stale = listOf(ZhydService.DailyUsage("2026-11-27", 4.5))
         val t0002 = LocalDateTime.of(2026, 11, 29, 0, 2).atZone(zone).toInstant().toEpochMilli()
         val t0005 = LocalDateTime.of(2026, 11, 29, 0, 5).atZone(zone).toInstant().toEpochMilli()
         val t0800 = LocalDateTime.of(2026, 11, 29, 8, 0).atZone(zone).toInstant().toEpochMilli()

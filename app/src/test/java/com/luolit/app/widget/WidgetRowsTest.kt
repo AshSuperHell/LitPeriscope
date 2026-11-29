@@ -104,7 +104,7 @@ class WidgetRowsTest {
     }
 
     @Test
-    fun `一行拆出课程名 时间 地点 节次`() {
+    fun `一行拆出课程名 时间 并去掉校区`() {
         seed(listOf(lesson(today, "Web程序设计", "10:00", "11:40", "开元校区XD415", 3, 4)))
 
         val row = WidgetRows.build(context, 0, LocalTime.of(7, 30)).single()
@@ -113,10 +113,15 @@ class WidgetRowsTest {
         assertEquals("10:00–11:40", row.time)
         assertEquals("10:00", row.startTime)
         assertEquals("11:40", row.endTime)
-        assertEquals("开元校区XD415", row.place)
+        assertEquals("XD415", row.place)
         assertEquals("03-04节", row.sectionLabel)
-        assertEquals("10:00–11:40 · 开元校区XD415", WidgetRows.compactMeta(row))
-        assertEquals("开元校区XD415 · 03-04节", WidgetRows.wideMeta(row))
+        assertEquals("10:00–11:40 · XD415", WidgetRows.compactMeta(row))
+        assertEquals("XD415 · 03-04节", WidgetRows.wideMeta(row))
+
+        assertEquals("教三 302", WidgetRows.stripCampus("开元校区 教三 302"))
+        assertEquals("A302", WidgetRows.stripCampus("九都校区-A302"))
+        assertEquals("图书馆", WidgetRows.stripCampus("图书馆"))
+        assertEquals("王城校区", WidgetRows.stripCampus("王城校区"))
     }
 
     @Test
@@ -218,8 +223,8 @@ class WidgetRowsTest {
         assertEquals("今日 ⇄", WidgetRows.switchLabel(0))
         assertEquals("明日 ⇄", WidgetRows.switchLabel(1))
         assertEquals("明日 ⇄", WidgetRows.switchLabel(9))
-        assertEquals("今天没课", WidgetRows.emptyLabel(0))
-        assertEquals("明天没课", WidgetRows.emptyLabel(1))
+        assertEquals("今天没有课，好好休息吧", WidgetRows.emptyLabel(0))
+        assertEquals("明天没有课，好好休息吧", WidgetRows.emptyLabel(1))
     }
 
     @Test

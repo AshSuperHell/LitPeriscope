@@ -61,14 +61,8 @@
   padding-bottom: 0;
 }
 
-@media (max-width: 899px) {
-  .content.content--schedule-grid {
-    padding: 8px 10px 0;
-  }
-  .content.content--schedule-grid .page-head {
-    margin-inline: -10px;
-    padding-inline: 12px;
-  }
+.wrap.sched-wrap {
+  gap: 14px;
 }
 
 .wrap.is-week-grid {
@@ -76,43 +70,90 @@
   height: 100%;
   min-height: 0;
   padding-bottom: 88px;
-  gap: 10px;
 }
 
-.is-week-grid .topbar,
-.sched-topbar {
-  padding: 6px 0 8px;
+.content .page-head.sched-topbar,
+.is-wide .content .page-head.sched-topbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding-top: 6px;
+  padding-bottom: 8px;
+}
+
+.sched-meta-row {
+  display: flex;
   align-items: center;
+  min-width: 0;
+}
+
+.sched-ctrl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.sched-ctrl-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
 }
 
 .sched-mode-seg {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  height: 32px;
+  box-sizing: border-box;
   padding: 3px;
   border-radius: 999px;
   flex: 0 0 auto;
 }
 .sched-mode-seg > button {
   height: 26px;
-  min-width: 32px;
-  padding: 0 10px;
+  min-width: 30px;
+  padding: 0 9px;
   border-radius: 999px;
-  font-size: var(--t-xs);
+  font-size: 12px;
+  line-height: 1;
   font-weight: 750;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
   color: var(--ink-3);
   transition: background 0.18s ease, color 0.18s ease, transform 0.14s ease;
+}
+.sched-days-seg > button {
+  min-width: 34px;
+  padding: 0 8px;
 }
 .sched-mode-seg > button.on {
   background: var(--card);
   color: var(--primary);
 }
 
-.back-today-pill {
-  height: 30px;
-  padding: 0 11px;
-  font-size: var(--t-xs);
+.sched-topbar .back-today-pill,
+.sched-topbar .week-no-pill {
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1;
   font-weight: 750;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.back-today-pill {
   color: var(--primary);
 }
 
@@ -193,32 +234,30 @@
   margin-top: 1px;
 }
 
-/* 单日视图的可滑动日期条 */
+/* 统一的悬浮日期条 & 周课表精确列对齐 */
 .day-strip-pager {
   border-radius: var(--r-tile);
 }
 .day-strip-page {
+  box-sizing: border-box;
   display: flex;
-  gap: 4px;
+  align-items: stretch;
+  gap: 3px;
   padding: 8px;
+}
+.day-strip-page .day-cell {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 /* 竖屏紧凑整周网格 */
+.week-card,
 .week-card.is-compact {
-  padding: 6px 5px 4px;
+  box-sizing: border-box;
+  padding: 8px 8px 6px;
 }
-.week-card.is-compact .week-head {
-  padding-bottom: 5px;
-}
-.week-card.is-compact .wg-day {
-  padding: 2px 0 3px;
-  gap: 1px;
-}
-.week-card.is-compact .wg-day .wd {
-  font-size: 11px;
-}
-.week-card.is-compact .wg-day .dd {
-  font-size: 13px;
+.week-card .week-canvas {
+  gap: 3px;
 }
 .week-card.is-compact .wg-mark {
   right: 3px;
@@ -238,8 +277,9 @@
   opacity: 0.85;
   line-height: 1.1;
 }
+.week-card .wg-col,
 .week-card.is-compact .wg-col {
-  padding: 0 1.5px;
+  padding: 0;
 }
 
 .wg-block {
@@ -250,8 +290,8 @@
 }
 
 .wg-block.compact {
-  left: 1.5px;
-  right: 1.5px;
+  left: 1px;
+  right: 1px;
   border-radius: 10px;
   padding: 5px 4px 4px;
   gap: 2px;
@@ -967,6 +1007,12 @@
   color: var(--md-on-tertiary-container);
   border-color: transparent;
 }
+
+:root[data-ui='m3e'] .sched-topbar .week-no-pill {
+  height: 32px;
+  border-radius: 999px;
+  padding: 0 10px;
+}
 :root[data-ui='m3e'] .week-no-pill {
   height: 32px;
   border-radius: 999px;
@@ -1527,17 +1573,9 @@
   box-shadow: none;
   border-radius: 24px;
 }
-:root[data-ui='m3e'] .wg-day.today {
-  background: var(--md-primary-container);
-  border-radius: 12px;
-}
-:root[data-ui='m3e'] .wg-day.today .wd,
-:root[data-ui='m3e'] .wg-day.today .dd {
-  color: var(--md-on-primary-container);
-  text-shadow: none;
-}
 :root[data-ui='m3e'] .wg-col.today {
   background: var(--md-surface-low);
+  border-radius: 12px;
 }
 
 /* M3E 课表色块：纯色淡彩底 + 高对比深色字（无拟态描边） */

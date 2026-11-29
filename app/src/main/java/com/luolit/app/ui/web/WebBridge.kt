@@ -169,6 +169,9 @@ class WebBridge(
     fun setHideEmptyWeekend(on: Boolean) = onUi { vm.setHideEmptyWeekend(on) }
 
     @JavascriptInterface
+    fun setScheduleDays(days: Int) = onUi { vm.setScheduleDays(days) }
+
+    @JavascriptInterface
     fun consumeRouteHint() = onUi { vm.consumeRouteHint() }
 
     @JavascriptInterface

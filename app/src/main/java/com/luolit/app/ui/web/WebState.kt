@@ -136,6 +136,7 @@ object WebState {
                 put("amoled", state.amoled)
                 put("scheduleViewMode", state.scheduleViewMode)
                 put("hideEmptyWeekend", state.hideEmptyWeekend)
+                put("scheduleDays", state.scheduleDays)
                 put("supportsDynamic", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             })
             put("palette", palette.toJsonObject())

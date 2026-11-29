@@ -6,17 +6,17 @@
     android:orientation="horizontal"
     android:gravity="center_vertical"
     android:background="@drawable/widget_lesson_card"
-    android:paddingLeft="8dp"
+    android:paddingLeft="9dp"
     android:paddingRight="9dp"
-    android:paddingTop="7dp"
-    android:paddingBottom="7dp">
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp">
 
     <!-- RemoteViews 不允许 android.view.View，用 TextView 做色条 -->
     <TextView
         android:id="@+id/widget_lesson_bar"
-        android:layout_width="3dp"
-        android:layout_height="28dp"
-        android:layout_marginEnd="7dp"
+        android:layout_width="3.5dp"
+        android:layout_height="32dp"
+        android:layout_marginEnd="8dp"
         android:background="@drawable/widget_tone_1"
         android:text="" />
 
@@ -39,7 +39,7 @@
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
                 android:textStyle="bold"
-                android:textSize="12sp"
+                android:textSize="14sp"
                 android:textColor="@color/widget_text_primary"
                 android:includeFontPadding="false"
                 android:singleLine="true"
@@ -50,8 +50,8 @@
                 android:id="@+id/widget_lesson_badge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:textSize="9sp"
+                android:layout_marginStart="5dp"
+                android:textSize="10sp"
                 android:textStyle="bold"
                 android:includeFontPadding="false"
                 android:paddingLeft="5dp"
@@ -65,8 +65,8 @@
             android:id="@+id/widget_lesson_meta"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:textSize="10sp"
+            android:layout_marginTop="2.5dp"
+            android:textSize="12sp"
             android:textColor="@color/widget_text_secondary"
             android:includeFontPadding="false"
             android:singleLine="true"
