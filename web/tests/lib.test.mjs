@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { renderMarkdown } from '../src/lib/markdown.js'
 import { dayBoundsOf, timeSlotsOf, TimelineLayout } from '../src/lib/timeline.js'
 import { minutes, hhmm, spanLabel, courseTone, scoreTone } from '../src/lib/format.js'
+import { currentTermCourseOptions, examFormTermOptions } from '../src/lib/exam.js'
 
 test('renderMarkdown 允许 http/https 外链并拦截危险协议', () => {
   const html = renderMarkdown(
@@ -45,4 +46,40 @@ test('format 工具函数换算准确且稳定', () => {
   assert.equal(scoreTone(92), 'high')
   assert.equal(scoreTone(55), 'low')
   assert.equal(scoreTone(78), '')
+})
+
+test('currentTermCourseOptions 仅保留本学期课程并把未排考的排在前面', () => {
+  const data = {
+    week: { termCode: '2026-2027-S1' },
+    // 本周只有操作系统，单双周/全学期还有数据结构与编译原理
+    weekDays: [{ lessons: [{ course: '操作系统' }] }],
+    allWeeks: [
+      { no: 1, days: [{ lessons: [{ course: '操作系统' }, { course: '数据结构' }] }] },
+      { no: 2, days: [{ lessons: [{ course: '编译原理' }] }] },
+    ],
+    exams: [
+      { course: '操作系统', term: '2026-2027-S1', manual: false },
+      { course: '高等数学', term: '2025-2026-S2', manual: false },
+      { course: '大学英语', term: '2024-2025-S1', manual: true },
+    ],
+  }
+  const options = currentTermCourseOptions(data)
+  assert.deepEqual(options, ['数据结构', '编译原理', '操作系统'])
+})
+
+test('examFormTermOptions 去掉全部学期并将当前学期显示为本学期', () => {
+  const examTerms = [
+    { code: '', label: '全部学期' },
+    { code: '2026-2027-S1', label: '26–27 秋' },
+    { code: '2025-2026-S2', label: '25–26 春' },
+  ]
+  assert.deepEqual(examFormTermOptions(examTerms, '2026-2027-S1'), [
+    { code: '2026-2027-S1', label: '本学期' },
+    { code: '2025-2026-S2', label: '25–26 春' },
+  ])
+  // 若列表里暂未包含当前学期，也会补上「本学期」
+  assert.deepEqual(examFormTermOptions([{ code: '2025-2026-S2', label: '25–26 春' }], '2026-2027-S1'), [
+    { code: '2026-2027-S1', label: '本学期' },
+    { code: '2025-2026-S2', label: '25–26 春' },
+  ])
 })
