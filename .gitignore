@@ -16,6 +16,10 @@ keystore.properties
 # 本机环境备忘（工具链路径、平板联调记录，只对自己有意义）
 DEVICE-SETUP.md
 
+# 本地工作稿：Agent 交接白板与内部设计稿，只在本机流转，不入库也不对外分发
+HANDOFF.md
+MD3升级与课表小组件优化方案.md
+
 # IDE
 *.iml
 .idea/
