@@ -1,12 +1,12 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import DetailPage from '../../components/DetailPage.vue'
 import Icon from '../../components/Icon.vue'
 import Switch from '../../components/Switch.vue'
 import DockIcon from '../../components/DockIcon.vue'
 
 /**
- * 界面设置：外观风格（M3E / Neo）+ 动态取色 + 主题字号 + 称呼 + 课表视图 + 导航栏与概览卡片。
+ * 界面设置：外观风格（M3E / Neo）+ 动态取色 + 主题字号 + 课表视图 + 导航栏。
  */
 const props = defineProps({
   data: { type: Object, required: true },
@@ -17,26 +17,7 @@ const emit = defineEmits(['close', 'action'])
 
 const user = computed(() => props.data.user || {})
 const nav = computed(() => props.data.nav || [])
-const overview = computed(() => (props.data.overview || []).filter((s) => s.id !== 'card'))
 const ui = computed(() => props.data.ui || {})
-
-const nameMode = computed(() => (user.value.nameMode === 'Nick' ? 'Nick' : 'Real'))
-const nicknameInput = ref(user.value.nickname || '')
-watch(
-  () => user.value.nickname,
-  (v) => {
-    nicknameInput.value = v || ''
-  },
-)
-
-const nameModes = [
-  { id: 'Real', label: '真实姓名' },
-  { id: 'Nick', label: '自定义昵称' },
-]
-
-function commitNickname() {
-  emit('action', 'nickname', nicknameInput.value.trim())
-}
 
 const uiStyle = computed(() => (ui.value.style === 'Neo' ? 'Neo' : 'M3E'))
 const isM3e = computed(() => uiStyle.value === 'M3E')
@@ -217,36 +198,6 @@ function pickSeed(id) {
 
       <div class="divider" />
 
-      <div class="row between" style="margin-bottom: 10px">
-        <div class="lesson-name">概览称呼</div>
-        <span class="cap-3">{{ nameMode === 'Real' ? (user.realName || '真实姓名') : (user.nickname || '同学') }}</span>
-      </div>
-      <div class="seg inset-sm">
-        <button
-          v-for="m in nameModes"
-          :key="m.id"
-          v-ripple
-          type="button"
-          :class="{ on: nameMode === m.id }"
-          @click="$emit('action', 'name-mode', m.id)"
-        >
-          <Icon v-if="nameMode === m.id" name="check" :size="14" class="seg-check" />
-          {{ m.label }}
-        </button>
-      </div>
-      <label v-if="nameMode === 'Nick'" class="field" style="margin-top: 10px">
-        <span class="field-label">昵称</span>
-        <input
-          v-model="nicknameInput"
-          class="field-input inset-sm"
-          maxlength="20"
-          placeholder="留空则显示「同学」"
-          @change="commitNickname"
-        />
-      </label>
-
-      <div class="divider" />
-
       <div class="row between">
         <div class="lesson-name">震动反馈</div>
         <Switch :on="!!user.haptics" @toggle="$emit('action', 'haptics', !user.haptics)" />
@@ -334,50 +285,6 @@ function pickSeed(id) {
       <div class="row between" style="margin-top: 12px">
         <span class="cap-3">{{ nav.filter((t) => t.visible).length }} 页在导航中</span>
         <button v-ripple type="button" class="btn ghost press" style="height: 34px" @click="$emit('action', 'nav-reset')">
-          恢复默认
-        </button>
-      </div>
-
-      <div class="divider" />
-
-      <div class="field-label" style="padding-left: 2px; margin-bottom: 6px">概览卡片</div>
-      <div class="list m3-seg-list">
-        <div v-for="(s, i) in overview" :key="s.id" class="list-row nav-row m3-seg-item">
-          <div class="grow">
-            <div class="lesson-name">{{ s.label }}</div>
-            <div class="lesson-meta">{{ s.visible ? '显示在概览页' : '已隐藏 · 位置保留' }}</div>
-          </div>
-          <button
-            v-ripple
-            type="button"
-            class="icon-btn inset-sm nav-step"
-            :disabled="i === 0"
-            aria-label="上移"
-            @click="$emit('action', 'overview-move', { id: s.id, up: true })"
-          >
-            <Icon name="chevron-up" :size="16" />
-          </button>
-          <button
-            v-ripple
-            type="button"
-            class="icon-btn inset-sm nav-step"
-            :disabled="i === overview.length - 1"
-            aria-label="下移"
-            @click="$emit('action', 'overview-move', { id: s.id, up: false })"
-          >
-            <Icon name="chevron-down" :size="16" />
-          </button>
-          <Switch
-            v-if="s.canHide"
-            :on="s.visible"
-            @toggle="$emit('action', 'overview-visible', { id: s.id, visible: !s.visible })"
-          />
-          <span v-else class="badge soft">固定</span>
-        </div>
-      </div>
-      <div class="row between" style="margin-top: 12px">
-        <span class="cap-3">{{ overview.filter((s) => s.visible).length }} 张卡片显示中</span>
-        <button v-ripple type="button" class="btn ghost press" style="height: 34px" @click="$emit('action', 'overview-reset')">
           恢复默认
         </button>
       </div>

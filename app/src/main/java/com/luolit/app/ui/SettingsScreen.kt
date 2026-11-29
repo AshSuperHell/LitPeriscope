@@ -485,31 +485,6 @@ private fun InterfaceSection(
             }
 
             item {
-                SettingsSection("概览", widthModifier) {
-                    // 首行大字的称呼：真实姓名 / 昵称。
-                    // 放在「界面」里而不是「账户管理」：它改的是显示方式，不是账号数据 ——
-                    // 退出登录后昵称仍然留着，换个人登录也不会被改掉。
-                    FieldLabel("称呼")
-                    SwipeableSelector(
-                        options = NameMode.entries.map { it.label },
-                        selectedIndex = NameMode.entries.indexOf(state.nameMode),
-                        onSelect = { vm.setNameMode(NameMode.entries[it]) },
-                    )
-                    if (state.nameMode == NameMode.Nick) {
-                        Spacer(Modifier.height(Dim.gap))
-                        FieldLabel("昵称")
-                        NicknameField(value = state.nickname, onValue = vm::setNickname)
-                        Text(
-                            "留空时显示「同学」；只影响概览首行，不改教务里的姓名",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LocalExtraColors.current.muted,
-                            modifier = Modifier.padding(start = Dim.hair, top = Dim.sm),
-                        )
-                    }
-                }
-            }
-
-            item {
                 SettingsSection("页面设置", widthModifier) {
                     FieldLabel("导航栏")
                     state.nav.order.forEachIndexed { i, route ->
@@ -533,31 +508,6 @@ private fun InterfaceSection(
                     ) {
                         Text("${state.nav.visible.size} 页在导航中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                         ActionButton(text = "恢复默认", onClick = { vm.resetNav() })
-                    }
-
-                    Spacer(Modifier.height(Dim.gap))
-                    FieldLabel("概览卡片")
-                    state.overview.order.forEachIndexed { i, section ->
-                        if (i > 0) HLine()
-                        NavRowOrdered(
-                            icon = sectionIcon(section),
-                            label = section.label,
-                            visible = state.overview.isVisible(section),
-                            canMoveUp = i > 0,
-                            canMoveDown = i < state.overview.order.lastIndex,
-                            canHide = state.overview.canHide(section),
-                            onMoveUp = { vm.moveOverviewSection(section, true) },
-                            onMoveDown = { vm.moveOverviewSection(section, false) },
-                            onToggle = { vm.setOverviewSectionVisible(section, it) },
-                        )
-                    }
-                    HLine()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = Dim.controlPadV),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("${state.overview.visible.size} 张卡在概览中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        ActionButton(text = "恢复默认", onClick = { vm.resetOverview() })
                     }
                 }
             }
@@ -960,27 +910,6 @@ private fun FieldLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Dim.hair, bottom = Dim.sm))
 }
 
-/**
- * 昵称输入框。
- *
- * 单独写而不复用 WebDAV 的 [DavField]：那个把键盘类型写死成 URI，昵称里全是中文，
- * 弹一个「/ .com」键盘出来很别扭。这里限 12 个字——概览首行是 displaySmall，
- * 再长就会被截成省略号，不如当场拦住。
- */
-@Composable
-private fun NicknameField(value: String, onValue: (String) -> Unit) {
-    NeoField(
-        value = value,
-        onValueChange = { onValue(it.take(12)) },
-        modifier = Modifier.fillMaxWidth(),
-        placeholder = { Text("同学", style = MaterialTheme.typography.bodySmall) },
-        singleLine = true,
-        shape = Dim.innerShape,
-        textStyle = MaterialTheme.typography.bodyMedium,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-    )
-}
-
 @Composable
 private fun NavRowOrdered(
     icon: ImageVector,
@@ -1020,15 +949,6 @@ private fun NavRowOrdered(
             }
         }
     }
-}
-
-private fun sectionIcon(section: OverviewSection): ImageVector = when (section) {
-    OverviewSection.Timeline -> Icons.Filled.Schedule
-    OverviewSection.Exams -> AppIcons.Exam
-    OverviewSection.Card -> Icons.Filled.CreditCard
-    OverviewSection.Semester -> Icons.AutoMirrored.Filled.ShowChart
-    OverviewSection.ThisWeek -> AppIcons.Timetable
-    OverviewSection.Grades -> Icons.Filled.School
 }
 
 private fun formatTime(millis: Long): String =
