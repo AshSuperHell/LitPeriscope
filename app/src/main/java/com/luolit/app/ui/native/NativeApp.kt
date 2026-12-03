@@ -23,13 +23,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.luolit.app.feature.grades.GradesScreen
-import com.luolit.app.feature.grades.toGradesUiState
+import com.luolit.app.feature.grades.GradesUiState
 import com.luolit.app.ui.UiState
 
 /** 新原生应用的一级导航。页面逐个迁移期间，未完成的目的地显示明确的占位态。 */
 @Composable
 fun NativeApp(
     state: UiState,
+    gradesState: GradesUiState,
     onGradeQuery: (String) -> Unit,
     onGradeTerm: (String) -> Unit,
     onRefresh: () -> Unit,
@@ -86,7 +87,7 @@ fun NativeApp(
                 )
 
                 NativeDestination.Grades -> GradesScreen(
-                    state = state.toGradesUiState(),
+                    state = gradesState,
                     onQueryChange = onGradeQuery,
                     onTermSelected = onGradeTerm,
                     onRefresh = onRefresh,

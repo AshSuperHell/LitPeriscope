@@ -101,11 +101,12 @@
 
 | 依赖 | 版本 |
 |---|---|
-| JDK | 17 |
-| compileSdk / targetSdk | 36 |
+| JDK | 21 |
+| Gradle | 9.9.3 |
+| compileSdk / targetSdk | 37.2 / 36 |
 | minSdk | 26 |
-| Kotlin | 2.1.21 |
-| Compose BOM | 2025.04.01 |
+| Kotlin | 2.5.0（AGP 内置） |
+| Compose BOM | 2026.12.00 |
 | 依赖清单 | `gradle/libs.versions.toml` |
 
 工具链（JDK / SDK / Gradle 缓存）自包含在工作区根的 `tools/`，一次性设好环境变量：
@@ -196,7 +197,7 @@ app/src/main/java/com/luolit/app/
 │   ├── ZhydService.kt     # 寝室电费：CAS 换票与剩余电量解析
 │   ├── ZhydWebSession.kt  # WebView 兜底换取电费会话
 │   ├── DataService.kt     # 一次刷新 = 一个 Snapshot
-│   ├── TermCode.kt        # 学期代码解析/归一/排序（唯一实现）
+│   ├── TermCode.kt        # 学期代码兼容入口，唯一实现位于 core:model
 │   ├── ManualExam.kt      # 手动考试：校验 / 时间归一 / 与教务考次合并
 │   ├── WeekAnchor.kt      # 周一锚点（唯一实现，小组件共用）
 │   ├── WebDav.kt          # WebDAV 同步（手写 socket HTTP 客户端，支持 HTTPS 主机名校验与 chunked）
@@ -205,14 +206,17 @@ app/src/main/java/com/luolit/app/
 │   └── Store / SecretStore / UpdateChecker
 ├── model/      # 与 UI 无关的纯状态模型（外观偏好等）
 ├── feature/    # 原生功能垂直切片
-│   └── grades/            # GradesUiState / mapper / 无状态 GradesScreen
+│   └── grades/            # GradesUiState / mapper / GradesViewModel / 无状态 GradesScreen
 ├── ui/         # 原生表现层与尚待拆分的业务编排
 │   ├── native/            # M3E 主导航壳、迁移占位页
 │   ├── TaskViewModel.kt   # 当前全局状态源，后续按领域拆分
 │   └── ...                # OverviewLogic / Manager / 纯规则
 ├── widget/     # 桌面小组件（Java / RemoteViews，支持 2×3 / 4×3 与 Material You 动态取色）
 └── login/      # 学校系统登录页（保留 WebView）
-core/designsystem/         # 独立 M3E 设计系统模块
+core/
+├── designsystem/         # 独立 M3E 设计系统模块
+├── model/                # 成绩模型、学期代码与成绩范围纯逻辑
+└── data/                 # GradesRepository 端口与数据状态契约
 ```
 
 分层规则、数据流、扩展点与技术债见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。

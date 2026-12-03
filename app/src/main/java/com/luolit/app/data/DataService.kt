@@ -276,7 +276,8 @@ object DataService {
 
     // -- 成绩 -------------------------------------------------------------- //
 
-    private fun buildGrades(rows: List<JsonObject>): Grades {
+    /** 解析成绩接口原始行；成绩 Repository 也复用同一套口径。 */
+    fun buildGrades(rows: List<JsonObject>): Grades {
         val terms = sortedMapOf<String, MutableList<JsonObject>>(compareByDescending { it })
         for (row in rows) {
             val name = LitApi.str(row, "xnxqmc").ifBlank { "未知学期" }

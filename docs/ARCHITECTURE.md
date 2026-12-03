@@ -17,7 +17,7 @@ com.luolit.app
 │   ├── LitApi.kt           HTTP 封装（HttpURLConnection）+ 登录失效判定
 │   ├── DataService.kt      一次刷新 = 一个 Snapshot；编排取数与组装
 │   ├── Model.kt            可视模型（可序列化）+ ApiException
-│   ├── TermCode.kt         学期代码解析/归一/排序（唯一实现）
+│   ├── TermCode.kt         学期代码兼容入口（唯一实现位于 core:model）
 │   ├── WeekAnchor.kt       周一锚点（唯一实现）
 │   ├── Store.kt            SharedPreferences + snapshot.json
 │   ├── SyncPayload.kt      跨设备同步包（不含凭据）+ 冲突判定
@@ -25,7 +25,7 @@ com.luolit.app
 │   └── UpdateChecker.kt    Gitee Releases 检查更新
 ├── model/          与 UI 无关的纯状态模型（FontScale / UiStyle / SeedPreset）
 ├── feature/        原生功能垂直切片
-│   └── grades/             GradesUiState / mapper / 无状态 GradesScreen
+│   └── grades/             GradesUiState / mapper / GradesViewModel / 无状态 GradesScreen
 ├── ui/             原生表现层与尚待拆分的业务编排
 │   ├── native/             M3E 主导航壳与迁移占位页
 │   ├── TaskViewModel.kt    当前全局状态源，后续按领域拆分
@@ -37,10 +37,11 @@ com.luolit.app
 └── login/          内置 WebView 登录（刻意不用 Compose）
 ```
 
-依赖方向是 **app/ui → feature/core:designsystem/data**，以及 **widget/login → data**。`:core:designsystem` 不依赖任何业务模块。反向依赖不允许：
+Gradle 模块依赖方向是 **app → feature → core:data → core:model**，以及 **app → feature → core:designsystem**。`:core:designsystem` 不依赖任何业务模块，`:core:data` 不依赖 app 或 `TaskViewModel`。反向依赖不允许：
 
-- `data` 不 import `ui`（除了无）；
-- `ui` 不直接发网络请求，一律经 `DataService` / `TaskViewModel`；
+- `core:model` 不依赖 Android UI、app 或网络；
+- `core:data` 不 import `ui` 或 app 基础设施；
+- 成绩页不直接发网络请求，经 `GradesRepository`；其他尚未迁移页面仍由 `DataService` / `TaskViewModel` 编排；
 - 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`。
 - 小组件的列表走集合型组件（`WidgetService` + `ListView`），行数据由纯函数
   `WidgetRows.build(context, offset)` 产出，因此「今天/明天各有几门、排序对不对」能在 JVM 里断言。
@@ -67,7 +68,7 @@ com.luolit.app
 - 尺寸自由：两个 provider 都是 `resizeMode="horizontal|vertical"`，日期用 autoSize、
   课程区自适应，`onAppWidgetOptionsChanged` 只负责把视图推回桌面。
 
-这样做的收益是可测：`OverviewLogic`、`TermCode`、`WeekAnchor`、`UpdateChecker` 都能在 JVM 里直接断言，不需要 Robolectric 之外的重型依赖。
+这样做的收益是可测：`OverviewLogic`、`TermCode`、`WeekAnchor`、`UpdateChecker`、成绩 mapper 与 `GradesViewModel` 都能在 JVM 里直接断言，不需要 Robolectric 之外的重型依赖。
 
 ### 2.1 导航：高亮看分页，翻页看入口
 

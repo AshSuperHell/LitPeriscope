@@ -1,17 +1,24 @@
 package com.luolit.app.debug
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.luolit.app.data.Store
-import com.luolit.app.feature.grades.GradesScreen
-import com.luolit.app.feature.grades.toGradesUiState
 import com.luolit.app.core.designsystem.theme.LitTheme
+import com.luolit.app.data.Store
+import com.luolit.app.data.StoreGradesRepository
+import com.luolit.app.feature.grades.GradesScreen
+import com.luolit.app.feature.grades.GradesViewModel
+import com.luolit.app.login.LoginActivity
+import com.luolit.app.ui.Phase
 import com.luolit.app.ui.TaskViewModel
 
 /**
@@ -32,15 +39,40 @@ class NativeUiActivity : ComponentActivity() {
         setContent {
             val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(store, false))
             val state by vm.state.collectAsState()
-            val gradesState = remember(state) { state.toGradesUiState() }
+            val repository = remember(store, vm) {
+                StoreGradesRepository(store, onSnapshotChanged = vm::reloadSnapshotFromStore)
+            }
+            val gradesVm: GradesViewModel = viewModel(factory = GradesViewModel.Factory(repository))
+            val gradesState by gradesVm.state.collectAsState()
+            val loginRequest by gradesVm.loginRequest.collectAsState()
+            val loginLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val cookie = if (result.resultCode == RESULT_OK) {
+                    result.data?.getStringExtra(LoginActivity.RESULT_COOKIE)
+                } else {
+                    null
+                }
+                vm.onLoginResult(cookie)
+            }
+
+            LaunchedEffect(state.snapshot, state.phase, state.readOnly) {
+                repository.reloadFromStore(isLoading = state.phase == Phase.Loading)
+            }
+            LaunchedEffect(loginRequest) {
+                if (loginRequest > 0L) {
+                    gradesVm.consumeLoginRequest()
+                    loginLauncher.launch(Intent(this@NativeUiActivity, LoginActivity::class.java))
+                }
+            }
 
             LitTheme(darkTheme = state.dark, dynamicColor = state.dynamicColor) {
                 GradesScreen(
                     state = gradesState,
-                    onQueryChange = vm::onGradeQuery,
-                    onTermSelected = vm::onGradeTerm,
-                    onRefresh = { vm.refresh(withCard = false) },
-                    onLogin = vm::requestLogin,
+                    onQueryChange = gradesVm::onQueryChange,
+                    onTermSelected = gradesVm::onTermSelected,
+                    onRefresh = gradesVm::refresh,
+                    onLogin = gradesVm::requestLogin,
                 )
             }
         }

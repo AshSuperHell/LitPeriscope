@@ -1,41 +1,45 @@
 package com.luolit.app.feature.grades
 
-import com.luolit.app.data.GradeItem
-import com.luolit.app.data.Stat
-import com.luolit.app.ui.Phase
-import com.luolit.app.ui.UiState
-import com.luolit.app.ui.activeGradeTerm
-import com.luolit.app.ui.gradeStatFor
-import com.luolit.app.ui.mergeTerms
-import com.luolit.app.ui.termKey
-import com.luolit.app.ui.visibleGradeTerms
+import com.luolit.app.core.data.GradesRepositoryState
+import com.luolit.app.core.model.GradeItem
+import com.luolit.app.core.model.GradeStat
+import com.luolit.app.core.model.TermCode
+import com.luolit.app.core.model.activeGradeTerm
+import com.luolit.app.core.model.gradeStatFor
+import com.luolit.app.core.model.visibleGradeTerms
 import java.util.Locale
 
-/** data 层状态 → 成绩页 UI 状态。唯一允许 data 类型进入 feature 的边界。 */
-fun UiState.toGradesUiState(): GradesUiState {
-    val grades = snapshot?.data?.grades
-    val isLoading = phase == Phase.Boot
+/** Repository 状态 + 页面选择 → 成绩页 UI 状态；不依赖 TaskViewModel / UiState。 */
+fun GradesRepositoryState.toGradesUiState(
+    query: String,
+    selectedTerm: String,
+): GradesUiState {
+    val grades = this.grades
+    val isLoading = this.isLoading
     if (grades == null) {
         return GradesUiState(
             isLoading = isLoading,
-            isRefreshing = refreshing,
-            requiresLogin = !isLoading,
+            isRefreshing = isRefreshing,
+            requiresLogin = requiresLogin,
+            readOnly = readOnly,
+            query = query,
             error = error,
         )
     }
 
-    val keys = mergeTerms(emptyList(), grades.terms.map { it.name })
-    val active = activeGradeTerm(keys, gradeTerm)
-    val visible = visibleGradeTerms(grades.terms, active, gradeQuery.trim())
+    val keys = TermCode.merge(emptyList(), grades.terms.map { it.name })
+    val active = activeGradeTerm(keys, selectedTerm)
+    val visible = visibleGradeTerms(grades.terms, active, query.trim())
 
     return GradesUiState(
         isLoading = false,
-        isRefreshing = refreshing,
+        isRefreshing = isRefreshing,
         requiresLogin = false,
-        query = gradeQuery,
+        readOnly = readOnly,
+        query = query,
         selectedTerm = active,
         termOptions = keys.map { key ->
-            val term = grades.terms.firstOrNull { termKey(it.name) == key }
+            val term = grades.terms.firstOrNull { TermCode.key(it.name) == key }
             GradeTermOptionUi(
                 key = key,
                 title = term?.label?.ifBlank { term.name } ?: key,
@@ -45,7 +49,7 @@ fun UiState.toGradesUiState(): GradesUiState {
         stats = gradeStatFor(grades.terms, active, grades.stat)?.toUi(),
         terms = visible.map { term ->
             GradeTermUi(
-                key = termKey(term.name),
+                key = TermCode.key(term.name),
                 title = term.label.ifBlank { term.name },
                 courses = term.items.map { it.toUi() },
             )
@@ -54,7 +58,7 @@ fun UiState.toGradesUiState(): GradesUiState {
     )
 }
 
-private fun Stat.toUi() = GradeStatsUi(
+private fun GradeStat.toUi() = GradeStatsUi(
     courses = courses,
     credit = credit,
     average = avg.toDisplay(),

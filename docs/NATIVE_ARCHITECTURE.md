@@ -15,11 +15,13 @@
 
 ```text
 :app
- ├── :core:designsystem       已建立
- ├── model/                   外观偏好等纯状态模型（未来抽 :core:model）
- ├── feature/grades/          成绩页垂直切片（未来抽 :feature:grades）
+ ├── :core:designsystem       M3E 设计系统
+ ├── :core:model              成绩模型、学期代码与成绩范围纯逻辑
+ ├── :core:data              Repository 端口与数据状态契约
+ ├── model/                   外观偏好等纯状态模型
+ ├── feature/grades/          成绩页 UI、mapper、独立 ViewModel
  ├── ui/native/               M3E 主导航壳与迁移占位页
- ├── ui/TaskViewModel.kt      当前全局状态源（未来按领域拆分）
+ ├── ui/TaskViewModel.kt      尚未迁移业务的全局状态源
  └── data/ login/ notify/ widget/
 ```
 
@@ -28,7 +30,10 @@
 ```text
 app → feature → core:data → core:model
 app → feature → core:designsystem
+app → data（迁移期基础设施适配）
 core:designsystem 不依赖任何业务模块
+core:model 不依赖 Android UI 或 app
+core:data 不依赖 app / TaskViewModel
 feature 之间不互相依赖
 ```
 
@@ -43,10 +48,11 @@ feature 之间不互相依赖
 
 `MainActivity` 只做四件事：
 
-1. 创建正式 `Store` 与 `TaskViewModel`。
-2. 同步系统深浅色。
+1. 创建正式 `Store`、`TaskViewModel` 与 `StoreGradesRepository`。
+2. 创建独立 `GradesViewModel`，同步系统深浅色。
 3. 应用 `LitTheme`。
-4. 渲染 `NativeApp`。
+4. 渲染 `NativeApp`，成绩页使用独立状态。
+5. 消费成绩页登录请求，启动学校 WebView 登录页并把 Cookie 交回 `TaskViewModel`。
 
 `ui/native/NativeApp.kt` 提供五个一级目的地：
 
@@ -65,8 +71,15 @@ feature 之间不互相依赖
 ```text
 app/src/main/java/com/luolit/app/feature/grades/
  ├── GradesUiState.kt     不可变 UI 模型
- ├── GradesMapper.kt      当前全局 UiState → GradesUiState
+ ├── GradesMapper.kt      GradesRepositoryState + 页面选择 → GradesUiState
+ ├── GradesViewModel.kt   查询、学期、刷新与登录请求的独立状态源
  └── GradesScreen.kt      无状态 Compose 页面 + 浅色/深色 Preview
+
+core/data/.../GradesRepository.kt
+ └── GradesRepository     成绩数据端口，不暴露 Store / Snapshot / 网络类型
+
+app/src/main/java/com/luolit/app/data/StoreGradesRepository.kt
+ └── StoreGradesRepository 本地 Store 适配 + 成绩接口独立刷新
 ```
 
 复用纯逻辑：
@@ -75,7 +88,7 @@ app/src/main/java/com/luolit/app/feature/grades/
 - `visibleGradeTerms`：学期与搜索过滤。
 - `gradeStatFor`：统计口径跟随显示范围。
 
-当前限制：mapper 仍读取全局 `UiState`，尚未建立独立 `GradesRepository` 和 `GradesViewModel`。这是下一个结构重构点，不先继续堆页面。
+当前限制：`GradesRepository` 端口与独立 ViewModel 已建立，但 `Store`、`LitApi` 和 `Snapshot` 仍在 app 中，`StoreGradesRepository` 是迁移期适配器。下一步是把持久化与网络基础设施逐步迁入 `:core:data`，而不是继续堆页面。
 
 调试入口（仅 debug 包）：
 
@@ -109,13 +122,12 @@ component/
 
 ## 6. 下一步结构重构
 
-在继续迁移页面前，优先完成以下解耦：
+成绩页解耦已完成，后续按以下顺序继续：
 
-1. 建立 `:core:model`，抽出成绩、课程、考试等纯数据模型。
-2. 建立 `:core:data`，封装 Store、Repository 和网络客户端。
-3. 为成绩页建立 `GradesRepository` 接口与独立 ViewModel，移除 mapper 对全局 `UiState` 的依赖。
-4. 拆分 `TaskViewModel`，按概览、课表、考试、成绩、设置等领域边界拆开。
-5. 将 `feature/grades` 抽成独立 Gradle 模块。
+1. 将 `Store`、`LitApi` 与快照持久化逐步迁入 `:core:data`，保留 app 适配层直到其他业务完成迁移。
+2. 拆分 `TaskViewModel`，按概览、课表、考试、设置等领域边界拆开。
+3. 将 `feature/grades` 抽成独立 Gradle 模块，并添加模块依赖约束。
+4. 以成绩页为模板迁移考试页，再处理课表、概览和设置。
 
 ## 7. 页面迁移顺序
 
@@ -143,6 +155,9 @@ $env:JAVA_HOME = "D:\Software\jdks\jdk-21.0.13.1+2"
 & "W:\packages\gradle\gradle-9.9.3\bin\gradle.bat" :app:assembleDebug
 & "W:\packages\gradle\gradle-9.9.3\bin\gradle.bat" :app:testDebugUnitTest
 & "W:\packages\gradle\gradle-9.9.3\bin\gradle.bat" :core:designsystem:assembleDebug
+& "W:\packages\gradle\gradle-9.9.3\bin\gradle.bat" :core:model:assembleDebug :core:data:assembleDebug
 ```
 
 当前基线：AGP 9.5.3 / Kotlin 2.5.0（AGP 内置）/ Compose BOM 2026.12.00 / Gradle 9.9.3 / compileSdk 37.2。
+
+本轮验证：`:app:testDebugUnitTest` 共 380 个用例，0 失败、1 跳过；`:app:assembleDebug` 成功，APK 约 38 MB。Redmi zorn / Android 17 真机验证成绩列表、学期筛选、搜索与刷新入口正常，无崩溃日志。

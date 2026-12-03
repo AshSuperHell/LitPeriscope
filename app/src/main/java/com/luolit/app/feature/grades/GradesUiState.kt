@@ -5,6 +5,7 @@ data class GradesUiState(
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val requiresLogin: Boolean = false,
+    val readOnly: Boolean = false,
     val query: String = "",
     val selectedTerm: String = "",
     val termOptions: List<GradeTermOptionUi> = emptyList(),
