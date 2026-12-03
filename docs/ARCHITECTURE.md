@@ -1,8 +1,8 @@
 # 架构说明
 
-> 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端，v2.0.0 混合架构）。
+> 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端，v2.1.0 原生迁移期）。
 > 本文回答四个问题：代码怎么分层、依赖往哪边走、新功能该往哪加、现在欠了什么。
-> 注：v2.0.0 主表现层已由 `WebShell` + `web/`（Vue 3 + Vite，M3 Expressive / Neo 双风格）承担，原有 Compose `*Screen` 暂留作拟态对照；数据层新增 `JwAuth`、`ZhydService`、`ZhydWebSession`、`SecretStore`、`MonetPalette`。
+> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除。当前主入口为 Kotlin + Compose + Material 3 Expressive 原生导航壳；学校登录页仍保留 WebView。新架构与迁移顺序见 `docs/NATIVE_ARCHITECTURE.md`。
 
 ## 1. 定位与边界
 
@@ -23,28 +23,21 @@ com.luolit.app
 │   ├── SyncPayload.kt      跨设备同步包（不含凭据）+ 冲突判定
 │   ├── HelpDoc.kt          使用手册：从 Gitee 取回 + 本地缓存
 │   └── UpdateChecker.kt    Gitee Releases 检查更新
-├── ui/             表现层
-│   ├── theme/              调色板与主题（Palette 驱动）
-│   ├── TaskViewModel.kt    单一状态源（StateFlow<UiState>）
-│   ├── LitKbApp.kt         外壳：侧栏、横向分页、登录门
-│   ├── DockBar.kt          底部导航的两种外观（经典 / 胶囊）+ 每页图标
+├── model/          与 UI 无关的纯状态模型（FontScale / UiStyle / SeedPreset）
+├── feature/        原生功能垂直切片
+│   └── grades/             GradesUiState / mapper / 无状态 GradesScreen
+├── ui/             原生表现层与尚待拆分的业务编排
+│   ├── native/             M3E 主导航壳与迁移占位页
+│   ├── TaskViewModel.kt    当前全局状态源，后续按领域拆分
 │   ├── NavLayout.kt        导航排布（顺序 + 显隐）的模型与容错解析
 │   ├── OverviewLayout.kt   概览卡片排布（顺序 + 显隐）的模型与容错解析
-│   ├── AppIcons.kt         自绘图标（课表表格 / 考试卷面）
-│   ├── DatePickers.kt      顶部周次下拉（选项带日期 / 节数 / 本周标记）
-│   ├── Controls.kt         按钮与下拉选择（ActionButton / StepButton / DropdownSelect）
-│   ├── Haptics.kt          触感反馈（LocalHaptics + Modifier.hapticClickable）
-│   ├── *Screen.kt          各页面
-│   ├── PullRefresh.kt      下拉刷新外壳 + 刷新胶囊（四种形态）
-│   ├── Markdown.kt         手册的最小 Markdown 解析与渲染
-│   ├── HelpScreen.kt       使用手册页（缓存 / 在线 / 离线三态）
 │   ├── OverviewLogic.kt    概览/课表的纯逻辑（无 Compose，可单测）
-│   └── Widgets.kt 等       复用组件（Card / Pill / SettingRow）
+│   └── *Manager.kt         校园卡、洗浴、查寝、WebDAV 等业务编排
 ├── widget/         桌面小组件（Java + RemoteViews，另有一套渲染路径）
 └── login/          内置 WebView 登录（刻意不用 Compose）
 ```
 
-依赖方向永远是 **ui → data**，以及 **widget/login → data**。反向依赖不允许：
+依赖方向是 **app/ui → feature/core:designsystem/data**，以及 **widget/login → data**。`:core:designsystem` 不依赖任何业务模块。反向依赖不允许：
 
 - `data` 不 import `ui`（除了无）；
 - `ui` 不直接发网络请求，一律经 `DataService` / `TaskViewModel`；
@@ -606,151 +599,45 @@ OPTIONS/GET/HEAD/POST/PUT/DELETE/TRACE/PATCH，设 `requestMethod = "MKCOL"` 直
 
 自动同步只做两个开关，且都不参与合并：`刷新后自动上传`（默认开——开关接线前就是每次刷新都传，默认关会让老用户的云端存档无声停掉；管的是下拉刷新与一卡通刷新两个入口）、`启动时自动取回`（默认开，**只在本地没有快照时触发**——有本地数据时自动下载会静默覆盖用户的外观设置）。
 
-## 4. 主题系统
-主题不是一个 7 选 1 的平铺列表，而是三个正交概念：
+## 4. 主题与设计系统
 
-| 概念 | 类型 | 含义 |
-|---|---|---|
-| 模式 | `ThemeMode` | 深浅从哪来：跟随系统 / 固定浅色 / 固定深色 |
-| 配色 | `ThemeId` | 具体用哪套；每套自带固定深浅，天然分成亮色组与暗色组 |
-| 组合 | `ThemeSpec` | 模式 + 用户为「跟随系统」指定的亮色/暗色主题 |
+当前只维护一套视觉体系：**Material 3 Expressive**。旧 Neo 拟态、Monet Web 色板注入和 Vue 样式已经删除。
 
-`ui/theme` 分三层：
+唯一主题入口是 `:core:designsystem` 的 `LitTheme`：
 
-| 文件 | 职责 |
-|---|---|
-| `Colors.kt` | 各主题官方色板的原样拷贝，只放色值 |
-| `Palette.kt` | 角色化调色板（bg/surface/text/primary…）、`ThemeId`、`paletteOf`、两条组装函数 |
-| `Theme.kt` | `ThemeMode` / `ThemeSpec` / `legacyThemeSpec` 迁移、`LitKbTheme` 入口、`ExtraColors`、字号表、课程取色 |
+- `MaterialExpressiveTheme` 提供 M3E 组件、状态层与 tonal elevation。
+- `MotionScheme.expressive()` 统一动效曲线，页面不再自行定义 spring。
+- Android 12+ 使用系统动态取色；低版本使用 `LitColorSchemes` 品牌兜底。
+- `LitTypography`、`LitShapes`、`LocalSpacing` 分别管理字号、圆角和间距。
+- `LitCard`、`LitSectionHeader`、`LitLoading` 是当前允许复用的基础组件。
 
-解析规则只有一条：`ThemeSpec.themeId(systemDark)` —— 固定模式直接取对应组，跟随系统则按系统深浅取
-`light` 或 `dark`。系统栏图标明暗也用同一个 `isDark()`，不会出现「App 深色、状态栏深色图标」。
+外观偏好仍由 `model/Appearance.kt` 中的 `FontScale`、`UiStyle`、`SeedPreset` 持久化，保证旧版本升级后不会丢设置；其中 `UiStyle.Neo` 只用于读取历史值，不再有对应渲染实现。
 
-**新增一套主题只需要三步**：`Colors.kt` 加色板 → `Palette.kt` 加 `Palette` 实例并挂到 `paletteOf` →
-`ThemeId` 加枚举（带上 `dark` 标记）。设置页会按 `dark` 自动归到亮色或暗色组，不用改 UI。
+### 4.1 尺寸令牌
 
-**存量迁移**：旧版只有一个 `theme` 字符串（含 `System`）。`legacyThemeSpec()` 把它翻译成
-`ThemeSpec`，`TaskViewModel.loadTheme()` 在首次启动时写回新字段并清掉旧键。规则是「看到的还是原来那套」：
-浅色主题 → 固定浅色，深色主题 → 固定深色，`system` → 跟随系统（Latte / Mocha），脏值回落默认。
-
-### 4.1 尺寸令牌：几何不进主题
-
-颜色和字号跟着主题走，**几何尺寸不跟**。`ui/theme/Dimens.kt` 里的 `Dim` 是一组普通常量，
-页面不再各写各的数：
-
-| 令牌 | 值 | 用在哪 |
-|---|---|---|
-| `cardRadius` / `cardPad` | 18dp / 16dp | 外层卡片（概览四张、考试卡、成绩学期卡、日卡、设置分组） |
-| `innerRadius` / `innerPad` | 12dp / 12dp | 卡片里的内嵌块（课程行、搜索框、按钮、下拉框、横幅） |
-| `pillRadius` / `dialogRadius` | 20dp / 22dp | 状态胶囊 / 弹窗 |
-| `pagePad(wide)` | 16 / 22dp | 五个页面左右留白（由 `PageScaffold` 统一施加） |
-| `actionSize` | 40dp | 标题栏圆形动作按钮（刷新 / 新增） |
-
-#### 间距只有七档
-
-改之前间距是「随手写个数」：0/2/3/5/6/9/10/11/14/18/20 全在用，同一个「块与块」在课表是 8、
-考试是 10、概览是 12、设置是 16 —— 单看每页都还顺眼，连着翻页就能看出节奏不一致。
-现在写间距先想「这是哪一档」：
+页面只读取 `LitTheme.spacing`，不再使用旧的 `Dim` / `Dimens.kt`：
 
 | 令牌 | 值 | 语义 |
 |---|---|---|
-| `hair` | 2dp | 两行文字之间（标题↔副行）。这是行距，不是间距 |
-| `xs` | 4dp | 元素紧贴：图标↔文字、数值↔单位、胶囊内边 |
-| `sm` | 6dp | 标签↔控件：字段名与它下面那个框 |
-| `md` | 8dp | 同一块内相邻元素：卡片里标题↔内容、并排的两个按钮 |
-| `gap` | 12dp | 块与块：同页两张卡片、表单里两个字段 |
-| `section` | 16dp | 分组之间：设置页每个分组 |
-| `xl` | 24dp | 页面级留白：登录页、错误页这类「整屏只有一个块」 |
+| `xs` | 4dp | 图标与文字、数值与单位 |
+| `sm` | 8dp | 标签与控件、同一块内相邻元素 |
+| `md` | 12dp | 卡片内分组、表单字段 |
+| `lg` | 16dp | 卡片之间、列表内容留白 |
+| `xl` | 20dp | 页面级留白 |
+| `xxl` | 24dp | 分组之间、空状态留白 |
+| `xxxl` | 32dp | 整屏单一内容 |
 
-控件除了间距还有统一的「盒内尺寸」，否则并排就会高矮不齐：
+圆角使用 `MaterialTheme.shapes`，输入框和胶囊使用对应 M3 shape，不再在页面里写魔法圆角。
 
-| 令牌 | 值 | 说明 |
-|---|---|---|
-| `controlPadH` / `controlPadV` | 14 / 9dp | `ActionButton`、`SelectField`、菜单行共用，并排时高度天然对齐 |
-| `controlMinHeight` | 36dp | 按钮最小高度 |
-| `fieldHeight` | 56dp | 输入框标准高度（M3 `OutlinedTextField` 默认）。表单里「点开弹窗选日期」这种假框也按它撑高 |
-| `popoverGap` | 6dp | **弹层与锚点之间的缝**：菜单有边框和投影，贴着输入框会像同一块被切成两截 |
-| `dialogPad` | 24dp | 弹窗内边距，取自 M3 `AlertDialog` 的默认横向留白——确认类弹窗走 M3、表单类自己搭，两边留白不同会在连着弹出时「跳」一下 |
+### 4.2 组件与交互
 
-"
+新页面直接使用 Material3 原生组件：`NavigationBar`、`TopAppBar`、`Card`、`FilterChip`、`OutlinedTextField`、`PullToRefreshBox`、`Sheet` 等。只有跨页面重复出现的语义组件才进入 `:core:designsystem`。
 
-统一之前的具体走样：成绩页在外壳的 16dp 之外又给 `LazyColumn` 加了 16dp（卡片比别的页窄一截）、
-日卡与设置分组 16dp 圆角而其它卡片 18dp、空状态有四种写法（居中带按钮 / 一行灰字 / 列表首项 / 干脆没有）。
-这些都不是「审美差异」，而是同一个 App 里同样的东西长得不一样，翻页时最刺眼。
+旧的 `Controls.kt`、`PullRefresh.kt`、`Widgets.kt`、`Haptics.kt` 等自绘组件已删除，避免同一功能出现 M3E 与旧拟态两套实现。
 
-约束：**页面左右留白只由 `PageScaffold` 给**，列表自己的 `contentPadding` 只写上下；否则很容易
-再叠出第二层留白。
+### 4.3 触感
 
-### 4.2 按钮与选择器：各只要一个
-
-`ui/Controls.kt` 里两个组件承担了全 App 的交互入口，页面里不再出现 `TextButton` / `OutlinedButton`：
-
-**`ActionButton(text, tone)`** —— 三档语气，尺寸统一（最小高度 36dp）：
-
-| tone | 外观 | 用在哪 |
-|---|---|---|
-| `Solid` | 主色实底 + `onPrimary` 文字 | 一步到位的主操作：登录、保存、生成二维码、重试 |
-| `Neutral` | `cardAlt` 浅底 + 细描边 | 次要操作：取消、关闭、刷新 |
-| `Danger` | `error` 12% 底 + 红字红边 | 会丢数据的：退出登录、解绑校园卡、删除考试 |
-
-禁用态一律走灰底灰字，不把 `Solid` 半透明——主色本来就深，再压 alpha 会和文字糊成一片。
-
-为什么不再用 Material 的现成按钮：`TextButton` 只有一行字，摆在卡片里像说明文字，用户看不出能点；
-`OutlinedButton` 只有描边没有底色，和旁边的输入框分不清主次；`Button` 是药丸形，圆角 20 与卡片的 18
-也不是一套。三者在同一个页面里并排出现时，「哪个是主要的」完全看不出来。
-
-**`StepButton(icon)`** —— 32dp 方形图标按钮，只给「页面」里的上移/下移用。同一套底/边/圆角，
-不带文字：一行里要并排两个，带文字的按钮会把页名挤成省略号。
-
-**`DropdownSelect` / `TermSelect`** —— 一整块可点的区域（`SelectField`）：主体是当前值，
-第二行是补充信息（日期范围、学期代码），右侧固定一个 `ExpandMore`；点开挂一块 `DropdownMenu`，
-选中项淡主色 + 对号。课表周次、考试学期、成绩学期、设置里的主题/字号/Dock **全部走这一个组件**，
-所以「长什么样、点开什么反应」只有一份代码。
-
-几处细节都是踩过的：
-
-- **菜单宽度跟锚点**（`onSizeChanged` 取宽，至少 220dp）。固定宽度的菜单在窄屏会比输入框窄，
-  看起来像两个不相干的控件。
-- **打开时把选中项滚到顶部**，行高取**实测**（`onGloballyPositioned` 量第一项）而不是估算：
-  有没有第二行 detail、字号档位是多少都会改变行高，估出来的数字差两三行，选中项正好被裁在菜单顶边。
-- 滚动要等两个值就绪：行高测出来、`scroll.maxValue > 0`。否则 `scrollTo` 会被夹成 0，等于没滚。
-- **菜单与锚点留一道缝**（`DropdownMenu(offset = DpOffset(0.dp, Dim.popoverGap))`）。默认紧贴锚点，
-  而菜单自己带边框、上面还有一层投影，贴在一起像是输入框被拉长成了两截；缝又不能大，
-  超过 8dp 就得用眼睛找「刚点开的是哪个框」。
-
-替代的两类旧交互：
-
-- **左右箭头**：课表顶部原来是「‹ 第 12 周 ›」，一次挪一周。从第 3 周翻到第 15 周要点 12 下，
-  而且箭头看不出还能点开整学期列表。现在整条就是入口，点开即整学期列表。
-- **横向胶囊条**：学期一多就要滑着找，横向滑动与页面本身的左右翻页手势还容易打架。
-
-菜单本身也按卡片的语言改了：`Dim.cardShape` 圆角、`cardBackground()` 底、`hairline` 描边、
-`tonalElevation = 0` + 一点投影。默认那套是「浮在白面上」的窄面板，在这个几乎不用阴影、满屏是卡片
-的界面里像贴了张便签。
-
-### 4.3 触感：四种语义，各管一件事
-
-`ui/Haptics.kt` 是全 App 唯一的震动出口。四种手感，各一个方法：
-
-| 方法 | 用在哪 | 平台类型 |
-|---|---|---|
-| `tap()` | 按钮、dock、下拉项、课程格、可展开的状态卡 | `VirtualKey`（轻「嗒」） |
-| `longPress()` | 长按进入拖动、上滑推够阈值 | `LongPress`（重一点） |
-| `toggle(on)` | 设置里的开关（页面显隐、震动本身） | `ToggleOn` / `ToggleOff` |
-| `tick()` | 学期进度条横向滑过一周 | `SegmentTick`（34 起）/ `VirtualKey`（以下回落） |
-
-- **刻度是第四种，但只在需要「数格子」的地方用**：`tick()` 的语义是「手指越过一条刻度」，
-  目前只有学期进度条的横向拖动调它。每次 `dragIndex` 真的变化才震 —— 同一格内的抖动不重复震，
-  否则一条十几 dp 宽的格子在指尖微颤下会连成嗡嗡声。34 之前没有 `SegmentTick`，回落虚拟键。
-- **用 `Modifier.hapticClickable`，不在 onClick 里手写**：全 App 几十个点击点，逐个写
-  `haptics.tap()` 迟早漏一个，而「这个按钮怎么没反应」恰恰是最难被发现的那种 bug。
-  包装成修饰符之后，「要不要反馈」退化成一处判断：交互用 `hapticClickable`，纯展示用 `clickable`。
-- **开关放在 `LocalHaptics`**，由 `LitKbApp` 按 `state.haptics` 装配。关掉时给的是
-  `Haptics(enabled = false)` 而不是 `null`：调用点永远能直接调，不必到处判空。
-- **默认开，且不会被读不懂的值静默关掉**：偏好存 `"on"` / `"off"`，只有明确写了 `off` 才算关。
-  升级上来的老用户（没有这个 key）、被手工迁移写坏的偏好，都落到「开」。
-- 底层是 `View.performHapticFeedback`，所以系统设置里关掉「触感反馈」时，App 这边照样不震——
-  用户的总开关优先于应用内开关。
+触感偏好继续保存在 `UiState.haptics`。新页面使用 Compose 原生触感反馈或系统 `View.performHapticFeedback`，并遵守系统总开关；不再引入旧的 `LocalHaptics` 体系。
 
 ## 5. 构建与工具链
 

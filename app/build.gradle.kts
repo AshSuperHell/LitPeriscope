@@ -1,8 +1,8 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
@@ -21,8 +21,9 @@ val litToolsDir: File? = run {
 
 android {
     namespace = "com.luolit.app"
-    compileSdk = 36
-    buildToolsVersion = "36.0.0"
+    compileSdk = 37
+    compileSdkMinor = 2
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         // 包名与 namespace 解耦：namespace 决定 R / BuildConfig 的包路径（代码里的
@@ -101,10 +102,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         // 设置页要显示版本号，用 BuildConfig 统一来源，避免两处写死后不同步
@@ -142,7 +139,15 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
+    implementation(project(":core:designsystem"))
+
     val composeBom = platform(libs.compose.bom)
     implementation(composeBom)
     androidTestImplementation(composeBom)
@@ -161,8 +166,9 @@ dependencies {
     implementation(libs.compose.material.icons.core)
     implementation(libs.compose.material.icons.extended)
     implementation(libs.compose.adaptive)
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
 
-    implementation(libs.androidx.webkit)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.onnxruntime.android)
@@ -180,26 +186,4 @@ dependencies {
  */
 tasks.matching { it.name == "assembleRelease" }.configureEach {
     dependsOn(rootProject.tasks.named("checkVersionTag"))
-}
-
-/**
- * Web 主界面的构建（Vue 3 + Vite，产物直接落到 src/main/assets/www）。
- *
- * 默认**不跑**：APK 里带着已构建好的产物，没有 Node 的机器也能出包（CI、别人 clone 下来）。
- * 需要重建时加 `-Pweb`：
- *   ./gradlew -Pweb :app:assembleDebug
- * 这样"忘了跑 npm build"和"机器上没装 Node"都不会变成构建失败，只会是产物旧了一点。
- */
-val webDir = rootProject.file("web")
-val npmCmd = if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm"
-
-val buildWeb = tasks.register<Exec>("buildWeb") {
-    group = "build"
-    description = "构建 Vue 主界面并写入 assets/www"
-    workingDir = webDir
-    commandLine(npmCmd, "run", "build")
-}
-
-tasks.matching { it.name == "preBuild" }.configureEach {
-    if (project.hasProperty("web")) dependsOn(buildWeb)
 }

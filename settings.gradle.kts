@@ -19,3 +19,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Luo-lit"
 include(":app")
+include(":core:designsystem")
