@@ -1,9 +1,15 @@
 package com.luolit.app.notify
 
+import android.app.AlarmManager
+import android.app.job.JobScheduler
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.luolit.app.data.AuthLog
+import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,10 +17,11 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /**
- * 低电费告警判定与冷却重置测试，以及后台保活 JobScheduler 调度测试。
+ * 低电费告警判定与冷却重置测试，以及后台保活 AlarmManager 调度与并发锁测试。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -65,20 +72,66 @@ class PowerAlertAndKeepAliveTest {
     }
 
     @Test
-    fun `开启与关闭后台保活探针会同步更新 JobScheduler 排程`() {
+    fun `开启与关闭后台保活探针会同步更新 AlarmManager 与看门狗排程且能检测过期重建`() {
         AuthLog.attach(context)
         AuthLog.clear()
 
+        val shadowAm = Shadows.shadowOf(context.getSystemService(AlarmManager::class.java))
+        val jobScheduler = context.getSystemService(JobScheduler::class.java)!!
         store.keepAliveOn = true
         KeepAliveScheduler.sync(context, store)
         assertTrue(KeepAliveScheduler.isScheduled(context))
+        assertTrue(KeepAliveScheduler.isWatchdogScheduled(context))
+        assertTrue(jobScheduler.allPendingJobs.any { it.id == KeepAliveScheduler.WATCHDOG_JOB_ID })
+        val firstTrigger = store.keepAliveNextAt
+        assertTrue(firstTrigger > System.currentTimeMillis())
+        assertEquals(1, shadowAm.scheduledAlarms.size)
+        assertFalse(KeepAliveScheduler.isAlarmStale(context, store))
+
+        // 未到期前重复 sync 不重置下一次触发时间
+        KeepAliveScheduler.sync(context, store)
+        assertEquals(firstTrigger, store.keepAliveNextAt)
+
+        // 模拟闹钟计划已过期超过宽限期：isAlarmStale 返回 true 且 sync 会立即重排
+        store.keepAliveNextAt = System.currentTimeMillis() - 120_000L
+        assertTrue(KeepAliveScheduler.isAlarmStale(context, store))
+        KeepAliveScheduler.sync(context, store)
+        assertTrue(store.keepAliveNextAt > System.currentTimeMillis())
+
+        // scheduleNext 强制排下一轮
+        KeepAliveScheduler.scheduleNext(context, store)
+        assertTrue(store.keepAliveNextAt >= firstTrigger)
 
         store.keepAliveOn = false
         KeepAliveScheduler.sync(context, store)
         assertFalse(KeepAliveScheduler.isScheduled(context))
+        assertFalse(KeepAliveScheduler.isWatchdogScheduled(context))
+        assertEquals(0L, store.keepAliveNextAt)
 
         val logs = AuthLog.readAll()
         assertTrue(logs.contains("[KeepAlive] scheduled"))
+        assertTrue(logs.contains("[KeepAlive] watchdog scheduled"))
         assertTrue(logs.contains("[KeepAlive] schedule cancelled"))
+    }
+
+    @Test
+    fun `同一路径下的续签锁串行执行`() = runBlocking {
+        val events = mutableListOf<String>()
+        val first = async {
+            CasSso.withCardRenewLock {
+                events.add("enter-1")
+                delay(40)
+                events.add("exit-1")
+            }
+        }
+        val second = async {
+            CasSso.withCardRenewLock {
+                events.add("enter-2")
+                events.add("exit-2")
+            }
+        }
+        first.await()
+        second.await()
+        assertEquals(listOf("enter-1", "exit-1", "enter-2", "exit-2"), events)
     }
 }

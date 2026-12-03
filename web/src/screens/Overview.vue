@@ -19,6 +19,7 @@ import { courseTone, minutes, splitDate } from '../lib/format'
 const props = defineProps({
   data: { type: Object, required: true },
   dark: Boolean,
+  openCheckinHint: { type: Number, default: 0 },
 })
 const emit = defineEmits(['action'])
 
@@ -69,33 +70,155 @@ const todayExams = computed(() => {
     .sort((a, b) => minutes(a.startTime) - minutes(b.startTime))
 })
 
-const DEFAULT_SECTIONS = ['timeline', 'card', 'exams', 'semester', 'week', 'grades']
+const DEFAULT_SECTIONS = ['timeline', 'card', 'grades', 'bath', 'checkin', 'exams', 'semester', 'week']
 const sections = computed(() => {
   const list = props.data.overview?.length
     ? props.data.overview
     : DEFAULT_SECTIONS.map((id) => ({ id, visible: true }))
-  const visible = list.filter((s) => s.visible && DEFAULT_SECTIONS.includes(s.id))
+  return list.filter((s) => s.visible && DEFAULT_SECTIONS.includes(s.id))
+})
 
-  /*
-   * 考试倒计时永远在时钟/电费卡片之后。
-   */
-  const deckAt = visible.findIndex((s) => s.id === 'card' || s.id === 'grades')
-  const examAt = visible.findIndex((s) => s.id === 'exams')
-  if (deckAt >= 0 && examAt >= 0 && examAt < deckAt) {
-    const [exam] = visible.splice(examAt, 1)
-    visible.splice(deckAt, 0, exam)
+const card = computed(() => props.data.card || {})
+const bath = computed(() => props.data.bath || {})
+
+const renderBlocks = computed(() => {
+  const list = sections.value
+  const blocks = []
+  let heroUsed = false
+  let i = 0
+  while (i < list.length) {
+    const cur = list[i].id
+    const nextId = list[i + 1]?.id
+    if (
+      !heroUsed &&
+      ((cur === 'card' && nextId === 'grades') || (cur === 'grades' && nextId === 'card'))
+    ) {
+      blocks.push({ key: `hero-${cur}-${nextId}`, kind: 'hero-pair', order: [cur, nextId] })
+      heroUsed = true
+      i += 2
+      continue
+    }
+    if (!heroUsed && (cur === 'card' || cur === 'grades')) {
+      blocks.push({ key: `hero-${cur}`, kind: 'hero-single', item: cur })
+      heroUsed = true
+      i += 1
+      continue
+    }
+    if ((cur === 'bath' && nextId === 'checkin') || (cur === 'checkin' && nextId === 'bath')) {
+      blocks.push({ key: `tools-${cur}-${nextId}`, kind: 'tools-pair', order: [cur, nextId] })
+      i += 2
+      continue
+    }
+    blocks.push({ key: cur, kind: cur })
+    i += 1
   }
-  return visible
+  return blocks
 })
 
-const DECK = ['card', 'grades']
-const deckAnchor = computed(() => {
-  const ids = sections.value.map((s) => s.id)
-  if (!ids.includes('grades')) return ''
-  return DECK.find((id) => ids.includes(id)) || ''
-})
-
+const cardSheet = ref(false)
+const bathSheet = ref(false)
+const bathRoomPickerOpen = ref(false)
+const bathHistorySheet = ref(false)
+const bathRevokeConfirm = ref(false)
 const powerSheet = ref(false)
+const checkinSheet = ref(false)
+const checkin = computed(() => props.data.checkin || {})
+
+const defaultBathRoom = computed(() => {
+  const rooms = bath.value.bathrooms || []
+  const def = bath.value.defaultCode
+  return def ? rooms.find((r) => r.code === def) || null : null
+})
+const activeBathRoom = computed(() => {
+  const rooms = bath.value.bathrooms || []
+  if (!rooms.length) return null
+  if (bath.value.selectedCode) {
+    const hit = rooms.find((r) => r.code === bath.value.selectedCode)
+    if (hit) return hit
+  }
+  return defaultBathRoom.value || null
+})
+const isUsingDefaultRoom = computed(
+  () => !!activeBathRoom.value && activeBathRoom.value.code === bath.value.defaultCode,
+)
+const bathBadge = computed(() => {
+  const b = bath.value
+  if (b.busy) return { text: '查询中…', cls: 'muted' }
+  if (b.activeOrder?.verificationCode) return { text: '有效码', cls: 'ok' }
+  if (b.error) return { text: '需登录', cls: 'bad' }
+  if (b.loaded && !b.defaultCode) return { text: '设默认', cls: 'muted' }
+  if (b.loaded) return { text: '一键约码', cls: 'muted' }
+  return { text: b.bound ? '点击约码' : '点击查看', cls: 'muted' }
+})
+function formatBathCode(code) {
+  const clean = String(code || '').trim()
+  if (clean.length === 6) return `${clean.slice(0, 3)} ${clean.slice(3)}`
+  return clean
+}
+function openBathSheet() {
+  bathRevokeConfirm.value = false
+  bathRoomPickerOpen.value = false
+  bathHistorySheet.value = false
+  bathSheet.value = true
+  if (!bath.value.loaded && !bath.value.busy) {
+    emit('action', 'bath-refresh')
+  } else if (bath.value.defaultCode && bath.value.selectedCode !== bath.value.defaultCode && !bath.value.activeOrder) {
+    emit('action', 'bath-select-room', bath.value.defaultCode)
+  }
+}
+function closeBathSheet() {
+  bathHistorySheet.value = false
+  bathRoomPickerOpen.value = false
+  bathRevokeConfirm.value = false
+  bathSheet.value = false
+}
+function pickDefaultBathRoom(code) {
+  bathRoomPickerOpen.value = false
+  emit('action', 'bath-set-default', code)
+}
+function pickOtherBathRoom(code) {
+  bathRoomPickerOpen.value = false
+  emit('action', 'bath-select-room', code)
+}
+function openBathFromCard() {
+  cardSheet.value = false
+  openBathSheet()
+}
+const checkinBadge = computed(() => {
+  const c = checkin.value
+  if (c.busy) return { text: '刷新中…', cls: 'muted' }
+  if (c.hasQd || c.isZcgs) return { text: c.statusText || '已完成', cls: 'ok' }
+  if (c.canSign) return { text: '可签到', cls: 'ok' }
+  if (c.statusText) return { text: c.statusText, cls: 'muted' }
+  if (c.error) return { text: '未连接', cls: 'bad' }
+  return { text: c.bound ? '点击查询' : '点击查看', cls: 'muted' }
+})
+const checkinCqfsLabel = computed(() => {
+  const v = checkin.value.cqfs
+  if (v === '2') return '定位签到'
+  if (v === '1') return '扫码签到'
+  if (v === '3') return '手动签到'
+  return v || '—'
+})
+
+function openCheckinSheet() {
+  checkinSheet.value = true
+  if (!checkin.value.loaded && !checkin.value.busy) {
+    emit('action', 'checkin-refresh', true)
+  }
+}
+
+watch(
+  () => props.openCheckinHint,
+  (v) => {
+    if (v > 0) {
+      checkinSheet.value = true
+      emit('action', 'checkin-refresh', true)
+    }
+  },
+  { immediate: true },
+)
+
 const recentUsage = computed(() => power.value.recentUsage || [])
 const maxDailyKwh = computed(() =>
   Math.max(1, ...recentUsage.value.map((d) => Number(d.kwh) || 0)),
@@ -853,10 +976,10 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
       </div>
     </section>
 
-    <template v-for="s in sections" :key="s.id">
+    <template v-for="blk in renderBlocks" :key="blk.key">
       <!-- 课程状态：整页只有这一张用 large 影，它是首屏的主角 -->
       <section
-        v-if="s.id === 'timeline'"
+        v-if="blk.kind === 'timeline'"
         class="card raised-lg tl-hero"
         :class="{ 'tl-running': !!running, 'tl-next': !running && !!next, 'tl-free': free }"
       >
@@ -964,7 +1087,7 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
       </section>
 
       <!-- 考试倒计时 -->
-      <section v-else-if="s.id === 'exams' && upcomingExams.length" class="card raised exams-overview-card">
+      <section v-else-if="blk.kind === 'exams' && upcomingExams.length" class="card raised exams-overview-card">
         <div class="card-head">
           <h2 class="h3">考试倒计时</h2>
           <span class="cap-3">{{ stats.examCount ?? upcomingExams.length }} 场</span>
@@ -991,9 +1114,9 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
       </section>
 
       <!--
-        时钟 + 寝室电费：左表盘，右寝室电费卡片。
+        时钟 + 校园卡 + 寝室电费：当两者相邻（或只开启其中一个）时与左侧表盘组成 hero。
       -->
-      <section v-else-if="s.id === deckAnchor" class="hero">
+      <section v-else-if="blk.kind === 'hero-pair' || blk.kind === 'hero-single'" class="hero">
         <div class="hero-clock">
           <svg v-if="isM3e" class="hero-dial hero-dial--m3" viewBox="0 0 200 200" aria-hidden="true">
             <defs>
@@ -1057,10 +1180,6 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
               :d="seg.d"
               :style="{ stroke: seg.stroke, color: seg.stroke }"
             />
-            <!--
-              数字画三遍：外圈宽模糊当光晕、中间紧模糊当亮边、最后是本体。
-              只在有课在上时亮（.on），空闲时退成普通刻度。
-            -->
             <g class="dial-bloom" :class="{ on: !!running }">
               <text x="100" y="48" text-anchor="middle">12</text>
               <text x="162" y="106" text-anchor="middle">3</text>
@@ -1086,49 +1205,255 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
           </svg>
         </div>
 
-        <div class="hero-side hero-side--single">
-          <div
-            v-ripple
-            class="hero-card hero-card--power press"
-            :class="{ low: isLowPower }"
-            role="button"
-            tabindex="0"
-            @click="powerSheet = true"
-          >
-            <div class="power-card-rows">
-              <div class="power-card-row">
-                <span class="power-card-label">寝室电费</span>
-                <span class="power-card-right">
-                  <span class="power-card-val tabular">{{ power.kwh || '—' }}</span>
-                  <span v-if="power.kwh" class="power-card-unit">度</span>
-                </span>
-              </div>
-              <div class="power-card-row">
-                <span class="power-card-label ellipsis">{{ power.room || '未读取' }}</span>
-                <span class="power-card-right">
-                  <span class="power-card-val tabular">{{ power.money || '—' }}</span>
-                  <span v-if="power.money" class="power-card-unit">元</span>
-                </span>
-              </div>
-              <div class="power-card-row">
-                <span class="power-card-label">{{ power.error ? '账户状态' : '预计用完' }}</span>
-                <span v-if="power.error" class="hero-warn" :title="power.error">需重新登录</span>
-                <span v-else class="power-card-right">
-                  <span v-if="powerDepleteDate" class="power-card-val tabular">{{ powerDepleteDate }}</span>
-                  <span v-else class="power-card-unit">暂无估算</span>
-                </span>
-              </div>
+        <div class="hero-side" :class="{ 'hero-side--single': blk.kind === 'hero-single' }">
+          <template v-for="sideId in blk.kind === 'hero-pair' ? blk.order : [blk.item]" :key="sideId">
+            <div
+              v-if="sideId === 'card'"
+              v-ripple
+              class="hero-card hero-card--card press"
+              :class="{ 'hero-card--compact': blk.kind === 'hero-pair' }"
+              role="button"
+              tabindex="0"
+              @click="cardSheet = true"
+            >
+              <template v-if="blk.kind === 'hero-pair'">
+                <div class="hero-card-top">
+                  <span class="hero-tag">校园卡</span>
+                  <span v-if="card.error && !card.bound" class="hero-warn" :title="card.error">需登录</span>
+                  <span v-else-if="card.cardNo" class="hero-dim ellipsis">{{ card.cardNo }}</span>
+                </div>
+                <b v-fit class="hero-bal tabular" data-fit-min="0.6">
+                  {{ card.hasBalance ? `¥${card.balance}` : '未登录' }}
+                </b>
+              </template>
+              <template v-else>
+                <div class="power-card-rows">
+                  <div class="power-card-row">
+                    <span class="power-card-label">校园卡余额</span>
+                    <span class="power-card-right">
+                      <span class="power-card-val tabular">{{ card.hasBalance ? `¥${card.balance}` : '未登录' }}</span>
+                    </span>
+                  </div>
+                  <div class="power-card-row">
+                    <span class="power-card-label">卡号</span>
+                    <span class="power-card-label ellipsis">{{ card.cardNo || '点击登录绑定' }}</span>
+                  </div>
+                  <div class="power-card-row">
+                    <span class="power-card-label">{{ card.error && !card.bound ? '账户状态' : '有效期' }}</span>
+                    <span v-if="card.error && !card.bound" class="hero-warn" :title="card.error">需重新登录</span>
+                    <span v-else class="power-card-label tabular">{{ card.validUntil || '—' }}</span>
+                  </div>
+                </div>
+                <div class="power-card-foot">
+                  <span class="power-card-label">点击查看详情与用水码</span>
+                  <Icon name="chevron-right" :size="14" style="opacity: 0.78" />
+                </div>
+              </template>
             </div>
-            <div class="power-card-foot">
-              <span class="power-card-label">点击卡片查看更多</span>
-              <Icon name="chevron-right" :size="14" style="opacity: 0.78" />
+
+            <div
+              v-else
+              v-ripple
+              class="hero-card hero-card--power press"
+              :class="{ low: isLowPower, 'hero-card--compact': blk.kind === 'hero-pair' }"
+              role="button"
+              tabindex="0"
+              @click="powerSheet = true"
+            >
+              <template v-if="blk.kind === 'hero-pair'">
+                <div class="hero-card-top">
+                  <span class="hero-tag">寝室电费</span>
+                  <span v-if="power.error" class="hero-warn" :title="power.error">需登录</span>
+                  <span v-else-if="powerDepleteDate" class="hero-dim">{{ powerDepleteDate }}用完</span>
+                </div>
+                <div class="hero-power-pair">
+                  <b v-fit class="hero-bal tabular" data-fit-min="0.6">{{ power.kwh || '—' }}<span v-if="power.kwh" class="hero-unit"> 度</span></b>
+                  <span v-if="power.money" class="hero-dim tabular">¥{{ power.money }}</span>
+                </div>
+              </template>
+              <template v-else>
+                <div class="power-card-rows">
+                  <div class="power-card-row">
+                    <span class="power-card-label">寝室电费</span>
+                    <span class="power-card-right">
+                      <span class="power-card-val tabular">{{ power.kwh || '—' }}</span>
+                      <span v-if="power.kwh" class="power-card-unit">度</span>
+                    </span>
+                  </div>
+                  <div class="power-card-row">
+                    <span class="power-card-label ellipsis">{{ power.room || '未读取' }}</span>
+                    <span class="power-card-right">
+                      <span class="power-card-val tabular">{{ power.money || '—' }}</span>
+                      <span v-if="power.money" class="power-card-unit">元</span>
+                    </span>
+                  </div>
+                  <div class="power-card-row">
+                    <span class="power-card-label">{{ power.error ? '账户状态' : '预计用完' }}</span>
+                    <span v-if="power.error" class="hero-warn" :title="power.error">需重新登录</span>
+                    <span v-else class="power-card-right">
+                      <span v-if="powerDepleteDate" class="power-card-val tabular">{{ powerDepleteDate }}</span>
+                      <span v-else class="power-card-unit">暂无估算</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="power-card-foot">
+                  <span class="power-card-label">点击卡片查看更多</span>
+                  <Icon name="chevron-right" :size="14" style="opacity: 0.78" />
+                </div>
+              </template>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <!-- 独立校园卡整行卡片（若与电费被用户拆开） -->
+      <section v-else-if="blk.kind === 'card'" class="card raised" style="padding: 13px 15px">
+        <div v-ripple class="row between press" style="gap: 12px; cursor: pointer" role="button" tabindex="0" @click="cardSheet = true">
+          <div class="icon-box inset-sm tint-blue"><Icon name="wallet" :size="18" /></div>
+          <div class="grow" style="min-width: 0">
+            <div class="lesson-name">校园卡余额</div>
+            <div class="lesson-meta ellipsis">{{ card.cardNo || '点击绑定校园卡' }}</div>
+          </div>
+          <span class="num" style="font-size: var(--t-lg)">{{ card.hasBalance ? `¥${card.balance}` : '未登录' }}</span>
+          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
+        </div>
+      </section>
+
+      <!-- 独立寝室电费整行卡片（若与校园卡被用户拆开） -->
+      <section v-else-if="blk.kind === 'grades'" class="card raised" :class="{ 'low-power-card': isLowPower }" style="padding: 13px 15px">
+        <div v-ripple class="row between press" style="gap: 12px; cursor: pointer" role="button" tabindex="0" @click="powerSheet = true">
+          <div class="icon-box inset-sm tint-amber"><Icon name="clock" :size="18" /></div>
+          <div class="grow" style="min-width: 0">
+            <div class="lesson-name">寝室电费</div>
+            <div class="lesson-meta ellipsis">
+              {{ power.room || '未读取' }}{{ powerDepleteDate ? ` · 预计 ${powerDepleteDate} 用完` : '' }}
             </div>
           </div>
+          <span class="num" :style="{ fontSize: 'var(--t-lg)', color: isLowPower ? 'var(--danger)' : '' }">
+            {{ power.kwh ? `${power.kwh} 度` : '—' }}
+          </span>
+          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
+        </div>
+      </section>
+
+      <!-- 澡堂用水码 + 智能查寝 并排双卡 -->
+      <section v-else-if="blk.kind === 'tools-pair'" class="campus-tools-grid">
+        <template v-for="toolId in blk.order" :key="toolId">
+          <div
+            v-if="toolId === 'bath'"
+            v-ripple
+            class="card raised tool-tile press"
+            role="button"
+            tabindex="0"
+            @click="openBathSheet"
+          >
+            <div class="row between" style="gap: 6px">
+              <div class="icon-box inset-sm tint-blue" style="width: 30px; height: 30px"><Icon name="droplet" :size="16" /></div>
+              <span class="status-line" :class="bathBadge.cls" style="font-size: 11px">{{ bathBadge.text }}</span>
+            </div>
+            <div class="tool-tile-body">
+              <div class="lesson-name ellipsis">澡堂用水码</div>
+              <div v-if="bath.activeOrder?.verificationCode" class="bath-tile-code tabular">
+                {{ formatBathCode(bath.activeOrder.verificationCode) }}
+              </div>
+              <div class="lesson-meta ellipsis">
+                {{
+                  bath.activeOrder?.bathroomName ||
+                  (defaultBathRoom ? `${defaultBathRoom.name} · 一键约码` : '点击选择默认浴室')
+                }}
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-else
+            v-ripple
+            class="card raised tool-tile press"
+            role="button"
+            tabindex="0"
+            @click="openCheckinSheet"
+          >
+            <div class="row between" style="gap: 6px">
+              <div class="icon-box inset-sm tint-teal" style="width: 30px; height: 30px"><Icon name="pin" :size="16" /></div>
+              <span class="status-line" :class="checkinBadge.cls" style="font-size: 11px">{{ checkinBadge.text }}</span>
+            </div>
+            <div class="tool-tile-body">
+              <div class="lesson-name ellipsis">智能查寝</div>
+              <div class="lesson-meta ellipsis">
+                {{
+                  checkin.kqrq
+                    ? `${checkin.kqrq}${checkin.qdsj ? ` · ${checkin.qdsj}` : ''}`
+                    : '考勤日与定位签到'
+                }}
+              </div>
+            </div>
+          </div>
+        </template>
+      </section>
+
+      <!-- 独立澡堂用水码卡片 -->
+      <section v-else-if="blk.kind === 'bath'" class="card raised" style="padding: 12px 14px">
+        <div
+          v-ripple
+          class="row between press"
+          style="gap: 12px; cursor: pointer"
+          role="button"
+          tabindex="0"
+          @click="openBathSheet"
+        >
+          <div class="icon-box inset-sm tint-blue">
+            <Icon name="droplet" :size="18" />
+          </div>
+          <div class="grow" style="min-width: 0">
+            <div class="lesson-name">澡堂用水码</div>
+            <div class="lesson-meta ellipsis">
+              <template v-if="bath.activeOrder?.verificationCode">
+                {{ bath.activeOrder.bathroomName }}
+              </template>
+              <template v-else-if="defaultBathRoom">
+                默认：{{ defaultBathRoom.name }} · 点击一键预约
+              </template>
+              <template v-else>点击选择默认浴室并预约</template>
+            </div>
+          </div>
+          <span v-if="bath.activeOrder?.verificationCode" class="num" style="font-size: var(--t-xl); color: var(--primary)">
+            {{ formatBathCode(bath.activeOrder.verificationCode) }}
+          </span>
+          <span v-else class="status-line" :class="bathBadge.cls">{{ bathBadge.text }}</span>
+          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
+        </div>
+      </section>
+
+      <!-- 独立智能查寝卡片 -->
+      <section v-else-if="blk.kind === 'checkin'" class="card raised" style="padding: 12px 14px">
+        <div
+          v-ripple
+          class="row between press"
+          style="gap: 12px; cursor: pointer"
+          role="button"
+          tabindex="0"
+          @click="openCheckinSheet"
+        >
+          <div class="icon-box inset-sm tint-teal">
+            <Icon name="pin" :size="18" />
+          </div>
+          <div class="grow" style="min-width: 0">
+            <div class="lesson-name">智能查寝</div>
+            <div class="lesson-meta ellipsis">
+              {{
+                checkin.kqrq
+                  ? `${checkin.kqrq}${checkin.qdsj ? ` · ${checkin.qdsj}` : ''}`
+                  : '点击查询考勤日与定位签到'
+              }}
+            </div>
+          </div>
+          <span class="status-line" :class="checkinBadge.cls">{{ checkinBadge.text }}</span>
+          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </div>
       </section>
 
       <!-- 学期进度：本周的课量画成一根竖条，右上角是学期代号 -->
-      <section v-else-if="s.id === 'semester'" class="card raised semester-card">
+      <section v-else-if="blk.kind === 'semester'" class="card raised semester-card">
         <div class="row between" style="position: relative; z-index: 1">
           <div class="row" style="gap: 10px">
             <span class="sem-week">第 {{ weekDragging ? dragIndex + 1 : todayWeekNo }} 周</span>
@@ -1172,7 +1497,7 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
       </section>
 
       <!-- 这一周：7 列 × 4 大节的缩略课表，和课表页一一对应 -->
-      <section v-else-if="s.id === 'week'" class="card raised">
+      <section v-else-if="blk.kind === 'week'" class="card raised">
         <div class="card-head">
           <h2 class="h3">这一周</h2>
           <span class="cap-3">{{ weekRange }}</span>
@@ -1390,6 +1715,487 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
           </div>
         </div>
       </div>
+    </Sheet>
+
+    <Sheet
+      v-if="checkinSheet"
+      title="智能查寝"
+      :subtitle="checkin.kqrq ? `考勤日期 ${checkin.kqrq}` : '智慧学工 · 真实定位签到'"
+      @close="checkinSheet = false"
+    >
+      <div class="list m3-seg-list" style="margin-bottom: 12px">
+        <div class="list-row m3-seg-item">
+          <div class="grow">
+            <div class="lesson-name">当前状态</div>
+            <div class="lesson-meta">
+              {{ checkin.message || checkin.error || '点击下方刷新获取今晚查寝状态' }}
+            </div>
+          </div>
+          <span class="status-line" :class="checkinBadge.cls">{{ checkinBadge.text }}</span>
+        </div>
+
+        <div v-if="checkin.loaded" class="list-row m3-seg-item">
+          <div class="grow">
+            <div class="lesson-name">考勤规则</div>
+            <div class="lesson-meta">
+              考勤日：{{ checkin.inDate ? '是' : '否' }} · 时段：{{ checkin.inTime ? '进行中' : '未开始/已结束' }} · 方式：{{ checkinCqfsLabel }}
+            </div>
+          </div>
+        </div>
+
+        <div v-if="checkin.loaded" class="list-row m3-seg-item">
+          <div class="grow">
+            <div class="lesson-name">人员与归宿</div>
+            <div class="lesson-meta">
+              名单：{{ checkin.isCqmd ? '在名单内' : '不在名单' }} · 请假：{{ checkin.isQj ? '是' : '否' }} · 正常归宿：{{ checkin.isZcgs ? '是' : '否' }}
+            </div>
+          </div>
+        </div>
+
+        <div class="list-row m3-seg-item">
+          <div class="grow">
+            <div class="lesson-name">实时定位</div>
+            <div class="lesson-meta">
+              <template v-if="checkin.distanceMeters != null">
+                距「{{ checkin.nearestName || '最近签到点' }}」约 {{ checkin.distanceMeters }} 米
+                <template v-if="checkin.allowMeters != null">（允许 {{ checkin.allowMeters }} 米）</template>
+                <template v-if="checkin.accuracyMeters != null"> · 精度 ±{{ checkin.accuracyMeters }}m</template>
+              </template>
+              <template v-else>尚未测距，点击「刷新状态与定位」或「测距定位」获取真实位置</template>
+            </div>
+          </div>
+          <span
+            v-if="checkin.inRange != null"
+            class="status-line"
+            :class="checkin.inRange ? 'ok' : 'bad'"
+          >
+            {{ checkin.inRange ? '在范围内' : '超出范围' }}
+          </span>
+        </div>
+      </div>
+
+      <p
+        v-if="checkin.messageErr && checkin.message"
+        class="cap-3"
+        style="margin: 0 0 10px; color: var(--danger); line-height: 1.55"
+      >
+        {{ checkin.message }}
+      </p>
+
+      <div class="row" style="gap: 10px; flex-wrap: wrap">
+        <button
+          v-ripple
+          type="button"
+          class="btn primary press"
+          style="height: 36px"
+          :disabled="!checkin.canSign || !!checkin.signing || !!checkin.busy"
+          @click="$emit('action', 'checkin-submit')"
+        >
+          {{ checkin.signing ? '正在定位签到…' : checkin.hasQd ? '今日已签到' : '一键定位签到' }}
+        </button>
+        <button
+          v-ripple
+          type="button"
+          class="btn ghost press"
+          style="height: 36px"
+          :disabled="!!checkin.busy || !!checkin.signing"
+          @click="$emit('action', 'checkin-refresh', true)"
+        >
+          <Icon name="refresh" :size="15" :class="{ spin: !!checkin.busy }" />
+          {{ checkin.busy ? '刷新中…' : '刷新状态与定位' }}
+        </button>
+        <button
+          v-ripple
+          type="button"
+          class="btn ghost press"
+          style="height: 36px"
+          :disabled="!!checkin.locating || !!checkin.signing"
+          @click="$emit('action', 'checkin-locate')"
+        >
+          {{ checkin.locating ? '定位中…' : '测距定位' }}
+        </button>
+        <button
+          v-ripple
+          type="button"
+          class="btn ghost press"
+          style="height: 36px"
+          @click="$emit('action', 'checkin-open-web')"
+        >
+          打开官方查寝页
+        </button>
+      </div>
+    </Sheet>
+
+    <Sheet
+      v-if="cardSheet"
+      title="校园虚拟卡"
+      :subtitle="card.cardNo ? `卡号 ${card.cardNo}` : '一校通 · 统一身份认证'"
+      @close="cardSheet = false"
+    >
+      <div class="list m3-seg-list" style="margin-bottom: 12px">
+        <div class="list-row m3-seg-item">
+          <div class="grow">
+            <div class="lesson-name">当前余额</div>
+            <div class="lesson-meta">{{ card.bound ? '登录态有效' : card.hasBalance ? '登录已失效' : '尚未绑定校园卡' }}</div>
+          </div>
+          <span class="num" style="font-size: var(--t-xl)">
+            {{ card.hasBalance ? `¥${card.balance}` : '—' }}
+          </span>
+        </div>
+        <div v-if="card.holder || card.name" class="list-row m3-seg-item">
+          <div class="grow">
+            <div class="lesson-name">持卡人</div>
+            <div class="lesson-meta">{{ card.department || '—' }}</div>
+          </div>
+          <span class="cap-3">{{ card.holder || card.name }}</span>
+        </div>
+        <div v-if="card.validUntil" class="list-row m3-seg-item">
+          <div class="grow">
+            <div class="lesson-name">有效期至</div>
+          </div>
+          <span class="cap-3 tabular">{{ card.validUntil }}</span>
+        </div>
+      </div>
+
+      <p v-if="card.error" class="cap-3" style="margin: 0 0 10px; color: var(--danger); line-height: 1.55">
+        {{ card.error }}
+      </p>
+
+      <div class="row" style="gap: 10px; flex-wrap: wrap">
+        <button
+          v-if="card.bound"
+          v-ripple
+          type="button"
+          class="btn primary press"
+          style="height: 36px"
+          :disabled="!!card.busy"
+          @click="$emit('action', 'card-refresh')"
+        >
+          <Icon name="refresh" :size="15" :class="{ spin: !!card.busy }" />
+          {{ card.busy ? '刷新中…' : '刷新余额' }}
+        </button>
+        <button
+          v-else
+          v-ripple
+          type="button"
+          class="btn primary press"
+          style="height: 36px"
+          :disabled="!!card.busy"
+          @click="$emit('action', 'card-bind')"
+        >
+          {{ card.busy ? '登录中…' : '登录统一身份' }}
+        </button>
+        <button
+          v-ripple
+          type="button"
+          class="btn ghost press"
+          style="height: 36px"
+          @click="openBathFromCard"
+        >
+          <Icon name="droplet" :size="15" />
+          预约澡堂用水码
+        </button>
+        <button
+          v-if="card.bound"
+          v-ripple
+          type="button"
+          class="btn ghost press"
+          style="height: 36px"
+          @click="$emit('action', 'card-bind')"
+        >
+          重新登录
+        </button>
+      </div>
+    </Sheet>
+
+    <Sheet
+      v-if="bathSheet"
+      title="澡堂用水码"
+      :subtitle="bath.activeOrder ? bath.activeOrder.bathroomName : activeBathRoom ? activeBathRoom.name : '一校通 · 浴室预约'"
+      @close="closeBathSheet"
+    >
+      <!-- 最近一次有效预约码（放大突出展示） -->
+      <div v-if="bath.activeOrder" class="bath-active-card inset-sm">
+        <div class="row between" style="gap: 8px">
+          <span class="badge ok">当前有效用水码</span>
+          <span class="cap-3">{{ bath.activeOrder.orderDate }}</span>
+        </div>
+        <div class="bath-code-big tabular">
+          {{ formatBathCode(bath.activeOrder.verificationCode) }}
+        </div>
+        <div class="lesson-meta" style="text-align: center; font-weight: 600">
+          {{ bath.activeOrder.bathroomName }}
+        </div>
+        <div class="row" style="gap: 10px; justify-content: center; margin-top: 14px; flex-wrap: wrap">
+          <button
+            v-ripple
+            type="button"
+            class="btn primary press"
+            style="height: 38px"
+            @click="$emit('action', 'copy-text', { text: bath.activeOrder.verificationCode, label: '用水码' })"
+          >
+            <Icon name="copy" :size="15" />
+            复制用水码
+          </button>
+          <button
+            v-if="!bathRevokeConfirm"
+            v-ripple
+            type="button"
+            class="btn ghost press"
+            style="height: 38px; color: var(--danger)"
+            :disabled="!!bath.revoking"
+            @click="bathRevokeConfirm = true"
+          >
+            取消预约
+          </button>
+          <template v-else>
+            <button
+              v-ripple
+              type="button"
+              class="btn danger press"
+              style="height: 38px"
+              :disabled="!!bath.revoking"
+              @click="
+                () => {
+                  bathRevokeConfirm = false
+                  $emit('action', 'bath-revoke', bath.activeOrder.orderNo)
+                }
+              "
+            >
+              {{ bath.revoking ? '取消中…' : '确认取消' }}
+            </button>
+            <button
+              v-ripple
+              type="button"
+              class="btn ghost press"
+              style="height: 38px"
+              @click="bathRevokeConfirm = false"
+            >
+              保留
+            </button>
+          </template>
+        </div>
+      </div>
+
+      <!-- 提示信息 -->
+      <p
+        v-if="bath.message || bath.error"
+        class="cap-3"
+        style="margin: 10px 0 0; line-height: 1.55"
+        :style="{ color: bath.messageErr || bath.error ? 'var(--danger)' : 'var(--success)' }"
+      >
+        {{ bath.message || bath.error }}
+      </p>
+
+      <!-- 未绑定或会话失效引导 -->
+      <div v-if="!bath.bound && !bath.bathrooms?.length" class="card inset-sm" style="margin-top: 12px; padding: 14px">
+        <div class="lesson-name">需要统一身份登录态</div>
+        <div class="lesson-meta" style="margin-top: 4px; line-height: 1.5">
+          请先登录校园卡/统一身份，或在下方点击直接打开统一身份登录页。
+        </div>
+        <div class="row" style="margin-top: 10px; gap: 10px">
+          <button v-ripple type="button" class="btn primary press" style="height: 34px" @click="$emit('action', 'card-bind')">
+            登录统一身份
+          </button>
+          <button
+            v-ripple
+            type="button"
+            class="btn ghost press"
+            style="height: 34px"
+            :disabled="!!bath.busy"
+            @click="$emit('action', 'bath-refresh')"
+          >
+            {{ bath.busy ? '刷新中…' : '重试加载' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- 浴室预约逻辑：首次选默认浴室，之后直接一键预约 + 选择其他浴室 -->
+      <template v-else>
+        <div v-if="!bath.bathrooms?.length && bath.busy" class="empty" style="padding: 20px 0">
+          <span class="spin" /> 正在读取浴室列表…
+        </div>
+
+        <!-- 首次使用：提示选择默认浴室 -->
+        <div v-else-if="!bath.defaultCode" class="bath-room-bar inset-sm">
+          <div class="row between" style="gap: 8px">
+            <span class="lesson-name">请选择默认浴室</span>
+            <button
+              v-ripple
+              type="button"
+              class="btn ghost press"
+              style="height: 30px"
+              :disabled="!!bath.busy"
+              @click="$emit('action', 'bath-refresh')"
+            >
+              <Icon name="refresh" :size="14" :class="{ spin: !!bath.busy }" />
+              {{ bath.busy ? '刷新中…' : '刷新' }}
+            </button>
+          </div>
+          <p class="cap-3" style="margin: 0; line-height: 1.55">
+            首次预约请先选择常用的就近浴室，选定后下次打开即可直接一键预约。
+          </p>
+          <div class="bath-chips">
+            <button
+              v-for="room in bath.bathrooms || []"
+              :key="room.code"
+              v-ripple
+              type="button"
+              class="chip inset-sm press"
+              :class="{ on: room.code === bath.selectedCode }"
+              @click="pickDefaultBathRoom(room.code)"
+            >
+              {{ room.name }}
+            </button>
+          </div>
+        </div>
+
+        <!-- 已设默认浴室：默认只显示当前浴室 + 选择其他浴室按钮 + 一键预约 -->
+        <template v-else>
+          <div class="bath-room-bar inset-sm">
+            <div class="row between" style="gap: 8px">
+              <div class="grow" style="min-width: 0">
+                <div class="row" style="gap: 8px; flex-wrap: wrap">
+                  <span class="lesson-name ellipsis">{{ activeBathRoom?.name || '已选浴室' }}</span>
+                  <span v-if="isUsingDefaultRoom" class="badge soft">默认浴室</span>
+                </div>
+                <div class="cap-3" style="margin-top: 3px">
+                  <template v-if="bath.terminalsBusy">查询喷头余量…</template>
+                  <template v-else-if="bath.freeTerminals != null">剩余喷头：{{ bath.freeTerminals }} 个</template>
+                  <template v-else-if="activeBathRoom && !activeBathRoom.slots?.length">当前暂未开放</template>
+                  <template v-else>点击下方按钮即可快速生成用水码</template>
+                </div>
+              </div>
+              <div class="row" style="gap: 6px; flex: none">
+                <button
+                  v-ripple
+                  type="button"
+                  class="btn ghost press"
+                  style="height: 32px; padding: 0 11px; font-size: var(--t-xs)"
+                  @click="bathRoomPickerOpen = !bathRoomPickerOpen"
+                >
+                  {{ bathRoomPickerOpen ? '收起列表' : '选择其他浴室' }}
+                </button>
+                <button
+                  v-ripple
+                  type="button"
+                  class="icon-btn inset-sm press"
+                  style="width: 32px; height: 32px"
+                  aria-label="刷新浴室状态"
+                  :disabled="!!bath.busy"
+                  @click="$emit('action', 'bath-refresh')"
+                >
+                  <Icon name="refresh" :size="15" :class="{ spin: !!bath.busy }" />
+                </button>
+              </div>
+            </div>
+
+            <div v-if="!isUsingDefaultRoom && activeBathRoom" class="row" style="gap: 8px; flex-wrap: wrap">
+              <button
+                v-ripple
+                type="button"
+                class="btn ghost press"
+                style="height: 28px; padding: 0 10px; font-size: var(--t-xs)"
+                @click="pickDefaultBathRoom(activeBathRoom.code)"
+              >
+                设为默认浴室
+              </button>
+              <button
+                v-if="defaultBathRoom"
+                v-ripple
+                type="button"
+                class="btn ghost press"
+                style="height: 28px; padding: 0 10px; font-size: var(--t-xs)"
+                @click="pickOtherBathRoom(defaultBathRoom.code)"
+              >
+                切回默认（{{ defaultBathRoom.name }}）
+              </button>
+            </div>
+
+            <div v-if="bathRoomPickerOpen" class="bath-chips" style="padding-top: 4px">
+              <button
+                v-for="room in bath.bathrooms || []"
+                :key="room.code"
+                v-ripple
+                type="button"
+                class="chip inset-sm press"
+                :class="{ on: room.code === activeBathRoom?.code }"
+                @click="pickOtherBathRoom(room.code)"
+              >
+                {{ room.name }}
+              </button>
+            </div>
+          </div>
+
+          <div v-if="activeBathRoom" class="row" style="margin-top: 14px; gap: 10px">
+            <button
+              v-ripple
+              type="button"
+              class="btn primary press grow"
+              style="height: 44px"
+              :disabled="!!bath.activeOrder || !!bath.ordering || !!bath.busy || !activeBathRoom.slots?.length"
+              @click="
+                $emit('action', 'bath-order', {
+                  code: activeBathRoom.code,
+                  slot: activeBathRoom.slots?.[0] || bath.selectedSlot || '',
+                })
+              "
+            >
+              {{
+                bath.ordering
+                  ? '正在生成用水码…'
+                  : bath.activeOrder
+                    ? '当前已有有效用水码'
+                    : !activeBathRoom.slots?.length
+                      ? '当前暂未开放'
+                      : `一键预约 · ${activeBathRoom.name}`
+              }}
+            </button>
+          </div>
+        </template>
+      </template>
+
+      <!-- 历史记录二级页面入口 -->
+      <button
+        v-if="bath.bound || bath.history?.length"
+        v-ripple
+        type="button"
+        class="list-row press bath-history-entry"
+        @click="bathHistorySheet = true"
+      >
+        <div class="icon-box inset-sm tint-slate"><Icon name="clock" :size="18" /></div>
+        <div class="grow" style="min-width: 0">
+          <div class="lesson-name">预约历史记录</div>
+          <div class="lesson-meta ellipsis">
+            {{ bath.history?.length ? `近 7 天共 ${bath.history.length} 条记录（仅最新预约码生效）` : '近 7 天暂无预约记录' }}
+          </div>
+        </div>
+        <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
+      </button>
+    </Sheet>
+
+    <!-- 预约历史记录二级页面 -->
+    <Sheet
+      v-if="bathHistorySheet"
+      title="预约历史记录"
+      subtitle="近 7 天记录 · 仅最新一次预约码生效"
+      @close="bathHistorySheet = false"
+    >
+      <div v-if="bath.history?.length" class="list m3-seg-list">
+        <div v-for="(h, idx) in bath.history" :key="idx" class="list-row m3-seg-item">
+          <div class="grow" style="min-width: 0">
+            <div class="lesson-name ellipsis">{{ h.bathroomName }}</div>
+            <div class="lesson-meta ellipsis">{{ h.orderDate }}</div>
+          </div>
+          <div style="text-align: right; flex: none">
+            <div class="tabular" style="font-size: var(--t-md); font-weight: 750">
+              {{ formatBathCode(h.verificationCode) || '—' }}
+            </div>
+            <div class="cap-3">{{ h.status }}</div>
+          </div>
+        </div>
+      </div>
+      <div v-else class="empty" style="padding: 28px 0">近 7 天暂无预约记录</div>
     </Sheet>
   </div>
 </template>

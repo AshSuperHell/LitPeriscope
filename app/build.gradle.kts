@@ -36,31 +36,11 @@ android {
         versionName = providers.gradleProperty("luolit.versionName").getOrElse("1.1.1")
 
         /*
-         * onnxruntime 的 AAR 带四个 ABI，全带上包体直接翻倍。真机是 arm64，
-         * x86_64 留给模拟器；armeabi-v7a / x86 直接不要。
-         * Release 构建改走 splits.abi 拆包（单架构包再减约一半），Debug 保持全量方便真机/模拟器共用。
+         * onnxruntime 的 AAR 带四个 ABI，全带上包体直接翻倍。目前仅面向 arm64 真机，
+         * 其余 ABI（armeabi-v7a / x86 / x86_64）一律裁掉，只保留 arm64-v8a。
          */
-        val isReleaseTask = gradle.startParameter.taskNames.any {
-            it.contains("Release", ignoreCase = true)
-        }
-        if (!isReleaseTask) {
-            ndk {
-                abiFilters += listOf("arm64-v8a", "x86_64")
-            }
-        }
-    }
-
-    val isReleaseBuild = gradle.startParameter.taskNames.any {
-        it.contains("Release", ignoreCase = true)
-    }
-    if (isReleaseBuild) {
-        splits {
-            abi {
-                isEnable = true
-                reset()
-                include("arm64-v8a", "x86_64")
-                isUniversalApk = false
-            }
+        ndk {
+            abiFilters += listOf("arm64-v8a")
         }
     }
 

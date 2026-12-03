@@ -50,6 +50,7 @@ import androidx.webkit.WebViewClientCompat
 import com.luolit.app.BuildConfig
 import com.luolit.app.data.Store
 import com.luolit.app.login.CardLoginActivity
+import com.luolit.app.login.CheckinWebActivity
 import com.luolit.app.login.LoginActivity
 import com.luolit.app.notify.AppNotifier
 import com.luolit.app.notify.BackgroundHealth
@@ -90,6 +91,21 @@ fun WebShell(
     val bridge = remember { WebBridge(activity ?: context as Activity, vm, store, version) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pendingLogContent by remember { mutableStateOf<String?>(null) }
+    var pendingLocationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val ok = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        val act = pendingLocationAction
+        pendingLocationAction = null
+        if (ok) {
+            act?.invoke()
+        } else {
+            Toast.makeText(context, "未授予定位权限，无法获取当前位置", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val notifyPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -158,6 +174,20 @@ fun WebShell(
                 settingsReturnLauncher.launch(BackgroundHealth.exactAlarmSettingsIntent(context))
             }
         }
+        bridge.onRequestLocationPermission = { onGranted ->
+            pendingLocationAction = onGranted
+            runCatching {
+                locationPermissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    ),
+                )
+            }.onFailure {
+                pendingLocationAction = null
+                Toast.makeText(context, "无法请求定位权限", Toast.LENGTH_SHORT).show()
+            }
+        }
         bridge.onExportLogDocument = { fileName, content ->
             pendingLogContent = content
             runCatching { createLogDocLauncher.launch(fileName) }
@@ -170,6 +200,7 @@ fun WebShell(
             bridge.onRequestNotificationPermission = null
             bridge.onRequestBatteryOptimization = null
             bridge.onRequestExactAlarmPermission = null
+            bridge.onRequestLocationPermission = null
             bridge.onExportLogDocument = null
             bridge.release()
         }
@@ -209,6 +240,12 @@ fun WebShell(
         vm.onCardCookie(cookie)
     }
 
+    val checkinWebLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        vm.onCheckinWebResult(result.resultCode == Activity.RESULT_OK)
+    }
+
     LaunchedEffect(state.loginRequest) {
         if (state.loginRequest > 0L) {
             runCatching { loginLauncher.launch(Intent(context, LoginActivity::class.java)) }
@@ -223,6 +260,14 @@ fun WebShell(
             runCatching { cardLauncher.launch(Intent(context, CardLoginActivity::class.java)) }
                 .onFailure { vm.onCardCookie(null) }
             vm.consumeCardBindRequest()
+        }
+    }
+
+    LaunchedEffect(state.checkin.openWebRequest) {
+        if (state.checkin.openWebRequest > 0L) {
+            runCatching { checkinWebLauncher.launch(Intent(context, CheckinWebActivity::class.java)) }
+                .onFailure { vm.onCheckinWebResult(false) }
+            vm.consumeCheckinWebRequest()
         }
     }
 

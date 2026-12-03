@@ -28,10 +28,12 @@ const DEFAULT_NAV = [
 const DEFAULT_OVERVIEW = [
   { id: 'timeline', label: '课程状态', visible: true, canHide: true },
   { id: 'card', label: '校园卡余额', visible: true, canHide: true },
+  { id: 'grades', label: '寝室电费', visible: true, canHide: true },
+  { id: 'bath', label: '澡堂用水码', visible: true, canHide: true },
+  { id: 'checkin', label: '智能查寝', visible: true, canHide: true },
   { id: 'exams', label: '考试倒计时', visible: true, canHide: true },
   { id: 'semester', label: '学期进度', visible: true, canHide: true },
   { id: 'week', label: '这一周', visible: true, canHide: true },
-  { id: 'grades', label: '寝室电费', visible: true, canHide: true },
 ]
 
 const PALETTE_CSS_MAP = {
@@ -91,6 +93,7 @@ const tip = ref('')
 const helpOpen = ref(false)
 const examPrefill = ref(null)
 const settingsSubpage = ref('')
+const checkinOpenHint = ref(0)
 let tipTimer = 0
 let probeTimer = 0
 const bootError = ref('')
@@ -183,7 +186,10 @@ function syncChrome() {
 function applyRouteHint() {
   const hint = data.value?.routeHint
   if (!hint) return
-  if (tabs.value.some((t) => t.id === hint)) {
+  if (hint === 'checkin') {
+    route.value = 'overview'
+    checkinOpenHint.value += 1
+  } else if (tabs.value.some((t) => t.id === hint)) {
     route.value = hint
   }
   data.value = { ...data.value, routeHint: null }
@@ -533,6 +539,43 @@ function onAction(name, payload) {
       if (B.isNative()) B.saveSsoAuto(payload?.account || '', payload?.password || '')
       else flash('统一身份本地密码只在 App 内可用')
       break
+    case 'sso-auto-login': {
+      const on = !!payload
+      if (B.isNative()) B.setSsoAutoLogin(on)
+      else {
+        patch({ ssoAuto: { ...(data.value?.ssoAuto || {}), autoLogin: on, blockedReason: '' } })
+        flash(on ? '统一身份自动过滑块重登已开（仅预览）' : '统一身份自动重登已关（仅预览）')
+      }
+      break
+    }
+    case 'sso-simulate-offline':
+      if (B.isNative()) B.simulateSsoOffline()
+      else {
+        patch({
+          card: { ...(data.value?.card || {}), bound: false, error: '已模拟掉线（预览）' },
+          ssoAuto: {
+            ...(data.value?.ssoAuto || {}),
+            testOk: null,
+            testMessage: '已模拟清空当前会话（仅预览）',
+          },
+        })
+        flash('已模拟掉线（仅预览）')
+      }
+      break
+    case 'sso-test-auto-login':
+      if (B.isNative()) B.testSsoAutoLogin()
+      else {
+        patch({
+          ssoAuto: {
+            ...(data.value?.ssoAuto || {}),
+            testBusy: false,
+            testOk: true,
+            testMessage: '模拟重登测试只能在 App 真机执行',
+          },
+        })
+        flash('自动重登测试只在 App 内可用')
+      }
+      break
     case 'sso-auto-off':
       if (B.isNative()) B.clearSsoAuto()
       else flash('统一身份本地密码只在 App 内可用')
@@ -608,6 +651,146 @@ function onAction(name, payload) {
         if (on && !data.value?.notify?.notificationsAllowed) B.requestNotificationPermission()
       } else {
         flash(on ? '低于 10 度电费提醒已开（仅预览）' : '低电费提醒已关（仅预览）')
+      }
+      break
+    }
+    case 'checkin-reminder': {
+      const on = !!payload
+      patch({ notify: { ...(data.value?.notify || {}), checkinReminderOn: on } })
+      if (B.isNative()) {
+        B.setCheckinReminder(on)
+        if (on && !data.value?.notify?.notificationsAllowed) B.requestNotificationPermission()
+      } else {
+        flash(on ? '晚间查寝提醒已开（仅预览）' : '晚间查寝提醒已关（仅预览）')
+      }
+      break
+    }
+    case 'checkin-refresh':
+      if (B.isNative()) B.refreshCheckin(!!payload)
+      else flash('查寝状态刷新只在 App 内可用')
+      break
+    case 'checkin-locate':
+      if (B.isNative()) B.locateCheckin()
+      else flash('真实定位只在 App 内可用')
+      break
+    case 'checkin-submit':
+      if (B.isNative()) B.submitCheckin()
+      else flash('定位签到只在 App 内可用')
+      break
+    case 'checkin-open-web':
+      if (B.isNative()) B.openCheckinWeb()
+      else flash('官方查寝页只在 App 内可用')
+      break
+    case 'bath-refresh':
+      if (B.isNative()) B.refreshBath()
+      else flash('已刷新浴室列表（仅预览）')
+      break
+    case 'bath-set-default': {
+      const code = String(payload || '')
+      if (B.isNative()) B.setBathDefaultRoom(code)
+      else {
+        const bath = data.value?.bath || {}
+        const room = (bath.bathrooms || []).find((r) => r.code === code)
+        patch({
+          bath: {
+            ...bath,
+            defaultCode: code,
+            selectedCode: code,
+            selectedSlot: room?.slots?.[0] || '',
+            freeTerminals: 128,
+            message: room ? `已将「${room.name}」设为默认浴室` : null,
+            messageErr: false,
+          },
+        })
+      }
+      break
+    }
+    case 'bath-select-room': {
+      const code = String(payload || '')
+      if (B.isNative()) B.selectBathRoom(code)
+      else {
+        const bath = data.value?.bath || {}
+        const room = (bath.bathrooms || []).find((r) => r.code === code)
+        patch({
+          bath: {
+            ...bath,
+            selectedCode: code,
+            selectedSlot: room?.slots?.[0] || '',
+            freeTerminals: 128,
+            message: null,
+          },
+        })
+      }
+      break
+    }
+    case 'bath-select-slot': {
+      const slot = String(payload || '')
+      if (B.isNative()) B.selectBathSlot(slot)
+      else {
+        const bath = data.value?.bath || {}
+        patch({ bath: { ...bath, selectedSlot: slot, message: null } })
+      }
+      break
+    }
+    case 'bath-order': {
+      const code = String(payload?.code || '')
+      const slot = String(payload?.slot || '')
+      if (B.isNative()) B.orderBath(code, slot)
+      else {
+        const bath = data.value?.bath || {}
+        const room = (bath.bathrooms || []).find((r) => r.code === code)
+        const genCode = String(Math.floor(100000 + Math.random() * 900000))
+        const [beginTime = '00:00', endTime = '23:59'] = slot.split('-').map((s) => s.trim())
+        patch({
+          bath: {
+            ...bath,
+            defaultCode: bath.defaultCode || code,
+            activeOrder: {
+              orderNo: String(Date.now()),
+              bathroomCode: code,
+              bathroomName: room?.name || '开元校区第二浴池',
+              orderDate: data.value?.today?.date || '',
+              beginTime,
+              endTime,
+              verificationCode: genCode,
+              verificationType: '六位预约码',
+            },
+            message: `预约成功 · 用水码 ${genCode}`,
+            messageErr: false,
+          },
+        })
+      }
+      break
+    }
+    case 'bath-revoke': {
+      const orderNo = String(payload || '')
+      if (B.isNative()) B.revokeBath(orderNo)
+      else {
+        const bath = data.value?.bath || {}
+        patch({
+          bath: {
+            ...bath,
+            activeOrder: null,
+            message: '已取消浴室预约',
+            messageErr: false,
+          },
+        })
+      }
+      break
+    }
+    case 'copy-text': {
+      const val = String(payload?.text || '')
+      const label = String(payload?.label || '内容')
+      if (!val) break
+      if (B.isNative()) {
+        if (B.copyText(val)) flash(`已复制${label}`)
+      } else if (navigator?.clipboard?.writeText) {
+        navigator.clipboard.writeText(val).then(
+          () => flash(`已复制${label}`),
+          () => flash('复制失败'),
+        )
+      } else {
+        flash(`已复制${label}`)
       }
       break
     }
@@ -1021,6 +1204,7 @@ onBeforeUnmount(() => {
         :dark="dark"
         :prefill-course="route === 'exam' ? examPrefill : null"
         :initial-page="route === 'settings' ? settingsSubpage : ''"
+        :open-checkin-hint="route === 'overview' ? checkinOpenHint : 0"
         class="rise"
         @action="onAction"
       />

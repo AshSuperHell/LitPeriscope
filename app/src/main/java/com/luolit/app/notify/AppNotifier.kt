@@ -20,7 +20,9 @@ object AppNotifier {
 
     const val CHANNEL_CLASS = "class_reminder"
     const val CHANNEL_POWER = "power_alert"
+    const val CHANNEL_CHECKIN = "checkin_reminder"
     private const val POWER_NOTIFICATION_ID = 2001
+    private const val CHECKIN_NOTIFICATION_ID = 2002
 
     fun canPostNotifications(context: Context): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
@@ -51,6 +53,13 @@ object AppNotifier {
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
                 description = "寝室剩余电量低于 10 度时提醒及时充值"
+            },
+            NotificationChannel(
+                CHANNEL_CHECKIN,
+                "智能查寝提醒",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "考勤日晚间 20:35 提醒查寝定位签到"
             },
         )
         channels.forEach { nm.createNotificationChannel(it) }
@@ -98,6 +107,22 @@ object AppNotifier {
             .setContentIntent(openAppIntent(context, "overview", 1002))
             .build()
         nm.notify(POWER_NOTIFICATION_ID, notification)
+    }
+
+    fun notifyCheckin(context: Context, title: String, text: String) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        val notification = NotificationCompat.Builder(context, CHANNEL_CHECKIN)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openAppIntent(context, "checkin", 1003))
+            .build()
+        nm.notify(CHECKIN_NOTIFICATION_ID, notification)
     }
 
     private fun openAppIntent(context: Context, route: String, requestCode: Int): PendingIntent {

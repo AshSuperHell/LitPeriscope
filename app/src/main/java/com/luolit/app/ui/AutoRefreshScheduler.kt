@@ -2,6 +2,7 @@ package com.luolit.app.ui
 
 import com.luolit.app.data.SecretStore
 import com.luolit.app.data.Store
+import com.luolit.app.notify.KeepAliveScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +66,7 @@ internal class AutoRefreshScheduler(
     }
 
     private fun checkDue() {
+        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         val now = System.currentTimeMillis()
         val edu = state.value.eduRefresh
         if (edu.due(now)) {

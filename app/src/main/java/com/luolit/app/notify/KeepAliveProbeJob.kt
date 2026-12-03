@@ -3,46 +3,59 @@ package com.luolit.app.notify
 import android.app.job.JobParameters
 import android.app.job.JobService
 import android.content.Context
-import android.os.Build
 import com.luolit.app.data.ApiException
 import com.luolit.app.data.AuthLog
 import com.luolit.app.data.CardApi
 import com.luolit.app.data.CardService
+import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
+import com.luolit.app.data.XsfwService
+import com.luolit.app.data.XsfwWebSession
 import com.luolit.app.data.ZhydService
 import com.luolit.app.data.ZhydWebSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * 后台定期保活探针服务：极轻量刷新 `ecard` 与 `zhyd` 首页会话（不拉 60 条历史明细），
- * 延长子站 30 分钟滑动窗口；并在 `TGC` 仍有效时自动静默换票，同时触发低电费（<10 度）告警。
+ * 统一身份定期保活探针执行器（日常由 [KeepAliveReceiver] 经 `AlarmManager` 每 15 分钟触发；
+ * 本 `JobService` 同时作为 30 分钟周期断链看门狗：检测到闹钟过期或停跑时立即重建闹钟链并补探一次）。
  */
 class KeepAliveProbeJob : JobService() {
 
-    private var scope: CoroutineScope? = null
+    @Volatile
+    private var watchdogJob: Job? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
         val appContext = applicationContext
         AuthLog.attach(appContext)
         val store = Store(appContext)
         if (!store.keepAliveOn) {
-            AuthLog.record("KeepAlive", "job skipped (disabled)")
             KeepAliveScheduler.sync(appContext, store)
             return false
         }
-        val jobScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        scope = jobScope
-        jobScope.launch {
+        val now = System.currentTimeMillis()
+        val stale = KeepAliveScheduler.isAlarmStale(appContext, store, now)
+        val sinceLastMin = if (store.keepAliveLastAt > 0L) (now - store.keepAliveLastAt) / 60_000 else -1L
+        val overdueMin = if (store.keepAliveNextAt > 0L) (now - store.keepAliveNextAt) / 60_000 else -1L
+        if (!stale && sinceLastMin in 0..24) {
+            return false
+        }
+        AuthLog.record(
+            "KeepAlive",
+            "watchdog revive stale=$stale overdueMin=$overdueMin sinceLastMin=$sinceLastMin",
+        )
+        KeepAliveScheduler.scheduleNext(appContext, store)
+        watchdogJob?.cancel()
+        watchdogJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                runProbe(appContext, store, source = "job")
+                runProbe(appContext, store, source = "watchdog", autoTimeoutMs = 18_000L)
             } finally {
                 jobFinished(params, false)
             }
@@ -51,12 +64,10 @@ class KeepAliveProbeJob : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        AuthLog.attach(applicationContext)
-        val reason = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.stopReason else -1
-        AuthLog.record("KeepAlive", "job stopped early reason=$reason")
-        scope?.cancel()
-        scope = null
-        return true
+        watchdogJob?.cancel()
+        watchdogJob = null
+        AuthLog.record("KeepAlive", "watchdog stopped by system")
+        return false
     }
 
     companion object {
@@ -65,6 +76,7 @@ class KeepAliveProbeJob : JobService() {
         data class ProbeResult(
             val cardState: String,
             val zhydState: String,
+            val xsfwState: String,
             val hasTgc: Boolean,
             val summary: String,
         )
@@ -73,40 +85,50 @@ class KeepAliveProbeJob : JobService() {
             context: Context,
             store: Store,
             source: String = "manual",
+            autoTimeoutMs: Long = 18_000L,
         ): ProbeResult = probeMutex.withLock {
             val appContext = context.applicationContext
             AuthLog.attach(appContext)
             val t0 = System.currentTimeMillis()
             val prevAt = withContext(Dispatchers.IO) { store.keepAliveLastAt }
-            val idsCookie = CasSso.readIdsCookie()
-            val hasTgc = CasSso.hasTgc(idsCookie)
 
-            val cardState = probeCard(appContext, store, hasTgc)
-            val zhydState = probePower(appContext, store, hasTgc)
+            val cardState = probeCard(appContext, store, autoTimeoutMs)
+            val zhydState = probePower(appContext, store, autoTimeoutMs)
+            val xsfwState = probeXsfw(appContext, store, autoTimeoutMs)
 
             val now = System.currentTimeMillis()
             val ms = now - t0
             val gapMin = if (prevAt > 0L) (now - prevAt) / 60_000 else -1L
+            // 在全部探活完成之后再读取一次 CAS Cookie，避免子站刚撞回登录页清掉 TGC 时仍按旧值记成 tgc=true
+            val idsCookie = CasSso.readIdsCookie()
+            val hasTgc = CasSso.hasTgc(idsCookie)
             val batteryIgnored = runCatching {
                 BackgroundHealth.check(appContext).ignoringBatteryOptimizations
             }.getOrDefault(false)
-            val summary = "卡:${labelOf(cardState)} · 电:${labelOf(zhydState)} · TGC:${if (hasTgc) "有" else "无"}"
+            val baseSummary = "卡:${labelOf(cardState)} · 电:${labelOf(zhydState)}"
+            val summary = buildString {
+                append(baseSummary)
+                if (xsfwState != "skip") {
+                    append(" · 查寝:${labelOf(xsfwState)}")
+                }
+                append(" · TGC:${if (hasTgc) "有" else "无"}")
+            }
             withContext(Dispatchers.IO) {
                 store.keepAliveLastAt = now
                 store.keepAliveLastSummary = summary
             }
             AuthLog.record(
                 "KeepAlive",
-                "source=$source card=$cardState zhyd=$zhydState tgc=$hasTgc gapMin=$gapMin ms=$ms " +
+                "source=$source card=$cardState zhyd=$zhydState xsfw=$xsfwState tgc=$hasTgc gapMin=$gapMin ms=$ms " +
                     "batteryIgnored=$batteryIgnored ids=${AuthLog.cookieKeys(idsCookie)}",
             )
-            ProbeResult(cardState, zhydState, hasTgc, summary)
+            ProbeResult(cardState, zhydState, xsfwState, hasTgc, summary)
         }
 
         private suspend fun probeCard(
             context: Context,
             store: Store,
-            hasTgc: Boolean,
+            autoTimeoutMs: Long,
         ): String {
             val existing = withContext(Dispatchers.IO) { store.cardCookie }
             if (existing.isNotBlank()) {
@@ -118,35 +140,81 @@ class KeepAliveProbeJob : JobService() {
                 }
                 val err = res.exceptionOrNull()
                 if ((err as? ApiException)?.auth != true) return "net-err"
-                if (!hasTgc) {
-                    withContext(Dispatchers.IO) { store.cardCookie = "" }
-                    return "expired"
-                }
-            } else if (!store.cardEverBound || !hasTgc) {
-                return "skip"
             }
 
-            val renewed = CasSso.obtainSessionWeb(
-                context = context,
-                homeUrl = CardApi.HOME,
-                targetHost = "ecard.lit.edu.cn",
-                fallbackCookieUrl = CardApi.BASE,
-                logTag = "CardWeb",
-            )
-            if (renewed.isNullOrBlank()) {
-                withContext(Dispatchers.IO) { store.cardCookie = "" }
-                return "renew-failed"
+            return CasSso.withCardRenewLock {
+                val latest = withContext(Dispatchers.IO) { store.cardCookie }
+                if (latest.isNotBlank() && latest != existing) {
+                    val res = runCatching { withContext(Dispatchers.IO) { CardService.fetch(latest) } }
+                    val info = res.getOrNull()
+                    if (info != null) {
+                        saveCardInfo(store, latest, info)
+                        return@withCardRenewLock "ok"
+                    }
+                    val err = res.exceptionOrNull()
+                    if ((err as? ApiException)?.auth != true) return@withCardRenewLock "net-err"
+                }
+
+                if (!store.cardEverBound && existing.isBlank()) {
+                    return@withCardRenewLock "skip"
+                }
+
+                val hasTgc = CasSso.hasTgc(CasSso.readIdsCookie())
+                val renewed = if (hasTgc) {
+                    CasSso.obtainSessionWeb(
+                        context = context,
+                        homeUrl = CardApi.HOME,
+                        targetHost = "ecard.lit.edu.cn",
+                        fallbackCookieUrl = CardApi.BASE,
+                        logTag = "CardWeb",
+                    )
+                } else {
+                    null
+                }
+
+                if (!renewed.isNullOrBlank()) {
+                    val fetchRes = runCatching { withContext(Dispatchers.IO) { CardService.fetch(renewed) } }
+                    val info = fetchRes.getOrNull() ?: return@withCardRenewLock "net-err"
+                    saveCardInfo(store, renewed, info)
+                    return@withCardRenewLock "renewed"
+                }
+
+                when (CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
+                    is CasAutoAuth.Result.Success -> {
+                        val fresh = withContext(Dispatchers.IO) { store.cardCookie }
+                        val fetchRes = runCatching { withContext(Dispatchers.IO) { CardService.fetch(fresh) } }
+                        val info = fetchRes.getOrNull() ?: return@withCardRenewLock "net-err"
+                        saveCardInfo(store, fresh, info)
+                        "auto-relogin"
+                    }
+                    is CasAutoAuth.Result.DynamicCodeRequired -> {
+                        withContext(Dispatchers.IO) { store.cardCookie = "" }
+                        "need-2fa"
+                    }
+                    is CasAutoAuth.Result.BadCredentials -> {
+                        withContext(Dispatchers.IO) { store.cardCookie = "" }
+                        "bad-creds"
+                    }
+                    is CasAutoAuth.Result.Failed -> {
+                        withContext(Dispatchers.IO) { store.cardCookie = "" }
+                        "auto-failed"
+                    }
+                    is CasAutoAuth.Result.Skipped -> {
+                        if (existing.isNotBlank() || latest.isNotBlank()) {
+                            withContext(Dispatchers.IO) { store.cardCookie = "" }
+                            if (hasTgc) "renew-failed" else "expired"
+                        } else {
+                            if (store.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) "need-2fa" else "skip"
+                        }
+                    }
+                }
             }
-            val fetchRes = runCatching { withContext(Dispatchers.IO) { CardService.fetch(renewed) } }
-            val info = fetchRes.getOrNull() ?: return "net-err"
-            saveCardInfo(store, renewed, info)
-            return "renewed"
         }
 
         private suspend fun probePower(
             context: Context,
             store: Store,
-            hasTgc: Boolean,
+            autoTimeoutMs: Long,
         ): String {
             val existing = withContext(Dispatchers.IO) { store.zhydCookie }
             if (existing.isNotBlank()) {
@@ -158,23 +226,165 @@ class KeepAliveProbeJob : JobService() {
                 }
                 val err = res.exceptionOrNull()
                 if ((err as? ApiException)?.auth != true) return "net-err"
-                if (!hasTgc) {
-                    withContext(Dispatchers.IO) { store.zhydCookie = "" }
-                    return "expired"
-                }
-            } else if (!store.cardEverBound || !hasTgc) {
-                return "skip"
             }
 
-            val renewed = ZhydWebSession.obtain(context)
-            if (renewed.isNullOrBlank()) {
-                withContext(Dispatchers.IO) { store.zhydCookie = "" }
-                return "renew-failed"
+            return CasSso.withPowerRenewLock {
+                val latest = withContext(Dispatchers.IO) { store.zhydCookie }
+                if (latest.isNotBlank() && latest != existing) {
+                    val res = runCatching { withContext(Dispatchers.IO) { ZhydService.fetch(latest) } }
+                    val info = res.getOrNull()
+                    if (info != null) {
+                        savePowerInfo(context, store, latest, info)
+                        return@withPowerRenewLock "ok"
+                    }
+                    val err = res.exceptionOrNull()
+                    if ((err as? ApiException)?.auth != true) return@withPowerRenewLock "net-err"
+                }
+
+                if (!store.cardEverBound && existing.isBlank()) {
+                    return@withPowerRenewLock "skip"
+                }
+
+                val hasTgc = CasSso.hasTgc(CasSso.readIdsCookie())
+                var renewed = if (hasTgc) ZhydWebSession.obtain(context) else null
+                var viaAuto = false
+                if (renewed.isNullOrBlank()) {
+                    when (CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
+                        is CasAutoAuth.Result.Success -> {
+                            renewed = ZhydWebSession.obtain(context)
+                            viaAuto = true
+                        }
+                        is CasAutoAuth.Result.DynamicCodeRequired -> {
+                            withContext(Dispatchers.IO) { store.zhydCookie = "" }
+                            return@withPowerRenewLock "need-2fa"
+                        }
+                        is CasAutoAuth.Result.BadCredentials -> {
+                            withContext(Dispatchers.IO) { store.zhydCookie = "" }
+                            return@withPowerRenewLock "bad-creds"
+                        }
+                        is CasAutoAuth.Result.Failed -> {
+                            withContext(Dispatchers.IO) { store.zhydCookie = "" }
+                            return@withPowerRenewLock "auto-failed"
+                        }
+                        is CasAutoAuth.Result.Skipped -> {
+                            return@withPowerRenewLock if (existing.isNotBlank() || latest.isNotBlank()) {
+                                withContext(Dispatchers.IO) { store.zhydCookie = "" }
+                                if (hasTgc) "renew-failed" else "expired"
+                            } else {
+                                if (store.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) "need-2fa" else "skip"
+                            }
+                        }
+                    }
+                }
+                if (renewed.isNullOrBlank()) {
+                    withContext(Dispatchers.IO) { store.zhydCookie = "" }
+                    return@withPowerRenewLock if (viaAuto) "auto-failed" else "renew-failed"
+                }
+                val fetchRes = runCatching { withContext(Dispatchers.IO) { ZhydService.fetch(renewed) } }
+                val info = fetchRes.getOrNull() ?: return@withPowerRenewLock "net-err"
+                savePowerInfo(context, store, renewed, info)
+                if (viaAuto) "auto-relogin" else "renewed"
             }
-            val fetchRes = runCatching { withContext(Dispatchers.IO) { ZhydService.fetch(renewed) } }
-            val info = fetchRes.getOrNull() ?: return "net-err"
-            savePowerInfo(context, store, renewed, info)
-            return "renewed"
+        }
+
+        private suspend fun probeXsfw(
+            context: Context,
+            store: Store,
+            autoTimeoutMs: Long,
+        ): String {
+            val existing = withContext(Dispatchers.IO) { store.xsfwCookie }
+            if (existing.isBlank() && !store.checkinReminderOn) {
+                return "skip"
+            }
+            if (XsfwService.hasSession(existing)) {
+                val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(existing) } }
+                val st = res.getOrNull()
+                if (st != null) {
+                    saveXsfwStatus(store, existing, st)
+                    return "ok"
+                }
+                val err = res.exceptionOrNull()
+                if ((err as? ApiException)?.auth != true) return "net-err"
+            }
+
+            return CasSso.withXsfwRenewLock {
+                val latest = withContext(Dispatchers.IO) { store.xsfwCookie }
+                if (XsfwService.hasSession(latest) && latest != existing) {
+                    val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(latest) } }
+                    val st = res.getOrNull()
+                    if (st != null) {
+                        saveXsfwStatus(store, latest, st)
+                        return@withXsfwRenewLock "ok"
+                    }
+                    val err = res.exceptionOrNull()
+                    if ((err as? ApiException)?.auth != true) return@withXsfwRenewLock "net-err"
+                }
+
+                if (!store.cardEverBound && existing.isBlank() && !store.checkinReminderOn) {
+                    return@withXsfwRenewLock "skip"
+                }
+
+                val hasTgc = CasSso.hasTgc(CasSso.readIdsCookie())
+                var renewed = if (hasTgc) XsfwWebSession.obtain(context) else null
+                var viaAuto = false
+                if (renewed.isNullOrBlank()) {
+                    when (CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
+                        is CasAutoAuth.Result.Success -> {
+                            renewed = XsfwWebSession.obtain(context)
+                            viaAuto = true
+                        }
+                        is CasAutoAuth.Result.DynamicCodeRequired -> {
+                            withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                            return@withXsfwRenewLock "need-2fa"
+                        }
+                        is CasAutoAuth.Result.BadCredentials -> {
+                            withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                            return@withXsfwRenewLock "bad-creds"
+                        }
+                        is CasAutoAuth.Result.Failed -> {
+                            withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                            return@withXsfwRenewLock "auto-failed"
+                        }
+                        is CasAutoAuth.Result.Skipped -> {
+                            return@withXsfwRenewLock if (existing.isNotBlank() || latest.isNotBlank()) {
+                                withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                                if (hasTgc) "renew-failed" else "expired"
+                            } else {
+                                if (store.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) "need-2fa" else "skip"
+                            }
+                        }
+                    }
+                }
+                if (renewed.isNullOrBlank()) {
+                    withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                    return@withXsfwRenewLock if (viaAuto) "auto-failed" else "renew-failed"
+                }
+                val fetchRes = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(renewed) } }
+                val st = fetchRes.getOrNull()
+                if (st == null) {
+                    val err = fetchRes.exceptionOrNull()
+                    if ((err as? ApiException)?.auth == true) {
+                        withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                        return@withXsfwRenewLock "renew-failed"
+                    }
+                    return@withXsfwRenewLock "net-err"
+                }
+                saveXsfwStatus(store, renewed, st)
+                if (viaAuto) "auto-relogin" else "renewed"
+            }
+        }
+
+        private suspend fun saveXsfwStatus(
+            store: Store,
+            cookie: String,
+            status: XsfwService.CheckinStatus,
+        ) {
+            withContext(Dispatchers.IO) {
+                store.xsfwCookie = cookie
+                store.checkinLastDate = status.kqrq
+                store.checkinLastStatus = status.statusBadge()
+                store.checkinLastAt = System.currentTimeMillis()
+            }
         }
 
         private suspend fun saveCardInfo(store: Store, cookie: String, info: CardApi.CardInfo) {
@@ -214,6 +424,10 @@ class KeepAliveProbeJob : JobService() {
         private fun labelOf(state: String): String = when (state) {
             "ok" -> "正常"
             "renewed" -> "已续签"
+            "auto-relogin" -> "已自动重登"
+            "need-2fa" -> "需动态码"
+            "bad-creds" -> "密码有误"
+            "auto-failed" -> "重登失败"
             "expired" -> "已失效"
             "renew-failed" -> "续签失败"
             "net-err" -> "网络异常"

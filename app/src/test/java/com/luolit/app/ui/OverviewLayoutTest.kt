@@ -30,10 +30,12 @@ class OverviewLayoutTest {
             listOf(
                 OverviewSection.Timeline,
                 OverviewSection.Card,
+                OverviewSection.Grades,
+                OverviewSection.Bath,
+                OverviewSection.Checkin,
                 OverviewSection.Semester,
                 OverviewSection.Exams,
                 OverviewSection.ThisWeek,
-                OverviewSection.Grades,
             ),
             moved.order,
         )
@@ -52,8 +54,8 @@ class OverviewLayoutTest {
         assertFalse(hidden.isVisible(OverviewSection.Exams))
         assertFalse(hidden.visible.contains(OverviewSection.Exams))
         // 顺序里还在原位：重新打开时不用再挪一遍
-        assertEquals(OverviewSection.Exams, hidden.order[2])
-        assertEquals(5, hidden.visible.size)
+        assertEquals(OverviewSection.Exams, hidden.order[5])
+        assertEquals(OverviewSection.entries.size - 1, hidden.visible.size)
     }
 
     @Test
@@ -68,12 +70,14 @@ class OverviewLayoutTest {
     fun `最后一张卡不允许隐藏`() {
         val onlyOne = none
             .withVisible(OverviewSection.Timeline, false)
-            .withVisible(OverviewSection.Exams, false)
             .withVisible(OverviewSection.Card, false)
+            .withVisible(OverviewSection.Bath, false)
+            .withVisible(OverviewSection.Checkin, false)
+            .withVisible(OverviewSection.Exams, false)
             .withVisible(OverviewSection.Semester, false)
             .withVisible(OverviewSection.ThisWeek, false)
 
-        // 只剩「学业」一张，它的开关该变成「固定」标
+        // 只剩「寝室电费」一张，它的开关该变成「固定」标
         assertEquals(listOf(OverviewSection.Grades), onlyOne.visible)
         assertFalse(onlyOne.canHide(OverviewSection.Grades))
         assertEquals(onlyOne, onlyOne.withVisible(OverviewSection.Grades, false))
@@ -91,9 +95,11 @@ class OverviewLayoutTest {
     fun `解析时补上没提到的区块`() {
         // 老版本只存了前四张：新增的区块要自动补到末尾并可见
         val layout = OverviewLayout.parse("Timeline,Exams,Card,Semester", "")
-        assertEquals(OverviewSection.ThisWeek, layout.order[4])
-        assertEquals(OverviewSection.Grades, layout.order[5])
-        assertEquals(6, layout.visible.size)
+        assertEquals(OverviewSection.Grades, layout.order[4])
+        assertEquals(OverviewSection.Bath, layout.order[5])
+        assertEquals(OverviewSection.Checkin, layout.order[6])
+        assertEquals(OverviewSection.ThisWeek, layout.order[7])
+        assertEquals(OverviewSection.entries.size, layout.visible.size)
     }
 
     @Test
@@ -104,9 +110,11 @@ class OverviewLayoutTest {
                 OverviewSection.Semester,
                 OverviewSection.Timeline,
                 OverviewSection.Card,
+                OverviewSection.Grades,
+                OverviewSection.Bath,
+                OverviewSection.Checkin,
                 OverviewSection.Exams,
                 OverviewSection.ThisWeek,
-                OverviewSection.Grades,
             ),
             layout.order,
         )

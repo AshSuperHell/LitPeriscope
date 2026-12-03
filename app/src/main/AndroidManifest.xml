@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
         android:allowBackup="false"
@@ -41,6 +44,13 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- 官方智能查寝直达页：复用统一身份会话并自动放行定位权限 -->
+        <activity
+            android:name=".login.CheckinWebActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:windowSoftInputMode="adjustResize" />
         <!-- label 用零宽空格（U+200B）而不是「课程表」：桌面会把 provider 的 label
              画在卡片下方当名字，写什么都多一行字。零宽空格既不是空串（空串会让
              launcher 回退去显示应用名「洛理Lite」），又画不出任何字形。 -->
@@ -68,7 +78,11 @@
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
 
-        <!-- 统一身份后台保活定期探针（JobScheduler） -->
+        <!-- 统一身份后台保活定期探针（AlarmManager 接收器 + 兼容旧版 JobScheduler 迁移） -->
+        <receiver
+            android:name="com.luolit.app.notify.KeepAliveReceiver"
+            android:exported="false" />
+
         <service
             android:name="com.luolit.app.notify.KeepAliveProbeJob"
             android:exported="false"
@@ -77,6 +91,11 @@
         <!-- 课前 15 分钟提醒闹钟接收器 -->
         <receiver
             android:name="com.luolit.app.notify.ClassReminderReceiver"
+            android:exported="false" />
+
+        <!-- 考勤日 20:35 智能查寝提醒闹钟接收器 -->
+        <receiver
+            android:name="com.luolit.app.notify.CheckinReminderReceiver"
             android:exported="false" />
 
         <!-- 开机/改时区/权限变更后重排课前提醒与保活探针 -->

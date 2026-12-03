@@ -436,7 +436,41 @@ function doFullLogout() {
       </form>
 
       <p class="cap-3" style="margin: 8px 0 0; line-height: 1.55">
-        统一身份登录可能触发企业微信动态码，因此只负责自动填入账号密码、不自动点击登录；凭证只存本机 Keystore，不上传任何服务器。
+        凭证仅通过 Android Keystore 加密保存在本机，不上传任何服务器；手动打开登录页时会自动填入。
+      </p>
+
+      <!-- 掉线自动尝试过滑块重登（遇企业微信动态码停手） -->
+      <div class="divider" />
+      <div class="row between" style="gap: 12px">
+        <div class="grow" style="min-width: 0">
+          <div class="lesson-name">掉线自动重登（过滑块）</div>
+          <div class="lesson-meta" style="margin-top: 3px">
+            TGC 失效时自动填表并尝试过滑块重登；触发企业微信动态验证码时立即停手，不反复撞风控
+          </div>
+        </div>
+        <Switch
+          :on="!!ssoAuto.autoLogin"
+          @toggle="
+            () => {
+              if (!ssoAuto.enabled && !ssoAuto.autoLogin) ssoOpen = true
+              $emit('action', 'sso-auto-login', !ssoAuto.autoLogin)
+            }
+          "
+        />
+      </div>
+      <p
+        v-if="ssoAuto.blockedReason === 'dynamic_code'"
+        class="cap-3"
+        style="margin: 8px 0 0; color: var(--danger); line-height: 1.55"
+      >
+        上次自动重登触发了企业微信动态验证码，已自动停手；请点击上方「重新登录」手动验证一次后恢复。
+      </p>
+      <p
+        v-else-if="ssoAuto.blockedReason === 'bad_credentials'"
+        class="cap-3"
+        style="margin: 8px 0 0; color: var(--danger); line-height: 1.55"
+      >
+        统一身份账号或密码有误，已暂停自动重登；请清除后重新保存或手动登录。
       </p>
 
       <!-- 定时刷新：只刷新统一身份账户的数据，与教务那套互不影响 -->
@@ -481,7 +515,7 @@ function doFullLogout() {
         </label>
       </div>
       <p class="cap-3" style="margin: 8px 0 0; line-height: 1.55">
-        只刷新已有统一身份会话；不会自动登录（登录可能触发企业微信动态码），会话失效时会提示你手动登录。
+        按设定频率自动刷新校园卡与电费会话；若未开启上方「掉线自动重登」，会话彻底失效时会提示手动登录。
         只在 App 进程存活时执行，进程被回收后下次打开按记录时间补刷一次。
       </p>
     </section>

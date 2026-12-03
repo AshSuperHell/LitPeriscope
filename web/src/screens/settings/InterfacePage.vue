@@ -3,10 +3,9 @@ import { computed } from 'vue'
 import DetailPage from '../../components/DetailPage.vue'
 import Icon from '../../components/Icon.vue'
 import Switch from '../../components/Switch.vue'
-import DockIcon from '../../components/DockIcon.vue'
 
 /**
- * 界面设置：外观风格（M3E / Neo）+ 动态取色 + 主题字号 + 课表视图 + 导航栏。
+ * 外观与显示：外观风格（M3E / Neo）+ 动态取色 + 主题字号 + 震动反馈。
  */
 const props = defineProps({
   data: { type: Object, required: true },
@@ -16,7 +15,6 @@ const props = defineProps({
 const emit = defineEmits(['close', 'action'])
 
 const user = computed(() => props.data.user || {})
-const nav = computed(() => props.data.nav || [])
 const ui = computed(() => props.data.ui || {})
 
 const uiStyle = computed(() => (ui.value.style === 'Neo' ? 'Neo' : 'M3E'))
@@ -25,8 +23,6 @@ const dynamicColor = computed(() => ui.value.dynamicColor !== false)
 const supportsDynamic = computed(() => ui.value.supportsDynamic !== false)
 const seedColor = computed(() => ui.value.seedColor || 'GoogleBlue')
 const amoled = computed(() => !!ui.value.amoled)
-const scheduleViewMode = computed(() => (ui.value.scheduleViewMode === 'day' ? 'day' : 'week'))
-const scheduleDays = computed(() => (Number(ui.value.scheduleDays) === 7 ? 7 : 5))
 
 const styles = [
   { id: 'M3E', label: 'Material 3 Expressive' },
@@ -39,16 +35,6 @@ const seeds = [
   { id: 'ExpressiveViolet', label: 'Expressive 紫', color: '#6750A4' },
   { id: 'Coral', label: '暖珊瑚', color: '#C4512D' },
   { id: 'Amber', label: '琥珀金', color: '#8C5000' },
-]
-
-const scheduleViews = [
-  { id: 'week', label: '整周课表' },
-  { id: 'day', label: '单日时间轴' },
-]
-
-const scheduleDaysList = [
-  { id: 5, label: '五天（周一至周五）' },
-  { id: 7, label: '七天（含周末）' },
 ]
 
 const fonts = computed(() => props.data.fontScaleName || 'Large')
@@ -74,7 +60,7 @@ function pickSeed(id) {
 </script>
 
 <template>
-  <DetailPage title="界面" @close="$emit('close')">
+  <DetailPage title="外观与显示" @close="$emit('close')">
     <div class="group-label">外观与色彩</div>
     <section class="card raised">
       <div class="row between" style="margin-bottom: 10px">
@@ -201,92 +187,6 @@ function pickSeed(id) {
       <div class="row between">
         <div class="lesson-name">震动反馈</div>
         <Switch :on="!!user.haptics" @toggle="$emit('action', 'haptics', !user.haptics)" />
-      </div>
-    </section>
-
-    <div class="group-label">课表显示</div>
-    <section class="card raised">
-      <div class="row between" style="margin-bottom: 10px">
-        <div class="lesson-name">竖屏默认视图</div>
-        <span class="cap-3">{{ scheduleViewMode === 'week' ? '整周' : '单日' }}</span>
-      </div>
-      <div class="seg inset-sm">
-        <button
-          v-for="v in scheduleViews"
-          :key="v.id"
-          v-ripple
-          type="button"
-          :class="{ on: scheduleViewMode === v.id }"
-          @click="$emit('action', 'schedule-view', v.id)"
-        >
-          <Icon v-if="scheduleViewMode === v.id" name="check" :size="14" class="seg-check" />
-          {{ v.label }}
-        </button>
-      </div>
-
-      <div class="divider" />
-
-      <div class="row between" style="margin-bottom: 10px">
-        <div class="lesson-name">每周显示天数</div>
-        <span class="cap-3">{{ scheduleDays === 7 ? '七天' : '五天' }}</span>
-      </div>
-      <div class="seg inset-sm">
-        <button
-          v-for="d in scheduleDaysList"
-          :key="d.id"
-          v-ripple
-          type="button"
-          :class="{ on: scheduleDays === d.id }"
-          @click="$emit('action', 'schedule-days', d.id)"
-        >
-          <Icon v-if="scheduleDays === d.id" name="check" :size="14" class="seg-check" />
-          {{ d.label }}
-        </button>
-      </div>
-    </section>
-
-    <section class="card raised seg-section">
-      <div class="card-head">
-        <h2 class="h3">页面设置</h2>
-      </div>
-
-      <div class="field-label" style="padding-left: 2px; margin-bottom: 6px">导航栏</div>
-      <div class="list m3-seg-list">
-        <div v-for="(t, i) in nav" :key="t.id" class="list-row nav-row m3-seg-item">
-          <div class="icon-box inset-sm tint-slate"><DockIcon :name="t.id" :size="18" /></div>
-          <div class="grow">
-            <div class="lesson-name">{{ t.label }}</div>
-            <div class="lesson-meta">{{ t.visible ? '显示在底栏' : '已隐藏 · 位置保留' }}</div>
-          </div>
-          <button
-            v-ripple
-            type="button"
-            class="icon-btn inset-sm nav-step"
-            :disabled="i === 0"
-            aria-label="上移"
-            @click="$emit('action', 'nav-move', { id: t.id, up: true })"
-          >
-            <Icon name="chevron-up" :size="16" />
-          </button>
-          <button
-            v-ripple
-            type="button"
-            class="icon-btn inset-sm nav-step"
-            :disabled="i === nav.length - 1"
-            aria-label="下移"
-            @click="$emit('action', 'nav-move', { id: t.id, up: false })"
-          >
-            <Icon name="chevron-down" :size="16" />
-          </button>
-          <Switch v-if="t.canHide" :on="t.visible" @toggle="$emit('action', 'nav-visible', { id: t.id, visible: !t.visible })" />
-          <span v-else class="badge soft">固定</span>
-        </div>
-      </div>
-      <div class="row between" style="margin-top: 12px">
-        <span class="cap-3">{{ nav.filter((t) => t.visible).length }} 页在导航中</span>
-        <button v-ripple type="button" class="btn ghost press" style="height: 34px" @click="$emit('action', 'nav-reset')">
-          恢复默认
-        </button>
       </div>
     </section>
   </DetailPage>

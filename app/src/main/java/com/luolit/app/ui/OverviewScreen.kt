@@ -198,6 +198,9 @@ fun OverviewScreen(
                             gpa = stats.gpa,
                         )
                     }
+
+                    OverviewSection.Bath -> Unit
+                    OverviewSection.Checkin -> Unit
                 }
                 i++
             }

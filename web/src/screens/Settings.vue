@@ -5,16 +5,20 @@ import Sheet from '../components/Sheet.vue'
 import * as B from '../lib/bridge'
 import AccountsPage from './settings/AccountsPage.vue'
 import InterfacePage from './settings/InterfacePage.vue'
+import LayoutPage from './settings/LayoutPage.vue'
 import DavPage from './settings/DavPage.vue'
 import AuthLogPage from './settings/AuthLogPage.vue'
 import RemindersPage from './settings/RemindersPage.vue'
+import SystemPage from './settings/SystemPage.vue'
 
 /**
  * 设置。
  *
- * 结构照原生：一级页只有三组——**同步状态 / 数据管理 / 关于**，具体操作在二级页。
- * 一页把所有开关和表单摊开会变成一条永远滚不到底的清单；分组之后，
- * "查状态"和"改配置"是两条不同的动线。
+ * 一级页按使用动线拆为「同步状态」+ 4 个清晰分组：
+ *  1. 账号与同步（账户管理 / WebDAV 云同步）
+ *  2. 个性与布局（外观与显示 / 主页与课表布局）
+ *  3. 提醒与系统（本地通知提醒 / 后台保活与诊断）
+ *  4. 关于（帮助文档 / 版本信息）
  */
 const props = defineProps({
   data: { type: Object, required: true },
@@ -24,16 +28,32 @@ const props = defineProps({
 const emit = defineEmits(['action'])
 
 const page = ref(props.initialPage || '')
+const returnPage = ref('')
 watch(
   () => props.initialPage,
   (v) => {
     if (!v) return
+    returnPage.value = ''
     page.value = v
     emit('action', 'consume-subpage')
   },
   { immediate: true },
 )
 const versionOpen = ref(false)
+
+function openPage(target) {
+  returnPage.value = ''
+  page.value = target
+}
+function closeSubpage() {
+  if (returnPage.value) {
+    const back = returnPage.value
+    returnPage.value = ''
+    page.value = back
+    return
+  }
+  page.value = ''
+}
 
 const user = computed(() => props.data.user || {})
 const card = computed(() => props.data.card || {})
@@ -78,14 +98,22 @@ const updated = computed(() => ({
 
 /** 二级页的动作统一往上抛，App 那一层只知道"要做什么"，不关心是哪个页面发起的。 */
 function forward(name, payload) {
+  if (name === 'open-auth-log') {
+    returnPage.value = page.value
+    page.value = 'auth-log'
+    return
+  }
   emit('action', name, payload)
 }
 
 const DETAIL = {
   accounts: AccountsPage,
-  reminders: RemindersPage,
-  interface: InterfacePage,
   dav: DavPage,
+  appearance: InterfacePage,
+  interface: InterfacePage,
+  layout: LayoutPage,
+  reminders: RemindersPage,
+  system: SystemPage,
   'auth-log': AuthLogPage,
 }
 const current = computed(() => DETAIL[page.value] || null)
@@ -96,11 +124,12 @@ const versionText = computed(() => props.data.version || '—')
 
 const REPO = 'https://gitee.com/ashsuperhell/lit_-periscope'
 
-/** 三处数据来源：展示出来，用户能自己核对数据从哪来。 */
+/** 四处数据来源：展示出来，用户能自己核对数据从哪来。 */
 const SOURCES = [
   { name: '教务系统', url: 'https://lljw.lit.edu.cn', icon: 'book', tint: 'tint-blue' },
-  { name: '校园卡', url: 'http://ecard.lit.edu.cn', icon: 'wallet', tint: 'tint-teal' },
+  { name: '校园卡与澡堂水控', url: 'http://ecard.lit.edu.cn', icon: 'wallet', tint: 'tint-teal' },
   { name: '智慧用电', url: 'http://zhyd.sec.lit.edu.cn/zhyd/', icon: 'home', tint: 'tint-amber' },
+  { name: '智能查寝', url: 'https://xsfw.sec.lit.edu.cn', icon: 'pin', tint: 'tint-teal' },
 ]
 
 const update = computed(() => props.data.update || { state: 'idle' })
@@ -155,7 +184,7 @@ const updateTone = computed(() => {
     v-if="current"
     :data="data"
     :dark="dark"
-    @close="page = ''"
+    @close="closeSubpage"
     @action="forward"
   />
 
@@ -163,7 +192,7 @@ const updateTone = computed(() => {
   <div v-else class="wrap stack">
     <div class="group-label">同步状态</div>
     <section class="card raised sync-card m3-seg-list">
-      <div class="sync-item m3-seg-item">
+      <div class="sync-item m3-seg-item" style="cursor: pointer" @click="openPage('accounts')">
         <div class="row between status-row">
           <span class="lesson-name">教务账户</span>
           <div class="row sync-right">
@@ -173,7 +202,7 @@ const updateTone = computed(() => {
               v-ripple
               type="button"
               class="btn primary press sync-login-btn"
-              @click="$emit('action', 'login')"
+              @click.stop="$emit('action', 'login')"
             >
               登录
             </button>
@@ -182,7 +211,7 @@ const updateTone = computed(() => {
         <div class="cap-3 sync-time">更新于 {{ updated.edu }}</div>
       </div>
       <div class="divider" />
-      <div class="sync-item m3-seg-item">
+      <div class="sync-item m3-seg-item" style="cursor: pointer" @click="openPage('accounts')">
         <div class="row between status-row">
           <span class="lesson-name">统一身份账户</span>
           <div class="row sync-right">
@@ -193,7 +222,7 @@ const updateTone = computed(() => {
               type="button"
               class="btn primary press sync-login-btn"
               :disabled="!!card.busy"
-              @click="$emit('action', 'card-bind')"
+              @click.stop="$emit('action', 'card-bind')"
             >
               {{ card.busy ? '登录中…' : '登录' }}
             </button>
@@ -202,7 +231,7 @@ const updateTone = computed(() => {
         <div class="cap-3 sync-time">更新于 {{ updated.card }}</div>
       </div>
       <div class="divider" />
-      <div class="sync-item m3-seg-item">
+      <div class="sync-item m3-seg-item" style="cursor: pointer" @click="openPage('dav')">
         <div class="row between status-row">
           <span class="lesson-name">WebDAV</span>
           <span class="status-line" :class="davStatus.cls">{{ davStatus.text }}</span>
@@ -211,30 +240,67 @@ const updateTone = computed(() => {
       </div>
     </section>
 
-    <div class="group-label">数据管理</div>
+    <div class="group-label">账号与同步</div>
     <section class="card raised seg-section">
       <div class="list m3-seg-list">
-        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'accounts'">
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="openPage('accounts')">
           <div class="icon-box inset-sm tint-blue"><Icon name="user" :size="18" /></div>
-          <div class="grow"><div class="lesson-name">账户管理</div></div>
-          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
-        </button>
-        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'reminders'">
-          <div class="icon-box inset-sm tint-amber"><Icon name="bell" :size="18" /></div>
           <div class="grow">
-            <div class="lesson-name">提醒与后台保活</div>
-            <div class="lesson-meta">课前 15 分钟 · 低电费告警 · 统一身份探针</div>
+            <div class="lesson-name">账户管理</div>
+            <div class="lesson-meta">教务与统一身份登录 · 自动重登 · 定时刷新</div>
           </div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </button>
-        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'interface'">
-          <div class="icon-box inset-sm tint-violet"><Icon name="sun" :size="18" /></div>
-          <div class="grow"><div class="lesson-name">界面设置</div></div>
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="openPage('dav')">
+          <div class="icon-box inset-sm tint-teal"><Icon name="download" :size="18" /></div>
+          <div class="grow">
+            <div class="lesson-name">WebDAV 云同步</div>
+            <div class="lesson-meta">课表考试备份 · 偏好与跨设备恢复</div>
+          </div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </button>
-        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'dav'">
-          <div class="icon-box inset-sm tint-teal"><Icon name="download" :size="18" /></div>
-          <div class="grow"><div class="lesson-name">WebDAV 配置</div></div>
+      </div>
+    </section>
+
+    <div class="group-label">个性与布局</div>
+    <section class="card raised seg-section">
+      <div class="list m3-seg-list">
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="openPage('appearance')">
+          <div class="icon-box inset-sm tint-violet"><Icon name="sun" :size="18" /></div>
+          <div class="grow">
+            <div class="lesson-name">外观与显示</div>
+            <div class="lesson-meta">M3E / 经典拟态 · 动态取色 · 深色与字号</div>
+          </div>
+          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
+        </button>
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="openPage('layout')">
+          <div class="icon-box inset-sm tint-blue"><Icon name="layout" :size="18" /></div>
+          <div class="grow">
+            <div class="lesson-name">主页与课表布局</div>
+            <div class="lesson-meta">概览卡片排序与开关 · 底部导航栏 · 课表视图</div>
+          </div>
+          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
+        </button>
+      </div>
+    </section>
+
+    <div class="group-label">提醒与系统</div>
+    <section class="card raised seg-section">
+      <div class="list m3-seg-list">
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="openPage('reminders')">
+          <div class="icon-box inset-sm tint-amber"><Icon name="bell" :size="18" /></div>
+          <div class="grow">
+            <div class="lesson-name">本地通知提醒</div>
+            <div class="lesson-meta">课前 15 分钟 · 低电费告警 · 晚间查寝</div>
+          </div>
+          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
+        </button>
+        <button v-ripple type="button" class="list-row press m3-seg-item" @click="openPage('system')">
+          <div class="icon-box inset-sm tint-teal"><Icon name="shield" :size="18" /></div>
+          <div class="grow">
+            <div class="lesson-name">后台保活与诊断</div>
+            <div class="lesson-meta">保活探针 · 权限自检 · 掉线自测与日志</div>
+          </div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </button>
       </div>
@@ -246,14 +312,6 @@ const updateTone = computed(() => {
         <button v-ripple type="button" class="list-row press m3-seg-item" @click="$emit('action', 'help')">
           <div class="icon-box inset-sm tint-rose"><Icon name="book" :size="18" /></div>
           <div class="grow"><div class="lesson-name">帮助文档</div></div>
-          <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
-        </button>
-        <button v-ripple type="button" class="list-row press m3-seg-item" @click="page = 'auth-log'">
-          <div class="icon-box inset-sm tint-teal"><Icon name="lock" :size="18" /></div>
-          <div class="grow">
-            <div class="lesson-name">统一身份日志</div>
-            <div class="lesson-meta">记录 CAS / 校园卡 / 电费会话状态与续期</div>
-          </div>
           <Icon name="chevron-right" :size="17" style="color: var(--ink-3)" />
         </button>
         <button v-ripple type="button" class="list-row press m3-seg-item" @click="versionOpen = true">
