@@ -645,6 +645,24 @@ open class TaskViewModel(
         autoRefreshScheduler.start()
     }
 
+    /** 成绩 Repository 等其他数据源写入快照后，重新同步全局只读状态。 */
+    open fun reloadSnapshotFromStore() {
+        val snapshot = store.readSnapshot()
+        _state.update {
+            it.copy(
+                phase = when {
+                    snapshot != null -> Phase.Ready
+                    store.loggedIn -> Phase.Loading
+                    else -> Phase.NeedLogin
+                },
+                snapshot = snapshot,
+                readOnly = snapshot != null && !store.loggedIn,
+                lastSyncAt = if (snapshot != null) store.dataAt else it.lastSyncAt,
+                weekIndex = snapshot?.let(::weekIndexOfToday) ?: it.weekIndex,
+            )
+        }
+    }
+
     fun restore() {
         val snapshot = store.readSnapshot()
         val loggedIn = store.loggedIn

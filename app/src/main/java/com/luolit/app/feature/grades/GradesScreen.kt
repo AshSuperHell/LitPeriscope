@@ -29,7 +29,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -49,7 +51,7 @@ import java.util.Locale
 /**
  * 原生成绩页：无状态、可预览、只依赖 [GradesUiState]。
  *
- * 搜索、学期筛选、统计口径全部在 mapper 中完成；这里只负责渲染与回调。
+ * 搜索、学期筛选、统计口径由 ViewModel 与 mapper 完成；这里只负责渲染与回调。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,6 +92,8 @@ fun GradesScreen(
                     state = state,
                     onQueryChange = onQueryChange,
                     onTermSelected = onTermSelected,
+                    onRefresh = onRefresh,
+                    onLogin = onLogin,
                 )
             }
         }
@@ -101,12 +105,57 @@ private fun GradesList(
     state: GradesUiState,
     onQueryChange: (String) -> Unit,
     onTermSelected: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onLogin: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (state.readOnly) {
+            item(key = "read-only") {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "未登录，正在浏览缓存",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        TextButton(onClick = onLogin) { Text("登录") }
+                    }
+                }
+            }
+        }
+
+        state.error?.let { error ->
+            item(key = "error") {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = error,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        TextButton(onClick = onRefresh) { Text("重试") }
+                    }
+                }
+            }
+        }
+
         state.stats?.let { stats ->
             item(key = "stats") { GradeStatsCard(stats) }
         }
@@ -158,7 +207,11 @@ private fun GradesList(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (state.query.isBlank()) "这个学期还没有成绩" else "没有找到匹配的课程",
+                        text = when {
+                            state.query.isNotBlank() -> "没有找到匹配的课程"
+                            state.selectedTerm.isNotBlank() -> "这个学期还没有成绩"
+                            else -> "暂无成绩"
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

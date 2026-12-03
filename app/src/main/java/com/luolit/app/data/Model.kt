@@ -68,43 +68,10 @@ data class Span(
     val end: String = "",
 )
 
-@Serializable
-data class GradeItem(
-    val course: String,
-    val credit: Double,
-    val score: Double? = null,
-    val scoreText: String = "",
-    val gp: Double? = null,
-)
-
-/**
- * 一个范围（全部学期 / 单个学期）的成绩统计。
- *
- * 四项：门数、学分、加权均分、GPA + 优秀（≥90 分）门数。
- *
- * **GPA 按教务口径**：`Σ(学分 × 课程绩点) / Σ学分`，但**分母不含通识选修课**（线上慕课、
- * 线下公选）——这些课成绩普遍偏高，混进去会把 GPA 抬高 0.05~0.23，与教务页面对不上。
- * 口径的唯一实现在 [GradeStats]，多个学期的真实成绩做过对齐校验。
- */
-@Serializable
-data class Stat(
-    val courses: Int = 0,
-    val credit: Double = 0.0,
-    /** 加权均分：只算有百分制成绩的课。 */
-    val avg: Double? = null,
-    /** 教务口径的加权平均绩点。 */
-    val gpa: Double? = null,
-    /** 百分制成绩 ≥ 90 的课程门数。 */
-    val excellent: Int = 0,
-)
-
-@Serializable
-data class GradeTerm(
-    val name: String,
-    val label: String,
-    val items: List<GradeItem>,
-    val stat: Stat,
-)
+// 成绩模型已移至 core:model。保留别名，避免本次重构扩散到所有业务文件。
+typealias GradeItem = com.luolit.app.core.model.GradeItem
+typealias Stat = com.luolit.app.core.model.GradeStat
+typealias GradeTerm = com.luolit.app.core.model.GradeTerm
 
 /** 一条考试安排。教务 lx=ks 事件，或者用户手动添加（见 [ManualExam]）。 */
 @Serializable
@@ -130,11 +97,7 @@ data class Exam(
     val dateLocal: LocalDate get() = LocalDate.parse(date)
 }
 
-@Serializable
-data class Grades(
-    val terms: List<GradeTerm> = emptyList(),
-    val stat: Stat = Stat(),
-)
+typealias Grades = com.luolit.app.core.model.Grades
 
 @Serializable
 data class TimetableData(
