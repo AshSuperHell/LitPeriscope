@@ -83,6 +83,21 @@ class CardApiTest {
     }
 
     @Test
+    fun `从首页提取用水服务的 96 位 openid 而非 32 位隐藏域 openid`() {
+        val html = """
+            <input id="openid" value="fc872502d60694c4ff96b5672f1de407" type="hidden">
+            <input id="cardbal" type="hidden" value="9.51">
+            <a href="/waterpage/waterHomePage?openid=883FF5B1B65D2660FF521F0F313D81934156276CDE342DB62DF46066F9989886BAEB4E4925EBC32C01AD7A828C17C73B&amp;displayflag=1&amp;id=16">用水服务</a>
+        """.trimIndent()
+        val info = CardApi.parse(html)!!
+        assertEquals("9.51", info.balance)
+        assertEquals(
+            "883FF5B1B65D2660FF521F0F313D81934156276CDE342DB62DF46066F9989886BAEB4E4925EBC32C01AD7A828C17C73B",
+            info.waterOpenId,
+        )
+    }
+
+    @Test
     fun `cookie里要有JSESSIONID`() {
         assertTrue(CardApi.hasSession("JSESSIONID=9D6DC5CF; other=1"))
         assertFalse(CardApi.hasSession(""))

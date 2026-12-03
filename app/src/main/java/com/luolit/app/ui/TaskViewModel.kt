@@ -11,6 +11,7 @@ import com.luolit.app.data.ApiException
 import com.luolit.app.data.AuthLog
 import com.luolit.app.data.CardApi
 import com.luolit.app.data.CardService
+import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.DataService
 import com.luolit.app.data.Exam
@@ -29,6 +30,7 @@ import com.luolit.app.data.compareVersions
 import com.luolit.app.login.WebSession
 import com.luolit.app.notify.AppNotifier
 import com.luolit.app.notify.BackgroundHealth
+import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.ClassReminderScheduler
 import com.luolit.app.notify.KeepAliveProbeJob
 import com.luolit.app.notify.KeepAliveScheduler
@@ -255,6 +257,10 @@ data class UiState(
     val ssoAuto: EduAutoUi = EduAutoUi(),
     /** 提醒与统一身份后台保活探针状态。 */
     val notify: NotifyUi = NotifyUi(),
+    /** 智能查寝状态。 */
+    val checkin: CheckinUi = CheckinUi(),
+    /** 澡堂用水码状态。 */
+    val bath: BathUi = BathUi(),
     /**
      * WebDAV 同步（默认坚果云）。
      *
@@ -359,14 +365,20 @@ data class EduAutoUi(
     val enabled: Boolean = false,
     val busy: Boolean = false,
     val error: String? = null,
+    val autoLogin: Boolean = false,
+    val blockedReason: String = "",
+    val testBusy: Boolean = false,
+    val testOk: Boolean? = null,
+    val testMessage: String? = null,
 )
 
 /**
- * 提醒（课前 15 分钟 / 电费不足 10 度）与统一身份定期后台保活探针状态。
+ * 提醒（课前 15 分钟 / 电费不足 10 度 / 晚间查寝）与统一身份定期后台保活探针状态。
  */
 data class NotifyUi(
     val classReminderOn: Boolean = false,
     val powerLowAlertOn: Boolean = false,
+    val checkinReminderOn: Boolean = false,
     val keepAliveOn: Boolean = false,
     val keepAliveLastAt: Long = 0L,
     val keepAliveLastSummary: String = "",
@@ -374,7 +386,64 @@ data class NotifyUi(
     val ignoringBatteryOptimizations: Boolean = false,
     val exactAlarmAllowed: Boolean = true,
     val keepAliveScheduled: Boolean = false,
+    val watchdogScheduled: Boolean = false,
     val probeBusy: Boolean = false,
+)
+
+/**
+ * 智能查寝（`xsfw.sec.lit.edu.cn`）界面状态。
+ */
+data class CheckinUi(
+    val bound: Boolean = false,
+    val busy: Boolean = false,
+    val locating: Boolean = false,
+    val signing: Boolean = false,
+    val loaded: Boolean = false,
+    val cqfs: String = "",
+    val kqrq: String = "",
+    val inDate: Boolean = false,
+    val inTime: Boolean = false,
+    val hasQd: Boolean = false,
+    val qdsj: String = "",
+    val isZcgs: Boolean = false,
+    val isWg: Boolean = false,
+    val isQj: Boolean = false,
+    val isCqmd: Boolean = false,
+    val canSign: Boolean = false,
+    val statusText: String = "",
+    val nearestName: String = "",
+    val distanceMeters: Int? = null,
+    val allowMeters: Int? = null,
+    val inRange: Boolean? = null,
+    val accuracyMeters: Int? = null,
+    val at: Long = 0L,
+    val message: String? = null,
+    val messageErr: Boolean = false,
+    val error: String? = null,
+    val openWebRequest: Long = 0L,
+)
+
+/**
+ * 澡堂用水码（`ecard.lit.edu.cn/bathroom`）界面状态。
+ */
+data class BathUi(
+    val bound: Boolean = false,
+    val busy: Boolean = false,
+    val ordering: Boolean = false,
+    val revoking: Boolean = false,
+    val terminalsBusy: Boolean = false,
+    val loaded: Boolean = false,
+    val defaultCode: String = "",
+    val selectedCode: String = "",
+    val selectedSlot: String = "",
+    val freeTerminals: Int? = null,
+    val bathrooms: List<com.luolit.app.data.BathService.Bathroom> = emptyList(),
+    val activeOrder: com.luolit.app.data.BathService.ActiveOrder? = null,
+    val history: List<com.luolit.app.data.BathService.HistoryOrder> = emptyList(),
+    val at: Long = 0L,
+    val message: String? = null,
+    val messageErr: Boolean = false,
+    val error: String? = null,
 )
 
 /**
@@ -455,7 +524,7 @@ open class TaskViewModel(
             card = CampusCardManager.readCard(store),
             power = CampusCardManager.readPower(store),
             eduAuto = EduAutoUi(enabled = store.secrets.has(SecretStore.Scope.Edu)),
-            ssoAuto = EduAutoUi(enabled = store.secrets.has(SecretStore.Scope.Sso)),
+            ssoAuto = CampusCardManager.readSsoAuto(store),
             notify = readNotifyUi(),
             dav = WebDavSyncManager.readDav(store),
         ),
@@ -516,6 +585,21 @@ open class TaskViewModel(
         onUploadIfConfigured = { davManager.uploadIfConfigured() },
     )
 
+    private val checkinManager = CheckinManager(
+        store = store,
+        scope = viewModelScope,
+        state = _state,
+        sessionGen = { sessionGeneration },
+    )
+
+    private val bathManager = BathManager(
+        store = store,
+        scope = viewModelScope,
+        state = _state,
+        sessionGen = { sessionGeneration },
+        cardManager = cardManager,
+    )
+
     private val eduAuthManager = EduAuthManager(
         store = store,
         scope = viewModelScope,
@@ -543,6 +627,7 @@ open class TaskViewModel(
         // 被隐藏的页面不能当启动页：上次若把「概览」藏了，这里落到第一个可见页
         val nav = _state.value.nav
         if (!nav.isVisible(_route.value)) nav.visible.firstOrNull()?.let { _route.value = it }
+        _state.update { it.copy(bath = bathManager.initialUi()) }
         restore()
         // 定时刷新只在进程活着时跑：没有 WorkManager，进程没了就停。
         // 重启后第一次检查会拿开关记录的时间和系统时间比较，补上错过的那次。
@@ -617,6 +702,9 @@ open class TaskViewModel(
         }
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
+        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
+        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
+        _state.update { it.copy(checkin = checkinManager.initialUi()) }
         refreshBackgroundHealth()
     }
 
@@ -691,6 +779,12 @@ open class TaskViewModel(
 
     open fun saveSsoAuto(account: String, password: String) = cardManager.saveSsoCredentials(account, password)
 
+    open fun setSsoAutoLogin(on: Boolean) = cardManager.setSsoAutoLogin(on)
+
+    open fun simulateSsoOffline() = cardManager.simulateSsoOffline()
+
+    open fun testSsoAutoLogin() = cardManager.testSsoAutoLogin()
+
     open fun disableSsoAuto() = cardManager.clearSsoCredentials()
 
     open fun unbindCard() = cardManager.unbind()
@@ -705,6 +799,7 @@ open class TaskViewModel(
         return NotifyUi(
             classReminderOn = store.classReminderOn,
             powerLowAlertOn = store.powerLowAlertOn,
+            checkinReminderOn = store.checkinReminderOn,
             keepAliveOn = store.keepAliveOn,
             keepAliveLastAt = store.keepAliveLastAt,
             keepAliveLastSummary = store.keepAliveLastSummary,
@@ -712,12 +807,62 @@ open class TaskViewModel(
             ignoringBatteryOptimizations = health.ignoringBatteryOptimizations,
             exactAlarmAllowed = health.exactAlarmAllowed,
             keepAliveScheduled = health.keepAliveScheduled,
+            watchdogScheduled = health.watchdogScheduled,
             probeBusy = probeBusy,
         )
     }
 
     open fun refreshBackgroundHealth() {
+        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         _state.update { it.copy(notify = readNotifyUi(probeBusy = it.notify.probeBusy)) }
+    }
+
+    /* ---------------- 智能查寝 ---------------- */
+
+    open fun refreshCheckin(withLocation: Boolean = false) = checkinManager.refreshStatus(withLocation)
+
+    open fun locateCheckin() = checkinManager.locateNow()
+
+    open fun submitCheckin() = checkinManager.submitCheckin()
+
+    open fun openCheckinWeb() = checkinManager.requestOpenWeb()
+
+    open fun consumeCheckinWebRequest() = checkinManager.consumeOpenWebRequest()
+
+    open fun onCheckinWebResult(ok: Boolean) = checkinManager.onWebFinished(ok)
+
+    /* ---------------- 澡堂用水码 ---------------- */
+
+    open fun refreshBath() = bathManager.refresh()
+
+    open fun setBathDefaultRoom(code: String) = bathManager.setDefaultBathroom(code)
+
+    open fun selectBathRoom(code: String) = bathManager.selectBathroom(code)
+
+    open fun selectBathSlot(slot: String) = bathManager.selectSlot(slot)
+
+    open fun orderBath(code: String, slot: String) = bathManager.order(code, slot)
+
+    open fun revokeBath(orderNo: String) = bathManager.revoke(orderNo)
+
+    open fun setCheckinReminder(on: Boolean) {
+        store.checkinReminderOn = on
+        if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
+        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
+        _state.update {
+            it.copy(
+                notify = readNotifyUi(probeBusy = it.notify.probeBusy),
+                toast = if (on) {
+                    if (AppNotifier.canPostNotifications(store.appContext)) {
+                        "已开启晚间 20:35 查寝提醒"
+                    } else {
+                        "已开启查寝提醒，请授予通知权限"
+                    }
+                } else {
+                    "已关闭晚间查寝提醒"
+                },
+            )
+        }
     }
 
     open fun setClassReminder(on: Boolean) {
@@ -1183,6 +1328,7 @@ open class TaskViewModel(
         // 的注释与 README 都写明了这条。
         store.clearCard()
         store.clearPower()
+        store.clearCheckin()
         // 主动退出登录 = 不再自动登录：两套密码一起清，否则下次开屏又静默登回去了
         store.secrets.forgetAll()
         // 姓名/学号也是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
@@ -1206,6 +1352,8 @@ open class TaskViewModel(
                 everExpired = false,
                 card = CardUi(),
                 power = PowerUi(),
+                checkin = CheckinUi(),
+                bath = BathUi(),
                 eduAuto = EduAutoUi(),
                 ssoAuto = EduAutoUi(),
                 eduRefresh = it.eduRefresh.copy(enabled = false),
@@ -1246,6 +1394,7 @@ open class TaskViewModel(
         WebSession.clear()
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
+        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         sessionGeneration++
         _route.value = nav.visible.firstOrNull() ?: Route.Overview
         _state.update {
@@ -1325,7 +1474,10 @@ open class TaskViewModel(
                 val cardCookie = if (withCard) store.cardCookie else ""
                 val idsCookie = if (withCard) CasSso.readIdsCookie() else ""
                 val hasJw = cookie.isNotBlank()
-                val hasCard = withCard && (cardCookie.isNotBlank() || (store.cardEverBound && CasSso.hasTgc(idsCookie)))
+                val hasCard = withCard && (
+                    cardCookie.isNotBlank() ||
+                        (store.cardEverBound && (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store)))
+                    )
 
                 if (!hasJw && !hasCard) {
                     // 两个账户都没有：**故意延迟 800ms 再切状态** —— 让「转圈」至少可见一下。
@@ -1476,10 +1628,16 @@ open class TaskViewModel(
                         refreshReason = if (silent) it.refreshReason else reason.ifBlank { null },
                         // 一卡通失效/成功状态**当场落地**，不用等用户进设置再点一次刷新
                         card = when {
-                            cardAuthFailed -> it.card.copy(bound = false, busy = false, error = "登录已失效，请到设置里重新登录")
+                            cardAuthFailed -> it.card.copy(
+                                bound = false,
+                                busy = false,
+                                error = cardResult.exceptionOrNull()?.message?.takeIf { m -> m.isNotBlank() }
+                                    ?: "登录已失效，请到设置里重新登录",
+                            )
                             cardOk -> cardManager.loadCard()
                             else -> it.card
                         },
+                        ssoAuto = CampusCardManager.readSsoAuto(store),
                     )
                 }
                 // 教务 cookie 被服务端判掉：存过密码就静默重登一次，
@@ -1492,7 +1650,10 @@ open class TaskViewModel(
                 // 校园卡会话失效不自动重登：状态里已经提示去设置手动登录
                 if (!silent) clearMarkLater()
                 // 任一方刷成功都上传：云端永远是最新一份
-                if (anySuccess) uploadIfConfigured()
+                if (anySuccess) {
+                    runCatching { KeepAliveScheduler.sync(store.appContext, store) }
+                    uploadIfConfigured()
+                }
                 // 两个已登录账户都失败（或压根没登录）→ WebDAV 兜底，至少能看到数据
                 if (!anySuccess) davManager.fetchFallback(cardManager::loadCard)
             } finally {

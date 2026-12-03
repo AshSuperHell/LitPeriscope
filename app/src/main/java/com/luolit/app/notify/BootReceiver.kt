@@ -17,9 +17,11 @@ class BootReceiver : BroadcastReceiver() {
         val store = Store(appContext)
         AuthLog.record(
             "KeepAlive",
-            "boot-resync action=${intent.action} keepAlive=${store.keepAliveOn} classReminder=${store.classReminderOn}",
+            "boot-resync action=${intent.action} keepAlive=${store.keepAliveOn} " +
+                "classReminder=${store.classReminderOn} checkinReminder=${store.checkinReminderOn}",
         )
         ClassReminderScheduler.sync(appContext, store)
         KeepAliveScheduler.sync(appContext, store)
+        CheckinReminderScheduler.sync(appContext, store)
     }
 }

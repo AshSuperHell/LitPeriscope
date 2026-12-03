@@ -154,4 +154,24 @@ class WebStateTest {
         assertEquals("NeedLogin", root["phase"]!!.jsonPrimitive.content)
         assertFalse(root["hasSnapshot"]!!.jsonPrimitive.boolean)
     }
+
+    @Test
+    fun `澡堂预约状态正确序列化 defaultCode 与 selectedCode`() {
+        val state = UiState(
+            phase = Phase.Ready,
+            bath = com.luolit.app.ui.BathUi(
+                bound = true,
+                loaded = true,
+                defaultCode = "109",
+                selectedCode = "105",
+            ),
+        )
+        val root = Json.parseToJsonElement(
+            WebState.snapshot(state = state, version = "2.0.0", loggedIn = true),
+        ).jsonObject
+
+        val bath = root["bath"]!!.jsonObject
+        assertEquals("109", bath["defaultCode"]!!.jsonPrimitive.content)
+        assertEquals("105", bath["selectedCode"]!!.jsonPrimitive.content)
+    }
 }

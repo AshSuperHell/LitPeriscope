@@ -18,6 +18,7 @@ object BackgroundHealth {
         val ignoringBatteryOptimizations: Boolean = false,
         val exactAlarmAllowed: Boolean = true,
         val keepAliveScheduled: Boolean = false,
+        val watchdogScheduled: Boolean = false,
     )
 
     fun check(context: Context): Snapshot {
@@ -33,6 +34,7 @@ object BackgroundHealth {
             ignoringBatteryOptimizations = ignoringBattery,
             exactAlarmAllowed = exactAlarm,
             keepAliveScheduled = KeepAliveScheduler.isScheduled(context),
+            watchdogScheduled = KeepAliveScheduler.isWatchdogScheduled(context),
         )
     }
 

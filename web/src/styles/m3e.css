@@ -78,7 +78,7 @@
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
-  padding-top: 6px;
+  padding-top: calc(20px - 12px * var(--hdr, 0));
   padding-bottom: 8px;
 }
 
@@ -1624,4 +1624,46 @@
 :root[data-ui='m3e'] .md .md-table {
   background: var(--md-surface-high);
   box-shadow: none;
+}
+
+/* M3E 澡堂用水码与校园卡 */
+:root[data-ui='m3e'] .hero-card--card .power-card-label,
+:root[data-ui='m3e'] .hero-card--card .power-card-val,
+:root[data-ui='m3e'] .hero-card--card .power-card-foot {
+  color: var(--md-on-tertiary-container);
+}
+:root[data-ui='m3e'] .hero-card--card .power-card-foot {
+  background: rgba(0, 0, 0, 0.065);
+}
+:root[data-ui='m3e'][data-theme='dark'] .hero-card--card .power-card-foot {
+  background: rgba(255, 255, 255, 0.12);
+}
+:root[data-ui='m3e'] .bath-active-card {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  box-shadow: none;
+}
+:root[data-ui='m3e'] .bath-active-card .bath-code-big {
+  color: var(--md-on-primary-container);
+}
+:root[data-ui='m3e'] .bath-active-card .lesson-meta,
+:root[data-ui='m3e'] .bath-active-card .cap-3 {
+  color: var(--md-on-primary-container);
+  opacity: 0.85;
+}
+:root[data-ui='m3e'] .bath-tile-code {
+  color: var(--md-primary);
+}
+:root[data-ui='m3e'] .bath-room-bar {
+  background: var(--md-surface-high);
+  border-radius: 18px;
+}
+:root[data-ui='m3e'] .bath-history-entry {
+  background: var(--md-surface-high);
+  border-color: transparent;
+  border-radius: 18px;
+}
+:root[data-ui='m3e'] .low-power-card {
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
 }

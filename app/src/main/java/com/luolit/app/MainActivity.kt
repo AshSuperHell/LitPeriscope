@@ -78,6 +78,14 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute = it }
     }
 
+    override fun onResume() {
+        super.onResume()
+        runCatching {
+            val appContext = applicationContext
+            com.luolit.app.notify.KeepAliveScheduler.sync(appContext, Store(appContext))
+        }
+    }
+
     /**
      * 从登录页、弹窗、锁屏回来会重新拿到焦点，系统顺手把两条栏放回来 —— 再收一次。
      */

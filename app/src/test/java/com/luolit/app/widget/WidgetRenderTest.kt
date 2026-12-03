@@ -68,10 +68,14 @@ class WidgetRenderTest {
     }
 
     @Test
-    fun `2x2 小号与 4x3 双栏布局均能正常 apply 且符合尺寸判定`() {
+    fun `2x2 小号、3格单栏与 4x3 双栏布局均能正常 apply 且符合尺寸判定`() {
         assertEquals(ScheduleWidget.MODE_SMALL, ScheduleWidget.resolveMode(false, 130, 140, 130))
         assertEquals(ScheduleWidget.MODE_LARGE, ScheduleWidget.resolveMode(false, 130, 260, 180))
-        assertEquals(ScheduleWidget.MODE_WIDE_DUAL, ScheduleWidget.resolveMode(true, 260, 260, 180))
+        assertEquals(ScheduleWidget.MODE_LARGE, ScheduleWidget.resolveMode(false, 240, 260, 180))
+        assertEquals(ScheduleWidget.MODE_LARGE, ScheduleWidget.resolveMode(true, 260, 260, 180))
+        assertEquals(ScheduleWidget.MODE_WIDE_DUAL, ScheduleWidget.resolveMode(true, 0, 0, 0))
+        assertEquals(ScheduleWidget.MODE_WIDE_DUAL, ScheduleWidget.resolveMode(false, 280, 260, 180))
+        assertEquals(ScheduleWidget.MODE_WIDE_DUAL, ScheduleWidget.resolveMode(true, 280, 260, 180))
 
         seed(LocalDate.now())
 

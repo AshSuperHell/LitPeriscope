@@ -70,6 +70,8 @@ object WebState {
         OverviewSection.Timeline -> "timeline"
         OverviewSection.Exams -> "exams"
         OverviewSection.Card -> "card"
+        OverviewSection.Bath -> "bath"
+        OverviewSection.Checkin -> "checkin"
         OverviewSection.Semester -> "semester"
         OverviewSection.ThisWeek -> "week"
         OverviewSection.Grades -> "grades"
@@ -387,11 +389,16 @@ object WebState {
                 put("error", state.eduAuto.error?.let { JsonPrimitive(it) } ?: JsonNull)
             })
 
-            // 统一身份本地账号密码（仅自动填写，不自动提交）
+            // 统一身份本地账号密码（含可选自动过滑块重登开关与重登自检状态）
             put("ssoAuto", buildJsonObject {
                 put("enabled", state.ssoAuto.enabled)
                 put("busy", state.ssoAuto.busy)
                 put("error", state.ssoAuto.error?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("autoLogin", state.ssoAuto.autoLogin)
+                put("blockedReason", state.ssoAuto.blockedReason)
+                put("testBusy", state.ssoAuto.testBusy)
+                put("testOk", state.ssoAuto.testOk?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("testMessage", state.ssoAuto.testMessage?.let { JsonPrimitive(it) } ?: JsonNull)
             })
 
             put("eduRefresh", buildJsonObject {
@@ -408,6 +415,7 @@ object WebState {
             put("notify", buildJsonObject {
                 put("classReminderOn", state.notify.classReminderOn)
                 put("powerLowAlertOn", state.notify.powerLowAlertOn)
+                put("checkinReminderOn", state.notify.checkinReminderOn)
                 put("keepAliveOn", state.notify.keepAliveOn)
                 put("keepAliveLastAt", state.notify.keepAliveLastAt)
                 put("keepAliveLastSummary", state.notify.keepAliveLastSummary)
@@ -415,7 +423,97 @@ object WebState {
                 put("ignoringBatteryOptimizations", state.notify.ignoringBatteryOptimizations)
                 put("exactAlarmAllowed", state.notify.exactAlarmAllowed)
                 put("keepAliveScheduled", state.notify.keepAliveScheduled)
+                put("watchdogScheduled", state.notify.watchdogScheduled)
                 put("probeBusy", state.notify.probeBusy)
+            })
+
+            put("checkin", buildJsonObject {
+                val c = state.checkin
+                put("bound", c.bound)
+                put("busy", c.busy)
+                put("locating", c.locating)
+                put("signing", c.signing)
+                put("loaded", c.loaded)
+                put("cqfs", c.cqfs)
+                put("kqrq", c.kqrq)
+                put("inDate", c.inDate)
+                put("inTime", c.inTime)
+                put("hasQd", c.hasQd)
+                put("qdsj", c.qdsj)
+                put("isZcgs", c.isZcgs)
+                put("isWg", c.isWg)
+                put("isQj", c.isQj)
+                put("isCqmd", c.isCqmd)
+                put("canSign", c.canSign)
+                put("statusText", c.statusText)
+                put("nearestName", c.nearestName)
+                put("distanceMeters", c.distanceMeters?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("allowMeters", c.allowMeters?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("inRange", c.inRange?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("accuracyMeters", c.accuracyMeters?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("at", c.at)
+                put("message", c.message?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("messageErr", c.messageErr)
+                put("error", c.error?.let { JsonPrimitive(it) } ?: JsonNull)
+            })
+
+            put("bath", buildJsonObject {
+                val b = state.bath
+                put("bound", b.bound)
+                put("busy", b.busy)
+                put("ordering", b.ordering)
+                put("revoking", b.revoking)
+                put("terminalsBusy", b.terminalsBusy)
+                put("loaded", b.loaded)
+                put("defaultCode", b.defaultCode)
+                put("selectedCode", b.selectedCode)
+                put("selectedSlot", b.selectedSlot)
+                put("freeTerminals", b.freeTerminals?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("bathrooms", buildJsonArray {
+                    b.bathrooms.forEach { r ->
+                        add(buildJsonObject {
+                            put("code", r.code)
+                            put("name", r.name)
+                            put("sex", r.sex)
+                            put("openTime", r.openTime)
+                            put("closeTime", r.closeTime)
+                            put("slots", buildJsonArray {
+                                r.slots.forEach { slot -> add(JsonPrimitive(slot)) }
+                            })
+                        })
+                    }
+                })
+                val ao = b.activeOrder
+                if (ao == null) {
+                    put("activeOrder", JsonNull)
+                } else {
+                    put("activeOrder", buildJsonObject {
+                        put("orderNo", ao.orderNo)
+                        put("bathroomCode", ao.bathroomCode)
+                        put("bathroomName", ao.bathroomName)
+                        put("orderDate", ao.orderDate)
+                        put("beginTime", ao.beginTime)
+                        put("endTime", ao.endTime)
+                        put("verificationCode", ao.verificationCode)
+                        put("verificationType", ao.verificationType)
+                    })
+                }
+                put("history", buildJsonArray {
+                    b.history.forEach { h ->
+                        add(buildJsonObject {
+                            put("bathroomName", h.bathroomName)
+                            put("status", h.status)
+                            put("orderDate", h.orderDate)
+                            put("beginTime", h.beginTime)
+                            put("endTime", h.endTime)
+                            put("verificationCode", h.verificationCode)
+                        })
+                    }
+                })
+                put("at", b.at)
+                put("message", b.message?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("messageErr", b.messageErr)
+                put("error", b.error?.let { JsonPrimitive(it) } ?: JsonNull)
             })
 
             put("dav", buildJsonObject {

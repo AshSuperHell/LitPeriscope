@@ -43,6 +43,9 @@ public class ScheduleWidget extends AppWidgetProvider {
     static final int MODE_LARGE = 1;
     static final int MODE_WIDE_DUAL = 2;
 
+    /** 4 格宽双栏布局触发阈值（dp）：3 格宽（~220–275dp）保持单栏以免信息截断。 */
+    static final int WIDE_DUAL_MIN_WIDTH_DP = 280;
+
     private static final String PREFS = "widget_state";
     private static final String KEY_OFFSET = "day_offset_";
 
@@ -136,8 +139,7 @@ public class ScheduleWidget extends AppWidgetProvider {
         if (minWidthDp > 0 && portraitH > 0 && minWidthDp < 200 && portraitH < 200) {
             return MODE_SMALL;
         }
-        if ((isWideProvider && (minWidthDp <= 0 || minWidthDp >= 220))
-                || (!isWideProvider && minWidthDp >= 240)) {
+        if ((isWideProvider && minWidthDp <= 0) || minWidthDp >= WIDE_DUAL_MIN_WIDTH_DP) {
             return MODE_WIDE_DUAL;
         }
         return MODE_LARGE;

@@ -209,9 +209,65 @@ class Store(private val context: Context) {
         get() = num(KEY_KEEP_ALIVE_LAST_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_KEEP_ALIVE_LAST_AT, value) }
 
+    var keepAliveNextAt: Long
+        get() = num(KEY_KEEP_ALIVE_NEXT_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_KEEP_ALIVE_NEXT_AT, value) }
+
     var keepAliveLastSummary: String
         get() = str(KEY_KEEP_ALIVE_LAST_SUMMARY)
         set(value) = prefs.edit { putString(KEY_KEEP_ALIVE_LAST_SUMMARY, value) }
+
+    /* ---- 智能查寝（xsfw.sec.lit.edu.cn） ----------------------------- */
+
+    var xsfwCookie: String
+        get() = str(KEY_XSFW_COOKIE)
+        set(value) = prefs.edit { putString(KEY_XSFW_COOKIE, value) }
+
+    val xsfwBound: Boolean get() = XsfwService.hasSession(xsfwCookie)
+
+    var checkinReminderOn: Boolean
+        get() = str(KEY_CHECKIN_REMINDER_ON) == "on"
+        set(value) = prefs.edit { putString(KEY_CHECKIN_REMINDER_ON, if (value) "on" else "off") }
+
+    var checkinReminderLastDate: String
+        get() = str(KEY_CHECKIN_REMINDER_LAST_DATE)
+        set(value) = prefs.edit { putString(KEY_CHECKIN_REMINDER_LAST_DATE, value) }
+
+    var checkinLastDate: String
+        get() = str(KEY_CHECKIN_LAST_DATE)
+        set(value) = prefs.edit { putString(KEY_CHECKIN_LAST_DATE, value) }
+
+    var checkinLastStatus: String
+        get() = str(KEY_CHECKIN_LAST_STATUS)
+        set(value) = prefs.edit { putString(KEY_CHECKIN_LAST_STATUS, value) }
+
+    var checkinLastAt: Long
+        get() = num(KEY_CHECKIN_LAST_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_CHECKIN_LAST_AT, value) }
+
+    fun clearCheckin() {
+        prefs.edit {
+            remove(KEY_XSFW_COOKIE)
+            remove(KEY_CHECKIN_REMINDER_LAST_DATE)
+            remove(KEY_CHECKIN_LAST_DATE)
+            remove(KEY_CHECKIN_LAST_STATUS)
+            remove(KEY_CHECKIN_LAST_AT)
+        }
+    }
+
+    /** 统一身份掉线时是否自动填入保存的账号密码并尝试过滑块重登（遇动态验证码停手）。 */
+    var ssoAutoLoginOn: Boolean
+        get() = str(KEY_SSO_AUTO_LOGIN_ON) == "on"
+        set(value) = prefs.edit { putString(KEY_SSO_AUTO_LOGIN_ON, if (value) "on" else "off") }
+
+    /** 最近一次统一身份自动重登触发风控/错误而被熔断的原因（如 dynamic_code / bad_credentials）。 */
+    var ssoAutoBlockedReason: String
+        get() = str(KEY_SSO_AUTO_BLOCKED)
+        set(value) = prefs.edit { putString(KEY_SSO_AUTO_BLOCKED, value) }
+
+    var ssoAutoLastFailAt: Long
+        get() = num(KEY_SSO_AUTO_FAIL_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_SSO_AUTO_FAIL_AT, value) }
 
     /**
      * 导航页面的排布：顺序与隐藏项，各存一行逗号分隔的名字。
@@ -470,9 +526,65 @@ class Store(private val context: Context) {
         get() = str(KEY_CARD_VALID)
         set(value) = prefs.edit { putString(KEY_CARD_VALID, value) }
 
+    var cardWaterOpenId: String
+        get() = str(KEY_CARD_WATER_OPENID)
+        set(value) = prefs.edit { putString(KEY_CARD_WATER_OPENID, value) }
+
     var cardAt: Long
         get() = num(KEY_CARD_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_CARD_AT, value) }
+
+    /* ---- 澡堂预约（ecard.lit.edu.cn/bathroom） ----------------------- */
+
+    var bathDefaultCode: String
+        get() = str(KEY_BATH_DEFAULT_CODE)
+        set(value) = prefs.edit { putString(KEY_BATH_DEFAULT_CODE, value) }
+
+    var bathLastCode: String
+        get() = str(KEY_BATH_LAST_CODE)
+        set(value) = prefs.edit { putString(KEY_BATH_LAST_CODE, value) }
+
+    var bathActiveCode: String
+        get() = str(KEY_BATH_ACTIVE_CODE)
+        set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_CODE, value) }
+
+    var bathActiveRoom: String
+        get() = str(KEY_BATH_ACTIVE_ROOM)
+        set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_ROOM, value) }
+
+    var bathActiveRoomCode: String
+        get() = str(KEY_BATH_ACTIVE_ROOM_CODE)
+        set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_ROOM_CODE, value) }
+
+    var bathActiveSlot: String
+        get() = str(KEY_BATH_ACTIVE_SLOT)
+        set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_SLOT, value) }
+
+    var bathActiveDate: String
+        get() = str(KEY_BATH_ACTIVE_DATE)
+        set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_DATE, value) }
+
+    var bathActiveOrderNo: String
+        get() = str(KEY_BATH_ACTIVE_ORDER_NO)
+        set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_ORDER_NO, value) }
+
+    var bathLastAt: Long
+        get() = num(KEY_BATH_LAST_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_BATH_LAST_AT, value) }
+
+    fun clearBath() {
+        prefs.edit {
+            remove(KEY_BATH_DEFAULT_CODE)
+            remove(KEY_BATH_LAST_CODE)
+            remove(KEY_BATH_ACTIVE_CODE)
+            remove(KEY_BATH_ACTIVE_ROOM)
+            remove(KEY_BATH_ACTIVE_ROOM_CODE)
+            remove(KEY_BATH_ACTIVE_SLOT)
+            remove(KEY_BATH_ACTIVE_DATE)
+            remove(KEY_BATH_ACTIVE_ORDER_NO)
+            remove(KEY_BATH_LAST_AT)
+        }
+    }
 
     /* ---- 寝室电费（智慧用电） ------------------------------------------ */
 
@@ -617,6 +729,7 @@ class Store(private val context: Context) {
 
     /** 解绑：连同缓存下来的余额一起清，界面上不该留一个没人认领的数字。 */
     fun clearCard() {
+        clearBath()
         prefs.edit {
             remove(KEY_CARD_COOKIE)
             remove(KEY_CARD_EVER_BOUND)
@@ -625,7 +738,10 @@ class Store(private val context: Context) {
             remove(KEY_CARD_NO)
             remove(KEY_CARD_DEPT)
             remove(KEY_CARD_VALID)
+            remove(KEY_CARD_WATER_OPENID)
             remove(KEY_CARD_AT)
+            remove(KEY_SSO_AUTO_BLOCKED)
+            remove(KEY_SSO_AUTO_FAIL_AT)
         }
     }
 
@@ -688,6 +804,8 @@ class Store(private val context: Context) {
         clearCard()
         // 电费走同一套统一身份认证，退出时一并清掉
         clearPower()
+        // 查寝同走统一身份认证，退出时一并清掉
+        clearCheckin()
         // 自动登录的密码属于账号数据：完全退出时两套凭证一并清掉，下次必须重新设置
         secrets.forgetAll()
         prefs.edit {
@@ -706,7 +824,12 @@ class Store(private val context: Context) {
             remove(KEY_CLASS_REMINDER_LAST_KEY)
             remove(KEY_POWER_LOW_ALERT_AT)
             remove(KEY_KEEP_ALIVE_LAST_AT)
+            remove(KEY_KEEP_ALIVE_NEXT_AT)
             remove(KEY_KEEP_ALIVE_LAST_SUMMARY)
+            remove(KEY_CHECKIN_REMINDER_ON)
+            remove(KEY_SSO_AUTO_LOGIN_ON)
+            remove(KEY_SSO_AUTO_BLOCKED)
+            remove(KEY_SSO_AUTO_FAIL_AT)
         }
     }
 
@@ -761,7 +884,17 @@ class Store(private val context: Context) {
         const val KEY_POWER_LOW_ALERT_AT = "powerLowAlertAt"
         const val KEY_KEEP_ALIVE_ON = "keepAliveOn"
         const val KEY_KEEP_ALIVE_LAST_AT = "keepAliveLastAt"
+        const val KEY_KEEP_ALIVE_NEXT_AT = "keepAliveNextAt"
         const val KEY_KEEP_ALIVE_LAST_SUMMARY = "keepAliveLastSummary"
+        const val KEY_XSFW_COOKIE = "xsfwCookie"
+        const val KEY_CHECKIN_REMINDER_ON = "checkinReminderOn"
+        const val KEY_CHECKIN_REMINDER_LAST_DATE = "checkinReminderLastDate"
+        const val KEY_CHECKIN_LAST_DATE = "checkinLastDate"
+        const val KEY_CHECKIN_LAST_STATUS = "checkinLastStatus"
+        const val KEY_CHECKIN_LAST_AT = "checkinLastAt"
+        const val KEY_SSO_AUTO_LOGIN_ON = "ssoAutoLoginOn"
+        const val KEY_SSO_AUTO_BLOCKED = "ssoAutoBlockedReason"
+        const val KEY_SSO_AUTO_FAIL_AT = "ssoAutoLastFailAt"
         const val KEY_NAV_ORDER = "navOrder"
         const val KEY_NAV_HIDDEN = "navHidden"
         const val KEY_OVERVIEW_ORDER = "overviewOrder"
@@ -780,7 +913,17 @@ class Store(private val context: Context) {
         const val KEY_CARD_NO = "cardNo"
         const val KEY_CARD_DEPT = "cardDept"
         const val KEY_CARD_VALID = "cardValid"
+        const val KEY_CARD_WATER_OPENID = "cardWaterOpenId"
         const val KEY_CARD_AT = "cardAt"
+        const val KEY_BATH_DEFAULT_CODE = "bathDefaultCode"
+        const val KEY_BATH_LAST_CODE = "bathLastCode"
+        const val KEY_BATH_ACTIVE_CODE = "bathActiveCode"
+        const val KEY_BATH_ACTIVE_ROOM = "bathActiveRoom"
+        const val KEY_BATH_ACTIVE_ROOM_CODE = "bathActiveRoomCode"
+        const val KEY_BATH_ACTIVE_SLOT = "bathActiveSlot"
+        const val KEY_BATH_ACTIVE_DATE = "bathActiveDate"
+        const val KEY_BATH_ACTIVE_ORDER_NO = "bathActiveOrderNo"
+        const val KEY_BATH_LAST_AT = "bathLastAt"
         const val KEY_CAS_FINGERPRINT = "casFingerprint"
         const val KEY_ZHYD_COOKIE = "zhydCookie"
         const val KEY_POWER_BUILDING = "powerBuilding"

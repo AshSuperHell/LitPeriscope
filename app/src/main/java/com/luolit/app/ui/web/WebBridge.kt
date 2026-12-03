@@ -16,6 +16,7 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.luolit.app.data.AuthLog
+import com.luolit.app.data.DeviceLocation
 import com.luolit.app.data.HelpDoc
 import com.luolit.app.data.ManualExam
 import com.luolit.app.data.Store
@@ -81,6 +82,7 @@ class WebBridge(
     var onRequestNotificationPermission: (() -> Unit)? = null
     var onRequestBatteryOptimization: (() -> Unit)? = null
     var onRequestExactAlarmPermission: (() -> Unit)? = null
+    var onRequestLocationPermission: ((onGranted: () -> Unit) -> Unit)? = null
     var onExportLogDocument: ((fileName: String, content: String) -> Unit)? = null
 
     /**
@@ -324,6 +326,15 @@ class WebBridge(
     }
 
     @JavascriptInterface
+    fun setSsoAutoLogin(on: Boolean) = onUi { vm.setSsoAutoLogin(on) }
+
+    @JavascriptInterface
+    fun simulateSsoOffline() = onUi { vm.simulateSsoOffline() }
+
+    @JavascriptInterface
+    fun testSsoAutoLogin() = onUi { vm.testSsoAutoLogin() }
+
+    @JavascriptInterface
     fun clearSsoAuto() = onUi { vm.disableSsoAuto() }
 
     /* ---------------- WebDAV ---------------- */
@@ -426,6 +437,62 @@ class WebBridge(
 
     @JavascriptInterface
     fun setPowerLowAlert(on: Boolean) = onUi { vm.setPowerLowAlert(on) }
+
+    @JavascriptInterface
+    fun setCheckinReminder(on: Boolean) = onUi { vm.setCheckinReminder(on) }
+
+    @JavascriptInterface
+    fun refreshCheckin(withLocation: Boolean) = onUi {
+        if (withLocation && !DeviceLocation.hasPermission(activity)) {
+            onRequestLocationPermission?.invoke { vm.refreshCheckin(withLocation = true) }
+                ?: vm.refreshCheckin(withLocation = false)
+        } else {
+            vm.refreshCheckin(withLocation = withLocation)
+        }
+    }
+
+    @JavascriptInterface
+    fun locateCheckin() = onUi {
+        if (!DeviceLocation.hasPermission(activity)) {
+            onRequestLocationPermission?.invoke { vm.locateCheckin() }
+                ?: vm.locateCheckin()
+        } else {
+            vm.locateCheckin()
+        }
+    }
+
+    @JavascriptInterface
+    fun submitCheckin() = onUi {
+        if (!DeviceLocation.hasPermission(activity)) {
+            onRequestLocationPermission?.invoke { vm.submitCheckin() }
+                ?: vm.submitCheckin()
+        } else {
+            vm.submitCheckin()
+        }
+    }
+
+    @JavascriptInterface
+    fun openCheckinWeb() = onUi { vm.openCheckinWeb() }
+
+    /* ---------------- 澡堂用水码 ---------------- */
+
+    @JavascriptInterface
+    fun refreshBath() = onUi { vm.refreshBath() }
+
+    @JavascriptInterface
+    fun setBathDefaultRoom(code: String) = onUi { vm.setBathDefaultRoom(code) }
+
+    @JavascriptInterface
+    fun selectBathRoom(code: String) = onUi { vm.selectBathRoom(code) }
+
+    @JavascriptInterface
+    fun selectBathSlot(slot: String) = onUi { vm.selectBathSlot(slot) }
+
+    @JavascriptInterface
+    fun orderBath(code: String, slot: String) = onUi { vm.orderBath(code, slot) }
+
+    @JavascriptInterface
+    fun revokeBath(orderNo: String) = onUi { vm.revokeBath(orderNo) }
 
     @JavascriptInterface
     fun setKeepAlive(on: Boolean) = onUi { vm.setKeepAlive(on) }

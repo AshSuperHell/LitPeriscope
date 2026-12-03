@@ -310,7 +310,13 @@ input {
   overflow-anchor: none;
   /* 拦住 WebView 自己的下拉回弹：它和胶囊会同时动，看起来就是"不跟手" */
   overscroll-behavior-y: contain;
-  padding: 14px 24px 118px;
+  /* 不给滚动容器自身加 padding-top：部分 Android WebView 上 sticky 会对齐到 content-box 顶边，
+     导致吸顶页头和顶部栏之间始终露出一截空隙。把 14px 挪到直接子容器 .wrap 上。 */
+  padding: 0 24px 118px;
+}
+
+.content > .wrap {
+  padding-top: 14px;
 }
 
 /*
@@ -371,7 +377,7 @@ input {
 /* 平板横屏：概览拆成主栏 + 侧栏，避免一张卡横跨 1000px 显得空 */
 @media (min-width: 900px) {
   .content {
-    padding: 14px 40px 130px;
+    padding: 0 40px 130px;
   }
   .split {
     display: grid;
@@ -3241,11 +3247,22 @@ input {
   position: sticky;
   top: 0;
   z-index: 6;
+  margin-top: -14px;
   margin-inline: -24px;
   padding-inline: 24px;
   background: var(--glass);
   backdrop-filter: blur(18px) saturate(1.4);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+@media (min-width: 900px) {
+  .content .page-head {
+    margin-inline: -40px;
+    padding-inline: 40px;
+  }
+}
+.content .detail-head.page-head {
+  padding-top: calc(22px - 14px * var(--hdr, 0));
+  padding-bottom: calc(4px + 4px * var(--hdr, 0));
 }
 .content .page-head .h1 {
   font-size: calc(var(--t-3xl) * (1 - 0.38 * var(--hdr, 0)));
@@ -3277,4 +3294,110 @@ input {
   /* 键盘弹起时立刻撤走：留着过渡的话，dock 会先被压矮的 WebView 顶上来，
      再慢慢滑下去 —— 用户看到的就是"被输入法顶起来"。收起键盘时再走过渡。 */
   transition: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* 概览双卡与澡堂用水码                                              */
+/* ------------------------------------------------------------------ */
+
+.hero-card--compact {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 5px;
+  padding: 11px 13px;
+}
+.hero-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.hero-card-top .hero-dim {
+  font-size: 10.5px;
+  min-width: 0;
+}
+.hero-power-pair {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.hero-card--compact .hero-bal {
+  font-size: clamp(18px, 5vw, 22px);
+}
+.hero-side--single .hero-card--card {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 7px;
+  padding: 12px 13px 10px;
+}
+
+.campus-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.tool-tile {
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+.tool-tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.bath-tile-code {
+  font-size: clamp(20px, 5.6vw, 25px);
+  font-weight: 850;
+  letter-spacing: 0.05em;
+  line-height: 1.15;
+  color: var(--primary);
+}
+.bath-active-card {
+  padding: 18px 16px;
+  border-radius: 20px;
+}
+.bath-code-big {
+  margin: 14px 0 8px;
+  text-align: center;
+  font-size: clamp(40px, 12vw, 52px);
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  line-height: 1.08;
+  color: var(--primary);
+}
+.bath-room-bar {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bath-history-entry {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--hairline);
+}
+.bath-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.low-power-card {
+  border: 1.5px solid color-mix(in srgb, var(--danger) 50%, transparent);
 }
