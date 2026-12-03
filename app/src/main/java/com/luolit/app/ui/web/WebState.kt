@@ -354,6 +354,9 @@ object WebState {
                 put("at", state.card.at)
                 put("busy", state.card.busy)
                 put("error", state.card.error?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("canRecharge", state.card.canRecharge)
+                put("recharging", state.card.recharging)
+                put("rechargeError", state.card.rechargeError?.let { JsonPrimitive(it) } ?: JsonNull)
             })
 
             // 寝室电费：概览 hero 里和校园卡上下并列的那一条
@@ -367,6 +370,20 @@ object WebState {
                 put("at", state.power.at)
                 put("busy", state.power.busy)
                 put("error", state.power.error?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("canRecharge", state.power.canRecharge)
+                put("recharging", state.power.recharging)
+                put("rechargeError", state.power.rechargeError?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("devices", buildJsonArray {
+                    state.power.devices.forEach { device ->
+                        add(buildJsonObject {
+                            put("roomId", device.roomId)
+                            put("device", device.device)
+                            put("buildName", device.buildName)
+                            put("room", device.room)
+                            put("syl", device.syl)
+                        })
+                    }
+                })
                 put("dailyKwh", state.power.dailyKwh?.let { JsonPrimitive(it) } ?: JsonNull)
                 put("daysLeft", state.power.daysLeft?.let { JsonPrimitive(it) } ?: JsonNull)
                 put("depleteDate", state.power.depleteDate)

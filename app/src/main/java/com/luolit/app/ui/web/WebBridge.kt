@@ -300,7 +300,13 @@ class WebBridge(
     fun refreshCard() = onUi { vm.refreshCard() }
 
     @JavascriptInterface
+    fun rechargeCard(amount: Int) = onUi { vm.rechargeCard(amount) }
+
+    @JavascriptInterface
     fun refreshPower() = onUi { vm.refreshPower() }
+
+    @JavascriptInterface
+    fun rechargePower(amount: String, roomId: String) = onUi { vm.rechargePower(amount, roomId) }
 
     @JavascriptInterface
     fun unbindCard() = onUi { vm.unbindCard() }

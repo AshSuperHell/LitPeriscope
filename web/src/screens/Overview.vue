@@ -116,11 +116,85 @@ const renderBlocks = computed(() => {
 })
 
 const cardSheet = ref(false)
+const cardRechargeSheet = ref(false)
+const rechargePresets = [10, 20, 50, 100, 200]
+const rechargeAmountText = ref('10')
+const rechargeAmount = computed(() => Number(rechargeAmountText.value))
+const rechargeAmountValid = computed(() =>
+  Number.isInteger(rechargeAmount.value) && rechargeAmount.value >= 10 && rechargeAmount.value <= 500,
+)
+const canRechargeCard = computed(() => !!(card.value.bound && card.value.canRecharge))
+watch(canRechargeCard, (allowed) => {
+  if (!allowed) cardRechargeSheet.value = false
+})
+
+function openCardRechargeSheet() {
+  if (!canRechargeCard.value) return
+  rechargeAmountText.value = '10'
+  cardRechargeSheet.value = true
+}
+
+function setRechargeAmount(event) {
+  const input = event.target
+  if (/^\d*$/.test(input.value)) rechargeAmountText.value = input.value
+  input.value = rechargeAmountText.value
+}
+
+function submitCardRecharge() {
+  if (canRechargeCard.value && rechargeAmountValid.value && !card.value.recharging) {
+    emit('action', 'card-recharge', rechargeAmount.value)
+  }
+}
+
 const bathSheet = ref(false)
 const bathRoomPickerOpen = ref(false)
 const bathHistorySheet = ref(false)
 const bathRevokeConfirm = ref(false)
 const powerSheet = ref(false)
+const powerRechargeSheet = ref(false)
+const powerRechargeAmount = ref('')
+const powerRechargeRoomId = ref('')
+const powerDevices = computed(() => (power.value.devices || []).filter((device) => device.roomId?.trim()))
+const canRechargePower = computed(() => !!power.value.canRecharge && !!power.value.room?.trim() && powerDevices.value.length > 0)
+const powerRechargeDevice = computed(() =>
+  powerDevices.value.find((device) => device.roomId === powerRechargeRoomId.value) || powerDevices.value[0],
+)
+const powerRechargeKwh = computed(() => {
+  const device = powerRechargeDevice.value
+  return device?.syl || (device?.room === power.value.room || powerDevices.value.length === 1 ? power.value.kwh : '')
+})
+const powerAmountValid = computed(() =>
+  /^\d+(\.\d{1,2})?$/.test(powerRechargeAmount.value) && /[1-9]/.test(powerRechargeAmount.value),
+)
+const displayPowerAmount = computed(() => powerRechargeAmount.value.replace(/^0+(?=\d)/, ''))
+
+watch(canRechargePower, (allowed) => {
+  if (!allowed) powerRechargeSheet.value = false
+})
+
+function openPowerRechargeSheet() {
+  if (!canRechargePower.value) return
+  const boundDevice = powerDevices.value.find((device) => device.room === power.value.room)
+  powerRechargeRoomId.value = (boundDevice || powerDevices.value[0]).roomId
+  powerRechargeAmount.value = ''
+  powerRechargeSheet.value = true
+}
+
+function setPowerRechargeAmount(event) {
+  const input = event.target
+  const amount = input.value.trim()
+  if (/^\d*(\.\d{0,2})?$/.test(amount)) {
+    powerRechargeAmount.value = amount.startsWith('.') ? `0${amount}` : amount
+  }
+  input.value = powerRechargeAmount.value
+}
+
+function submitPowerRecharge() {
+  if (canRechargePower.value && powerAmountValid.value && !power.value.recharging) {
+    emit('action', 'power-recharge', { amount: displayPowerAmount.value, roomId: powerRechargeDevice.value.roomId })
+  }
+}
+
 const checkinSheet = ref(false)
 const checkin = computed(() => props.data.checkin || {})
 
@@ -1538,11 +1612,20 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
             {{ power.kwh ? `${power.kwh} 度` : '—' }}
           </span>
         </div>
-        <div v-if="power.forecastText" class="list-row m3-seg-item">
+        <div v-if="power.forecastText || canRechargePower" class="list-row m3-seg-item">
           <div class="grow">
             <div class="lesson-name">消耗估算</div>
-            <div class="lesson-meta">{{ power.forecastText }}</div>
+            <div class="lesson-meta">{{ power.forecastText || '暂无足够历史数据' }}</div>
           </div>
+          <button
+            v-if="canRechargePower"
+            v-ripple
+            type="button"
+            class="btn primary press power-recharge-button"
+            @click="openPowerRechargeSheet"
+          >
+            充值
+          </button>
         </div>
       </div>
 
@@ -1717,6 +1800,84 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
       </div>
     </Sheet>
 
+    <Sheet v-if="powerRechargeSheet && canRechargePower" title="寝室电费充值" @close="powerRechargeSheet = false">
+      <div class="form">
+        <div class="list m3-seg-list power-recharge-details">
+          <div class="list-row m3-seg-item">
+            <div class="grow">
+              <div class="lesson-name">绑定房间</div>
+              <div class="lesson-meta">{{ powerRechargeDevice.buildName || power.building }}</div>
+            </div>
+            <span class="cap-3 power-recharge-room">
+              {{ powerRechargeDevice.device || powerRechargeDevice.room || power.room }}
+            </span>
+          </div>
+          <div class="list-row m3-seg-item">
+            <span class="lesson-name grow">剩余电量</span>
+            <span class="num tabular">{{ powerRechargeKwh ? `${powerRechargeKwh} 度` : '—' }}</span>
+          </div>
+        </div>
+        <div v-if="powerDevices.length > 1" class="power-device-chips" role="group" aria-label="选择充值设备">
+          <button
+            v-for="device in powerDevices"
+            :key="device.roomId"
+            v-ripple
+            type="button"
+            class="chip raised-sm press"
+            :class="{ on: device.roomId === powerRechargeDevice.roomId }"
+            :aria-pressed="device.roomId === powerRechargeDevice.roomId"
+            :disabled="power.recharging"
+            @click="powerRechargeRoomId = device.roomId"
+          >
+            {{ device.device || device.room || device.roomId }}
+          </button>
+        </div>
+        <div class="power-recharge-presets" role="group" aria-label="快捷金额">
+          <button
+            v-for="preset in rechargePresets"
+            :key="preset"
+            v-ripple
+            type="button"
+            class="chip raised-sm press"
+            :class="{ on: displayPowerAmount === String(preset) }"
+            :aria-pressed="displayPowerAmount === String(preset)"
+            :disabled="power.recharging"
+            @click="powerRechargeAmount = String(preset)"
+          >
+            ¥{{ preset }}
+          </button>
+        </div>
+        <label class="field">
+          <span class="field-label">充值金额（元）</span>
+          <input
+            class="field-input inset tabular"
+            type="text"
+            inputmode="decimal"
+            :value="powerRechargeAmount"
+            :aria-invalid="!powerAmountValid"
+            :aria-describedby="!powerAmountValid ? 'power-recharge-amount-error' : undefined"
+            :disabled="power.recharging"
+            @input="setPowerRechargeAmount"
+          />
+        </label>
+        <p v-if="!powerAmountValid" id="power-recharge-amount-error" class="form-error" role="alert">
+          {{ powerRechargeAmount ? '充值金额须大于 0 元，最多保留两位小数' : '请输入充值金额' }}
+        </p>
+        <p v-if="power.rechargeError" class="form-error" role="alert">{{ power.rechargeError }}</p>
+      </div>
+      <template #foot>
+        <button
+          v-ripple
+          type="button"
+          class="btn primary block press"
+          :disabled="!powerAmountValid || power.recharging"
+          @click="submitPowerRecharge"
+        >
+          {{ power.recharging ? '正在跳转支付…' : `去支付 ¥${displayPowerAmount || '—'}` }}
+        </button>
+      </template>
+    </Sheet>
+
     <Sheet
       v-if="checkinSheet"
       title="智能查寝"
@@ -1861,13 +2022,12 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
         {{ card.error }}
       </p>
 
-      <div class="row" style="gap: 10px; flex-wrap: wrap">
+      <div class="row card-sheet-actions">
         <button
           v-if="card.bound"
           v-ripple
           type="button"
           class="btn primary press"
-          style="height: 36px"
           :disabled="!!card.busy"
           @click="$emit('action', 'card-refresh')"
         >
@@ -1879,17 +2039,26 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
           v-ripple
           type="button"
           class="btn primary press"
-          style="height: 36px"
           :disabled="!!card.busy"
           @click="$emit('action', 'card-bind')"
         >
           {{ card.busy ? '登录中…' : '登录统一身份' }}
         </button>
         <button
+          v-if="canRechargeCard"
+          v-ripple
+          type="button"
+          class="btn primary press"
+          @click="openCardRechargeSheet"
+        >
+          充值
+        </button>
+      </div>
+      <div class="row card-sheet-actions">
+        <button
           v-ripple
           type="button"
           class="btn ghost press"
-          style="height: 36px"
           @click="openBathFromCard"
         >
           <Icon name="droplet" :size="15" />
@@ -1900,12 +2069,74 @@ const weekLessons = computed(() => loads.value[currentIndex.value] ?? 0)
           v-ripple
           type="button"
           class="btn ghost press"
-          style="height: 36px"
           @click="$emit('action', 'card-bind')"
         >
           重新登录
         </button>
       </div>
+    </Sheet>
+
+    <Sheet v-if="cardRechargeSheet" title="校园卡充值" @close="cardRechargeSheet = false">
+      <div class="form">
+        <div class="list m3-seg-list card-recharge-details">
+          <div class="list-row m3-seg-item">
+            <span class="lesson-name grow">学工号</span>
+            <span class="cap-3 tabular">{{ card.cardNo }}</span>
+          </div>
+          <div class="list-row m3-seg-item">
+            <span class="lesson-name grow">当前余额</span>
+            <span class="num tabular">¥{{ card.balance }}</span>
+          </div>
+          <div class="list-row m3-seg-item">
+            <span class="lesson-name grow">支付方式</span>
+            <span class="cap-3">农行掌银支付</span>
+          </div>
+        </div>
+
+        <div class="card-recharge-presets" role="group" aria-label="快捷金额">
+          <button
+            v-for="preset in rechargePresets"
+            :key="preset"
+            v-ripple
+            type="button"
+            class="chip raised-sm press"
+            :class="{ on: rechargeAmount === preset }"
+            :aria-pressed="rechargeAmount === preset"
+            :disabled="card.recharging"
+            @click="rechargeAmountText = String(preset)"
+          >
+            ¥{{ preset }}
+          </button>
+        </div>
+
+        <label class="field">
+          <span class="field-label">充值金额（元）</span>
+          <input
+            class="field-input inset tabular"
+            type="text"
+            inputmode="numeric"
+            :value="rechargeAmountText"
+            :aria-invalid="!!rechargeAmountText && !rechargeAmountValid"
+            aria-describedby="card-recharge-hint"
+            :disabled="card.recharging"
+            @input="setRechargeAmount"
+          />
+          <small id="card-recharge-hint" class="card-recharge-hint">仅支持 10–500 元整数 · 开放时间 05:00–23:00</small>
+        </label>
+        <p v-if="rechargeAmountText && !rechargeAmountValid" class="form-error" role="alert">充值金额须为 10–500 元整数</p>
+        <p v-if="card.rechargeError" class="form-error" role="alert">{{ card.rechargeError }}</p>
+      </div>
+      <template #foot>
+        <button
+          v-ripple
+          type="button"
+          class="btn primary block press"
+          :disabled="!rechargeAmountValid || card.recharging"
+          @click="submitCardRecharge"
+        >
+          {{ card.recharging ? '正在跳转农行支付…' : `去支付 ¥${rechargeAmountText === '' ? '—' : rechargeAmount}` }}
+        </button>
+      </template>
     </Sheet>
 
     <Sheet

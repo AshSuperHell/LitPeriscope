@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -50,6 +51,7 @@ import androidx.webkit.WebViewClientCompat
 import com.luolit.app.BuildConfig
 import com.luolit.app.data.Store
 import com.luolit.app.login.CardLoginActivity
+import com.luolit.app.login.CardPayWebActivity
 import com.luolit.app.login.CheckinWebActivity
 import com.luolit.app.login.LoginActivity
 import com.luolit.app.notify.AppNotifier
@@ -92,6 +94,8 @@ fun WebShell(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pendingLogContent by remember { mutableStateOf<String?>(null) }
     var pendingLocationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var returningFromExternalPay by rememberSaveable { mutableStateOf(false) }
+    var returningFromExternalPowerPay by rememberSaveable { mutableStateOf(false) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -210,6 +214,14 @@ fun WebShell(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshBackgroundHealth()
+                if (returningFromExternalPay) {
+                    returningFromExternalPay = false
+                    vm.onCardPayReturned()
+                }
+                if (returningFromExternalPowerPay) {
+                    returningFromExternalPowerPay = false
+                    vm.onPowerPayReturned()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -246,6 +258,18 @@ fun WebShell(
         vm.onCheckinWebResult(result.resultCode == Activity.RESULT_OK)
     }
 
+    val cardPayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) vm.onCardPayReturned()
+    }
+
+    val powerPayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) vm.onPowerPayReturned()
+    }
+
     LaunchedEffect(state.loginRequest) {
         if (state.loginRequest > 0L) {
             runCatching { loginLauncher.launch(Intent(context, LoginActivity::class.java)) }
@@ -260,6 +284,49 @@ fun WebShell(
             runCatching { cardLauncher.launch(Intent(context, CardLoginActivity::class.java)) }
                 .onFailure { vm.onCardCookie(null) }
             vm.consumeCardBindRequest()
+        }
+    }
+
+    LaunchedEffect(state.card.payRequest) {
+        if (state.card.payRequest == 0L) return@LaunchedEffect
+        val url = state.card.payUrl
+        try {
+            if (url.isBlank()) return@LaunchedEffect
+            if (CardPayWebActivity.isWebUrl(url)) {
+                runCatching {
+                    cardPayLauncher.launch(Intent(context, CardPayWebActivity::class.java).apply {
+                        putExtra(CardPayWebActivity.EXTRA_PAY_URL, url)
+                    })
+                }.onFailure {
+                    Toast.makeText(context, "无法打开校园卡支付页", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                returningFromExternalPay = CardPayWebActivity.openExternal(context, url)
+            }
+        } finally {
+            vm.consumeCardPayRequest()
+        }
+    }
+
+    LaunchedEffect(state.power.payRequest) {
+        if (state.power.payRequest == 0L) return@LaunchedEffect
+        val url = state.power.payUrl
+        try {
+            if (url.isBlank()) return@LaunchedEffect
+            if (CardPayWebActivity.isWebUrl(url)) {
+                runCatching {
+                    powerPayLauncher.launch(Intent(context, CardPayWebActivity::class.java).apply {
+                        putExtra(CardPayWebActivity.EXTRA_PAY_URL, url)
+                        putExtra(CardPayWebActivity.EXTRA_TITLE, "寝室电费充值")
+                    })
+                }.onFailure {
+                    Toast.makeText(context, "无法打开电费支付页", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                returningFromExternalPowerPay = CardPayWebActivity.openExternal(context, url)
+            }
+        } finally {
+            vm.consumePowerPayRequest()
         }
     }
 

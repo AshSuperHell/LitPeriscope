@@ -1,9 +1,12 @@
 package com.luolit.app.data
 
 import kotlinx.serialization.Serializable
+import org.json.JSONArray
+import org.json.JSONException
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -30,6 +33,8 @@ object ZhydService {
     const val HOME = "$BASE/zhyd/"
     const val SYDL = "$BASE/zhyd/sydl/index"
     const val YDMX = "$BASE/zhyd/ydmx/index"
+    const val ZZGD = "$BASE/zhyd/zzgd/index"
+    const val ZZGD_PAY = "$BASE/zhyd/zzgd/pay"
 
     /** 电费域名（cookie 按它分组）。 */
     const val HOST = "zhyd.sec.lit.edu.cn"
@@ -48,6 +53,110 @@ object ZhydService {
         val subsidy: String = "",
         val subsidyMoney: String = "",
     )
+
+    @Serializable
+    data class PowerDevice(
+        val roomId: String,
+        val device: String = "",
+        val buildName: String = "",
+        val room: String = "",
+        val syl: String = "",
+        val xtbz: String = "null",
+    )
+
+    private val RECHARGE_INFO_LIST = Regex("""\bthis\.infoList\s*=\s*(?=\[)""")
+    private val RECHARGE_AMOUNT = Regex("""\d+(\.\d{1,2})?""")
+
+    fun parseRechargeDevices(html: String): List<PowerDevice> {
+        val assignment = RECHARGE_INFO_LIST.find(html) ?: return emptyList()
+        val start = assignment.range.last + 1
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var end = start
+        while (end < html.length) {
+            val char = html[end++]
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    char == '\\' -> escaped = true
+                    char == '"' -> inString = false
+                }
+            } else {
+                when (char) {
+                    '"' -> inString = true
+                    '[' -> depth++
+                    ']' -> if (--depth == 0) break
+                }
+            }
+        }
+        if (depth != 0) return emptyList()
+        val array = try {
+            JSONArray(html.substring(start, end))
+        } catch (_: JSONException) {
+            return emptyList()
+        }
+        val devices = linkedMapOf<String, PowerDevice>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val roomId = when (val value = item.opt("roomId")) {
+                is String -> value
+                is Number -> value.toString()
+                else -> continue
+            }
+            if (roomId.isBlank() || roomId in devices) continue
+            fun text(name: String) = if (item.isNull(name)) "" else item.optString(name)
+            devices[roomId] = PowerDevice(
+                roomId = roomId,
+                device = text("device"),
+                buildName = text("buildName"),
+                room = text("room"),
+                syl = text("syl"),
+                xtbz = if (item.isNull("XTBZ") || !item.has("XTBZ")) "null" else item.opt("XTBZ").toString(),
+            )
+        }
+        return devices.values.toList()
+    }
+
+    /** 所有合法金额都能直接按数字字符判断正值，无需转成浮点数。 */
+    fun validateRechargeAmount(raw: String): String? {
+        val amount = raw.trim()
+        return when {
+            amount.isEmpty() -> "请输入充值金额"
+            !RECHARGE_AMOUNT.matches(amount) -> "充值金额须为正数，最多保留两位小数"
+            amount.none { it in '1'..'9' } -> "充值金额须大于 0 元"
+            else -> null
+        }
+    }
+
+    /** 规范化已通过 [validateRechargeAmount] 校验的金额。 */
+    fun normalizeRechargeAmount(raw: String): String {
+        val parts = raw.trim().split('.', limit = 2)
+        val whole = parts[0].trimStart('0').ifEmpty { "0" }
+        return if (parts.size == 2) "$whole.${parts[1]}" else whole
+    }
+
+    fun buildPayUrl(amount: String, roomId: String, xtbz: String = "null"): String {
+        fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
+        return "$ZZGD_PAY?orderAmount=${encode(amount)}&XTBZ=${encode(xtbz.ifEmpty { "null" })}&roomId=${encode(roomId)}"
+    }
+
+    fun fetchRechargeDevices(cookie: String): List<PowerDevice> {
+        if (cookie.isBlank()) return emptyList()
+        val response = request(ZZGD, cookie)
+        val html = String(response.body, Charsets.UTF_8)
+        if (response.code in 300..399 || response.code == 401 || response.code == 403 || html.contains(CAS_HOST)) {
+            AuthLog.record("ZhydZzgd", "fetch auth code=${response.code}")
+            throw ApiException(true, "电费登录已失效")
+        }
+        if (response.code !in 200..299) {
+            AuthLog.record("ZhydZzgd", "fetch code=${response.code}")
+            return emptyList()
+        }
+        val devices = parseRechargeDevices(html)
+        AuthLog.record("ZhydZzgd", "fetch count=${devices.size}")
+        return devices
+    }
 
     /**
      * 绑定楼栋 … 剩余补助金额，后面紧跟 `<span class="mui-badge …">值</span>`。
@@ -78,7 +187,7 @@ object ZhydService {
         val t0 = System.currentTimeMillis()
         val response = request(SYDL, cookie)
         val ms = System.currentTimeMillis() - t0
-        if (response.code in 300..399) {
+        if (response.code in 300..399 || response.code == 401 || response.code == 403) {
             AuthLog.record(
                 "ZhydService",
                 "fetch code=${response.code} ms=$ms loc=${AuthLog.sanitizeUrl(response.location)} keys=${AuthLog.cookieKeys(cookie)}",

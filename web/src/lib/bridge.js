@@ -110,6 +110,8 @@ export const setAutoRefreshMinutes = (scope, minutes) =>
 
 export const bindCard = () => call('bindCard')
 export const refreshCard = () => call('refreshCard')
+export const rechargeCard = (amount) => call('rechargeCard', Number(amount) || 0)
+export const rechargePower = (amount, roomId = '') => call('rechargePower', String(amount ?? ''), String(roomId || ''))
 export const refreshPower = () => call('refreshPower')
 export const unbindCard = () => call('unbindCard')
 

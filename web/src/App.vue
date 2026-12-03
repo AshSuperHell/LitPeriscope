@@ -515,9 +515,17 @@ function onAction(name, payload) {
       if (B.isNative()) B.refreshCard()
       else flash('刷新余额只在 App 内可用')
       break
+    case 'card-recharge':
+      if (B.isNative()) B.rechargeCard(payload)
+      else flash('校园卡充值只在 App 内可用')
+      break
     case 'power-refresh':
       if (B.isNative()) B.refreshPower()
       else flash('刷新电费只在 App 内可用')
+      break
+    case 'power-recharge':
+      if (B.isNative()) B.rechargePower(payload?.amount, payload?.roomId)
+      else flash('寝室电费充值只在 App 内可用')
       break
     case 'card-unbind':
       if (B.isNative()) B.unbindCard()
@@ -552,7 +560,7 @@ function onAction(name, payload) {
       if (B.isNative()) B.simulateSsoOffline()
       else {
         patch({
-          card: { ...(data.value?.card || {}), bound: false, error: '已模拟掉线（预览）' },
+          card: { ...(data.value?.card || {}), bound: false, canRecharge: false, error: '已模拟掉线（预览）' },
           ssoAuto: {
             ...(data.value?.ssoAuto || {}),
             testOk: null,

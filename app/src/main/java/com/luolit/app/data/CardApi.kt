@@ -72,10 +72,24 @@ object CardApi {
     private val CARD_NO = Regex("""卡号\s*[:：]\s*([^<\s]{1,24})""")
     private val DEPT = Regex("""部门\s*[:：]\s*([^<\s]{1,24})""")
     private val VALID = Regex("""有效期\s*[:：]\s*(\d{4}-\d{1,2}-\d{1,2})""")
-    private val WATER_OPENID = Regex("""/waterpage/waterHomePage\?[^"'<>]*\bopenid=([0-9A-Za-z]+)""", RegexOption.IGNORE_CASE)
+    private fun openIdParam(path: String) = Regex(
+        """$path\?(?:[^"'<>\s#]*?(?:&amp;|&))?openid=([0-9A-Za-z]+)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val OPENID_LINKS = listOf(
+        openIdParam("/waterpage/waterHomePage"),
+        openIdParam("/cardpay/openCardPay"),
+        openIdParam("/home/openHomePage"),
+    )
+    private val OPENID_INPUT = Regex("""<input\b[^>]*\s+id\s*=\s*["']openid["'][^>]*>""", RegexOption.IGNORE_CASE)
+    private val OPENID_VALUE = Regex("""\s+value\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
 
     fun extractWaterOpenId(html: String): String =
-        WATER_OPENID.find(html)?.groupValues?.get(1)?.trim().orEmpty()
+        OPENID_LINKS.firstNotNullOfOrNull { it.find(html)?.groupValues?.get(1) }
+            ?: OPENID_INPUT.findAll(html).firstNotNullOfOrNull { tag ->
+                OPENID_VALUE.find(tag.value)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+            }.orEmpty()
 
     /**
      * 从首页 HTML 里抠出余额与卡信息，抠不到返回 null。
