@@ -1,8 +1,8 @@
 package com.luolit.app.ui
 
-import com.luolit.app.ui.theme.FontScale
-import com.luolit.app.ui.theme.SeedPreset
-import com.luolit.app.ui.theme.UiStyle
+import com.luolit.app.model.FontScale
+import com.luolit.app.model.SeedPreset
+import com.luolit.app.model.UiStyle
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider

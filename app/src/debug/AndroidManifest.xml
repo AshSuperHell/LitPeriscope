@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".debug.NativeUiActivity"
+            android:exported="true"
+            android:label="原生界面预览"
+            android:theme="@style/Theme.LitKb" />
+    </application>
+</manifest>

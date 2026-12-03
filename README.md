@@ -1,8 +1,10 @@
 # 洛理Lite
 
-洛阳理工学院教务客户端。采用 **Kotlin 能力层 + WebShell（Vue 3 + Vite）表现层 + 原生 RemoteViews 桌面小组件**混合架构，只读访问教务接口，不修改任何教务数据。登录态与可选自动登录凭证仅保存在本机（Android Keystore AES-GCM 加密）。
+洛阳理工学院教务客户端。采用 **Kotlin 能力层 + Jetpack Compose / Material 3 Expressive 原生表现层 + 原生 RemoteViews 桌面小组件**架构，只读访问教务接口，不修改任何教务数据。登录态与可选自动登录凭证仅保存在本机（Android Keystore AES-GCM 加密）。
 
-> 当前版本：**v2.0.0**（版本号规范见「发版」）
+> 当前版本：**v2.1.0**（版本号规范见「发版」）
+>
+> 界面状态：旧 Web 主界面已删除，当前主入口为原生 M3E 导航壳。成绩页已原生，其余页面正在逐个迁移并在界面中显示占位说明。
 
 ## 功能
 
@@ -159,6 +161,21 @@ git tag v1.2.9
 所以补发旧版本、改发行时间都不会把用户领错方向；但 tag 写错（`v1.2`、`v1.2-beta`）就等于放弃参赛，
 发版时请老老实实打三段式。
 
+### 历史 tag 备忘
+
+仓库里有几个不合规的历史 tag，**不要参照它们发版**。已经发布过 release 的 tag 不要删——Gitee 的
+release 挂在 tag 上，删掉会让下载链接直接失效：
+
+| tag | 线上状态 | 说明 |
+|---|---|---|
+| `0.1-20261105` 等 8 个 | 无 release | 早期「版本-日期」与 `luo-lit-v0.x` 写法，不参赛 |
+| `v2.0.0` | prerelease | 被「丢弃预发布」规则过滤，不参与最新版判定 |
+| `v2.0.1` | **仅本地** | 从未发布，可安全删除；指向的提交**早于** `v2.0.0-NextVision`，版本号与时间顺序相反 |
+| `v2.0.0-NextVision` | 已发布 | 名称带后缀，不匹配三段式正则，不参赛 |
+
+后果：v2.0.0 之后的版本都收不到更新提示——合规 tag 里最大的是 `v1.2.9`，小于已装版本，
+`compareVersions` 判定为「无需更新」。**从 v2.1.0 起恢复正常**，发版时打 `v2.1.0` 这种纯数字 tag 即可。
+
 ## 测试
 
 ```powershell
@@ -186,14 +203,16 @@ app/src/main/java/com/luolit/app/
 │   ├── SyncPayload.kt     # 同步包（不含凭据）+ 冲突判定 SyncMerge
 │   ├── SyncSecret.kt      # Android Keystore AES-GCM 加密
 │   └── Store / SecretStore / UpdateChecker
-├── ui/         # 表现层
-│   ├── web/               # WebShell / WebBridge / WebState（Vue 3 宿主与状态桥接）
-│   ├── theme/             # MonetPalette（Android 12+ 动态取色）/ Theme / Dimens
-│   ├── TaskViewModel.kt   # 单一状态源（StateFlow<UiState>）
-│   └── ...                # 保留 Compose 对照实现与纯逻辑（OverviewLogic 等）
+├── model/      # 与 UI 无关的纯状态模型（外观偏好等）
+├── feature/    # 原生功能垂直切片
+│   └── grades/            # GradesUiState / mapper / 无状态 GradesScreen
+├── ui/         # 原生表现层与尚待拆分的业务编排
+│   ├── native/            # M3E 主导航壳、迁移占位页
+│   ├── TaskViewModel.kt   # 当前全局状态源，后续按领域拆分
+│   └── ...                # OverviewLogic / Manager / 纯规则
 ├── widget/     # 桌面小组件（Java / RemoteViews，支持 2×3 / 4×3 与 Material You 动态取色）
-└── login/      # 登录页（教务 LoginActivity / 统一身份 CardLoginActivity）
-web/            # Vue 3 + Vite 表现层（Material 3 Expressive & 经典拟态双风格）
+└── login/      # 学校系统登录页（保留 WebView）
+core/designsystem/         # 独立 M3E 设计系统模块
 ```
 
 分层规则、数据流、扩展点与技术债见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
