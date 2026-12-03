@@ -31,6 +31,7 @@ class Store(private val context: Context) {
     private val powerHistoryCodec = ListSerializer(PowerSample.serializer())
     private val powerDailyFile = File(context.filesDir, "power-daily.json")
     private val powerDailyCodec = ListSerializer(ZhydService.DailyUsage.serializer())
+    private val powerDevicesCodec = ListSerializer(ZhydService.PowerDevice.serializer())
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** 给需要 Context 的协作者用（例如 OCR 读 assets）；只取 applicationContext。 */
@@ -649,6 +650,7 @@ class Store(private val context: Context) {
             remove(KEY_ZHYD_COOKIE)
             remove(KEY_POWER_BUILDING)
             remove(KEY_POWER_ROOM)
+            remove(KEY_POWER_DEVICES)
             remove(KEY_POWER_KWH)
             remove(KEY_POWER_MONEY)
             remove(KEY_POWER_SUBSIDY)
@@ -659,6 +661,14 @@ class Store(private val context: Context) {
             remove(KEY_POWER_DAILY_SCHEMA)
             remove(KEY_POWER_LOW_ALERT_AT)
         }
+    }
+
+    fun readPowerDevices(): List<ZhydService.PowerDevice> =
+        runCatching { json.decodeFromString(powerDevicesCodec, str(KEY_POWER_DEVICES, "[]")) }
+            .getOrDefault(emptyList())
+
+    fun writePowerDevices(list: List<ZhydService.PowerDevice>) = prefs.edit {
+        putString(KEY_POWER_DEVICES, json.encodeToString(powerDevicesCodec, list))
     }
 
     fun readPowerDaily(): List<ZhydService.DailyUsage> {
@@ -928,6 +938,7 @@ class Store(private val context: Context) {
         const val KEY_ZHYD_COOKIE = "zhydCookie"
         const val KEY_POWER_BUILDING = "powerBuilding"
         const val KEY_POWER_ROOM = "powerRoom"
+        const val KEY_POWER_DEVICES = "powerDevices"
         const val KEY_POWER_KWH = "powerKwh"
         const val KEY_POWER_MONEY = "powerMoney"
         const val KEY_POWER_SUBSIDY = "powerSubsidy"

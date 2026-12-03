@@ -1000,6 +1000,15 @@
   color: var(--md-on-secondary-container);
   border-color: transparent;
 }
+:root[data-ui='m3e'] .card-recharge-presets .chip,
+:root[data-ui='m3e'] .power-recharge-presets .chip {
+  padding-inline: 0;
+}
+:root[data-ui='m3e'] .power-device-chips .chip {
+  height: auto;
+  min-height: 34px;
+  padding-block: 5px;
+}
 :root[data-ui='m3e'] .back-today-pill {
   height: 32px;
   border-radius: 999px;

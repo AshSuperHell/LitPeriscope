@@ -323,6 +323,11 @@ data class CardUi(
     val error: String? = null,
     /** 「该打开绑定页了」的计数器，用法同 [UiState.loginRequest]。 */
     val bindRequest: Long = 0L,
+    val canRecharge: Boolean = false,
+    val recharging: Boolean = false,
+    val rechargeError: String? = null,
+    val payRequest: Long = 0L,
+    val payUrl: String = "",
 ) {
     /** 有数字可显示。 */
     val hasBalance: Boolean get() = balance.isNotBlank()
@@ -351,6 +356,12 @@ data class PowerUi(
     val forecastText: String = "",
     val sampleCount: Int = 0,
     val recentUsage: List<ZhydService.DailyUsage> = emptyList(),
+    val devices: List<ZhydService.PowerDevice> = emptyList(),
+    val canRecharge: Boolean = false,
+    val recharging: Boolean = false,
+    val rechargeError: String? = null,
+    val payRequest: Long = 0L,
+    val payUrl: String = "",
 ) {
     val hasData: Boolean get() = kwh.isNotBlank()
 }
@@ -767,7 +778,19 @@ open class TaskViewModel(
     /** 概览卡片上的刷新角标 / 设置页的「刷新余额」。 */
     open fun refreshCard() = cardManager.refreshCard()
 
+    open fun rechargeCard(amount: Int) = cardManager.rechargeCard(amount)
+
+    open fun consumeCardPayRequest() = cardManager.consumePayRequest()
+
+    open fun onCardPayReturned() = cardManager.onCardPayReturned()
+
     open fun refreshPower() = cardManager.fetchPower()
+
+    open fun rechargePower(amount: String, roomId: String) = cardManager.rechargePower(amount, roomId)
+
+    open fun consumePowerPayRequest() = cardManager.consumePowerPayRequest()
+
+    open fun onPowerPayReturned() = cardManager.onPowerPayReturned()
 
     /* ---------------- 教务自动登录 ---------------- */
 
@@ -928,7 +951,7 @@ open class TaskViewModel(
             _state.update {
                 it.copy(
                     card = CampusCardManager.readCard(store),
-                    power = CampusCardManager.readPower(store),
+                    power = cardManager.loadPower(it.power),
                     notify = readNotifyUi(probeBusy = false),
                     toast = if (summary != null) "探针完成：$summary" else "探针执行失败",
                 )
@@ -1630,11 +1653,14 @@ open class TaskViewModel(
                         card = when {
                             cardAuthFailed -> it.card.copy(
                                 bound = false,
+                                canRecharge = false,
+                                payRequest = 0L,
+                                payUrl = "",
                                 busy = false,
                                 error = cardResult.exceptionOrNull()?.message?.takeIf { m -> m.isNotBlank() }
                                     ?: "登录已失效，请到设置里重新登录",
                             )
-                            cardOk -> cardManager.loadCard()
+                            cardOk -> cardManager.loadCard(it.card)
                             else -> it.card
                         },
                         ssoAuto = CampusCardManager.readSsoAuto(store),

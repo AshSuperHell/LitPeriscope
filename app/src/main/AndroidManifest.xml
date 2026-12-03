@@ -45,6 +45,11 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".login.CardPayWebActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 官方智能查寝直达页：复用统一身份会话并自动放行定位权限 -->
         <activity
             android:name=".login.CheckinWebActivity"

@@ -1566,6 +1566,63 @@ input {
   padding: 12px 20px 18px;
 }
 
+.card-sheet-actions {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.card-sheet-actions + .card-sheet-actions {
+  margin-top: 8px;
+}
+.card-sheet-actions .btn {
+  height: 36px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+.card-recharge-details .list-row,
+.power-recharge-details .list-row {
+  min-height: 38px;
+  padding-block: 8px;
+}
+.card-recharge-presets,
+.power-recharge-presets {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.card-recharge-presets .chip,
+.power-recharge-presets .chip {
+  justify-content: center;
+  padding-inline: 0;
+  white-space: nowrap;
+}
+.power-recharge-button {
+  flex: none;
+  height: 36px;
+  padding-inline: 14px;
+}
+.power-recharge-room {
+  max-width: 65%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.power-device-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.power-device-chips .chip {
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+}
+.card-recharge-hint {
+  color: var(--ink-3);
+  font-size: var(--t-xs);
+  line-height: 1.5;
+}
+
 .form {
   display: flex;
   flex-direction: column;
