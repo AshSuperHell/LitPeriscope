@@ -133,4 +133,39 @@ class XsfwServiceTest {
         assertEquals(20, nextAfter.hour)
         assertEquals(35, nextAfter.minute)
     }
+
+    /**
+     * 选角色那一步会用 `Set-Cookie` 重发 `/xsfw` 下的 `_WEU`，带角色与数据权限。
+     *
+     * OkHttp 不维护 cookie 罐，这份新值必须手动合并 —— 漏了就一直是 403。
+     * 这里守的是合并逻辑本身：同名覆盖、别的键原样保留、空值视为删除。
+     */
+    @Test
+    fun `Set-Cookie 合并保留其他键并覆盖同名键`() {
+        val cookie = "_WEU=old; JSESSIONID=abc; route=xyz"
+        val merged = XsfwService.mergeSetCookie(
+            cookie,
+            listOf("_WEU=new-value; Path=/xsfw; HttpOnly; Secure"),
+        )
+        assertTrue("_WEU 要被换掉：$merged", merged.contains("_WEU=new-value"))
+        assertFalse("旧值不该留下：$merged", merged.contains("_WEU=old"))
+        assertTrue("其他键要保留：$merged", merged.contains("JSESSIONID=abc"))
+        assertTrue("其他键要保留：$merged", merged.contains("route=xyz"))
+    }
+
+    @Test
+    fun `Set-Cookie 为空值时删除该键`() {
+        val merged = XsfwService.mergeSetCookie(
+            "_WEU=old; JSESSIONID=abc",
+            listOf("_WEU=; Max-Age=0; Path=/xsfw"),
+        )
+        assertFalse("空值等于删除：$merged", merged.contains("_WEU"))
+        assertTrue("别的键不受影响：$merged", merged.contains("JSESSIONID=abc"))
+    }
+
+    @Test
+    fun `没有 Set-Cookie 时原样返回`() {
+        val cookie = "_WEU=old; JSESSIONID=abc"
+        assertEquals(cookie, XsfwService.mergeSetCookie(cookie, emptyList()))
+    }
 }

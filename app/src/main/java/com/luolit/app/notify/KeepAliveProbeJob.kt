@@ -297,10 +297,12 @@ class KeepAliveProbeJob : JobService() {
                 return "skip"
             }
             if (XsfwService.hasSession(existing)) {
-                val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(existing) } }
-                val st = res.getOrNull()
-                if (st != null) {
-                    saveXsfwStatus(store, existing, st)
+                // 用带 cookie 的版本：读状态前要先选角色，那一步会换掉 /xsfw 下的 _WEU，
+                // 存旧值会让下次探针又从头绑一遍
+                val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(existing) } }
+                val pair = res.getOrNull()
+                if (pair != null) {
+                    saveXsfwStatus(store, pair.first, pair.second)
                     return "ok"
                 }
                 val err = res.exceptionOrNull()
@@ -310,10 +312,10 @@ class KeepAliveProbeJob : JobService() {
             return CasSso.withXsfwRenewLock {
                 val latest = withContext(Dispatchers.IO) { store.session.xsfwCookie }
                 if (XsfwService.hasSession(latest) && latest != existing) {
-                    val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(latest) } }
-                    val st = res.getOrNull()
-                    if (st != null) {
-                        saveXsfwStatus(store, latest, st)
+                    val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(latest) } }
+                    val pair = res.getOrNull()
+                    if (pair != null) {
+                        saveXsfwStatus(store, pair.first, pair.second)
                         return@withXsfwRenewLock "ok"
                     }
                     val err = res.exceptionOrNull()
@@ -359,9 +361,9 @@ class KeepAliveProbeJob : JobService() {
                     withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                     return@withXsfwRenewLock if (viaAuto) "auto-failed" else "renew-failed"
                 }
-                val fetchRes = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(renewed) } }
-                val st = fetchRes.getOrNull()
-                if (st == null) {
+                val fetchRes = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(renewed) } }
+                val pair = fetchRes.getOrNull()
+                if (pair == null) {
                     val err = fetchRes.exceptionOrNull()
                     if ((err as? ApiException)?.auth == true) {
                         withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
@@ -369,7 +371,7 @@ class KeepAliveProbeJob : JobService() {
                     }
                     return@withXsfwRenewLock "net-err"
                 }
-                saveXsfwStatus(store, renewed, st)
+                saveXsfwStatus(store, pair.first, pair.second)
                 if (viaAuto) "auto-relogin" else "renewed"
             }
         }
