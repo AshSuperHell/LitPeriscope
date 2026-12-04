@@ -116,9 +116,7 @@ data class SyncPrefs(
     /** 概览称呼：`real` / `nick`。空串 = 旧包没带。 */
     val nameMode: String = "",
     val nickname: String = "",
-    val uiStyle: String = "",
     val dynamicColor: String = "",
-    val seedColor: String = "",
     val amoled: String = "",
     val scheduleViewMode: String = "",
     val hideEmptyWeekend: String = "",
@@ -129,7 +127,7 @@ data class SyncPrefs(
         get() = listOf(
             themeMode, themeLight, themeDark, fontScale, dockStyle, haptics,
             navOrder, navHidden, overviewOrder, overviewHidden, nameMode, nickname,
-            uiStyle, dynamicColor, seedColor, amoled, scheduleViewMode, hideEmptyWeekend, scheduleDays,
+            dynamicColor, amoled, scheduleViewMode, hideEmptyWeekend, scheduleDays,
         ).all { it.isBlank() }
 }
 

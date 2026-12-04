@@ -14,39 +14,40 @@ enum class FontScale(val label: String, val scale: Float) {
 }
 
 /**
- * 历史外观偏好。
+ * 外观的三种选择。
  *
- * 新原生界面只维护 M3E；保留 [Neo] 只是为了读取旧版本已保存的字符串，
- * 不再提供 Neo 渲染实现。
+ * [System] 跟着系统的深色开关走：系统变了只改当前显示的深浅，不改用户选过的模式。
+ * 旧版本只存 Light / Dark，读到 System 之外的值一律回落 Light。
  */
-enum class UiStyle(val id: String, val label: String) {
-    M3E("M3E", "Material 3 Expressive"),
-    Neo("Neo", "经典拟态"),
+enum class ThemeMode(val label: String) {
+    Light("浅色"),
+    Dark("深色"),
+    System("跟随系统"),
     ;
 
     companion object {
-        fun of(raw: String?): UiStyle = when (raw?.trim()?.lowercase()) {
-            "neo" -> Neo
-            else -> M3E
+        fun of(name: String?): ThemeMode = when (name?.trim()?.lowercase()) {
+            "dark" -> Dark
+            "system" -> System
+            "light" -> Light
+            else -> entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) } ?: Light
         }
     }
 }
 
-/** 关闭动态取色或低版本设备的品牌种子色。 */
-enum class SeedPreset(
-    val id: String,
-    val label: String,
-    val seedHex: String,
-) {
-    GoogleBlue("GoogleBlue", "Pixel 蓝", "#1A73E8"),
-    LitTeal("LitTeal", "洛理青绿", "#006B5B"),
-    ExpressiveViolet("ExpressiveViolet", "Expressive 紫", "#6750A4"),
-    Coral("Coral", "暖珊瑚", "#C4512D"),
-    Amber("Amber", "琥珀金", "#8C5000"),
+/**
+ * 概览页首行「称呼」的来源。
+ *
+ * [Real] 用教务里的真实姓名；[Nick] 用用户自己在设置里写的昵称。
+ * 两者都缺时统一回落成「同学」——宁可叫一声同学，也不摆一个空白或半截学号。
+ */
+enum class NameMode(val label: String) {
+    Real("真实姓名"),
+    Nick("昵称"),
     ;
 
     companion object {
-        fun of(raw: String?): SeedPreset =
-            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: GoogleBlue
+        fun of(name: String?): NameMode =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: Real
     }
 }

@@ -1,5 +1,6 @@
 package com.luolit.app.ui
 
+import com.luolit.app.model.NameMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
