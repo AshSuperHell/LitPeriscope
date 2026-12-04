@@ -1,18 +1,18 @@
 package com.luolit.app.ui
 
-import com.luolit.app.core.data.net.ApiException
-import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.campus.BathService
 import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 
 /**
  * 澡堂用水码（`ecard.lit.edu.cn/bathroom`）状态管理器。
@@ -48,7 +48,7 @@ internal class BathManager(
             null
         }
         return BathUi(
-            bound = store.cardBound,
+            bound = store.session.cardBound,
             defaultCode = store.bathDefaultCode,
             selectedCode = store.bathDefaultCode,
             activeOrder = cachedOrder,
@@ -81,13 +81,13 @@ internal class BathManager(
                 if (gen != sessionGen()) return@launch
                 val auth = (e as? ApiException)?.auth == true
                 if (auth) {
-                    withContext(Dispatchers.IO) { store.cardCookie = "" }
+                    withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                 }
                 AuthLog.record("BathMgr", "refresh failed auth=$auth msg=${e.message}")
                 state.update {
                     it.copy(
                         bath = it.bath.copy(
-                            bound = !auth && store.cardBound,
+                            bound = !auth && store.session.cardBound,
                             busy = false,
                             error = e.message ?: "读取浴室预约信息失败",
                         ),
@@ -237,11 +237,11 @@ internal class BathManager(
             } catch (e: Exception) {
                 if (gen != sessionGen()) return@launch
                 val auth = (e as? ApiException)?.auth == true
-                if (auth) withContext(Dispatchers.IO) { store.cardCookie = "" }
+                if (auth) withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                 state.update {
                     it.copy(
                         bath = it.bath.copy(
-                            bound = !auth && store.cardBound,
+                            bound = !auth && store.session.cardBound,
                             ordering = false,
                             message = e.message ?: "预约失败",
                             messageErr = true,
@@ -311,11 +311,11 @@ internal class BathManager(
             } catch (e: Exception) {
                 if (gen != sessionGen()) return@launch
                 val auth = (e as? ApiException)?.auth == true
-                if (auth) withContext(Dispatchers.IO) { store.cardCookie = "" }
+                if (auth) withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                 state.update {
                     it.copy(
                         bath = it.bath.copy(
-                            bound = !auth && store.cardBound,
+                            bound = !auth && store.session.cardBound,
                             revoking = false,
                             message = e.message ?: "取消预约失败",
                             messageErr = true,
@@ -426,11 +426,11 @@ internal class BathManager(
     }
 
     private suspend fun <T> withBathSession(block: (cookie: String, openId: String) -> T): T {
-        var cookie = withContext(Dispatchers.IO) { store.cardCookie }
+        var cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
         var openId = withContext(Dispatchers.IO) { store.cardWaterOpenId }
         if (!CardApi.hasSession(cookie) || openId.isBlank()) {
             val info = cardManager.fetchOrRenewCard(cookie, CasSso.readIdsCookie())
-            cookie = withContext(Dispatchers.IO) { store.cardCookie }
+            cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
             openId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
         }
         return try {
@@ -438,7 +438,7 @@ internal class BathManager(
         } catch (e: ApiException) {
             if (!e.auth) throw e
             val info = cardManager.fetchOrRenewCard("", CasSso.readIdsCookie())
-            val freshCookie = withContext(Dispatchers.IO) { store.cardCookie }
+            val freshCookie = withContext(Dispatchers.IO) { store.session.cardCookie }
             val freshOpenId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
             withContext(Dispatchers.IO) { block(freshCookie, freshOpenId) }
         }

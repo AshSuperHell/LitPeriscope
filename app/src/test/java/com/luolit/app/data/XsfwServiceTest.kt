@@ -1,6 +1,10 @@
 package com.luolit.app.data
 
+import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.notify.CheckinReminderScheduler
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -9,10 +13,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import com.luolit.app.core.data.campus.XsfwService
 
 /**
  * [XsfwService] 与 [CheckinReminderScheduler] 单元测试。

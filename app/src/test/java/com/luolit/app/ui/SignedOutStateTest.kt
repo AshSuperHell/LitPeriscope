@@ -45,8 +45,8 @@ class SignedOutStateTest {
     }
 
     private fun seeded(): TaskViewModel {
-        store.cookie = "JSESSIONID=JW"
-        store.cardCookie = "JSESSIONID=CARD"
+        store.session.cookie = "JSESSIONID=JW"
+        store.session.cardCookie = "JSESSIONID=CARD"
         store.cardBalance = "10.62"
         store.writeSnapshot(
             Snapshot(
@@ -84,7 +84,7 @@ class SignedOutStateTest {
         val vm = seeded()
         vm.logout()
 
-        assertTrue("卡片 cookie 要清", store.cardCookie.isBlank())
+        assertTrue("卡片 cookie 要清", store.session.cardCookie.isBlank())
         assertTrue("余额不能留", store.cardBalance.isBlank())
         assertEquals("界面上也不该还挂着数字", "", vm.state.value.card.balance)
         assertFalse("不该再显示已绑定", vm.state.value.card.bound)
@@ -97,14 +97,14 @@ class SignedOutStateTest {
         val vm = seeded()
         vm.logout()
 
-        assertTrue("教务 cookie 要清", store.cookie.isBlank())
-        assertFalse("教务不应再算已登录", store.loggedIn)
-        assertTrue("智慧洛理 cookie 要清", store.cardCookie.isBlank())
-        assertFalse("不应再算已绑定", store.cardBound)
-        assertTrue("姓名也要清", store.userName.isBlank())
-        assertTrue("学号也要清", store.userId.isBlank())
-        assertFalse("失效标记要清（主动退出不是故障）", store.sessionExpired)
-        assertFalse("绑过标记也要清", store.cardEverBound)
+        assertTrue("教务 cookie 要清", store.session.cookie.isBlank())
+        assertFalse("教务不应再算已登录", store.session.loggedIn)
+        assertTrue("智慧洛理 cookie 要清", store.session.cardCookie.isBlank())
+        assertFalse("不应再算已绑定", store.session.cardBound)
+        assertTrue("姓名也要清", store.session.userName.isBlank())
+        assertTrue("学号也要清", store.session.userId.isBlank())
+        assertFalse("失效标记要清（主动退出不是故障）", store.session.sessionExpired)
+        assertFalse("绑过标记也要清", store.session.cardEverBound)
         // 数据本身留着：退出后仍可浏览缓存
         assertNotNull("缓存不该被带走", vm.state.value.snapshot)
     }

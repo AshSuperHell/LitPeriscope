@@ -3,6 +3,9 @@ package com.luolit.app.data
 import com.luolit.app.core.data.GradesRepository
 import com.luolit.app.core.data.GradesRepositoryState
 import com.luolit.app.core.data.SnapshotRecalculator
+import com.luolit.app.core.data.jw.DataService
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.net.LitApi
 import com.luolit.app.core.model.Grades
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
@@ -14,9 +17,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import com.luolit.app.core.data.jw.DataService
-import com.luolit.app.core.data.net.ApiException
-import com.luolit.app.core.data.net.LitApi
 
 /**
  * 成绩页的数据实现：本地读取 Store，刷新只调用成绩接口。
@@ -36,7 +36,7 @@ class StoreGradesRepository(
     private fun readState(): GradesRepositoryState {
         val snapshot = store.readSnapshot()
         val grades = snapshot?.data?.grades
-        val loggedIn = store.loggedIn
+        val loggedIn = store.session.loggedIn
         return GradesRepositoryState(
             grades = grades,
             updatedAt = if (grades != null) store.dataAt else 0L,
@@ -60,7 +60,7 @@ class StoreGradesRepository(
 
     override suspend fun refresh() {
         if (!refreshGuard.compareAndSet(false, true)) return
-        val cookie = store.cookie
+        val cookie = store.session.cookie
         if (cookie.isBlank()) {
             reloadFromStore()
             refreshGuard.set(false)
@@ -72,7 +72,7 @@ class StoreGradesRepository(
             val rows = LitApi(cookie).grades()
             val grades = DataService.buildGrades(rows)
             // 用户可能在请求期间切换账号；旧请求结果不能覆盖新账号。
-            if (store.cookie != cookie) {
+            if (store.session.cookie != cookie) {
                 reloadFromStore()
                 return
             }
@@ -89,7 +89,7 @@ class StoreGradesRepository(
                     current.copy(data = current.data.copy(grades = grades), user = user),
                 ).also { store.writeSnapshot(it) }
             }
-            store.sessionExpired = false
+            store.session.sessionExpired = false
             onSnapshotChanged()
             mutableState.update {
                 it.copy(
@@ -105,8 +105,8 @@ class StoreGradesRepository(
             throw e
         } catch (e: ApiException) {
             if (e.auth) {
-                store.clearCookie()
-                store.sessionExpired = true
+                store.session.clearCookie()
+                store.session.sessionExpired = true
             }
             mutableState.update {
                 it.copy(

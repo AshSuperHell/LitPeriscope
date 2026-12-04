@@ -44,7 +44,7 @@ object KeepAliveScheduler {
 
     fun isAlarmStale(context: Context, store: Store, now: Long = System.currentTimeMillis()): Boolean {
         if (!isScheduled(context)) return true
-        val nextAt = store.keepAliveNextAt
+        val nextAt = store.preference.keepAliveNextAt
         return nextAt <= now - STALE_GRACE_MS
     }
 
@@ -55,15 +55,15 @@ object KeepAliveScheduler {
         val am = appContext.getSystemService(AlarmManager::class.java)
         val scheduled = isScheduled(appContext)
         val watchdogScheduled = isWatchdogScheduled(appContext)
-        if (!store.keepAliveOn) {
+        if (!store.preference.keepAliveOn) {
             if (scheduled && am != null) {
                 cancelAlarm(appContext, am)
             }
             if (watchdogScheduled) {
                 cancelWatchdogJob(appContext)
             }
-            if (scheduled || watchdogScheduled || store.keepAliveNextAt != 0L) {
-                store.keepAliveNextAt = 0L
+            if (scheduled || watchdogScheduled || store.preference.keepAliveNextAt != 0L) {
+                store.preference.keepAliveNextAt = 0L
                 AuthLog.record("KeepAlive", "schedule cancelled")
             }
             return
@@ -123,7 +123,7 @@ object KeepAliveScheduler {
                 "exact-legacy"
             }
         }
-        store.keepAliveNextAt = triggerAt
+        store.preference.keepAliveNextAt = triggerAt
         AuthLog.record(
             "KeepAlive",
             "scheduled ok=true mode=$mode intervalMin=${INTERVAL_MS / 60_000}",

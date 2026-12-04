@@ -84,7 +84,7 @@ class DavSetupFlowTest {
                 user = User("李小明", "B24000001"),
             ),
         )
-        store.sessionExpired = true
+        store.session.sessionExpired = true
         val vm = TaskViewModel(store)
         assertEquals(Phase.Ready, vm.state.value.phase)
 

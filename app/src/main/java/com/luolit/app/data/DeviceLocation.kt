@@ -14,13 +14,13 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import com.luolit.app.core.data.campus.XsfwService
+import java.util.Locale
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Locale
-import kotlin.coroutines.resume
-import com.luolit.app.core.data.campus.XsfwService
 
 /**
  * Android 原生真实设备定位与逆地理编码（不使用任何模拟/固定假坐标）。

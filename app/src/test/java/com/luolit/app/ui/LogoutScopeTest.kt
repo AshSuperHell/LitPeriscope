@@ -35,17 +35,17 @@ class LogoutScopeTest {
     }
 
     private fun seeded(): TaskViewModel {
-        store.cookie = "JSESSIONID=JW"
-        store.cardCookie = "JSESSIONID=CARD"
-        store.zhydCookie = "JSESSIONID=POWER"
+        store.session.cookie = "JSESSIONID=JW"
+        store.session.cardCookie = "JSESSIONID=CARD"
+        store.session.zhydCookie = "JSESSIONID=POWER"
         store.powerBuilding = "子衿公寓"
         store.powerRoom = "子衿楼-220"
         store.powerKwh = "116.07"
         store.powerMoney = "65.00"
         store.writeSnapshot(Snapshot(data = TimetableData(), user = User("李小明", "B24000001")))
-        store.davServer = "https://dav.jianguoyun.com/dav/"
-        store.davUser = "me@example.com"
-        store.davPassword = "app-pass"
+        store.preference.davServer = "https://dav.jianguoyun.com/dav/"
+        store.preference.davUser = "me@example.com"
+        store.preference.davPassword = "app-pass"
         return TaskViewModel(store)
     }
 
@@ -55,17 +55,17 @@ class LogoutScopeTest {
         vm.logout()
 
         // 登录态清了（含校园卡与寝室电费）
-        assertTrue(store.cookie.isBlank())
-        assertTrue(store.cardCookie.isBlank())
-        assertTrue(store.zhydCookie.isBlank())
+        assertTrue(store.session.cookie.isBlank())
+        assertTrue(store.session.cardCookie.isBlank())
+        assertTrue(store.session.zhydCookie.isBlank())
         assertTrue(store.powerRoom.isBlank())
         assertTrue(store.powerKwh.isBlank())
         assertEquals(PowerUi(), vm.state.value.power)
         // 缓存还在
         assertNotNullSnapshot(store.readSnapshot())
         // WebDAV 配置还在（密码走 Keystore 加密，Robolectric 下不可靠，只验明文项）
-        assertTrue(store.davUser.isNotBlank())
-        assertTrue(store.davServer.isNotBlank())
+        assertTrue(store.preference.davUser.isNotBlank())
+        assertTrue(store.preference.davServer.isNotBlank())
         // **不回初始登录页**
         assertFalse("退出登录不该回初始页", vm.state.value.phase == Phase.NeedLogin)
         assertTrue("退出后应进只读浏览", vm.state.value.readOnly)
@@ -76,9 +76,9 @@ class LogoutScopeTest {
         val vm = seeded()
         vm.fullLogout()
 
-        assertTrue(store.cookie.isBlank())
-        assertTrue(store.davUser.isBlank())
-        assertFalse(store.davHasPassword)
+        assertTrue(store.session.cookie.isBlank())
+        assertTrue(store.preference.davUser.isBlank())
+        assertFalse(store.preference.davHasPassword)
         assertEquals(Phase.NeedLogin, vm.state.value.phase)
         assertEquals(null, store.readSnapshot())
     }

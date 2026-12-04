@@ -3,16 +3,16 @@ package com.luolit.app.notify
 import android.app.job.JobParameters
 import android.app.job.JobService
 import android.content.Context
-import com.luolit.app.core.data.net.ApiException
-import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.campus.XsfwService
+import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.card.CardService
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
-import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.data.XsfwWebSession
-import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.data.ZhydWebSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,14 +36,14 @@ class KeepAliveProbeJob : JobService() {
         val appContext = applicationContext
         AuthLog.attach(appContext)
         val store = Store(appContext)
-        if (!store.keepAliveOn) {
+        if (!store.preference.keepAliveOn) {
             KeepAliveScheduler.sync(appContext, store)
             return false
         }
         val now = System.currentTimeMillis()
         val stale = KeepAliveScheduler.isAlarmStale(appContext, store, now)
-        val sinceLastMin = if (store.keepAliveLastAt > 0L) (now - store.keepAliveLastAt) / 60_000 else -1L
-        val overdueMin = if (store.keepAliveNextAt > 0L) (now - store.keepAliveNextAt) / 60_000 else -1L
+        val sinceLastMin = if (store.preference.keepAliveLastAt > 0L) (now - store.preference.keepAliveLastAt) / 60_000 else -1L
+        val overdueMin = if (store.preference.keepAliveNextAt > 0L) (now - store.preference.keepAliveNextAt) / 60_000 else -1L
         if (!stale && sinceLastMin in 0..24) {
             return false
         }
@@ -90,7 +90,7 @@ class KeepAliveProbeJob : JobService() {
             val appContext = context.applicationContext
             AuthLog.attach(appContext)
             val t0 = System.currentTimeMillis()
-            val prevAt = withContext(Dispatchers.IO) { store.keepAliveLastAt }
+            val prevAt = withContext(Dispatchers.IO) { store.preference.keepAliveLastAt }
 
             val cardState = probeCard(appContext, store, autoTimeoutMs)
             val zhydState = probePower(appContext, store, autoTimeoutMs)
@@ -114,8 +114,8 @@ class KeepAliveProbeJob : JobService() {
                 append(" · TGC:${if (hasTgc) "有" else "无"}")
             }
             withContext(Dispatchers.IO) {
-                store.keepAliveLastAt = now
-                store.keepAliveLastSummary = summary
+                store.preference.keepAliveLastAt = now
+                store.preference.keepAliveLastSummary = summary
             }
             AuthLog.record(
                 "KeepAlive",
@@ -130,7 +130,7 @@ class KeepAliveProbeJob : JobService() {
             store: Store,
             autoTimeoutMs: Long,
         ): String {
-            val existing = withContext(Dispatchers.IO) { store.cardCookie }
+            val existing = withContext(Dispatchers.IO) { store.session.cardCookie }
             if (existing.isNotBlank()) {
                 val res = runCatching { withContext(Dispatchers.IO) { CardService.fetch(existing) } }
                 val info = res.getOrNull()
@@ -143,7 +143,7 @@ class KeepAliveProbeJob : JobService() {
             }
 
             return CasSso.withCardRenewLock {
-                val latest = withContext(Dispatchers.IO) { store.cardCookie }
+                val latest = withContext(Dispatchers.IO) { store.session.cardCookie }
                 if (latest.isNotBlank() && latest != existing) {
                     val res = runCatching { withContext(Dispatchers.IO) { CardService.fetch(latest) } }
                     val info = res.getOrNull()
@@ -155,7 +155,7 @@ class KeepAliveProbeJob : JobService() {
                     if ((err as? ApiException)?.auth != true) return@withCardRenewLock "net-err"
                 }
 
-                if (!store.cardEverBound && existing.isBlank()) {
+                if (!store.session.cardEverBound && existing.isBlank()) {
                     return@withCardRenewLock "skip"
                 }
 
@@ -181,30 +181,30 @@ class KeepAliveProbeJob : JobService() {
 
                 when (CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
                     is CasAutoAuth.Result.Success -> {
-                        val fresh = withContext(Dispatchers.IO) { store.cardCookie }
+                        val fresh = withContext(Dispatchers.IO) { store.session.cardCookie }
                         val fetchRes = runCatching { withContext(Dispatchers.IO) { CardService.fetch(fresh) } }
                         val info = fetchRes.getOrNull() ?: return@withCardRenewLock "net-err"
                         saveCardInfo(store, fresh, info)
                         "auto-relogin"
                     }
                     is CasAutoAuth.Result.DynamicCodeRequired -> {
-                        withContext(Dispatchers.IO) { store.cardCookie = "" }
+                        withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                         "need-2fa"
                     }
                     is CasAutoAuth.Result.BadCredentials -> {
-                        withContext(Dispatchers.IO) { store.cardCookie = "" }
+                        withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                         "bad-creds"
                     }
                     is CasAutoAuth.Result.Failed -> {
-                        withContext(Dispatchers.IO) { store.cardCookie = "" }
+                        withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                         "auto-failed"
                     }
                     is CasAutoAuth.Result.Skipped -> {
                         if (existing.isNotBlank() || latest.isNotBlank()) {
-                            withContext(Dispatchers.IO) { store.cardCookie = "" }
+                            withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                             if (hasTgc) "renew-failed" else "expired"
                         } else {
-                            if (store.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) "need-2fa" else "skip"
+                            if (store.preference.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) "need-2fa" else "skip"
                         }
                     }
                 }
@@ -216,7 +216,7 @@ class KeepAliveProbeJob : JobService() {
             store: Store,
             autoTimeoutMs: Long,
         ): String {
-            val existing = withContext(Dispatchers.IO) { store.zhydCookie }
+            val existing = withContext(Dispatchers.IO) { store.session.zhydCookie }
             if (existing.isNotBlank()) {
                 val res = runCatching { withContext(Dispatchers.IO) { ZhydService.fetch(existing) } }
                 val info = res.getOrNull()
@@ -229,7 +229,7 @@ class KeepAliveProbeJob : JobService() {
             }
 
             return CasSso.withPowerRenewLock {
-                val latest = withContext(Dispatchers.IO) { store.zhydCookie }
+                val latest = withContext(Dispatchers.IO) { store.session.zhydCookie }
                 if (latest.isNotBlank() && latest != existing) {
                     val res = runCatching { withContext(Dispatchers.IO) { ZhydService.fetch(latest) } }
                     val info = res.getOrNull()
@@ -241,7 +241,7 @@ class KeepAliveProbeJob : JobService() {
                     if ((err as? ApiException)?.auth != true) return@withPowerRenewLock "net-err"
                 }
 
-                if (!store.cardEverBound && existing.isBlank()) {
+                if (!store.session.cardEverBound && existing.isBlank()) {
                     return@withPowerRenewLock "skip"
                 }
 
@@ -255,29 +255,29 @@ class KeepAliveProbeJob : JobService() {
                             viaAuto = true
                         }
                         is CasAutoAuth.Result.DynamicCodeRequired -> {
-                            withContext(Dispatchers.IO) { store.zhydCookie = "" }
+                            withContext(Dispatchers.IO) { store.session.zhydCookie = "" }
                             return@withPowerRenewLock "need-2fa"
                         }
                         is CasAutoAuth.Result.BadCredentials -> {
-                            withContext(Dispatchers.IO) { store.zhydCookie = "" }
+                            withContext(Dispatchers.IO) { store.session.zhydCookie = "" }
                             return@withPowerRenewLock "bad-creds"
                         }
                         is CasAutoAuth.Result.Failed -> {
-                            withContext(Dispatchers.IO) { store.zhydCookie = "" }
+                            withContext(Dispatchers.IO) { store.session.zhydCookie = "" }
                             return@withPowerRenewLock "auto-failed"
                         }
                         is CasAutoAuth.Result.Skipped -> {
                             return@withPowerRenewLock if (existing.isNotBlank() || latest.isNotBlank()) {
-                                withContext(Dispatchers.IO) { store.zhydCookie = "" }
+                                withContext(Dispatchers.IO) { store.session.zhydCookie = "" }
                                 if (hasTgc) "renew-failed" else "expired"
                             } else {
-                                if (store.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) "need-2fa" else "skip"
+                                if (store.preference.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) "need-2fa" else "skip"
                             }
                         }
                     }
                 }
                 if (renewed.isNullOrBlank()) {
-                    withContext(Dispatchers.IO) { store.zhydCookie = "" }
+                    withContext(Dispatchers.IO) { store.session.zhydCookie = "" }
                     return@withPowerRenewLock if (viaAuto) "auto-failed" else "renew-failed"
                 }
                 val fetchRes = runCatching { withContext(Dispatchers.IO) { ZhydService.fetch(renewed) } }
@@ -292,8 +292,8 @@ class KeepAliveProbeJob : JobService() {
             store: Store,
             autoTimeoutMs: Long,
         ): String {
-            val existing = withContext(Dispatchers.IO) { store.xsfwCookie }
-            if (existing.isBlank() && !store.checkinReminderOn) {
+            val existing = withContext(Dispatchers.IO) { store.session.xsfwCookie }
+            if (existing.isBlank() && !store.preference.checkinReminderOn) {
                 return "skip"
             }
             if (XsfwService.hasSession(existing)) {
@@ -308,7 +308,7 @@ class KeepAliveProbeJob : JobService() {
             }
 
             return CasSso.withXsfwRenewLock {
-                val latest = withContext(Dispatchers.IO) { store.xsfwCookie }
+                val latest = withContext(Dispatchers.IO) { store.session.xsfwCookie }
                 if (XsfwService.hasSession(latest) && latest != existing) {
                     val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(latest) } }
                     val st = res.getOrNull()
@@ -320,7 +320,7 @@ class KeepAliveProbeJob : JobService() {
                     if ((err as? ApiException)?.auth != true) return@withXsfwRenewLock "net-err"
                 }
 
-                if (!store.cardEverBound && existing.isBlank() && !store.checkinReminderOn) {
+                if (!store.session.cardEverBound && existing.isBlank() && !store.preference.checkinReminderOn) {
                     return@withXsfwRenewLock "skip"
                 }
 
@@ -334,29 +334,29 @@ class KeepAliveProbeJob : JobService() {
                             viaAuto = true
                         }
                         is CasAutoAuth.Result.DynamicCodeRequired -> {
-                            withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                            withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                             return@withXsfwRenewLock "need-2fa"
                         }
                         is CasAutoAuth.Result.BadCredentials -> {
-                            withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                            withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                             return@withXsfwRenewLock "bad-creds"
                         }
                         is CasAutoAuth.Result.Failed -> {
-                            withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                            withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                             return@withXsfwRenewLock "auto-failed"
                         }
                         is CasAutoAuth.Result.Skipped -> {
                             return@withXsfwRenewLock if (existing.isNotBlank() || latest.isNotBlank()) {
-                                withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                                withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                                 if (hasTgc) "renew-failed" else "expired"
                             } else {
-                                if (store.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) "need-2fa" else "skip"
+                                if (store.preference.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) "need-2fa" else "skip"
                             }
                         }
                     }
                 }
                 if (renewed.isNullOrBlank()) {
-                    withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                    withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                     return@withXsfwRenewLock if (viaAuto) "auto-failed" else "renew-failed"
                 }
                 val fetchRes = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(renewed) } }
@@ -364,7 +364,7 @@ class KeepAliveProbeJob : JobService() {
                 if (st == null) {
                     val err = fetchRes.exceptionOrNull()
                     if ((err as? ApiException)?.auth == true) {
-                        withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                        withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                         return@withXsfwRenewLock "renew-failed"
                     }
                     return@withXsfwRenewLock "net-err"
@@ -380,7 +380,7 @@ class KeepAliveProbeJob : JobService() {
             status: XsfwService.CheckinStatus,
         ) {
             withContext(Dispatchers.IO) {
-                store.xsfwCookie = cookie
+                store.session.xsfwCookie = cookie
                 store.checkinLastDate = status.kqrq
                 store.checkinLastStatus = status.statusBadge()
                 store.checkinLastAt = System.currentTimeMillis()
@@ -389,8 +389,8 @@ class KeepAliveProbeJob : JobService() {
 
         private suspend fun saveCardInfo(store: Store, cookie: String, info: CardApi.CardInfo) {
             withContext(Dispatchers.IO) {
-                store.cardCookie = cookie
-                store.cardEverBound = true
+                store.session.cardCookie = cookie
+                store.session.cardEverBound = true
                 store.cardBalance = info.balance
                 store.cardName = info.name
                 store.cardNo = info.cardNo
@@ -408,7 +408,7 @@ class KeepAliveProbeJob : JobService() {
         ) {
             val now = System.currentTimeMillis()
             withContext(Dispatchers.IO) {
-                store.zhydCookie = cookie
+                store.session.zhydCookie = cookie
                 store.powerBuilding = info.building
                 store.powerRoom = info.room
                 store.powerKwh = info.kwh

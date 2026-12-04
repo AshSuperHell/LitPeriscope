@@ -48,7 +48,7 @@ object CheckinReminderScheduler {
         val appContext = context.applicationContext ?: context
         AuthLog.attach(appContext)
         val am = appContext.getSystemService(AlarmManager::class.java) ?: return
-        if (!store.checkinReminderOn) {
+        if (!store.preference.checkinReminderOn) {
             if (isScheduled(appContext)) {
                 cancel(appContext, am)
                 AuthLog.record("Checkin", "reminder cancelled")
@@ -77,7 +77,7 @@ object CheckinReminderScheduler {
 
     fun scheduleNextDay(context: Context, store: Store) {
         val appContext = context.applicationContext ?: context
-        if (!store.checkinReminderOn) {
+        if (!store.preference.checkinReminderOn) {
             sync(appContext, store)
             return
         }

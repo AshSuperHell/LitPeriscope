@@ -12,7 +12,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.notify.KeepAliveScheduler
+import java.net.URL
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,10 +25,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
-import java.net.URL
-import kotlin.coroutines.resume
-import com.luolit.app.core.data.card.CardApi
-import com.luolit.app.core.data.jw.AuthLog
 
 /**
  * 统一身份认证（CAS）掉线自动过滑块重登。
@@ -55,10 +56,10 @@ internal object CasAutoAuth {
     }
 
     fun canAttempt(store: Store, now: Long = System.currentTimeMillis()): Boolean {
-        if (!store.ssoAutoLoginOn) return false
-        if (!store.secrets.has(SecretStore.Scope.Sso)) return false
-        if (store.ssoAutoBlockedReason.isNotBlank()) return false
-        val lastFail = store.ssoAutoLastFailAt
+        if (!store.preference.ssoAutoLoginOn) return false
+        if (!store.session.secrets.has(SecretStore.Scope.Sso)) return false
+        if (store.preference.ssoAutoBlockedReason.isNotBlank()) return false
+        val lastFail = store.preference.ssoAutoLastFailAt
         if (lastFail > 0L && now - lastFail < FAIL_COOLDOWN_MS) return false
         return true
     }
@@ -79,11 +80,11 @@ internal object CasAutoAuth {
         bypassCooldown: Boolean = false,
         force: Boolean = false,
     ): Result {
-        if (!force && !store.ssoAutoLoginOn) return Result.Skipped("disabled")
+        if (!force && !store.preference.ssoAutoLoginOn) return Result.Skipped("disabled")
         return autoMutex.withLock {
-            if (!force && !store.ssoAutoLoginOn) return@withLock Result.Skipped("disabled")
-            if (!force && store.ssoAutoBlockedReason.isNotBlank()) {
-                val reason = store.ssoAutoBlockedReason
+            if (!force && !store.preference.ssoAutoLoginOn) return@withLock Result.Skipped("disabled")
+            if (!force && store.preference.ssoAutoBlockedReason.isNotBlank()) {
+                val reason = store.preference.ssoAutoBlockedReason
                 AuthLog.record("CasAuto", "skip blocked=$reason")
                 return@withLock when (reason) {
                     BLOCKED_DYNAMIC_CODE -> Result.DynamicCodeRequired(blockedMessage(reason))
@@ -92,7 +93,7 @@ internal object CasAutoAuth {
                 }
             }
             if (!force && CasSso.hasTgc(CasSso.readIdsCookie())) {
-                val existingCard = store.cardCookie
+                val existingCard = store.session.cardCookie
                 if (CardApi.hasSession(existingCard)) {
                     AuthLog.record("CasAuto", "reuse active session after lock")
                     return@withLock Result.Success(existingCard)
@@ -105,15 +106,15 @@ internal object CasAutoAuth {
                     logTag = "CardWeb",
                 )
                 if (!silent.isNullOrBlank()) {
-                    store.cardCookie = silent
-                    store.cardEverBound = true
+                    store.session.cardCookie = silent
+                    store.session.cardEverBound = true
                     AuthLog.record("CasAuto", "reuse tgc silent ok")
                     return@withLock Result.Success(silent)
                 }
             }
             val now = System.currentTimeMillis()
             if (!force) {
-                val lastFail = store.ssoAutoLastFailAt
+                val lastFail = store.preference.ssoAutoLastFailAt
                 if (!bypassCooldown && lastFail > 0L && now - lastFail < FAIL_COOLDOWN_MS) {
                     AuthLog.record("CasAuto", "skip cooldown")
                     return@withLock Result.Skipped("cooldown")
@@ -123,28 +124,28 @@ internal object CasAutoAuth {
                     return@withLock Result.Skipped("burst-dedup")
                 }
             }
-            val creds = store.secrets.load(SecretStore.Scope.Sso) ?: return@withLock Result.Skipped("no-creds")
+            val creds = store.session.secrets.load(SecretStore.Scope.Sso) ?: return@withLock Result.Skipped("no-creds")
             AuthLog.record("CasAuto", "start timeoutMs=$timeoutMs force=$force")
             val res = login(context.applicationContext, creds.account, creds.password, timeoutMs)
             when (res) {
                 is Result.Success -> {
-                    store.ssoAutoBlockedReason = ""
-                    store.ssoAutoLastFailAt = 0L
-                    store.cardCookie = res.ecardCookie
-                    store.cardEverBound = true
+                    store.preference.ssoAutoBlockedReason = ""
+                    store.preference.ssoAutoLastFailAt = 0L
+                    store.session.cardCookie = res.ecardCookie
+                    store.session.cardEverBound = true
                     AuthLog.record("CasAuto", "ok cookie=${AuthLog.cookieKeys(res.ecardCookie)}")
                     runCatching { KeepAliveScheduler.sync(context.applicationContext, store) }
                 }
                 is Result.DynamicCodeRequired -> {
-                    store.ssoAutoBlockedReason = BLOCKED_DYNAMIC_CODE
+                    store.preference.ssoAutoBlockedReason = BLOCKED_DYNAMIC_CODE
                     AuthLog.record("CasAuto", "stopped reason=dynamic_code")
                 }
                 is Result.BadCredentials -> {
-                    store.ssoAutoBlockedReason = BLOCKED_BAD_CREDENTIALS
+                    store.preference.ssoAutoBlockedReason = BLOCKED_BAD_CREDENTIALS
                     AuthLog.record("CasAuto", "stopped reason=bad_credentials msg=${res.message}")
                 }
                 is Result.Failed -> {
-                    store.ssoAutoLastFailAt = System.currentTimeMillis()
+                    store.preference.ssoAutoLastFailAt = System.currentTimeMillis()
                     AuthLog.record("CasAuto", "failed msg=${res.message}")
                 }
                 is Result.Skipped -> Unit

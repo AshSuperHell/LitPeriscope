@@ -1,15 +1,16 @@
 package com.luolit.app.ui
 
 import android.webkit.CookieManager
-import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.DeviceLocation
 import com.luolit.app.data.Store
-import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.data.XsfwWebSession
 import com.luolit.app.notify.KeepAliveScheduler
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 /**
  * 智能查寝（`xsfw.sec.lit.edu.cn`）状态与真实定位签到管理器。
@@ -36,7 +36,7 @@ internal class CheckinManager(
     private var cachedStatus: XsfwService.CheckinStatus? = null
 
     fun initialUi(): CheckinUi = CheckinUi(
-        bound = store.xsfwBound,
+        bound = store.session.xsfwBound,
         kqrq = store.checkinLastDate,
         statusText = store.checkinLastStatus,
         at = store.checkinLastAt,
@@ -78,7 +78,7 @@ internal class CheckinManager(
                 cachedStatus = status
                 val now = System.currentTimeMillis()
                 withContext(Dispatchers.IO) {
-                    store.xsfwCookie = cookie
+                    store.session.xsfwCookie = cookie
                     store.checkinLastDate = status.kqrq
                     store.checkinLastStatus = status.statusBadge()
                     store.checkinLastAt = now
@@ -96,12 +96,12 @@ internal class CheckinManager(
                 if (gen != sessionGen()) return@launch
                 val auth = (e as? ApiException)?.auth == true
                 if (auth) {
-                    withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                    withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                 }
                 state.update {
                     it.copy(
                         checkin = it.checkin.copy(
-                            bound = !auth && store.xsfwBound,
+                            bound = !auth && store.session.xsfwBound,
                             busy = false,
                             error = e.message ?: "读取查寝状态失败",
                         ),
@@ -198,7 +198,7 @@ internal class CheckinManager(
                 if (gen != sessionGen()) return@launch
                 cachedPoints = status.points
                 cachedStatus = status
-                withContext(Dispatchers.IO) { store.xsfwCookie = cookie }
+                withContext(Dispatchers.IO) { store.session.xsfwCookie = cookie }
                 if (!status.canSign) {
                     applyStatusUi(
                         status = status,
@@ -296,12 +296,12 @@ internal class CheckinManager(
                 if (gen != sessionGen()) return@launch
                 val auth = (e as? ApiException)?.auth == true
                 if (auth) {
-                    withContext(Dispatchers.IO) { store.xsfwCookie = "" }
+                    withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                 }
                 state.update {
                     it.copy(
                         checkin = it.checkin.copy(
-                            bound = !auth && store.xsfwBound,
+                            bound = !auth && store.session.xsfwBound,
                             signing = false,
                             busy = false,
                             error = e.message ?: "签到失败",
@@ -315,7 +315,7 @@ internal class CheckinManager(
     }
 
     private suspend fun fetchOrRenewStatus(): Pair<String, XsfwService.CheckinStatus> {
-        val saved = withContext(Dispatchers.IO) { store.xsfwCookie }
+        val saved = withContext(Dispatchers.IO) { store.session.xsfwCookie }
         val webCookie = runCatching {
             CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
         }.getOrNull().orEmpty()
@@ -334,7 +334,7 @@ internal class CheckinManager(
         }
 
         return CasSso.withXsfwRenewLock {
-            val latest = withContext(Dispatchers.IO) { store.xsfwCookie }
+            val latest = withContext(Dispatchers.IO) { store.session.xsfwCookie }
             if (XsfwService.hasSession(latest) && latest != initial) {
                 val retry = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(latest) } }
                 retry.getOrNull()?.let { return@withXsfwRenewLock latest to it }
@@ -365,7 +365,7 @@ internal class CheckinManager(
 
             val validCookie = renewed?.takeIf { XsfwService.hasSession(it) } ?: throw ApiException(
                 true,
-                store.ssoAutoBlockedReason.takeIf { it.isNotBlank() }?.let { CasAutoAuth.blockedMessage(it) }
+                store.preference.ssoAutoBlockedReason.takeIf { it.isNotBlank() }?.let { CasAutoAuth.blockedMessage(it) }
                     ?: "请先绑定校园卡或打开官方查寝页登录",
             )
             val status = withContext(Dispatchers.IO) { XsfwService.fetchStatus(validCookie) }

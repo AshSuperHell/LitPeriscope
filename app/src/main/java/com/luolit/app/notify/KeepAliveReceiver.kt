@@ -21,7 +21,7 @@ class KeepAliveReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext ?: context
         AuthLog.attach(appContext)
         val store = Store(appContext)
-        if (!store.keepAliveOn) {
+        if (!store.preference.keepAliveOn) {
             AuthLog.record("KeepAlive", "alarm skipped (disabled)")
             KeepAliveScheduler.sync(appContext, store)
             return

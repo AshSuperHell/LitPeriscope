@@ -28,8 +28,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.jw.AuthLog
 
 class CardPayWebActivity : ComponentActivity() {
     private lateinit var webContainer: FrameLayout

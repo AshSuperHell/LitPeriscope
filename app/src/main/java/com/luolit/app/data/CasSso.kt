@@ -7,12 +7,12 @@ import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.luolit.app.core.data.jw.AuthLog
+import java.net.URL
+import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.net.URL
-import kotlin.coroutines.resume
-import com.luolit.app.core.data.jw.AuthLog
 
 /**
  * 学校统一身份认证（CAS）的共享静默换票工具。

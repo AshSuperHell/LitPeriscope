@@ -17,7 +17,7 @@ import com.luolit.app.core.data.jw.DataService
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.data.sync.ImportPlan
 import com.luolit.app.core.data.jw.ManualExam
-import com.luolit.app.data.SecretStore
+import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.data.Store
 import com.luolit.app.core.data.sync.SyncBundle
@@ -509,34 +509,34 @@ open class TaskViewModel(
         UiState(
             dark = themeDark(initialThemeMode),
             themeMode = initialThemeMode,
-            fontScale = FontScale.of(store.fontScale),
-            dockStyle = DockStyle.of(store.dockStyle),
-            uiStyle = UiStyle.of(store.uiStyle),
-            dynamicColor = store.dynamicColor,
-            seedColor = SeedPreset.of(store.seedColor).id,
-            amoled = store.amoled,
-            scheduleViewMode = if (store.scheduleViewMode == "day") "day" else "week",
-            hideEmptyWeekend = store.hideEmptyWeekend,
-            scheduleDays = store.scheduleDays,
-            haptics = store.haptics,
+            fontScale = FontScale.of(store.preference.fontScale),
+            dockStyle = DockStyle.of(store.preference.dockStyle),
+            uiStyle = UiStyle.of(store.preference.uiStyle),
+            dynamicColor = store.preference.dynamicColor,
+            seedColor = SeedPreset.of(store.preference.seedColor).id,
+            amoled = store.preference.amoled,
+            scheduleViewMode = if (store.preference.scheduleViewMode == "day") "day" else "week",
+            hideEmptyWeekend = store.preference.hideEmptyWeekend,
+            scheduleDays = store.preference.scheduleDays,
+            haptics = store.preference.haptics,
             eduRefresh = AutoRefreshUi(
-                enabled = store.autoEduRefreshOn,
-                minutes = store.autoEduRefreshMinutes,
-                at = store.autoEduRefreshAt,
+                enabled = store.preference.autoEduRefreshOn,
+                minutes = store.preference.autoEduRefreshMinutes,
+                at = store.preference.autoEduRefreshAt,
             ),
             cardRefresh = AutoRefreshUi(
-                enabled = store.autoCardRefreshOn,
-                minutes = store.autoCardRefreshMinutes,
-                at = store.autoCardRefreshAt,
+                enabled = store.preference.autoCardRefreshOn,
+                minutes = store.preference.autoCardRefreshMinutes,
+                at = store.preference.autoCardRefreshAt,
             ),
-            nameMode = NameMode.of(store.nameMode),
-            nickname = store.nickname,
-            nav = NavLayout.parse(store.navOrder, store.navHidden),
-            overview = OverviewLayout.parse(store.overviewOrder, store.overviewHidden),
+            nameMode = NameMode.of(store.preference.nameMode),
+            nickname = store.preference.nickname,
+            nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
+            overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
             manualExams = store.readManualExams(),
             card = CampusCardManager.readCard(store),
             power = CampusCardManager.readPower(store),
-            eduAuto = EduAutoUi(enabled = store.secrets.has(SecretStore.Scope.Edu)),
+            eduAuto = EduAutoUi(enabled = store.session.secrets.has(SecretStore.Scope.Edu)),
             ssoAuto = CampusCardManager.readSsoAuto(store),
             notify = readNotifyUi(),
             dav = WebDavSyncManager.readDav(store),
@@ -630,7 +630,7 @@ open class TaskViewModel(
         onRefreshEdu = { refresh(silent = true, withCard = false) },
         onRefreshCard = { cardManager.refreshCard() },
         onRefreshPower = {
-            if (store.zhydBound || CasSso.hasTgc(CasSso.readIdsCookie())) {
+            if (store.session.zhydBound || CasSso.hasTgc(CasSso.readIdsCookie())) {
                 cardManager.fetchPower()
             }
         },
@@ -654,11 +654,11 @@ open class TaskViewModel(
             it.copy(
                 phase = when {
                     snapshot != null -> Phase.Ready
-                    store.loggedIn -> Phase.Loading
+                    store.session.loggedIn -> Phase.Loading
                     else -> Phase.NeedLogin
                 },
                 snapshot = snapshot,
-                readOnly = snapshot != null && !store.loggedIn,
+                readOnly = snapshot != null && !store.session.loggedIn,
                 lastSyncAt = if (snapshot != null) store.dataAt else it.lastSyncAt,
                 weekIndex = snapshot?.let(::weekIndexOfToday) ?: it.weekIndex,
             )
@@ -667,19 +667,19 @@ open class TaskViewModel(
 
     fun restore() {
         val snapshot = store.readSnapshot()
-        val loggedIn = store.loggedIn
+        val loggedIn = store.session.loggedIn
         val now = System.currentTimeMillis()
         val cardAgeMin = if (store.cardAt > 0L) (now - store.cardAt) / 60_000 else -1L
         val powerAgeMin = if (store.powerAt > 0L) (now - store.powerAt) / 60_000 else -1L
         val idsKeys = AuthLog.cookieKeys(CasSso.readIdsCookie())
         AuthLog.record(
             "Restore",
-            "cardBound=${store.cardBound} cardEver=${store.cardEverBound} zhydBound=${store.zhydBound} " +
+            "cardBound=${store.session.cardBound} cardEver=${store.session.cardEverBound} zhydBound=${store.session.zhydBound} " +
                 "cardAgeMin=$cardAgeMin powerAgeMin=$powerAgeMin ids=$idsKeys " +
-                "ecard=${AuthLog.cookieKeys(store.cardCookie)} zhyd=${AuthLog.cookieKeys(store.zhydCookie)}",
+                "ecard=${AuthLog.cookieKeys(store.session.cardCookie)} zhyd=${AuthLog.cookieKeys(store.session.zhydCookie)}",
         )
         // 失效标记与缓存一起判断：失效过但没缓存（比如清过数据）等于从没登录过
-        val expired = store.sessionExpired && snapshot != null
+        val expired = store.session.sessionExpired && snapshot != null
         // 这次启动会不会触发一次全量刷新（下面 refresh 负责，卡片也一并在里面刷）
         val willRefresh = loggedIn &&
             (snapshot == null || (System.currentTimeMillis() - store.dataAt) / 1000 > 300)
@@ -710,16 +710,16 @@ open class TaskViewModel(
         }
         if (willRefresh) refresh(silent = true)
         // 上次是被服务端判失效（不是用户主动退出）：存过教务密码就静默重登一次。
-        if (!willRefresh && expired && store.secrets.has(SecretStore.Scope.Edu)) eduAuthManager.retryWithAuto()
+        if (!willRefresh && expired && store.session.secrets.has(SecretStore.Scope.Edu)) eduAuthManager.retryWithAuto()
         // 校园卡：绑过就顺手更新一次，但只在放了大半天没更新时才拉 ——
         // 每次启动都请求一次，就为了看一眼余额，没必要。
         // 已经在 refresh 里一起刷过时不要再来一次：两个请求打的是同一个页面。
-        if (!willRefresh && store.cardBound && System.currentTimeMillis() - store.cardAt > CARD_STALE_MS) refreshCard()
+        if (!willRefresh && store.session.cardBound && System.currentTimeMillis() - store.cardAt > CARD_STALE_MS) refreshCard()
         // 电费同理：有电费会话就刷新它；从没取过但绑过统一身份时也试一次
         // （第一次拿不到会话会写回错误，不会把校园卡判失效）
         if (!willRefresh &&
             System.currentTimeMillis() - store.powerAt > CARD_STALE_MS &&
-            (store.zhydBound || store.cardEverBound)
+            (store.session.zhydBound || store.session.cardEverBound)
         ) {
             cardManager.fetchPower()
         }
@@ -840,12 +840,12 @@ open class TaskViewModel(
         val health = runCatching { BackgroundHealth.check(store.appContext) }
             .getOrDefault(BackgroundHealth.Snapshot())
         return NotifyUi(
-            classReminderOn = store.classReminderOn,
-            powerLowAlertOn = store.powerLowAlertOn,
-            checkinReminderOn = store.checkinReminderOn,
-            keepAliveOn = store.keepAliveOn,
-            keepAliveLastAt = store.keepAliveLastAt,
-            keepAliveLastSummary = store.keepAliveLastSummary,
+            classReminderOn = store.preference.classReminderOn,
+            powerLowAlertOn = store.preference.powerLowAlertOn,
+            checkinReminderOn = store.preference.checkinReminderOn,
+            keepAliveOn = store.preference.keepAliveOn,
+            keepAliveLastAt = store.preference.keepAliveLastAt,
+            keepAliveLastSummary = store.preference.keepAliveLastSummary,
             notificationsAllowed = health.notificationsAllowed,
             ignoringBatteryOptimizations = health.ignoringBatteryOptimizations,
             exactAlarmAllowed = health.exactAlarmAllowed,
@@ -889,7 +889,7 @@ open class TaskViewModel(
     open fun revokeBath(orderNo: String) = bathManager.revoke(orderNo)
 
     open fun setCheckinReminder(on: Boolean) {
-        store.checkinReminderOn = on
+        store.preference.checkinReminderOn = on
         if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         _state.update {
@@ -909,7 +909,7 @@ open class TaskViewModel(
     }
 
     open fun setClassReminder(on: Boolean) {
-        store.classReminderOn = on
+        store.preference.classReminderOn = on
         if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         _state.update {
@@ -929,7 +929,7 @@ open class TaskViewModel(
     }
 
     open fun setPowerLowAlert(on: Boolean) {
-        store.powerLowAlertOn = on
+        store.preference.powerLowAlertOn = on
         if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
         _state.update {
             it.copy(
@@ -948,7 +948,7 @@ open class TaskViewModel(
     }
 
     open fun setKeepAlive(on: Boolean) {
-        store.keepAliveOn = on
+        store.preference.keepAliveOn = on
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         _state.update {
             it.copy(
@@ -1058,11 +1058,11 @@ open class TaskViewModel(
      * 空串表示还没迁移过，用旧主题名翻译一次后写回。
      */
     private fun loadThemeMode(): ThemeMode {
-        val raw = store.themeMode.trim()
+        val raw = store.preference.themeMode.trim()
         if (raw.isEmpty()) {
-            val mode = if (legacyDark(store.legacyTheme)) ThemeMode.Dark else ThemeMode.Light
-            store.themeMode = mode.name
-            store.clearLegacyTheme()
+            val mode = if (legacyDark(store.preference.legacyTheme)) ThemeMode.Dark else ThemeMode.Light
+            store.preference.themeMode = mode.name
+            store.preference.clearLegacyTheme()
             return mode
         }
         return when (raw.lowercase()) {
@@ -1071,7 +1071,7 @@ open class TaskViewModel(
             "system" -> ThemeMode.System
             // 旧版有一段时间把主题名直接写进了模式字段
             else -> if (legacyDark(raw)) ThemeMode.Dark else ThemeMode.Light
-        }.also { store.themeMode = it.name }
+        }.also { store.preference.themeMode = it.name }
     }
 
     /** 模式 + 系统深浅 → 当前实际该用深色还是浅色。 */
@@ -1090,7 +1090,7 @@ open class TaskViewModel(
      * 切外观模式。落盘用旧键 `themeMode`，值扩展出 System；同步包格式不用改。
      */
     open fun setThemeMode(mode: ThemeMode) {
-        store.themeMode = mode.name
+        store.preference.themeMode = mode.name
         touchPrefs()
         _state.update { it.copy(themeMode = mode, dark = themeDark(mode)) }
     }
@@ -1114,59 +1114,59 @@ open class TaskViewModel(
     }
 
     open fun setFontScale(value: FontScale) {
-        store.fontScale = value.name
+        store.preference.fontScale = value.name
         touchPrefs()
         _state.update { it.copy(fontScale = value) }
     }
 
     /** dock 外观是设备偏好，切换后立即落盘，不必等退出。 */
     open fun setDockStyle(style: DockStyle) {
-        store.dockStyle = style.name
+        store.preference.dockStyle = style.name
         touchPrefs()
         _state.update { it.copy(dockStyle = style) }
     }
 
     open fun setUiStyle(style: UiStyle) {
-        store.uiStyle = style.id
+        store.preference.uiStyle = style.id
         touchPrefs()
         _state.update { it.copy(uiStyle = style) }
     }
 
     open fun setDynamicColor(on: Boolean) {
-        store.dynamicColor = on
+        store.preference.dynamicColor = on
         touchPrefs()
         _state.update { it.copy(dynamicColor = on) }
     }
 
     open fun setSeedColor(id: String) {
         val preset = SeedPreset.of(id)
-        store.seedColor = preset.id
+        store.preference.seedColor = preset.id
         touchPrefs()
         _state.update { it.copy(seedColor = preset.id) }
     }
 
     open fun setAmoled(on: Boolean) {
-        store.amoled = on
+        store.preference.amoled = on
         touchPrefs()
         _state.update { it.copy(amoled = on) }
     }
 
     open fun setScheduleViewMode(mode: String) {
         val clean = if (mode == "day") "day" else "week"
-        store.scheduleViewMode = clean
+        store.preference.scheduleViewMode = clean
         touchPrefs()
         _state.update { it.copy(scheduleViewMode = clean) }
     }
 
     open fun setHideEmptyWeekend(on: Boolean) {
-        store.hideEmptyWeekend = on
+        store.preference.hideEmptyWeekend = on
         touchPrefs()
         _state.update { it.copy(hideEmptyWeekend = on) }
     }
 
     open fun setScheduleDays(days: Int) {
         val clean = if (days == 7) 7 else 5
-        store.scheduleDays = clean
+        store.preference.scheduleDays = clean
         touchPrefs()
         _state.update { it.copy(scheduleDays = clean) }
     }
@@ -1192,14 +1192,14 @@ open class TaskViewModel(
     open fun setAutoRefreshMinutes(scope: String, minutes: Int) = autoRefreshScheduler.setMinutes(scope, minutes)
 
     open fun setHaptics(on: Boolean) {
-        store.haptics = on
+        store.preference.haptics = on
         touchPrefs()
         _state.update { it.copy(haptics = on) }
     }
 
     /** 概览称呼在「真实姓名 / 昵称」之间切换。 */
     open fun setNameMode(mode: NameMode) {
-        store.nameMode = mode.name
+        store.preference.nameMode = mode.name
         touchPrefs()
         _state.update { it.copy(nameMode = mode) }
     }
@@ -1210,7 +1210,7 @@ open class TaskViewModel(
      */
     open fun setNickname(value: String) {
         val name = value.trim()
-        store.nickname = name
+        store.preference.nickname = name
         touchPrefs()
         _state.update { it.copy(nickname = name) }
     }
@@ -1222,7 +1222,7 @@ open class TaskViewModel(
      * （偏好没有可靠的合并规则），只让界面能说清「云端那份设置是什么时候的」。
      */
     private fun touchPrefs() {
-        store.prefAt = System.currentTimeMillis()
+        store.preference.prefAt = System.currentTimeMillis()
     }
 
     /* ---- 导航排布 ---------------------------------------------------- */
@@ -1245,9 +1245,9 @@ open class TaskViewModel(
     private fun updateNav(block: (NavLayout) -> NavLayout) {
         val next = block(_state.value.nav)
         if (next == _state.value.nav) return
-        store.navOrder = next.encodeOrder()
+        store.preference.navOrder = next.encodeOrder()
         touchPrefs()
-        store.navHidden = next.encodeHidden()
+        store.preference.navHidden = next.encodeHidden()
         _state.update { it.copy(nav = next) }
         if (!next.isVisible(_route.value)) {
             next.visible.firstOrNull()?.let { _route.value = it }
@@ -1276,9 +1276,9 @@ open class TaskViewModel(
     private fun updateOverview(block: (OverviewLayout) -> OverviewLayout) {
         val next = block(_state.value.overview)
         if (next == _state.value.overview) return
-        store.overviewOrder = next.encodeOrder()
+        store.preference.overviewOrder = next.encodeOrder()
         touchPrefs()
-        store.overviewHidden = next.encodeHidden()
+        store.preference.overviewHidden = next.encodeHidden()
         _state.update { it.copy(overview = next) }
     }
 
@@ -1332,8 +1332,8 @@ open class TaskViewModel(
             return
         }
         AuthLog.record("EduLogin", "onLoginResult keys=${AuthLog.cookieKeys(cookie)}")
-        store.cookie = cookie
-        store.sessionExpired = false
+        store.session.cookie = cookie
+        store.session.sessionExpired = false
         store.clearData()
         // 换了账号：上一个账号还在飞的刷新结果不能再落到这个账号上
         sessionGeneration++
@@ -1365,7 +1365,7 @@ open class TaskViewModel(
         //
         // 清的是「登录信息」，不是「数据」：快照、手动考试、WebDAV 配置、设备偏好全留，
         // 退出后仍能浏览缓存、手动上传下载。
-        store.clearCookie()
+        store.session.clearCookie()
         // 校园卡与电费清一整份（含余额、房间号与电量缓存）：只清 cookie 而把数字
         // 留在盘上的话，换个人登录仍能看到上一个人的消费余额与宿舍房号 —— [Store.clearAll]
         // 的注释与 README 都写明了这条。
@@ -1373,14 +1373,14 @@ open class TaskViewModel(
         store.clearPower()
         store.clearCheckin()
         // 主动退出登录 = 不再自动登录：两套密码一起清，否则下次开屏又静默登回去了
-        store.secrets.forgetAll()
+        store.session.secrets.forgetAll()
         // 姓名/学号也是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
-        store.userName = ""
-        store.userId = ""
-        store.sessionExpired = false
+        store.session.userName = ""
+        store.session.userId = ""
+        store.session.sessionExpired = false
         // 账号都退了，定时刷新也一并停掉；凭证已清，不会再有静默登录
-        store.autoEduRefreshOn = false
-        store.autoCardRefreshOn = false
+        store.preference.autoEduRefreshOn = false
+        store.preference.autoCardRefreshOn = false
         // **WebView 的 cookie 罐是另外一份会话**：不清它，下次点「登录」WebView 会带着
         // 旧 JSESSIONID 直接跳回内网，用户根本没机会输密码，看起来像「退出没生效」。
         WebSession.clear()
@@ -1512,14 +1512,14 @@ open class TaskViewModel(
                 eduAuthManager.autoLoginMissing()
                 if (gen != sessionGeneration) return@launch
 
-                val cookie = store.cookie
+                val cookie = store.session.cookie
                 // 定时刷新可以只刷教务：这时不要把校园卡的 cookie 带进来，也不要它参与成败判定
-                val cardCookie = if (withCard) store.cardCookie else ""
+                val cardCookie = if (withCard) store.session.cardCookie else ""
                 val idsCookie = if (withCard) CasSso.readIdsCookie() else ""
                 val hasJw = cookie.isNotBlank()
                 val hasCard = withCard && (
                     cardCookie.isNotBlank() ||
-                        (store.cardEverBound && (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store)))
+                        (store.session.cardEverBound && (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store)))
                     )
 
                 if (!hasJw && !hasCard) {
@@ -1532,7 +1532,7 @@ open class TaskViewModel(
                     delay(800)
                     // 这 800ms 里用户可能已经登录成功：那就别再按「没登录」写状态
                     if (gen != sessionGeneration) return@launch
-                    val expired = store.sessionExpired || store.cardEverBound
+                    val expired = store.session.sessionExpired || store.session.cardEverBound
                     _state.update {
                         val hasCache = it.snapshot != null
                         it.copy(
@@ -1564,7 +1564,7 @@ open class TaskViewModel(
                     runCatching { withContext(Dispatchers.IO) { DataService.build(cookie) } }
                         .onFailure {
                             AuthLog.record("Refresh", "jwError auth=${(it as? ApiException)?.auth} msg=${it.message}")
-                            if ((it as? ApiException)?.auth == true) { store.clearCookie(); store.sessionExpired = true }
+                            if ((it as? ApiException)?.auth == true) { store.session.clearCookie(); store.session.sessionExpired = true }
                         }
                 } else {
                     Result.failure(ApiException(true, "教务未登录"))
@@ -1596,7 +1596,7 @@ open class TaskViewModel(
                     val idsKeys = AuthLog.cookieKeys(CasSso.readIdsCookie())
                     AuthLog.record("Refresh", "cardAuthFailed ids=$idsKeys")
                     // 和 fetchCard() 保持一致：清 cookie、留余额数字、界面给「重新绑定」
-                    store.cardCookie = ""
+                    store.session.cardCookie = ""
                 } else if (hasCard && !cardOk) {
                     AuthLog.record("Refresh", "cardError=${cardResult.exceptionOrNull()?.message}")
                 }
@@ -1610,8 +1610,8 @@ open class TaskViewModel(
                 //  - 教务：有 cookie 或 sessionExpired=true（失效标记还在）都算期望登录；
                 //  - 一卡通：有 cookie 或 cardEverBound=true（这台设备绑过）都算期望登录。
                 // 用户主动退出/解绑会把标记清掉，那时才算「真的没登录」。
-                val jwExpected = hasJw || store.sessionExpired
-                val cardExpected = withCard && (hasCard || store.cardEverBound)
+                val jwExpected = hasJw || store.session.sessionExpired
+                val cardExpected = withCard && (hasCard || store.session.cardEverBound)
                 val jwFailed = jwExpected && snapshot == null
                 val cardFailed = cardExpected && !cardOk
                 val anyFailure = jwFailed || cardFailed
@@ -1635,7 +1635,7 @@ open class TaskViewModel(
                 // 数据层照常：刷到的就落盘
                 if (snapshot != null) {
                     withContext(Dispatchers.IO) { store.writeSnapshot(snapshot) }
-                    store.sessionExpired = false
+                    store.session.sessionExpired = false
                     runCatching { ClassReminderScheduler.sync(store.appContext, store) }
                 }
                 _state.update {
@@ -1647,7 +1647,7 @@ open class TaskViewModel(
                         // 这时该给错误页（可重试），而不是把登录门再推到他脸上。
                         phase = when {
                             anySuccess || hasCache -> Phase.Ready
-                            jwAuthFailed || !store.loggedIn -> Phase.NeedLogin
+                            jwAuthFailed || !store.session.loggedIn -> Phase.NeedLogin
                             else -> Phase.Failed
                         },
                         snapshot = snapshot ?: it.snapshot,
@@ -1655,7 +1655,7 @@ open class TaskViewModel(
                         error = if (anyFailure) detail.ifBlank { reason } else null,
                         // 只读 = 「没有可用登录态」或「这次没刷到，数据不是实时」；
                         // 有缓存才有得看，没缓存时只读没有意义。
-                        readOnly = hasCache && (jwFailed || !store.loggedIn),
+                        readOnly = hasCache && (jwFailed || !store.session.loggedIn),
                         everExpired = when {
                             anySuccess -> false
                             jwAuthFailed -> true
@@ -1688,11 +1688,11 @@ open class TaskViewModel(
                 }
                 // 教务 cookie 被服务端判掉：存过密码就静默重登一次，
                 // 成功后会自己再跑一遍刷新，把这次该拿的数据补回来。
-                if (jwAuthFailed && store.secrets.has(SecretStore.Scope.Edu)) {
+                if (jwAuthFailed && store.session.secrets.has(SecretStore.Scope.Edu)) {
                     eduAuthManager.retryWithAuto(report = !silent)
                 }
                 // 电费与校园卡同源（统一身份认证）：这次带上了卡这一侧，就顺手把电费也续上
-                if (withCard && (store.zhydBound || store.cardEverBound)) cardManager.fetchPower()
+                if (withCard && (store.session.zhydBound || store.session.cardEverBound)) cardManager.fetchPower()
                 // 校园卡会话失效不自动重登：状态里已经提示去设置手动登录
                 if (!silent) clearMarkLater()
                 // 任一方刷成功都上传：云端永远是最新一份
@@ -1711,21 +1711,21 @@ open class TaskViewModel(
     /** 从磁盘把偏好全量还原进 [UiState]，WebDAV 导入/兜底复用同一份逻辑。 */
     private fun applyStoredPrefs(current: UiState): UiState = current.copy(
         dark = loadThemeMode().let { themeDark(it) },
-        themeMode = ThemeMode.of(store.themeMode),
-        fontScale = FontScale.of(store.fontScale),
-        dockStyle = DockStyle.of(store.dockStyle),
-        uiStyle = UiStyle.of(store.uiStyle),
-        dynamicColor = store.dynamicColor,
-        seedColor = SeedPreset.of(store.seedColor).id,
-        amoled = store.amoled,
-        scheduleViewMode = if (store.scheduleViewMode == "day") "day" else "week",
-        hideEmptyWeekend = store.hideEmptyWeekend,
-        scheduleDays = store.scheduleDays,
-        haptics = store.haptics,
-        nameMode = NameMode.of(store.nameMode),
-        nickname = store.nickname,
-        nav = NavLayout.parse(store.navOrder, store.navHidden),
-        overview = OverviewLayout.parse(store.overviewOrder, store.overviewHidden),
+        themeMode = ThemeMode.of(store.preference.themeMode),
+        fontScale = FontScale.of(store.preference.fontScale),
+        dockStyle = DockStyle.of(store.preference.dockStyle),
+        uiStyle = UiStyle.of(store.preference.uiStyle),
+        dynamicColor = store.preference.dynamicColor,
+        seedColor = SeedPreset.of(store.preference.seedColor).id,
+        amoled = store.preference.amoled,
+        scheduleViewMode = if (store.preference.scheduleViewMode == "day") "day" else "week",
+        hideEmptyWeekend = store.preference.hideEmptyWeekend,
+        scheduleDays = store.preference.scheduleDays,
+        haptics = store.preference.haptics,
+        nameMode = NameMode.of(store.preference.nameMode),
+        nickname = store.preference.nickname,
+        nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
+        overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
     )
 
     /** 标记停留 1.8~4 秒后回到普通图标。 */

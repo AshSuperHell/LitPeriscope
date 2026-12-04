@@ -35,12 +35,12 @@ object PowerAlertChecker {
         val kwh = kwhRaw.trim().toDoubleOrNull() ?: return
         if (!kwh.isFinite()) return
         if (kwh >= LOW_POWER_THRESHOLD) {
-            if (store.powerLowAlertAt != 0L) store.powerLowAlertAt = 0L
+            if (store.preference.powerLowAlertAt != 0L) store.preference.powerLowAlertAt = 0L
             return
         }
-        if (shouldNotify(kwh, store.powerLowAlertOn, store.powerLowAlertAt, nowAt)) {
+        if (shouldNotify(kwh, store.preference.powerLowAlertOn, store.preference.powerLowAlertAt, nowAt)) {
             AppNotifier.notifyLowPower(context, kwhRaw.trim(), room)
-            store.powerLowAlertAt = nowAt
+            store.preference.powerLowAlertAt = nowAt
         }
     }
 }
