@@ -3,6 +3,7 @@ package com.luolit.app.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.luolit.app.core.data.security.SyncSecret
+import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.core.data.sync.SyncPrefs
 import com.luolit.app.core.data.sync.WebDav
@@ -96,7 +97,6 @@ class DavStoreTest {
         store.preference.themeMode = "Dark"
         store.preference.themeLight = "Everforest"
         store.preference.themeDark = "Dracula"
-        store.preference.fontScale = "Larger"
         store.preference.dockStyle = "Capsule"
         store.preference.haptics = false
         store.preference.navOrder = "Week,Overview,Exam,Grades,Settings"
@@ -114,7 +114,6 @@ class DavStoreTest {
             assertEquals("Dark", themeMode)
             assertEquals("Everforest", themeLight)
             assertEquals("Dracula", themeDark)
-            assertEquals("Larger", fontScale)
             assertEquals("Capsule", dockStyle)
             assertEquals("off", haptics)
             assertEquals("Exam", navHidden)
@@ -126,14 +125,13 @@ class DavStoreTest {
     fun `导入时缺项不覆盖本机设置`() {
         val store = Store(context)
         store.preference.themeMode = "Light"
-        store.preference.fontScale = "Normal"
+        store.preference.dockStyle = "Classic"
 
         // 旧版客户端上传的包可能没有这些字段
-        store.preference.importPrefs(SyncPrefs(themeMode = "", fontScale = "", dockStyle = "Capsule"))
+        store.preference.importPrefs(SyncPrefs(themeMode = "", dockStyle = "Capsule"))
 
         val after = Store(context)
         assertEquals("空串表示这份包没带，不该把本机设置清空", "Light", after.preference.themeMode)
-        assertEquals("Normal", after.preference.fontScale)
         assertEquals("Capsule", after.preference.dockStyle)
     }
 
@@ -144,6 +142,20 @@ class DavStoreTest {
         Thread.sleep(5)
         store.preference.importPrefs(SyncPrefs(themeMode = "Dark"))
         assertTrue(store.preference.prefAt > before)
+    }
+
+    /**
+     * 老版本的包里带 `fontScale`，新代码已经把这个字段删了。
+     *
+     * `SyncBundle` 的 Json 配了 `ignoreUnknownKeys`，所以读到多余字段不会抛异常 ——
+     * 这条测试守住「删字段不会让老包解析失败」，这是删它而不留空壳字段的前提。
+     */
+    @Test
+    fun `旧包里的 fontScale 字段不会让解析失败`() {
+        val legacy = """{"v":1,"prefs":{"themeMode":"Dark","fontScale":"Larger"}}"""
+        val bundle = SyncBundle.decode(legacy)
+        assertTrue("跳过未知字段后应当解析成功", bundle != null)
+        assertEquals("Dark", bundle!!.prefs.themeMode)
     }
 
     @Test

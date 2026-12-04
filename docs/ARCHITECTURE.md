@@ -52,7 +52,7 @@ com.luolit.app
 │   │   ├── EduAuthController.kt      教务自有登录口（自动登录）
 │   │   └── RefreshLabels.kt          刷新结果的措辞
 │   ├── settings/                    偏好、提醒、更新检查
-│   │   ├── AppearanceController.kt   深浅 / 字号 / dock / 动态取色 / 称呼
+│   │   ├── AppearanceController.kt   深浅 / dock / 动态取色 / 称呼
 │   │   ├── NotifyController.kt       提醒开关与本地通知
 │   │   └── UpdateController.kt       版本检查
 │   └── campus/                       统一身份域，五件套
@@ -91,7 +91,7 @@ core/
 │   ├── campus/             洗浴、电费、查寝、用电预测
 │   ├── sync/               WebDav 客户端、同步包与冲突判定
 │   ├── support/            更新检查、帮助文档
-│   ├── pref/               PreferenceStore：主题、字号、排布、提醒开关、WebDAV 配置
+│   ├── pref/               PreferenceStore：主题、排布、提醒开关、WebDAV 配置
 │   ├── session/            SessionStore：各类 cookie（Keystore 加密）、账号信息
 │   ├── security/           SyncSecret（Keystore AES-GCM）、SecretStore（自动登录凭证）
 │   ├── SnapshotStorage.kt  快照文件读写端口
@@ -108,7 +108,7 @@ core/
 
 | 存什么 | 位置 | 退出登录时 |
 |---|---|---|
-| 主题、字号、页面/卡片排布、提醒开关、WebDAV 配置 | `PreferenceStore` | 保留（设备偏好），只重置与账号相关的开关 |
+| 主题、页面/卡片排布、提醒开关、WebDAV 配置 | `PreferenceStore` | 保留（设备偏好），只重置与账号相关的开关 |
 | 教务/校园卡/查寝/电费 cookie、账号信息、自动登录凭证 | `SessionStore` | 全清 |
 | 快照、手动考试、余额、电费、浴室、查寝记录 | `Store` | 全清 |
 
@@ -246,7 +246,7 @@ OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
 | 跟随账号（退出即清） | 设备偏好（退出保留） |
 |---|---|
 | `cookie` / `userName` / `userId` / `dataAt` | `themeMode` / `themeLight` / `themeDark` |
-| `snapshot.json`（快照文件） | `fontScale` / `dockStyle` |
+| `snapshot.json`（快照文件） | `dockStyle` |
 | | `navOrder` / `navHidden`（页面顺序与显隐，见 2.1.2） |
 | | `overviewOrder` / `overviewHidden`（首页卡片排布，见 2.1.3） |
 | `manual-exams.json`（手动考试） | `haptics`（震动开关，见 4.3） |
@@ -575,7 +575,7 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 | `snapshot`（课表 / 考试 / 成绩快照） | 教务 cookie `JSESSIONID` |
 | `manualExams`（手敲的专业课考试） | 校园卡 cookie |
 | `card`（余额数字与读取时间） | CAS 密码 |
-| `prefs`（主题 / 字号 / dock / 触感 / 页面与卡片排布） | WebDAV 应用密码 |
+| `prefs`（主题 / dock / 触感 / 页面与卡片排布） | WebDAV 应用密码 |
 
 **换设备后仍要各自登录教务、各自绑定校园卡**，这是刻意的取舍：省下的一次登录，代价是把学校账号的会话交给第三方存储。`SyncBundleTest` 用「序列化结果里不含 `JSESSIONID`」把这条锁死。
 
@@ -801,7 +801,7 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
 | 低 | 错误文案直出 | 长期 | 接口原始 message 直接展示给用户 |
 | 低 | ~~死代码与死依赖~~ | 已解决 | 删掉零引用的 `CardPasswordVault`、`HelpDoc`、旧小组件背景 `drawable-v31/`、`values*-v31/colors_widget.xml`（里面还留着已删除的胶囊色，且会把设计色板整体换成动态系统色，与色条的品牌色混搭），以及从未使用过的 `ui-text-google-fonts` / `compose-animation` 依赖 |
 | 中 | 概览/课表纯逻辑 | 已解决 | `OverviewLogic` / `TimelineTouch` / `NextClassHint` 已随概览页搬进 `feature/overview/` 并被真实调用，不再是「只剩单测在引用」的孤儿。`navOrder` / `overviewOrder` 的编辑入口仍未接线，见 2.1.1 |
-| 中 | 字号 / 触感偏好没有消费方 | M6 | `PreferenceStore.fontScale` 读写正常、也进同步包，但 `LitTheme` 没有接收它（签名只有 `darkTheme` / `dynamicColor`），设置页也没有那一行。`haptics` 同理 —— 按「没有消费方的偏好不许做成开关」的约定，要么接上、要么删掉 |
+| 中 | 触感偏好没有消费方 | M6 | `PreferenceStore.haptics` 读写正常、也进同步包，但界面没有任何地方读它（设置页那七项无消费方的开关**有意**没放）。按约定要么接上、要么删掉。<br>**字号已按同一条约定处理完毕**：`FontScale` 枚举、`fontScale` 偏好键、`SyncPrefs.fontScale` 字段一起删了，字号跟系统走 |
 | 中 | ~~状态层是一个 1773 行的类~~ | 已缓解 | `TaskViewModel` 已降到 538 行：教务在 `data/edu/EduController`，校园卡/电费/澡堂/查寝各有 Controller，外观/提醒/更新在 `data/settings/`。剩下的是「跨页共享的界面状态」与退出登录这类生命周期动作 |
 
 ### 7.1 版本号规范（v1.1.0 起）

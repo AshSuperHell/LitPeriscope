@@ -6,7 +6,6 @@ import com.luolit.app.data.AppContainer
 import com.luolit.app.data.settings.AppearanceController
 import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.DockStyle
-import com.luolit.app.model.FontScale
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
 import kotlinx.coroutines.flow.StateFlow
@@ -27,8 +26,6 @@ class AppearanceViewModel(
     fun onSystemDark(dark: Boolean) = controller.onSystemDark(dark)
 
     fun setThemeMode(mode: ThemeMode) = controller.setThemeMode(mode)
-
-    fun setFontScale(value: FontScale) = controller.setFontScale(value)
 
     fun setDockStyle(style: DockStyle) = controller.setDockStyle(style)
 

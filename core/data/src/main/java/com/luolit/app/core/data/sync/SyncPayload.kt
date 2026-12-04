@@ -105,7 +105,6 @@ data class SyncPrefs(
     val themeMode: String = "",
     val themeLight: String = "",
     val themeDark: String = "",
-    val fontScale: String = "",
     val dockStyle: String = "",
     /** 空串 = 没设置过（按默认「开」处理），与 Store 的存储形式一致。 */
     val haptics: String = "",
@@ -125,7 +124,7 @@ data class SyncPrefs(
     /** 有没有任何一项偏好可导入。 */
     val isEmpty: Boolean
         get() = listOf(
-            themeMode, themeLight, themeDark, fontScale, dockStyle, haptics,
+            themeMode, themeLight, themeDark, dockStyle, haptics,
             navOrder, navHidden, overviewOrder, overviewHidden, nameMode, nickname,
             dynamicColor, amoled, scheduleViewMode, hideEmptyWeekend, scheduleDays,
         ).all { it.isBlank() }

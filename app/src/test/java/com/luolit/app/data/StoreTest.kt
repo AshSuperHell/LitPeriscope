@@ -48,7 +48,6 @@ class StoreTest {
 
         val store = Store(context)
         assertEquals("", store.session.cookie)
-        assertEquals("Large", store.preference.fontScale)
         assertEquals("", store.preference.dockStyle)
         assertEquals(0L, store.dataAt)
         assertTrue(!store.session.loggedIn)
@@ -101,14 +100,12 @@ class StoreTest {
         prefs.edit().clear().commit()
         val store = Store(context)
         store.session.cookie = "JSESSIONID=ABC"
-        store.preference.fontScale = "Huge"
         store.preference.dockStyle = "Capsule"
         store.dataAt = 1794313598108L
 
         val reopened = Store(context)
         assertEquals("JSESSIONID=ABC", reopened.session.cookie)
         assertTrue(reopened.session.loggedIn)
-        assertEquals("Huge", reopened.preference.fontScale)
         assertEquals("Capsule", reopened.preference.dockStyle)
         assertEquals(1794313598108L, reopened.dataAt)
     }

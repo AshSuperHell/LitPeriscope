@@ -288,9 +288,12 @@ object SettingsMapper {
     /**
      * 外观组。
      *
-     * **只放真正生效的项**。字号、触感、AMOLED、dock 形态、课表视图/天数/隐藏空周末
-     * 这七项目前在新界面还没有消费方（拨了不会变），放上去就是假开关 ——
-     * 等各自的功能补上再放，见 `docs/ROADMAP.md` 的 M6 备注。
+     * **只放真正生效的项**。AMOLED、dock 形态、课表视图/天数/隐藏空周末这几项目前在新界面
+     * 还没有消费方（拨了不会变），放上去就是假开关 —— 等各自的功能补上再放，
+     * 见 `docs/ROADMAP.md` 的 M6 备注。
+     *
+     * 字号不在这个名单里了：它曾经也没有消费方，已经连 `FontScale` 枚举、偏好键、
+     * 同步字段一起删掉，字号跟系统走。
      */
     private fun appearanceSection(
         appearance: AppearanceUiState,
