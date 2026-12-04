@@ -198,6 +198,27 @@ class PreferenceStore(context: Context) {
         get() = num(KEY_SSO_AUTO_FAIL_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_SSO_AUTO_FAIL_AT, value) }
 
+    /**
+     * 最近一次**成功**自动重登的时刻。
+     *
+     * 和 [ssoAutoLastFailAt] 分开是因为两者语义相反：失败要冷却，成功反而说明
+     * 「凭证是对的」，但**成功不等于会话粘住了** —— 如果学校那边登完立刻把会话踢掉，
+     * 每 15 分钟的探针就会各登一次，一天 96 次。所以成功也要有一个最小间隔。
+     */
+    var ssoAutoLastOkAt: Long
+        get() = num(KEY_SSO_AUTO_OK_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_SSO_AUTO_OK_AT, value) }
+
+    /** 日计数所属的那一天（`yyyy-MM-dd`）。换天时 [ssoAutoLoginCount] 归零。 */
+    var ssoAutoLoginDay: String
+        get() = str(KEY_SSO_AUTO_DAY)
+        set(value) = prefs.edit { putString(KEY_SSO_AUTO_DAY, value) }
+
+    /** 当天真正发起过几次 CAS 登录（失败也算 —— 撞风控的是「发起」，不是「成功」）。 */
+    var ssoAutoLoginCount: Int
+        get() = num(KEY_SSO_AUTO_COUNT, 0L).toInt()
+        set(value) = prefs.edit { putLong(KEY_SSO_AUTO_COUNT, value.toLong()) }
+
     /* ---- WebDAV 同步（默认坚果云） ------------------------------------- */
 
     /** 服务器地址。默认值只在这里给，设置页展示的就是它。 */
@@ -319,6 +340,9 @@ class PreferenceStore(context: Context) {
             remove(KEY_SSO_AUTO_LOGIN_ON)
             remove(KEY_SSO_AUTO_BLOCKED)
             remove(KEY_SSO_AUTO_FAIL_AT)
+            remove(KEY_SSO_AUTO_OK_AT)
+            remove(KEY_SSO_AUTO_DAY)
+            remove(KEY_SSO_AUTO_COUNT)
         }
     }
 
@@ -368,6 +392,9 @@ class PreferenceStore(context: Context) {
         const val KEY_SSO_AUTO_LOGIN_ON = "ssoAutoLoginOn"
         const val KEY_SSO_AUTO_BLOCKED = "ssoAutoBlockedReason"
         const val KEY_SSO_AUTO_FAIL_AT = "ssoAutoLastFailAt"
+        const val KEY_SSO_AUTO_OK_AT = "ssoAutoLastOkAt"
+        const val KEY_SSO_AUTO_DAY = "ssoAutoLoginDay"
+        const val KEY_SSO_AUTO_COUNT = "ssoAutoLoginCount"
         const val KEY_DAV_SERVER = "davServer"
         const val KEY_DAV_DIR = "davDirectory"
         const val KEY_DAV_USER = "davUser"

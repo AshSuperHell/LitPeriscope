@@ -21,8 +21,6 @@ data class CardUiState(
     val canRecharge: Boolean = false,
     val recharging: Boolean = false,
     val rechargeError: String? = null,
-    val payRequest: Long = 0L,
-    val payUrl: String = "",
 ) {
     /** 有数字可显示。 */
     val hasBalance: Boolean get() = balance.isNotBlank()

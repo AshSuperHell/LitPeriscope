@@ -59,7 +59,7 @@ object SettingsMapper {
         notifySection(notify, actions),
         davSection(dav, actions),
         aboutSection(update, versionName, actions),
-        diagnosticSection(diagnostic, actions),
+        diagnosticSection(diagnostic, nowMillis, actions),
         signOutSection(account, actions),
     )
 
@@ -180,7 +180,7 @@ object SettingsMapper {
         SettingsPage.Refresh -> listOf(refreshSection(state.refresh, actions))
         SettingsPage.Dav -> listOf(davSection(state.dav, actions))
         SettingsPage.About -> listOf(aboutSection(state.update, state.versionName, actions))
-        SettingsPage.Diagnostic -> listOf(diagnosticSection(state.diagnostic, actions))
+        SettingsPage.Diagnostic -> listOf(diagnosticSection(state.diagnostic, nowMillis, actions))
     }
 
     /** 首页入口的右侧值：一眼看出这一组是否正常。 */
@@ -586,6 +586,7 @@ object SettingsMapper {
      */
     private fun diagnosticSection(
         diagnostic: DiagnosticUiState,
+        nowMillis: Long,
         actions: SettingsActions,
     ): SettingsSectionUi {
         val rows = buildList {
@@ -621,6 +622,23 @@ object SettingsMapper {
                         diagnostic.ssoCredential -> "只存了统一身份"
                         else -> "都没存"
                     },
+                ),
+            )
+            /*
+             * 自动重登频次：这一页存在的意义就是「不用 adb 也能回答为什么掉线」。
+             * 次数摆在明面上，用户和开发者都能看出「今天已经登了 6 次」这种异常，
+             * 而不是等学校那边把账号锁了才发现。
+             */
+            add(
+                SettingsRowUi.Info(
+                    key = "diag-auto-login",
+                    title = "自动重登",
+                    subtitle = if (diagnostic.autoLoginLastOkAt <= 0L) {
+                        "还没成功过"
+                    } else {
+                        "最近 ${syncTimeLabel(diagnostic.autoLoginLastOkAt, nowMillis)}"
+                    },
+                    value = "今天 ${diagnostic.autoLoginToday} 次",
                 ),
             )
             add(

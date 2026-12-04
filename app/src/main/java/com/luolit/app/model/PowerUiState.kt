@@ -29,8 +29,6 @@ data class PowerUiState(
     val canRecharge: Boolean = false,
     val recharging: Boolean = false,
     val rechargeError: String? = null,
-    val payRequest: Long = 0L,
-    val payUrl: String = "",
 ) {
     val hasData: Boolean get() = kwh.isNotBlank()
 }

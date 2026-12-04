@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 /**
  * 诊断：把 `AuthLog` 里的东西和本机会话状态摊到界面上。
@@ -78,11 +79,20 @@ class DiagnosticController(
 
     private fun read(text: String = AuthLog.readAll()): DiagnosticUiState {
         val lines = if (text.isBlank()) emptyList() else text.trimEnd().lines()
+        // 日计数只在「记的那天就是今天」时算数，否则显示 0（跨天后还没人写过）
+        val today = LocalDate.now().toString()
+        val todayCount = if (store.preference.ssoAutoLoginDay == today) {
+            store.preference.ssoAutoLoginCount
+        } else {
+            0
+        }
         return DiagnosticUiState(
             eduSession = store.session.cookie.isNotBlank(),
             ssoSession = store.session.cardCookie.isNotBlank(),
             eduCredential = store.session.secrets.has(SecretStore.Scope.Edu),
             ssoCredential = store.session.secrets.has(SecretStore.Scope.Sso),
+            autoLoginToday = todayCount,
+            autoLoginLastOkAt = store.preference.ssoAutoLastOkAt,
             logLines = lines.size,
             logBytes = text.toByteArray(Charsets.UTF_8).size.toLong(),
             // 新的在前：用户打开这一页是为了看「刚才那一下怎么了」，

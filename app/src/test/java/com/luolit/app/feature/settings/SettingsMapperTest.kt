@@ -709,6 +709,36 @@ class SettingsMapperTest {
         assertEquals("只存了教务", (rows.row("diag-creds") as SettingsRowUi.Info).value)
     }
 
+    @Test
+    fun `自动重登次数摆在诊断页上`() {
+        // 这一行是为了不用 adb 也能回答「为什么又掉线了」：次数摆出来，
+        // 「今天已经登了 6 次」这种异常一眼可见，而不是等学校把账号锁了才发现。
+        val never = sections(diagnostic = DiagnosticUiState(autoLoginToday = 0))
+        val neverRow = never.row("diag-auto-login") as SettingsRowUi.Info
+        assertEquals("今天 0 次", neverRow.value)
+        // 「今天 0 次」和「一次都没成功过」是两件事，后者才说明自动重登根本没跑通过
+        assertEquals("还没成功过", neverRow.subtitle)
+
+        val rows = sections(
+            diagnostic = DiagnosticUiState(
+                autoLoginToday = 6,
+                autoLoginLastOkAt = NOW - 3 * 60 * 60 * 1000L,
+            ),
+        )
+        val row = rows.row("diag-auto-login") as SettingsRowUi.Info
+        assertEquals("今天 6 次", row.value)
+        // 必须带日期口径：凌晨看到「3:15」却不知道是哪天的 3:15，是这个项目修过的旧问题
+        assertEquals("最近 今天 16:00", row.subtitle)
+    }
+
+    @Test
+    fun `自动重登行不是开关`() {
+        // 上一轮刚把「要不要自动重登」这个开关删掉（判据是「有没有凭证」，
+        // 不是「用户记不记得拨」）。这一行只负责显示，别让它长成开关的样子。
+        val rows = sections(diagnostic = DiagnosticUiState(autoLoginToday = 2))
+        assertTrue(rows.row("diag-auto-login") is SettingsRowUi.Info)
+    }
+
     /* ---------------- 二级菜单 ---------------- */
 
     private fun home(

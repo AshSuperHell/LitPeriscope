@@ -87,8 +87,6 @@ class CardController(
             busy = if (keepBusy) it.busy else false,
             recharging = it.recharging,
             rechargeError = it.rechargeError,
-            payRequest = it.payRequest,
-            payUrl = it.payUrl,
         )
     }
 
@@ -134,8 +132,6 @@ class CardController(
                 busy = true,
                 error = null,
                 rechargeError = if (changedSession) null else it.rechargeError,
-                payRequest = if (changedSession) 0L else it.payRequest,
-                payUrl = if (changedSession) "" else it.payUrl,
             )
         }
         onSsoChanged()
@@ -283,8 +279,6 @@ class CardController(
             it.copy(
                 bound = false,
                 canRecharge = false,
-                payRequest = 0L,
-                payUrl = "",
                 busy = false,
                 error = reasonMessage?.takeIf { m -> m.isNotBlank() } ?: fallbackMsg,
             )
@@ -300,8 +294,6 @@ class CardController(
         it.copy(
             bound = false,
             canRecharge = false,
-            payRequest = 0L,
-            payUrl = "",
             busy = false,
             error = message?.takeIf { m -> m.isNotBlank() } ?: "登录已失效，请到设置里重新登录",
         )
@@ -324,8 +316,20 @@ class CardController(
 
     /* ---------------- 充值 ---------------- */
 
+    /*
+     * 重入只靠 [rechargeJob] 挡，**不要再引入「支付请求计数器」**。
+     *
+     * 曾经这里有 `if (… || _ui.value.payRequest != 0L) return`：下单成功后把
+     * `payRequest` 拨到 1，等界面消费它再清零。而那个消费方 `consumePayRequest()`
+     * 从来没被任何人调用 —— 于是**同一张卡充完第一次，第二次点充值完全没反应**，
+     * 不报错、不崩溃、不给提示，要等重新绑定（cookie 变了）才恢复。
+     * `PowerController` 有一模一样的守卫，电费同样中招。
+     *
+     * 支付地址本来就通过 `AppEvent.OpenPay` 传给外壳，`payUrl` 字段没有任何读者；
+     * 那个计数器唯一的作用就是一把谁也不释放的闩。两个字段一起删掉了。
+     */
     fun recharge(amount: Int) {
-        if (rechargeJob?.isCompleted == false || _ui.value.payRequest != 0L) return
+        if (rechargeJob?.isCompleted == false) return
         val amountError = CardRechargeService.validateAmount(amount)
         val error = amountError ?: if (canRecharge(store)) null else INCOMPLETE
         if (error != null) {
@@ -367,8 +371,6 @@ class CardController(
                     it.copy(
                         recharging = false,
                         rechargeError = null,
-                        payUrl = url,
-                        payRequest = it.payRequest + 1,
                     )
                 }
                 // 下单成功只是拿到支付页地址，钱还没付。真正的落地在支付页里，
@@ -397,8 +399,6 @@ class CardController(
         }
         events.toast(message)
     }
-
-    fun consumePayRequest() = _ui.update { it.copy(payRequest = 0L, payUrl = "") }
 
     /** 支付页回来：等这轮刷新跑完再拉一次余额（充值到账有延迟）。 */
     fun onPayReturned() {
