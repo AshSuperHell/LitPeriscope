@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         pendingRoute = intent?.getStringExtra(EXTRA_ROUTE)
         val store = Store(applicationContext)
-        com.luolit.app.widget.ScheduleWidget.refresh(applicationContext)
+        com.luolit.app.widget.ScheduleWidgets.refresh(applicationContext)
         IconPreloadScope.launch { MochiIonicons.preload(applicationContext) }
 
         setContent {

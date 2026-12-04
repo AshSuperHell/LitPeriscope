@@ -49,7 +49,7 @@ com.luolit.app
 │   ├── OverviewLayout.kt   概览卡片排布（顺序 + 显隐）的模型与容错解析
 │   ├── OverviewLogic.kt    概览/课表的纯逻辑（无 Compose，可单测）
 │   └── *Manager.kt         校园卡、洗浴、查寝、WebDAV 等业务编排
-├── widget/         桌面小组件（Java + RemoteViews，另有一套渲染路径）
+├── widget/         桌面小组件（Glance + Compose，与主界面同一套设计语言）
 └── login/          内置 WebView 登录（刻意不用 Compose）
 
 core/
@@ -91,30 +91,20 @@ Gradle 模块依赖方向是 **app → feature → core:data → core:model**，
 - 快照模型、学期代码、成绩统计与文件读写只在 `core:model` / `core:data` 有唯一实现，app 侧不再保留类型别名或转发入口，直接 import 核心模块；
 - 成绩页不直接发网络请求，经 `GradesRepository`；其他尚未迁移页面仍由 `DataService` / `TaskViewModel` 编排；
 - 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`。
-- 小组件的列表走集合型组件（`WidgetService` + `ListView`），行数据由纯函数
-  `WidgetRows.build(context, offset)` 产出，因此「今天/明天各有几门、排序对不对」能在 JVM 里断言。
-- **`ListView` 的高度必须是 `wrap_content`，不能 `weight=1`**：占满剩余高度时，列表自己那片
-  空白会把触摸吃掉，根布局收不到，「点卡片任意位置换天」就在下半张卡上失效；改成
-  `wrap_content` 后内容少时列表贴着课程，下面的空白归外层容器，点击冒泡到根布局，课程多到
-  放不下时列表才被撑满并可滚。
-- **推送顺序：先列表、后容器，再补一次**（`ScheduleWidget.push()` + `postPush()`）。这不是
-  保险式冗余，是小米（HyperOS 桌面）的必需品：集合型小组件上，桌面会把容器更新
-  `deferred` 掉，紧接着列表重建又用回旧容器动作 —— 表现正是「点卡片有反应（`day_offset`
-  存下去了、日志里 PendingIntent 已派发）但卡片一个字没变」，要等桌面进程重启才刷。
-  先通知列表、再推容器，并延后 400ms 补推一次（此时按最新状态重建，重复推同内容无害），
-  就能在原生桌面与 HyperOS 上都即时刷新。`WidgetRenderTest` 只校验渲染，校验不了这个
-  时序，所以以真机（小米平板 25053RP5CC）上的点击为准。
-- **别往小部件布局里塞 `ScrollView`**：它不在 `RemoteViews` 的白名单里，inflate 会抛
-  `Class not allowed to be inflated`，而 `updateAppWidget` 不报错 —— 桌面只是静默回退成
-  `initialLayout`，表现是「卡片一片空白，连日期都没有」。`WidgetRenderTest` 会真的
-  `RemoteViews.apply()` 一次，专门挡这类失败。
-- **交互只有点击**：`RemoteViews` 由桌面进程代理渲染，拿不到手势事件，能绑的只有点击
-  PendingIntent —— 左右滑动切换日期在原生 AppWidget 里做不到。所以「换天」= 点卡片任意位置：
-  根布局接住非列表区域，列表项走「模板 + 填充意图」，两者绑同一个广播，切换结果按实例存
-  `SharedPreferences`（`day_offset_<appWidgetId>`，存相对今天的偏移而不是绝对日期，
-  这样过了零点「今日」自动是新的一天）。
-- 尺寸自由：两个 provider 都是 `resizeMode="horizontal|vertical"`，日期用 autoSize、
-  课程区自适应，`onAppWidgetOptionsChanged` 只负责把视图推回桌面。
+- 小组件是 **Glance（Compose）** 实现：一个 `GlanceAppWidget` 用 `SizeMode.Responsive` 覆盖
+  紧凑 / 单栏 / 双栏三种尺寸，布局是 Kotlin 代码 —— 没有 XML 布局、没有 `RemoteViewsService`、
+  没有「先推列表再推容器」那套时序补丁。
+- **只回答一个问题：接下来上什么课。** 今天有课就显示今天；今天没课就往后找第一个有课的
+  日子，标题写明「明天 / 后天 / 本周日 / 下周一」，两周内都没课才转空态。没有切换按钮，
+  也就没有需要按实例持久化的偏移状态。
+- 行数据仍由纯函数 `WidgetRows` 产出（`rowsAt(data, offset)` / `summaryAt(data, offset)`），
+  因此「哪几天有课、排序对不对、相对日期怎么写」都能在 JVM 里断言。
+- 一次渲染只解析一遍 `snapshot.json`（`WidgetRows.load`），今天、明天、下次课程共用这份数据。
+- **点击一律是 `actionStartActivity` 打开 App**：卡片与课程行都绑同一个启动意图（落到课表页），
+  桌面上的直觉是「点哪儿都进 App」。Glance 的 action 由系统以本应用身份执行，接收器保持
+  `exported=false` 即可 —— 不需要为某个桌面开后门。
+- 配色走 `values` / `values-night` 里的 `widget_*` 颜色资源，`ColorProvider(resId)` 自动按当前
+  uiMode 取值，深浅色不用各写一套常量。
 
 这样做的收益是可测：`OverviewLogic`、`TermCode`、`WeekAnchor`、`UpdateChecker`、成绩 mapper 与 `GradesViewModel` 都能在 JVM 里直接断言，不需要 Robolectric 之外的重型依赖。
 
@@ -293,7 +283,7 @@ TaskViewModel.refresh()
        └─ LitApi.grades()                 全部成绩
      ↓ 组装 Snapshot（周次 / 18 周课表 / 考试 / 成绩统计）
 Store.writeSnapshot()                     filesDir/snapshot.json + 时间戳
-     └─ ScheduleWidget.refresh()          通知小组件重绘
+     └─ ScheduleWidgets.refresh()         通知小组件重绘
 （手动添加的考试不在这里：独立文件 manual-exams.json，与快照各自存活）
 StateFlow<UiState> → Compose 重绘
 ```
@@ -771,7 +761,7 @@ Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 | 中 | 无分页/增量 | M1 | 每次全量拉成绩与考试，学期变多后会更慢 |
 | 低 | ~~网络层各写各的~~ | 已解决 | 12 个文件各自拼 `HttpURLConnection`，WebDAV 还手写了三百行 socket 协议。现在统一为 `LitHttp`（OkHttp 5），净删 500 余行 |
 | 中 | BASE 与 UA 硬编码 | M6 | 换校区或接口改版要改代码，没有配置出口 |
-| 中 | 小组件另有一套渲染 | M7 | `widget/` 用 Java + RemoteViews，与 Compose 主题不同源，换肤不会跟随 |
+| 低 | ~~小组件另有一套渲染~~ | 已解决 | 旧的 Java + RemoteViews 已换成 Glance，与主界面同一套 Compose 写法 |
 | 低 | 无仪器测试 | M8 | 只有单元测试，UI 回归靠手测；滑动切页、主题切换目前靠真机目测 |
 | 低 | 错误文案直出 | 长期 | 接口原始 message 直接展示给用户 |
 

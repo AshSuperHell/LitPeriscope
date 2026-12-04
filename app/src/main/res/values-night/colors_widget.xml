@@ -1,25 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 深色模式配色：与浅色一一对应，Glance 的 ColorProvider(resId) 会按当前 uiMode 取。 -->
 <resources>
-    <color name="widget_bg">#1B1D23</color>
-    <color name="widget_card_bg">#262932</color>
-    <color name="widget_card_ongoing_bg">#0842A0</color>
-    <color name="widget_card_ended_bg">#20232B</color>
+    <color name="widget_bg">#15161A</color>
+    <color name="widget_card_bg">#1E2025</color>
+    <color name="widget_card_ongoing_bg">#1B3556</color>
+    <color name="widget_card_ended_bg">#232529</color>
 
-    <color name="widget_text_primary">#ECEEF4</color>
-    <color name="widget_text_ongoing">#D3E3FD</color>
-    <color name="widget_text_secondary">#A3AAB8</color>
-    <color name="widget_text_ended">#72798A</color>
+    <color name="widget_text_primary">#E6E8EC</color>
+    <color name="widget_text_ongoing">#D6E4FF</color>
+    <color name="widget_text_secondary">#9AA0B0</color>
+    <color name="widget_text_ended">#6C7284</color>
 
-    <color name="widget_pill_today_bg">#A8C7FA</color>
-    <color name="widget_pill_today_fg">#062E6F</color>
-    <color name="widget_pill_tomorrow_bg">#004A77</color>
-    <color name="widget_pill_tomorrow_fg">#C2E7FF</color>
-
-    <color name="widget_tone_1">#A8C7FA</color>
-    <color name="widget_tone_2">#BDB7FF</color>
-    <color name="widget_tone_3">#6DD58C</color>
-    <color name="widget_tone_4">#FFB86B</color>
-    <color name="widget_tone_5">#F2B8B5</color>
-    <color name="widget_tone_6">#80D8D6</color>
-    <color name="widget_divider">#323643</color>
+    <color name="widget_tone_1">#9EC1FF</color>
+    <color name="widget_tone_2">#B4B2FF</color>
+    <color name="widget_tone_3">#8FD8A4</color>
+    <color name="widget_tone_4">#FFC178</color>
+    <color name="widget_tone_5">#FFB4AB</color>
+    <color name="widget_tone_6">#7FD9D9</color>
 </resources>

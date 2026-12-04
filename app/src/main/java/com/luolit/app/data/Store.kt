@@ -80,13 +80,13 @@ class Store(private val context: Context) {
         dataAt = System.currentTimeMillis()
         session.userName = snapshot.user.name
         session.userId = snapshot.user.id
-        com.luolit.app.widget.ScheduleWidget.refresh(context)
+        com.luolit.app.widget.ScheduleWidgets.refresh(context)
     }
 
     fun clearData() {
         snapshotStorage.clear()
         prefs.edit { remove(KEY_AT) }
-        com.luolit.app.widget.ScheduleWidget.refresh(context)
+        com.luolit.app.widget.ScheduleWidgets.refresh(context)
     }
 
     /* ---- 手动考试 ----------------------------------------------------- */

@@ -2,11 +2,18 @@ package com.luolit.app.widget;
 
 import android.content.Context;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -23,6 +30,9 @@ final class WidgetRows {
     /** 0 = 今天，1 = 明天。 */
     static final int TODAY = 0;
     static final int TOMORROW = 1;
+
+    /** 今天没课时往后找下次课程，最多看两周：再远的课桌面上也没意义。 */
+    static final int SCAN_DAYS = 15;
 
     enum LessonState {
         ONGOING,
@@ -89,85 +99,51 @@ final class WidgetRows {
     private WidgetRows() {
     }
 
-    /** 偏移 → 具体日期。永远相对「今天」算，过了零点自动跟着走。 */
-    static LocalDate dayOf(int offset) {
-        return LocalDate.now().plusDays(clampOffset(offset));
-    }
-
-    /** 只有两天，越界的偏移一律夹回去。 */
-    static int clampOffset(int offset) {
-        return offset <= TODAY ? TODAY : TOMORROW;
-    }
-
-    /** 点一下胶囊/空白后切换到另一天。 */
-    static int nextOffset(int offset) {
-        return clampOffset(offset) == TODAY ? TOMORROW : TODAY;
-    }
-
-    /** 胶囊文案：标明当前正在展示哪一天 + 切换符号。 */
-    static String switchLabel(int offset) {
-        return clampOffset(offset) == TODAY ? "今日 ⇄" : "明日 ⇄";
-    }
-
-    /** 那天没课时的主文案。 */
-    static String emptyLabel(int offset) {
-        return clampOffset(offset) == TODAY ? "今天没有课，好好休息吧" : "明天没有课，好好休息吧";
-    }
-
-    /** 那天没课时的副文案（预告明日首节或提示切回）。 */
-    static String emptySubLabel(DaySummary summary, int offset) {
-        if (clampOffset(offset) == TODAY) {
-            if (summary.tomorrowCount > 0) {
-                if (!summary.tomorrowFirstStart.isEmpty()) {
-                    return "明日 " + summary.tomorrowCount + " 节课（" + summary.tomorrowFirstStart + " 首节）· 点空白切换";
-                }
-                return "明日还有 " + summary.tomorrowCount + " 节课 · 点空白切换";
-            }
-            return "点右上角或空白区可看明日";
+    /** 头部第一行：今天的「12/4 周五」，其他日子带相对说法（明天 / 后天 / 下周一）。 */
+    static String headline(LocalDate day) {
+        if (LocalDate.now().equals(day)) {
+            return dateLabel(day) + "  " + weekLabel(day);
         }
-        return "点右上角或空白区切回今日";
+        return upcomingHeadline(day);
     }
 
-    /** 头部第二行：周次 + 今日剩余/总课量。 */
-    static String subtitleLabel(DaySummary summary, int offset) {
+    /** 头部第二行：今天的剩余/总课量。 */
+    static String subtitleLabel(DaySummary summary) {
         String prefix = summary.weekNo > 0 ? "第" + summary.weekNo + "周 · " : "";
-        if (clampOffset(offset) == TODAY) {
-            if (summary.totalCount == 0) {
-                return prefix + "今日无课";
-            }
-            if (summary.remainingCount == 0) {
-                return prefix + "今日 " + summary.totalCount + " 节已结束";
-            }
-            if (summary.remainingCount < summary.totalCount) {
-                return prefix + "剩 " + summary.remainingCount + " 节 / 共 " + summary.totalCount + " 节";
-            }
-            return prefix + "共 " + summary.totalCount + " 节";
-        }
         if (summary.totalCount == 0) {
-            return prefix + "明日无课";
+            return prefix + "今日无课";
+        }
+        if (summary.remainingCount == 0) {
+            return prefix + "今日 " + summary.totalCount + " 节已结束";
+        }
+        if (summary.remainingCount < summary.totalCount) {
+            return prefix + "剩 " + summary.remainingCount + " 节 / 共 " + summary.totalCount + " 节";
         }
         return prefix + "共 " + summary.totalCount + " 节";
     }
 
-    /** 4×3 双栏卡片列头副标题（精简表达，适配半宽列）。 */
-    static String dualColumnSubtitle(DaySummary summary, int offset) {
+    /** 半宽列用的精简版。 */
+    static String dualSubtitleLabel(DaySummary summary) {
         String prefix = summary.weekNo > 0 ? "第" + summary.weekNo + "周 · " : "";
-        if (clampOffset(offset) == TODAY) {
-            if (summary.totalCount == 0) {
-                return prefix + "今日无课";
-            }
-            if (summary.remainingCount == 0) {
-                return prefix + "今日 " + summary.totalCount + " 节已结束";
-            }
-            if (summary.remainingCount < summary.totalCount) {
-                return prefix + "剩 " + summary.remainingCount + "/" + summary.totalCount + " 节";
-            }
-            return prefix + "共 " + summary.totalCount + " 节";
-        }
         if (summary.totalCount == 0) {
-            return prefix + "明日无课";
+            return prefix + "今日无课";
+        }
+        if (summary.remainingCount == 0) {
+            return prefix + "今日 " + summary.totalCount + " 节已结束";
+        }
+        if (summary.remainingCount < summary.totalCount) {
+            return prefix + "剩 " + summary.remainingCount + "/" + summary.totalCount + " 节";
         }
         return prefix + "共 " + summary.totalCount + " 节";
+    }
+
+    /** 两周内一节课都没有时的文案。 */
+    static String emptyLabel() {
+        return "接下来两周都没有课";
+    }
+
+    static String emptySubLabel() {
+        return "课表同步后会自动出现";
     }
 
     private static final String[] CAMPUS_SUFFIXES = {"校区本部", "校区", "教学区", "本部"};
@@ -215,10 +191,7 @@ final class WidgetRows {
 
     /** 指定时刻构建列表，方便单测固定时间验证进行中/已结束/置顶排序。 */
     static List<Row> build(Context context, int offset, LocalTime now) {
-        int clamped = clampOffset(offset);
-        boolean isToday = clamped == TODAY;
-        List<JSONObject> lessons = lessonsOn(context, dayOf(clamped));
-        return buildRowsFromLessons(lessons, isToday, now);
+        return buildRowsFromLessons(lessonsOn(context, dayAt(offset)), offset == TODAY, now);
     }
 
     static DaySummary summarize(Context context, int offset) {
@@ -226,9 +199,8 @@ final class WidgetRows {
     }
 
     static DaySummary summarize(Context context, int offset, LocalTime now) {
-        int clamped = clampOffset(offset);
-        boolean isToday = clamped == TODAY;
-        LocalDate targetDay = dayOf(clamped);
+        boolean isToday = offset == TODAY;
+        LocalDate targetDay = dayAt(offset);
         JSONObject data = readData(context);
 
         int weekNo = findWeekNo(data, targetDay);
@@ -244,7 +216,7 @@ final class WidgetRows {
         int tomorrowCount = 0;
         String tomorrowFirst = "";
         if (isToday) {
-            List<JSONObject> tomorrowLessons = lessonsFromData(data, dayOf(TOMORROW));
+            List<JSONObject> tomorrowLessons = lessonsFromData(data, dayAt(TOMORROW));
             tomorrowCount = tomorrowLessons.size();
             if (!tomorrowLessons.isEmpty()) {
                 tomorrowFirst = tomorrowLessons.get(0).optString("startTime", "");
@@ -255,7 +227,112 @@ final class WidgetRows {
     }
 
     static boolean hasLesson(Context context, int offset) {
-        return !lessonsOn(context, dayOf(offset)).isEmpty();
+        return !lessonsOn(context, dayAt(offset)).isEmpty();
+    }
+
+    // -----------------------------------------------------------------------
+    // 任意偏移：今天没课时要往后滚到「下次课程」，所以查询不能再夹在 0/1 两天里
+    // -----------------------------------------------------------------------
+
+    /** 一次读盘，后面所有查询都基于它；否则一次渲染要解析四五遍快照。 */
+    static JSONObject load(Context context) {
+        return readData(context);
+    }
+
+    /** 偏移 → 日期，**不夹取**。 [dayOf] 只给「今天/明天」两种老用法。 */
+    static LocalDate dayAt(int offset) {
+        return LocalDate.now().plusDays(Math.max(0, offset));
+    }
+
+    static List<Row> rowsAt(JSONObject data, int offset) {
+        return rowsAt(data, offset, LocalTime.now());
+    }
+
+    /** 指定偏移的课程行；只有 offset 0 才做进行中 / 已结束判定。 */
+    static List<Row> rowsAt(JSONObject data, int offset, LocalTime now) {
+        return buildRowsFromLessons(lessonsFromData(data, dayAt(offset)), offset == TODAY, now);
+    }
+
+    static DaySummary summaryAt(JSONObject data, int offset) {
+        return summaryAt(data, offset, LocalTime.now());
+    }
+
+    static DaySummary summaryAt(JSONObject data, int offset, LocalTime now) {
+        List<Row> rows = rowsAt(data, offset, now);
+        int remaining = 0;
+        for (Row row : rows) {
+            if (row.state != LessonState.ENDED) {
+                remaining++;
+            }
+        }
+        int tomorrowCount = 0;
+        String tomorrowFirst = "";
+        if (offset == TODAY) {
+            List<JSONObject> next = lessonsFromData(data, dayAt(TOMORROW));
+            tomorrowCount = next.size();
+            if (!next.isEmpty()) {
+                tomorrowFirst = next.get(0).optString("startTime", "");
+            }
+        }
+        return new DaySummary(findWeekNo(data, dayAt(offset)), rows.size(), remaining, tomorrowCount, tomorrowFirst);
+    }
+
+    /**
+     * 从 [fromOffset]（含）往后所有有课的日子，按时间升序，最多 [limit] 个。
+     *
+     * 只认快照里真的存在的课程：教务放假、课表为空时不能凭空编一个日子出来。
+     */
+    static List<Integer> upcomingLessonOffsets(JSONObject data, int fromOffset, int limit) {
+        List<Integer> out = new ArrayList<>();
+        if (data == null) return out;
+        for (int i = Math.max(0, fromOffset); i < SCAN_DAYS && out.size() < limit; i++) {
+            if (!lessonsFromData(data, dayAt(i)).isEmpty()) {
+                out.add(i);
+            }
+        }
+        return out;
+    }
+
+    /** 今天 / 明天 / 后天 / 本周三 / 下周一；两周以外返回空串。 */
+    static String relativeLabel(LocalDate day) {
+        LocalDate today = LocalDate.now();
+        long diff = ChronoUnit.DAYS.between(today, day);
+        if (diff < 0) return "";
+        if (diff == 0) return "今天";
+        if (diff == 1) return "明天";
+        if (diff == 2) return "后天";
+        if (sameWeek(today, day)) return "本周" + weekChar(day);
+        if (sameWeek(today.plusWeeks(1), day)) return "下周" + weekChar(day);
+        return "";
+    }
+
+    /**
+     * 前滚到别的日子时的标题：相对日 + 日期（+ 星期）。
+     *
+     * 「下周一」本身已经带星期，再拼一个「周一」就重复了，所以按情况省掉。
+     */
+    static String upcomingHeadline(LocalDate day) {
+        String rel = relativeLabel(day);
+        String date = dateLabel(day);
+        if (rel.isEmpty()) return date + " " + weekLabel(day);
+        if (rel.startsWith("本周") || rel.startsWith("下周")) return rel + " " + date;
+        return rel + " " + date + " " + weekLabel(day);
+    }
+
+    /** 前滚时的副标题：第 N 周 · 共 M 节（星期已经在标题里）。 */
+    static String upcomingSubtitle(DaySummary summary) {
+        String prefix = summary.weekNo > 0 ? "第" + summary.weekNo + "周 · " : "";
+        return prefix + "共 " + summary.totalCount + " 节";
+    }
+
+    /** 「周五」里的那个字。 */
+    static String weekChar(LocalDate day) {
+        return String.valueOf("一二三四五六日".charAt(day.getDayOfWeek().getValue() - 1));
+    }
+
+    private static boolean sameWeek(LocalDate a, LocalDate b) {
+        return a.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                .equals(b.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)));
     }
 
     /** 11/13 */
@@ -361,11 +438,12 @@ final class WidgetRows {
         return value < 10 ? "0" + value : String.valueOf(value);
     }
 
+    /** 直接读 Store 写下的 snapshot.json，只取 data 段；文件坏了就当没数据。 */
     private static JSONObject readData(Context context) {
         try {
-            String raw = WidgetSnapshot.read(context);
-            if (raw.isEmpty()) return new JSONObject();
-            return new JSONObject(raw);
+            File file = new File(context.getFilesDir(), "snapshot.json");
+            String raw = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+            return new JSONObject(raw).getJSONObject("data");
         } catch (Exception ignored) {
             return new JSONObject();
         }
