@@ -1,11 +1,11 @@
 # 原生界面架构
 
 > 状态：原生迁移期。旧 Web 主界面、Vue 源码、Neo 主题和旧 Compose 页面已删除。
-> 当前主入口是 Kotlin + Compose + Material 3 Expressive 导航壳；成绩页已原生，其余页面显示迁移占位。
+> 当前主入口是 Kotlin + Compose + mochi-compose 导航壳；成绩页已原生，其余页面显示迁移占位。
 
 ## 1. 目标与边界
 
-应用内界面全部使用 Kotlin + Jetpack Compose + Material 3 Expressive。
+应用内界面全部使用 Kotlin + Jetpack Compose + mochi-compose。
 
 保留 WebView 的场景只有学校 CAS / 一校通 / 学工网页登录。那些页面学校随时会改，原生重写没有收益，也不模拟浏览器行为。
 
@@ -15,12 +15,12 @@
 
 ```text
 :app
- ├── :core:designsystem       M3E 设计系统
+ ├── :core:designsystem       Mochi 主题与图标桥接
  ├── :core:model              课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
  ├── :core:data               Repository 端口、快照文件存储与统计重算
  ├── model/                   外观偏好等纯状态模型
  ├── feature/grades/          成绩页 UI、mapper、独立 ViewModel
- ├── ui/native/               M3E 主导航壳与迁移占位页
+ ├── ui/native/               Mochi 主导航壳与迁移占位页
  ├── ui/TaskViewModel.kt      尚未迁移业务的全局状态源
  └── data/ login/ notify/ widget/
 ```
@@ -111,32 +111,39 @@ adb shell am start -n com.luolit.lite/com.luolit.app.debug.NativeUiActivity
 
 模块：`:core:designsystem`
 
+界面完全基于 [mochi-compose](https://github.com/feice11/mochi-compose)（`io.github.feice11:mochi-compose`），
+不依赖 `androidx.compose.material3`。本模块只做两件事：把 Mochi 主题接到应用的深浅色偏好上，以及给 Mochi 的
+图标槽位提供 Material `ImageVector` 渲染。
+
 ```text
 theme/
- ├── Theme.kt       MaterialExpressiveTheme + 动态取色 + LocalSpacing
- ├── Color.kt       Light / Dark 兜底色板
- ├── Type.kt        类型阶梯
- └── Shape.kt       圆角 token
+ └── Theme.kt       LitTheme → MochiTheme(ThemeController)
 component/
- └── Components.kt  LitCard / LitSectionHeader / LitLoading
+ └── LitIcon.kt     Material ImageVector → MochiIcon
 ```
 
 规则：
 
-- Android 12+ 默认动态取色；低版本使用品牌兜底。
-- 动效统一 `MotionScheme.expressive()`。
-- 间距只读 `LitTheme.spacing`。
-- 卡片使用 M3 surface 与 shape，不再使用拟态阴影。
-- 页面优先使用 Material3 原生组件，不重复造按钮、导航、刷新和浮层。
+- `LitTheme` 只决定 `ColorSchemeMode`：跟随系统时用 `MonetLight` / `MonetDark`，显式浅色/深色时用 `Light` / `Dark`；
+  种子色 `#4659C7`，调色风格 `PaletteStyle.TonalSpot`。
+- 颜色、字号、圆角、间距一律读 `MochiTheme.colorScheme` / `MochiTheme.textStyles`，不再有 `LocalSpacing` 或自有 token。
+- 组件优先用 Mochi 现成的：`MochiTabScaffold`（浮动标签栏）、`MochiLargeTitleScaffold` / `MochiLazyLargeTitleScaffold`
+  （大标题 + 搜索栏 + 下拉刷新）、`MochiListSection` / `MochiListRow`、`MochiChipGroup`、`MochiButton`、
+  `MochiEmptyState`、`MochiActivityIndicator`。不重复造导航、刷新、空态。
+- 只有图标还需要 Material 资源，统一走 `LitIcon`，不要直接用 `Icon()`（那是 material3 的 API）。
+- 下拉刷新要等真实请求结束：`onRefresh` 里 `onRefresh()` 后用 `snapshotFlow` 等 `isRefreshing` 落下，
+  Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 
 ## 6. 下一步结构重构
 
-成绩页解耦与快照持久化迁移已完成，后续按以下顺序继续：
+成绩页解耦、快照持久化迁移与 Mochi 迁移已完成，后续按以下顺序继续：
 
 1. 将 `LitApi`、`DataService` 等网络与取数基础设施逐步迁入 `:core:data`；`Store` 暂时保留偏好、账号和登录态门面。
 2. 拆分 `TaskViewModel`，按概览、课表、考试、设置等领域边界拆开。
 3. 将 `feature/grades` 抽成独立 Gradle 模块，并添加模块依赖约束。
 4. 以成绩页为模板迁移考试页，再处理课表、概览和设置。
+5. 清掉旧外观残留：`model/Appearance.kt` 的 `UiStyle` / `SeedPreset` 只有旧 M3E 界面在用，
+   等设置页迁到 Mochi 后一并删除。
 
 ## 7. 页面迁移顺序
 

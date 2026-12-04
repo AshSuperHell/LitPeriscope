@@ -5,55 +5,48 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.luolit.app.core.designsystem.component.LitCard
-import com.luolit.app.core.designsystem.component.LitLoading
-import com.luolit.app.core.designsystem.component.LitSectionHeader
+import com.luolit.app.core.designsystem.component.LitIcon
 import com.luolit.app.core.designsystem.theme.LitTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipGroup
+import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.basic.MochiSearchBar
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.navigation.MochiLargeTitleScaffold
+import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
+import ui.feice.mochi.theme.MochiTheme
 import java.util.Locale
 
 /**
  * 原生成绩页：无状态、可预览、只依赖 [GradesUiState]。
  *
- * 搜索、学期筛选、统计口径由 ViewModel 与 mapper 完成；这里只负责渲染与回调。
+ * 搜索、学期筛选和统计口径由 ViewModel 与 mapper 完成；这里只负责渲染与回调。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GradesScreen(
     state: GradesUiState,
@@ -63,37 +56,230 @@ fun GradesScreen(
     onLogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            TopAppBar(
-                title = { Text("成绩") },
-                actions = {
-                    IconButton(onClick = onRefresh, enabled = !state.isRefreshing) {
-                        Icon(Icons.Default.Refresh, contentDescription = "刷新成绩")
+    when {
+        state.isLoading -> MochiLargeTitleScaffold(
+            title = "成绩",
+            modifier = modifier,
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                MochiActivityIndicator(size = 32.dp)
+            }
+        }
+
+        state.requiresLogin -> MochiLargeTitleScaffold(
+            title = "成绩",
+            modifier = modifier,
+        ) {
+            MochiEmptyState(
+                title = "登录教务账号后查看成绩",
+                message = "登录后可同步课程、学分、绩点与每学期成绩。",
+                icon = {
+                    LitIcon(
+                        imageVector = Icons.Default.School,
+                        contentDescription = null,
+                        modifier = Modifier.size(52.dp),
+                    )
+                },
+                action = {
+                    MochiButton(onClick = onLogin) {
+                        Text("去登录")
                     }
                 },
             )
-        },
-    ) { padding ->
-        when {
-            state.isLoading -> LitLoading(Modifier.fillMaxSize().padding(padding))
-            state.requiresLogin -> GradesEmptyState(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                onLogin = onLogin,
-            )
-            else -> PullToRefreshBox(
-                isRefreshing = state.isRefreshing,
-                onRefresh = onRefresh,
-                modifier = Modifier.fillMaxSize().padding(padding),
-                state = rememberPullToRefreshState(),
+        }
+
+        else -> GradesContent(
+            state = state,
+            onQueryChange = onQueryChange,
+            onTermSelected = onTermSelected,
+            onRefresh = onRefresh,
+            onLogin = onLogin,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun GradesContent(
+    state: GradesUiState,
+    onQueryChange: (String) -> Unit,
+    onTermSelected: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onLogin: () -> Unit,
+    modifier: Modifier,
+) {
+    val refreshing = rememberUpdatedState(state.isRefreshing)
+
+    MochiLazyLargeTitleScaffold(
+        title = "成绩",
+        subtitle = "按当前显示范围统计",
+        modifier = modifier,
+        actions = {
+            MochiBarIconButton(
+                onClick = onRefresh,
+                enabled = !state.isRefreshing,
+                contentKey = "grades-refresh",
             ) {
-                GradesList(
-                    state = state,
-                    onQueryChange = onQueryChange,
-                    onTermSelected = onTermSelected,
-                    onRefresh = onRefresh,
-                    onLogin = onLogin,
+                LitIcon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "刷新成绩",
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        },
+        searchBar = {
+            MochiSearchBar(
+                query = state.query,
+                onQueryChange = onQueryChange,
+                placeholder = "搜索课程",
+            )
+        },
+        onRefresh = {
+            onRefresh()
+            // 让 Mochi 的下拉刷新指示器跟随真实请求结束，而不是在调用后立刻收起。
+            val started = withTimeoutOrNull(1_500) {
+                snapshotFlow { refreshing.value }.first { it }
+            }
+            if (started == true) {
+                withTimeoutOrNull(30_000) {
+                    snapshotFlow { refreshing.value }.first { !it }
+                }
+            }
+        },
+    ) {
+        gradesItems(
+            state = state,
+            onQueryChange = onQueryChange,
+            onTermSelected = onTermSelected,
+            onRefresh = onRefresh,
+            onLogin = onLogin,
+        )
+    }
+}
+
+private fun LazyListScope.gradesItems(
+    state: GradesUiState,
+    onQueryChange: (String) -> Unit,
+    onTermSelected: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onLogin: () -> Unit,
+) {
+    if (state.readOnly) {
+        item(key = "read-only") {
+            MochiListSection {
+                MochiListRow(
+                    title = "未登录，正在浏览缓存",
+                    subtitle = "登录后可刷新最新成绩",
+                    leading = {
+                        LitIcon(
+                            imageVector = Icons.Default.School,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    },
+                    trailing = {
+                        MochiButton(
+                            onClick = onLogin,
+                            style = MochiButtonStyle.Tonal,
+                            minHeight = 36.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                        ) {
+                            Text("登录")
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    state.error?.let { error ->
+        item(key = "error") {
+            MochiListSection {
+                MochiListRow(
+                    title = "刷新失败",
+                    subtitle = error,
+                    leading = {
+                        LitIcon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    },
+                    trailing = {
+                        MochiButton(
+                            onClick = onRefresh,
+                            style = MochiButtonStyle.Tonal,
+                            minHeight = 36.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                        ) {
+                            Text("重试")
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    state.stats?.let { stats ->
+        item(key = "stats") { GradeStatsSection(stats) }
+    }
+
+    if (state.termOptions.isNotEmpty()) {
+        item(key = "terms") {
+            MochiChipGroup(contentPadding = PaddingValues(0.dp)) {
+                MochiChip(
+                    label = "全部",
+                    selected = state.selectedTerm.isBlank(),
+                    onClick = { onTermSelected("") },
+                )
+                state.termOptions.forEach { term ->
+                    MochiChip(
+                        label = term.title,
+                        selected = state.selectedTerm == term.key,
+                        onClick = { onTermSelected(term.key) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (state.terms.isEmpty()) {
+        item(key = "empty") {
+            MochiEmptyState(
+                title = when {
+                    state.query.isNotBlank() -> "没有找到匹配的课程"
+                    state.selectedTerm.isNotBlank() -> "这个学期还没有成绩"
+                    else -> "暂无成绩"
+                },
+                message = when {
+                    state.query.isNotBlank() -> "换个关键词试试。"
+                    state.selectedTerm.isNotBlank() -> "切换学期或刷新后再看看。"
+                    else -> "刷新后会显示已同步的成绩。"
+                },
+                icon = {
+                    LitIcon(
+                        imageVector = Icons.Default.School,
+                        contentDescription = null,
+                        modifier = Modifier.size(52.dp),
+                    )
+                },
+            )
+        }
+    }
+
+    items(state.terms, key = { it.key }) { term ->
+        MochiListSection(
+            header = term.title,
+            footer = "${term.courses.size} 门课程",
+        ) {
+            term.courses.forEach { course ->
+                MochiListRow(
+                    title = course.course,
+                    subtitle = "${formatCredit(course.credit)} 学分 · 绩点 ${course.gradePoint}",
+                    value = course.score,
                 )
             }
         }
@@ -101,160 +287,38 @@ fun GradesScreen(
 }
 
 @Composable
-private fun GradesList(
-    state: GradesUiState,
-    onQueryChange: (String) -> Unit,
-    onTermSelected: (String) -> Unit,
-    onRefresh: () -> Unit,
-    onLogin: () -> Unit,
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (state.readOnly) {
-            item(key = "read-only") {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "未登录，正在浏览缓存",
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        TextButton(onClick = onLogin) { Text("登录") }
-                    }
-                }
+private fun GradeStatsSection(stats: GradeStatsUi) {
+    MochiListSection(header = "学业概况") {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                StatCell(
+                    value = stats.gpa,
+                    label = "GPA",
+                    modifier = Modifier.weight(1f),
+                    emphasized = true,
+                )
+                StatCell(
+                    value = stats.average,
+                    label = "加权均分",
+                    modifier = Modifier.weight(1f),
+                    emphasized = true,
+                )
             }
-        }
-
-        state.error?.let { error ->
-            item(key = "error") {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = error,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        TextButton(onClick = onRefresh) { Text("重试") }
-                    }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                StatCell(
+                    value = stats.courses.toString(),
+                    label = "门数",
+                    modifier = Modifier.weight(1f),
+                )
+                StatCell(
+                    value = String.format(Locale.CHINA, "%.1f", stats.credit),
+                    label = "学分",
+                    modifier = Modifier.weight(1f),
+                )
             }
-        }
-
-        state.stats?.let { stats ->
-            item(key = "stats") { GradeStatsCard(stats) }
-        }
-
-        item(key = "search") {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(999.dp),
-                placeholder = { Text("搜索课程") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (state.query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Close, contentDescription = "清空搜索")
-                        }
-                    }
-                },
-            )
-        }
-
-        if (state.termOptions.isNotEmpty()) {
-            item(key = "terms") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item(key = "all") {
-                        FilterChip(
-                            selected = state.selectedTerm.isBlank(),
-                            onClick = { onTermSelected("") },
-                            label = { Text("全部") },
-                        )
-                    }
-                    items(state.termOptions, key = { it.key }) { term ->
-                        FilterChip(
-                            selected = state.selectedTerm == term.key,
-                            onClick = { onTermSelected(term.key) },
-                            label = { Text(term.title) },
-                        )
-                    }
-                }
-            }
-        }
-
-        if (state.terms.isEmpty()) {
-            item(key = "empty") {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = when {
-                            state.query.isNotBlank() -> "没有找到匹配的课程"
-                            state.selectedTerm.isNotBlank() -> "这个学期还没有成绩"
-                            else -> "暂无成绩"
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        items(state.terms, key = { it.key }) { term ->
-            GradeTermCard(term)
-        }
-    }
-}
-
-@Composable
-private fun GradeStatsCard(stats: GradeStatsUi) {
-    LitCard {
-        LitSectionHeader(title = "学业概况", subtitle = "按当前显示范围统计")
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            StatCell(
-                value = stats.gpa,
-                label = "GPA",
-                modifier = Modifier.weight(1f),
-                emphasized = true,
-            )
-            StatCell(
-                value = stats.average,
-                label = "加权均分",
-                modifier = Modifier.weight(1f),
-                emphasized = true,
-            )
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            StatCell(
-                value = stats.courses.toString(),
-                label = "门数",
-                modifier = Modifier.weight(1f),
-            )
-            StatCell(
-                value = String.format(Locale.CHINA, "%.1f", stats.credit),
-                label = "学分",
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }
@@ -268,89 +332,28 @@ private fun StatCell(
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
             text = value,
-            style = if (emphasized) {
-                MaterialTheme.typography.headlineMedium
+            style = (if (emphasized) {
+                MochiTheme.textStyles.headlineMedium
             } else {
-                MaterialTheme.typography.titleLarge
-            },
+                MochiTheme.textStyles.titleLarge
+            }).copy(fontWeight = FontWeight.SemiBold),
             color = if (emphasized) {
-                MaterialTheme.colorScheme.primary
+                MochiTheme.colorScheme.primary
             } else {
-                MaterialTheme.colorScheme.onSurface
+                MochiTheme.colorScheme.onSurface
             },
-            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MochiTheme.textStyles.footnote,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-@Composable
-private fun GradeTermCard(term: GradeTermUi) {
-    LitCard {
-        LitSectionHeader(
-            title = term.title,
-            subtitle = "${term.courses.size} 门课程",
-        )
-        term.courses.forEachIndexed { index, course ->
-            if (index > 0) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = course.course,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${formatCredit(course.credit)} 学分 · 绩点 ${course.gradePoint}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = course.score,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GradesEmptyState(
-    modifier: Modifier = Modifier,
-    onLogin: () -> Unit,
-) {
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Default.School,
-                contentDescription = null,
-                modifier = Modifier.size(56.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Text("登录教务账号后查看成绩", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onLogin) { Text("去登录") }
-        }
     }
 }
 

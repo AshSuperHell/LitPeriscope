@@ -3,6 +3,7 @@ package com.luolit.app.feature.grades
 import com.luolit.app.core.data.GradesRepositoryState
 import com.luolit.app.core.model.GradeItem
 import com.luolit.app.core.model.GradeStat
+import com.luolit.app.core.model.GradeStats
 import com.luolit.app.core.model.TermCode
 import com.luolit.app.core.model.activeGradeTerm
 import com.luolit.app.core.model.gradeStatFor
@@ -46,7 +47,7 @@ fun GradesRepositoryState.toGradesUiState(
                 courseCount = term?.items?.size ?: 0,
             )
         },
-        stats = gradeStatFor(grades.terms, active, grades.stat)?.toUi(),
+        stats = gradeStatFor(visible, active, query.trim(), grades.stat)?.toUi(),
         terms = visible.map { term ->
             GradeTermUi(
                 key = TermCode.key(term.name),
@@ -66,7 +67,7 @@ private fun GradeStat.toUi() = GradeStatsUi(
 )
 
 private fun GradeItem.toUi() = GradeCourseUi(
-    course = course,
+    course = GradeStats.displayCourse(course),
     credit = credit,
     score = scoreText.ifBlank { score.toDisplay() },
     gradePoint = gp.toDisplay(),

@@ -309,17 +309,7 @@ object DataService {
      * 口径见 [GradeStats]：优秀只看百分制成绩 ≥ 90，优/良/合格这类非百分制不算 ——
      * 把「优」折算成 90 是在编数据，不如不统计。
      */
-    private fun statOf(items: List<GradeItem>): Stat {
-        var credit = 0.0
-        for (item in items) credit += item.credit
-        return Stat(
-            courses = items.size,
-            credit = round2(credit),
-            avg = GradeStats.average(items)?.let(::round2),
-            gpa = GradeStats.gpa(items)?.let(::round2),
-            excellent = GradeStats.excellentCount(items),
-        )
-    }
+    private fun statOf(items: List<GradeItem>): Stat = GradeStats.statOf(items)
 
     // -- 小工具 ------------------------------------------------------------ //
 

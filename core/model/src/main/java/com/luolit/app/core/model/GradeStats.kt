@@ -38,6 +38,15 @@ object GradeStats {
     fun counted(item: GradeItem): Boolean =
         item.credit > 0 && item.gp != null && !isGeneralElective(item.course)
 
+    /**
+     * 界面展示用的课名：去掉通识选修的 `m`/`x` 前缀。
+     *
+     * 前缀只对统计有意义（区分是否计入 GPA），对用户是噪音 —— 列表里出现「m《论语》精读」
+     * 会被当成数据错误。判定与 [isGeneralElective] 同源，避免两套规则各走各的。
+     */
+    fun displayCourse(course: String): String =
+        if (isGeneralElective(course)) course.substring(1) else course
+
     /** 教务口径的加权平均绩点；没有可计入的课程时返回 null。 */
     fun gpa(items: List<GradeItem>): Double? {
         var credit = 0.0
@@ -72,4 +81,23 @@ object GradeStats {
 
     /** 一组课程里的优秀门数。 */
     fun excellentCount(items: List<GradeItem>): Int = items.count { isExcellent(it) }
+
+    /**
+     * 一组课程的汇总统计。
+     *
+     * 学期统计、全部统计、搜索后的统计都走这里，避免三处各算一遍、口径悄悄分叉。
+     */
+    fun statOf(items: List<GradeItem>): GradeStat {
+        var credit = 0.0
+        for (item in items) credit += item.credit
+        return GradeStat(
+            courses = items.size,
+            credit = round2(credit),
+            avg = average(items)?.let(::round2),
+            gpa = gpa(items)?.let(::round2),
+            excellent = excellentCount(items),
+        )
+    }
+
+    private fun round2(value: Double): Double = Math.round(value * 100.0) / 100.0
 }
