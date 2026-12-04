@@ -22,8 +22,10 @@ internal fun refreshReasonLabel(
     cardAuthFailed: Boolean,
 ): String = when {
     jwFailed && cardFailed ->
-        if (jwAuthFailed && cardAuthFailed) "登录已失效" else "两个账户未刷新"
+        if (jwAuthFailed && cardAuthFailed) "两个账户都需重新登录" else "两个账户未刷新"
     jwFailed -> if (jwAuthFailed) "教务登录已失效" else "教务刷新失败"
-    cardFailed -> if (cardAuthFailed) "统一身份需登录" else "统一身份刷新失败"
+    // 和余额卡上那行红字保持同一个词：同一个事实在两个地方用两种说法，
+    // 用户会以为是两件事（截图里就出现过「统一身份需登录」和「登录已失效」并存）。
+    cardFailed -> if (cardAuthFailed) "统一身份登录已失效" else "统一身份刷新失败"
     else -> ""
 }

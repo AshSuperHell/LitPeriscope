@@ -261,15 +261,26 @@ class EduController(
                 if (!gate.isCurrent(gen)) return@launch
                 // 一卡通单独刷余额（不管教务成败）。先走 fetchOrRenew 尝试 CAS 静默续签；
                 // 若仍提示 auth = true，**保留异常**，让界面能如实检测到「登录失效」。
-                val cardResult = if (hasCard) {
-                    runCatching { card.fetchOrRenew(cardCookie, idsCookie) }
-                } else {
+                //
+                // 「这台设备绑过卡」和「现在还有能用的会话」是两件事：cookie 被服务端判掉、
+                // TGC 也没了之后，`hasCard` 就是 false —— 但用户明明绑过、余额还挂在首页上。
+                // 这两种情况必须分开说，否则「登录过期了，请重新绑定」会被写成「校园卡未绑定」，
+                // 用户以为自己的卡被解绑了。
+                val cardEverBound = store.session.cardEverBound
+                val cardExpected = withCard && (hasCard || cardEverBound)
+                val cardResult = when {
+                    hasCard -> runCatching { card.fetchOrRenew(cardCookie, idsCookie) }
+                    // 绑过但会话没了：这是**登录失效**，标 auth=true 让 `refreshReasonLabel`
+                    // 说出「统一身份需登录」，而不是含糊的「刷新失败」。
+                    cardExpected -> Result.failure(ApiException(true, "统一身份登录已失效，请重新登录"))
                     // 「从未绑定」不是「登录失效」，用 auth=false 免得被算进 cardAuthFailed
-                    Result.failure(ApiException(false, "校园卡未绑定"))
+                    else -> Result.failure(ApiException(false, "校园卡未绑定"))
                 }
                 val cardOk = cardResult.isSuccess
-                // 只有真的绑过、且请求返回 auth 错误，才算「登录失效」
-                val cardAuthFailed = hasCard && (cardResult.exceptionOrNull() as? ApiException)?.auth == true
+                // 只有真的绑过、且请求返回 auth 错误，才算「登录失效」。
+                // `cardExpected` 也算：绑过卡的设备连 cookie 都没了，同样是登录失效，
+                // 不能因为「没发出请求」就把这件事漏掉。
+                val cardAuthFailed = cardExpected && (cardResult.exceptionOrNull() as? ApiException)?.auth == true
                 // 卡片也请求完了，再确认一次代际。**落盘统一放到这道检查之后**：
                 // 否则「退出登录」与「刷新」撞车时，刚被 clearCard 清掉的余额会在这里被写回去。
                 if (!gate.isCurrent(gen)) return@launch
@@ -297,7 +308,7 @@ class EduController(
                 //  - 一卡通：有 cookie 或 cardEverBound=true（这台设备绑过）都算期望登录。
                 // 用户主动退出/解绑会把标记清掉，那时才算「真的没登录」。
                 val jwExpected = hasJw || store.session.sessionExpired
-                val cardExpected = withCard && (hasCard || store.session.cardEverBound)
+                // cardExpected 已在上面算过（判 cardResult 时就要用），这里不再重复
                 val jwFailed = jwExpected && snapshot == null
                 val cardFailed = cardExpected && !cardOk
                 val anyFailure = jwFailed || cardFailed
@@ -351,6 +362,9 @@ class EduController(
                         weekIndex = if (snapshot != null) weekIndexOfToday(snapshot) else it.weekIndex,
                         refreshMark = when {
                             silent -> it.refreshMark
+                            // 一半成功、一半失败：既不是对号也不是「刷新失败」。
+                            // 先说「更新了一部分」，具体哪个账户没成放到副标题里。
+                            anyFailure && anySuccess -> RefreshMark.Partial
                             anyFailure -> RefreshMark.Warn
                             else -> RefreshMark.Ok
                         },
@@ -393,7 +407,7 @@ class EduController(
         clearMarkJob = scope.launch {
             // 对号只需要证明「回来了」，1.8 秒足够；带原因的提示要读完那句话，给 4 秒。
             val hold = when (_ui.value.refreshMark) {
-                RefreshMark.Warn, RefreshMark.Notice -> 4_000L
+                RefreshMark.Warn, RefreshMark.Notice, RefreshMark.Partial -> 4_000L
                 else -> 1_800L
             }
             delay(hold)
