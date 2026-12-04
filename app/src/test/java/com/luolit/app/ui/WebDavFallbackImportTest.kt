@@ -54,16 +54,10 @@ class WebDavFallbackImportTest {
         // 造一个「云端比本机新」的现场，走「确认导入」路径，落盘后
         // pendingImport 必须被清空（不再有确认框挂着）
         val vm = TaskViewModel(AppContainer(store))
-        val plan = com.luolit.app.core.data.sync.SyncMerge.plan(
-            remote = bundleAt(9999L, "云端"),
-            localDataAt = 1L,
-            localHasSnapshot = false,
-            localPrefs = store.preference.exportPrefs(),
-        )
         vm.pendingImportForTest = bundleAt(9999L, "云端")
         vm.davConfirmImport()
 
-        assertNull("落盘后不该再挂着待确认", vm.state.value.dav.pendingImport)
+        assertNull("落盘后不该再挂着待确认", vm.pendingImportForTest)
         assertNotNull("数据要落盘", vm.state.value.snapshot)
     }
 
@@ -73,10 +67,10 @@ class WebDavFallbackImportTest {
         // 模拟「已下载、待用户点头」的现场，验证它确实挂着待确认
         val vm = TaskViewModel(AppContainer(store))
         vm.pendingImportForTest = bundleAt(9999L, "云端")
-        assertNotNull("手动下载要挂待确认", vm.state.value.dav.pendingImport)
+        assertNotNull("手动下载要挂待确认", vm.pendingImportForTest)
 
         // 用户点「取消」后清掉
         vm.davCancelImport()
-        assertNull(vm.state.value.dav.pendingImport)
+        assertNull(vm.pendingImportForTest)
     }
 }

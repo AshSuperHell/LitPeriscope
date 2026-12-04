@@ -13,7 +13,6 @@ import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.core.data.jw.DataService
 import com.luolit.app.core.model.Exam
-import com.luolit.app.core.data.sync.ImportPlan
 import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.core.model.Snapshot
@@ -21,6 +20,7 @@ import com.luolit.app.data.AppContainer
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.model.AutoLoginUiState
+import com.luolit.app.model.DavPreset
 import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.core.data.support.UpdateChecker
@@ -238,49 +238,7 @@ data class UiState(
     val eduAuto: AutoLoginUiState = AutoLoginUiState(),
     /** 提醒与统一身份后台保活探针状态。 */
     val notify: NotifyUi = NotifyUi(),
-    /**
-     * WebDAV 同步（默认坚果云）。
-     *
-     * 和 [card] 一样是独立的一块：同步失败不影响教务数据，教务失效也不影响同步。
-     */
-    val dav: DavUi = DavUi(),
 )
-
-/**
- * WebDAV 同步的界面状态。
- *
- * [server] / [directory] / [user] 是**明文回显**（设置页要能编辑）；密码只以
- * [hasPassword] 的形式出现，界面上永远不回显明文，改了才覆盖。
- */
-data class DavUi(
-    val server: String = WebDav.JIANGUOYUN_URL,
-    val directory: String = "/luolit",
-    val user: String = "",
-    val file: String = WebDav.DEFAULT_REMOTE_FILE,
-    val hasPassword: Boolean = false,
-    val autoUpload: Boolean = true,
-    val autoDownload: Boolean = true,
-    /** 上一次成功同步的时刻（上传或下载都算）。 */
-    val lastAt: Long = 0L,
-    val busy: Boolean = false,
-    /** 正在做什么，按钮上文案用。 */
-    val busyLabel: String = "",
-    /** 一次性的结果说明（成功或失败），展示在分组里。 */
-    val message: String? = null,
-    val messageOk: Boolean = true,
-    /** 连接测试是否通过过；null = 还没测过。 */
-    val tested: Boolean? = null,
-    /**
-     * 下载完成后等待用户确认的导入计划。
-     *
-     * 非空时设置页弹确认框——导入会覆盖本机数据与偏好，不能点一下就发生。
-     */
-    val pendingImport: ImportPlan? = null,
-) {
-    /** 配置是否完整到可以发起请求。 */
-    val configured: Boolean
-        get() = server.isNotBlank() && user.isNotBlank() && hasPassword
-}
 
 /**
  * 提醒（课前 15 分钟 / 电费不足 10 度 / 晚间查寝）与统一身份定期后台保活探针状态。
@@ -299,17 +257,6 @@ data class NotifyUi(
     val watchdogScheduled: Boolean = false,
     val probeBusy: Boolean = false,
 )
-
-/**
- * WebDAV 网盘预设。
- *
- * 目前只有坚果云：它的地址、目录约定和「应用密码」这套说法已经踩过一遍坑，
- * 直接给一键套用，比让用户在四个输入框里猜地址省事。别的网盘走「自定义」——
- * 字段全部可编辑，预设只是替用户填一遍。
- */
-enum class DavPreset(val label: String, val server: String, val directory: String) {
-    Jianguoyun("坚果云", WebDav.JIANGUOYUN_URL, "/luolit"),
-}
 
 /** 检查更新的四种状态。 */
 sealed interface UpdateState {
@@ -384,7 +331,6 @@ open class TaskViewModel(
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
             eduAuto = AutoLoginUiState(enabled = store.session.secrets.has(SecretStore.Scope.Edu)),
             notify = readNotifyUi(),
-            dav = WebDavSyncController.readDav(store),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -420,20 +366,6 @@ open class TaskViewModel(
     /** 上一次「几秒后收回刷新标记」的协程，新的标记出现时要把旧的取消掉。 */
     private var clearMarkJob: Job? = null
 
-    private val davManager = WebDavSyncController(
-        store = store,
-        scope = viewModelScope,
-        state = _state,
-        onTouchPrefs = ::touchPrefs,
-        onApplyRestoredPrefs = ::applyStoredPrefs,
-        onEnsureVisibleRoute = {
-            if (!_state.value.nav.isVisible(_route.value)) {
-                _state.value.nav.visible.firstOrNull()?.let { _route.value = it }
-            }
-        },
-        onExamsChanged = { container.exams.reload() },
-    )
-
     private val eduAuthManager = EduAuthController(
         store = store,
         scope = viewModelScope,
@@ -462,8 +394,9 @@ open class TaskViewModel(
         val nav = _state.value.nav
         if (!nav.isVisible(_route.value)) nav.visible.firstOrNull()?.let { _route.value = it }
         container.exams.onChanged = ::onExamDataChanged
-        // WebDAV 还在这个类里，先把它接给容器；搬走后由 WebDavSyncController 直接注入
-        container.onUploadRequested = ::uploadIfConfigured
+        // 网盘导入 / 兜底把磁盘数据换掉了，重读一遍界面状态
+        container.dav.onImported = ::reloadAfterDavImport
+        container.dav.onFallbackLoaded = ::reloadAfterDavFallback
         restore()
         // 定时刷新只在进程活着时跑：没有 WorkManager，进程没了就停。
         // 重启后第一次检查会拿开关记录的时间和系统时间比较，补上错过的那次。
@@ -551,7 +484,8 @@ open class TaskViewModel(
         // 新装的机器 / 清过数据的机器：本地没快照但配过网盘，自动拉一次。
 
         // 只在「确实什么都没有」时触发——有本地数据时自动下载会静默覆盖用户界面设置。
-        if (snapshot == null && _state.value.dav.autoDownload && _state.value.dav.configured) {
+        val dav = container.dav.ui.value
+        if (snapshot == null && dav.autoDownload && dav.configured) {
             davDownload()
         }
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
@@ -564,52 +498,97 @@ open class TaskViewModel(
     // ------------------------------------------------------------------ WebDAV 同步
 
     /** 一键套用网盘预设（目前只有坚果云）。 */
-    fun applyDavPreset(preset: DavPreset) = davManager.applyPreset(preset)
+    fun applyDavPreset(preset: DavPreset) = container.dav.applyPreset(preset)
 
     /** 改服务器地址。只改存储、不立即联网；下次「测试连接」才验证。 */
-    open fun setDavServer(value: String) = davManager.setServer(value)
+    open fun setDavServer(value: String) = container.dav.setServer(value)
 
     /** 远程目录。允许 `dav/luolit` 这种少前导斜杠的写法，拼接时由 [WebDav.remotePath] 补。 */
-    open fun setDavDirectory(value: String) = davManager.setDirectory(value)
+    open fun setDavDirectory(value: String) = container.dav.setDirectory(value)
 
-    open fun setDavUser(value: String) = davManager.setUser(value)
+    open fun setDavUser(value: String) = container.dav.setUser(value)
 
-    open fun setDavFile(value: String) = davManager.setFile(value)
+    open fun setDavFile(value: String) = container.dav.setFile(value)
 
     /** 写应用密码。传空串 = 清除。密码只以「有没有」的形式进状态，从不回显明文。 */
-    fun setDavPassword(value: String) = davManager.setPassword(value)
+    fun setDavPassword(value: String) = container.dav.setPassword(value)
 
-    open fun setDavAutoUpload(on: Boolean) = davManager.setAutoUpload(on)
+    open fun setDavAutoUpload(on: Boolean) = container.dav.setAutoUpload(on)
 
-    open fun setDavAutoDownload(on: Boolean) = davManager.setAutoDownload(on)
+    open fun setDavAutoDownload(on: Boolean) = container.dav.setAutoDownload(on)
 
     /** 未登录时进「从网盘恢复」配置页。 */
-    fun requestDavImport() = davManager.requestImport()
+    fun requestDavImport() {
+        container.dav.dismissMessage()
+        _state.update { it.copy(phase = Phase.DavSetup) }
+    }
 
     /** 从「从网盘恢复」退回首屏。 */
-    fun cancelDavImport() = davManager.cancelImport()
+    fun cancelDavImport() {
+        _state.update { it.copy(phase = if (it.snapshot != null) Phase.Ready else Phase.NeedLogin) }
+    }
 
     /** 用当前填的配置探活。 */
-    fun testDav() = davManager.test()
-
-    private fun uploadIfConfigured() = davManager.uploadIfConfigured()
+    fun testDav() = container.dav.test()
 
     /** 把本机数据打包上传（不含任何登录凭据）。 */
-    fun davUpload() = davManager.upload()
+    fun davUpload() = container.dav.upload()
 
     /** 从网盘下载，并先放进待确认状态。 */
-    fun davDownload() = davManager.download()
+    fun davDownload() = container.dav.download()
 
-    open fun davConfirmImport() = davManager.confirmImport { container.card.reload() }
+    open fun davConfirmImport() = container.dav.confirmImport()
 
     /** 测试入口：直接放入一份「已下载、待确认」的同步包。 */
     internal var pendingImportForTest: SyncBundle?
-        get() = _state.value.dav.pendingImport?.bundle
-        set(value) = davManager.setPendingImportForTest(value)
+        get() = container.dav.ui.value.pendingImport?.bundle
+        set(value) = container.dav.setPendingImportForTest(value)
 
-    open fun davCancelImport() = davManager.cancelPendingImport()
+    open fun davCancelImport() = container.dav.cancelPendingImport()
 
-    open fun dismissDavMessage() = davManager.dismissMessage()
+    open fun dismissDavMessage() = container.dav.dismissMessage()
+
+    /**
+     * 网盘导入完成：磁盘上的快照、手动考试、校园卡、偏好全换了，整份重读。
+     *
+     * 「从没登录过、也没有缓存」时导入成功要顺手把登录门放行 —— 这正是这个入口存在的
+     * 意义：换手机之后不用先登录教务就能把数据搬过来。放行后进只读态，因为登录态还是没有。
+     */
+    private fun reloadAfterDavImport() {
+        val restored = store.readSnapshot()
+        val weekIndex = if (restored != null) weekIndexOfToday(restored) else _state.value.weekIndex
+        container.exams.reload()
+        container.card.reload()
+        _state.update { current ->
+            val wasBlocked = current.phase == Phase.NeedLogin || current.phase == Phase.DavSetup
+            val unblocked = wasBlocked && restored != null
+            applyStoredPrefs(current).copy(
+                snapshot = restored ?: current.snapshot,
+                weekIndex = weekIndex,
+                phase = if (unblocked) Phase.Ready else current.phase,
+                readOnly = if (unblocked) true else current.readOnly,
+                lastSyncAt = store.dataAt,
+            )
+        }
+        // 导进来的页面排布可能把当前页藏了，落到第一个可见页
+        if (!_state.value.nav.isVisible(_route.value)) {
+            _state.value.nav.visible.firstOrNull()?.let { _route.value = it }
+        }
+    }
+
+    /** 静默兜底补回了数据：只重读内容，登录阶段与只读态不动（用户没做过任何操作）。 */
+    private fun reloadAfterDavFallback() {
+        val restored = store.readSnapshot()
+        container.exams.reload()
+        container.card.reload()
+        _state.update { current ->
+            applyStoredPrefs(current).copy(
+                snapshot = restored ?: current.snapshot,
+                weekIndex = if (restored != null) weekIndexOfToday(restored) else current.weekIndex,
+                lastSyncAt = store.dataAt,
+            )
+        }
+    }
 
     // ------------------------------------------------------------------ 校园卡 & 寝室电费
 
@@ -803,7 +782,7 @@ open class TaskViewModel(
     /* ---------------- 考试 ---------------- */
 
     /** 手动考试改了要立刻按开关推一次同步包（别等下一次刷新）。 */
-    private fun onExamDataChanged() = uploadIfConfigured()
+    private fun onExamDataChanged() = container.dav.uploadIfConfigured()
 
     /** 拉起登录页：只转一次计数，界面监听 [UiState.loginRequest] 去开登录页。 */
     open fun requestLogin() = _state.update { it.copy(loginRequest = it.loginRequest + 1) }
@@ -1340,7 +1319,7 @@ open class TaskViewModel(
                     }
                     // 兜底只在「确实失效」时做：主动退出的人刚看过本地数据，
                     // 再拿云端那份盖一遍，只会把更新的数据换成更旧的。
-                    if (expired) davManager.fetchFallback { container.card.reload() }
+                    if (expired) container.dav.fetchFallback()
                     if (!silent) clearMarkLater()
                     return@launch
                 }
@@ -1474,10 +1453,10 @@ open class TaskViewModel(
                 // 任一方刷成功都上传：云端永远是最新一份
                 if (anySuccess) {
                     runCatching { KeepAliveScheduler.sync(store.appContext, store) }
-                    uploadIfConfigured()
+                    container.dav.uploadIfConfigured()
                 }
                 // 两个已登录账户都失败（或压根没登录）→ WebDAV 兜底，至少能看到数据
-                if (!anySuccess) davManager.fetchFallback { container.card.reload() }
+                if (!anySuccess) container.dav.fetchFallback()
             } finally {
                 refreshGuard.set(false)
             }

@@ -6,6 +6,7 @@ import com.luolit.app.data.campus.CardController
 import com.luolit.app.data.campus.PowerController
 import com.luolit.app.data.campus.SsoController
 import com.luolit.app.data.checkin.CheckinController
+import com.luolit.app.data.dav.DavController
 import com.luolit.app.data.exams.ExamController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,18 +38,21 @@ class AppContainer(val store: Store) {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /**
-     * 「数据变了，按开关推一次同步包」。
+     * WebDAV 同步：独立一块，和教务、校园卡都无关。
      *
-     * 现在由 `TaskViewModel` 在构造时挂上（WebDAV 还在它手里）；等 WebDAV 搬进
-     * `WebDavSyncController` 之后，这里改成直接注入那个 Controller 的上传方法。
+     * 导入成功后要重读的是教务那一块（快照、周次、偏好），那部分还在 `TaskViewModel`
+     * 手里，所以由它启动时把 [DavController.onImported] / [DavController.onFallbackLoaded]
+     * 挂上。
      */
-    var onUploadRequested: () -> Unit = {}
+    val dav: DavController by lazy { DavController(store, appScope) }
 
     val checkin: CheckinController by lazy {
         CheckinController(store, events, gate, appScope)
     }
 
-    val exams: ExamController by lazy { ExamController(store, events) }
+    val exams: ExamController by lazy {
+        ExamController(store, events).also { it.onChanged = { dav.uploadIfConfigured() } }
+    }
 
     val card: CardController by lazy {
         CardController(
@@ -56,7 +60,7 @@ class AppContainer(val store: Store) {
             events = events,
             gate = gate,
             scope = appScope,
-            onUploadIfConfigured = { onUploadRequested() },
+            onUploadIfConfigured = { dav.uploadIfConfigured() },
             onSsoChanged = { sso.reload() },
         )
     }
