@@ -120,7 +120,10 @@ object AppNotifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-            .setContentIntent(openAppIntent(context, "checkin", 1003))
+            // 查寝没有独立页面，查寝卡在概览首页上 —— 点通知落到概览，
+            // 那里能直接看到签到状态。写 "checkin" 的话新界面没有这个目的地，
+            // 会被静默丢掉，用户点了通知什么也不会发生。
+            .setContentIntent(openAppIntent(context, "overview", 1003))
             .build()
         nm.notify(CHECKIN_NOTIFICATION_ID, notification)
     }

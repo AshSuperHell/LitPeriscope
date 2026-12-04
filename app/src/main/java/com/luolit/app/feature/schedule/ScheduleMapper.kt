@@ -4,13 +4,8 @@ import com.luolit.app.core.model.CourseColor
 import com.luolit.app.core.model.Lesson
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.Week
+import com.luolit.app.core.model.mdLabel
 import java.time.LocalDate
-
-private val WEEKDAYS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-private val MONTH_DAY = java.time.format.DateTimeFormatter.ofPattern("M月d日")
-
-private fun LocalDate.mdLabel(): String = format(MONTH_DAY)
 
 /**
  * 快照 + 周次选择 + 此刻 → 课表页 UI 状态。
@@ -77,8 +72,14 @@ fun scheduleUiStateOf(
     )
 }
 
-/** 「周一」；超出 1..7 的脏数据原样给个空串，不抛异常。 */
-fun weekdayLabel(weekday: Int): String = WEEKDAYS.getOrElse(weekday - 1) { "" }
+/**
+ * 「周一」。
+ *
+ * 实现在 [com.luolit.app.core.model.weekdayLabel]（`core:model`），课表 / 考试 / 概览
+ * 三个页面共用一份文案。这里保留同名入口是因为教务的 `weekday` 就是 1..7，
+ * 调用方按 `weekday - 1` 换算成下标，语义和 core 里那个函数完全一致。
+ */
+fun weekdayLabel(weekday: Int): String = com.luolit.app.core.model.weekdayLabel(weekday - 1)
 
 /**
  * 课程色的稳定下标。

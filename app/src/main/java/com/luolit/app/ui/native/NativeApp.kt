@@ -13,6 +13,9 @@ import com.luolit.app.feature.exams.ExamsScreen
 import com.luolit.app.feature.exams.ExamsUiState
 import com.luolit.app.feature.grades.GradesScreen
 import com.luolit.app.feature.grades.GradesUiState
+import com.luolit.app.feature.overview.OverviewScreen
+import com.luolit.app.feature.overview.OverviewTarget
+import com.luolit.app.feature.overview.OverviewUiState
 import com.luolit.app.feature.schedule.ScheduleScreen
 import com.luolit.app.feature.schedule.ScheduleUiState
 import com.luolit.app.ui.UiState
@@ -25,9 +28,14 @@ import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 @Composable
 fun NativeApp(
     state: UiState,
+    overviewState: OverviewUiState,
     gradesState: GradesUiState,
     examsState: ExamsUiState,
     scheduleState: ScheduleUiState,
+    onOverviewRefresh: () -> Unit,
+    onOverviewJumpToWeek: (Int) -> Unit,
+    onOverviewOpenTarget: (OverviewTarget) -> Unit,
+    onConsumeRouteHint: () -> Unit,
     onGradeQuery: (String) -> Unit,
     onGradeTerm: (String) -> Unit,
     onGradeRefresh: () -> Unit,
@@ -69,8 +77,15 @@ fun NativeApp(
         }.toPersistentList()
     }
 
+    // 外部的跳转意图（概览卡片、通知、桌面小组件）都走这一个入口。
+    //
+    // 跳完立刻把 hint 清掉，否则连点同一张卡第二次没有效果：hint 值没变，
+    // LaunchedEffect 的 key 不变就不会重启。清空之后 routeHint 从 null → 值
+    // 是一次真实变化，第二次点击照样能触发。
     LaunchedEffect(state.routeHint) {
-        NativeDestination.fromRoute(state.routeHint)?.let { tabState.select(it.ordinal) }
+        val hint = state.routeHint ?: return@LaunchedEffect
+        NativeDestination.fromRoute(hint)?.let { tabState.select(it.ordinal) }
+        onConsumeRouteHint()
     }
 
     MochiTabScaffold(
@@ -79,10 +94,11 @@ fun NativeApp(
         modifier = modifier,
     ) { index ->
         when (NativeDestination.entries[index]) {
-            NativeDestination.Overview -> NativeMigrationPlaceholder(
-                title = "概览",
-                description = "课程状态、校园卡、电费、洗浴、查寝与考试信息会在这里汇总。",
-                features = OverviewFeatures,
+            NativeDestination.Overview -> OverviewScreen(
+                state = overviewState,
+                onRefresh = onOverviewRefresh,
+                onJumpToWeek = onOverviewJumpToWeek,
+                onOpenTarget = onOverviewOpenTarget,
             )
 
             NativeDestination.Schedule -> ScheduleScreen(
@@ -116,14 +132,6 @@ fun NativeApp(
         }
     }
 }
-
-private val OverviewFeatures = listOf(
-    PlannedFeature("megaphone", "校园通知"),
-    PlannedFeature("id-card", "校园卡余额"),
-    PlannedFeature("flash", "宿舍电费"),
-    PlannedFeature("water", "洗浴记录"),
-    PlannedFeature("bed", "查寝情况"),
-)
 
 private val SettingsFeatures = listOf(
     PlannedFeature("person-circle", "账号与登录状态"),

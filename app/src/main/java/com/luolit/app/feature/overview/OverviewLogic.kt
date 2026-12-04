@@ -1,10 +1,12 @@
-package com.luolit.app.ui
+package com.luolit.app.feature.overview
 
 import com.luolit.app.core.data.jw.DataService
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Lesson
 import com.luolit.app.core.model.TermCode
 import com.luolit.app.core.model.Week
+import com.luolit.app.core.model.mdLabel
+import com.luolit.app.core.model.weekdayLabel
 import com.luolit.app.model.NameMode
 import java.time.LocalDate
 import java.time.LocalTime
