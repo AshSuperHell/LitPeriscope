@@ -32,7 +32,18 @@ data class OverviewUiState(
      * 两者都只读，但文案不同（「登录已失效」vs「未登录」），不能混成一句。
      */
     val expired: Boolean = false,
-    val error: String? = null,
+    /**
+     * 刷新结果的提示条：成功 / 中性说明 / 故障。
+     *
+     * **没有 `error` 字段**，是有意的：`EduUiState.error` 描述的是「上一次刷新某个账户
+     * 报了错」，它会一直留在状态里直到下次成功。拿它画常驻横幅，真机上出现过两种错话 ——
+     * 课表已经刷成新的了、顶上还写「刷新失败」；校园卡过期的红字就在余额底下，
+     * 顶上再说一遍只是噪音（见 [OverviewScreen] 里那段注释）。
+     *
+     * 这里只保留 [refreshNotice]：它是瞬时的，只回答「刚下拉完这一次怎么了」。
+     * 长期事实由 [readOnly] 与各卡片自己的失败态承载。
+     */
+    val refreshNotice: RefreshNotice? = null,
     /**
      * 本机已经有一份教务快照。
      *
@@ -44,6 +55,28 @@ data class OverviewUiState(
 ) {
     /** 一张能画的卡都没有 —— 页面要给一句解释，而不是白屏。 */
     val isEmpty: Boolean get() = cards.isEmpty() && !isLoading
+}
+
+/**
+ * 刷新结果提示条。
+ *
+ * 三档语气对应三种事实，不能合并成一个 `error`：
+ *  - [Ok] 刷新成功，一闪而过；
+ *  - [Notice] 中性说明，用户没做错任何事（主动退出后下拉、某个账户没登录被跳过）；
+ *  - [Warn] 真出问题了（登录态被服务端判失效、网络故障）。
+ *
+ * **[title] 与 [text] 分开**：同一种语气下，标题要说的事不一定一样。中性说明有两种
+ * ——「一个账户都没登录，什么都没更新」和「课表更新了、余额没更新」。把标题判断
+ * 留在页面里，页面就得知道「这次到底成功了几成」，那是业务知识，不该漏到 UI 层。
+ */
+data class RefreshNotice(
+    /** 第一行结论，如「已更新」「更新了一部分」。 */
+    val title: String,
+    /** 第二行的具体说明；null 表示不需要（成功时标题已经说完了）。 */
+    val text: String?,
+    val tone: Tone,
+) {
+    enum class Tone { Ok, Notice, Warn }
 }
 
 /**

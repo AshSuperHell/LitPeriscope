@@ -112,7 +112,10 @@ class OverviewViewModel(
             isRefreshing = eduState.state.refreshing || campus.card.busy || campus.power.busy,
             readOnly = eduState.state.readOnly,
             expired = eduState.state.everExpired,
-            error = eduState.state.error,
+            // 不传 EduUiState.error：它是「上一次刷新某个账户报了错」，会一直留着，
+            // 拿它画常驻横幅会说出与当下不符的话（详见 OverviewUiState 的 KDoc）。
+            refreshMark = eduState.state.refreshMark,
+            refreshReason = eduState.state.refreshReason,
             today = LocalDate.now(),
             nowMinute = nowMinuteOf(LocalTime.now()),
             nowMillis = System.currentTimeMillis(),

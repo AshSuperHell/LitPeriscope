@@ -6,6 +6,7 @@ import com.luolit.app.core.model.Lesson
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TermCode
 import com.luolit.app.core.model.Week
+import com.luolit.app.model.RefreshMark
 import com.luolit.app.core.model.mdLabel
 import com.luolit.app.core.model.weekdayLabelOfIso
 import java.time.Instant
@@ -46,7 +47,8 @@ fun overviewUiStateOf(
     isRefreshing: Boolean = false,
     readOnly: Boolean = false,
     expired: Boolean = false,
-    error: String? = null,
+    refreshMark: RefreshMark = RefreshMark.None,
+    refreshReason: String? = null,
     today: LocalDate = LocalDate.now(),
     nowMinute: Int = nowMinuteOf(),
     nowMillis: Long = System.currentTimeMillis(),
@@ -89,9 +91,44 @@ fun overviewUiStateOf(
         isRefreshing = isRefreshing,
         readOnly = readOnly,
         expired = expired,
-        error = error,
+        refreshNotice = refreshNoticeOf(refreshMark, refreshReason),
         hasSnapshot = snapshot != null,
     )
+}
+
+/**
+ * [RefreshMark] + 原因 → 概览页那条提示。
+ *
+ * `None` 不显示任何东西（首屏进来就是这个状态，不该有横幅）；`Ok` 也只给一句短的，
+ * 因为它紧跟着下拉动作出现，用户已经知道自己在刷新。
+ *
+ * 原因由 `EduController.refresh` 算好（见 `refreshReasonLabel`），这里不重复判断
+ * 「为什么失败」—— 那需要知道 jw / card 各自的授权结果，mapper 拿不到那些细节。
+ */
+private fun refreshNoticeOf(mark: RefreshMark, reason: String?): RefreshNotice? {
+    val text = reason?.trim().orEmpty().ifBlank { null }
+    return when (mark) {
+        RefreshMark.None -> null
+        // 成功时标题已经说完，第二行留空
+        RefreshMark.Ok -> RefreshNotice("已更新", null, RefreshNotice.Tone.Ok)
+        RefreshMark.Notice -> RefreshNotice(
+            "没有更新",
+            text ?: "没有可用账户",
+            RefreshNotice.Tone.Notice,
+        )
+        // 一半成功：标题不能写「刷新失败」（课表确实是新的），也不能写「已更新」
+        // （余额还停在旧数字上）。标题只说「更新了一部分」，哪个账户没成由副标题交代。
+        RefreshMark.Partial -> RefreshNotice(
+            "更新了一部分",
+            text ?: "部分账户未更新",
+            RefreshNotice.Tone.Notice,
+        )
+        RefreshMark.Warn -> RefreshNotice(
+            "刷新失败",
+            text ?: "请检查网络后重试",
+            RefreshNotice.Tone.Warn,
+        )
+    }
 }
 
 /**
@@ -301,7 +338,7 @@ private fun buildBalance(
         balance = card.balance,
         holder = card.name,
         detail = detail,
-        staleLabel = card.at.takeIf { it > 0L }?.let { "上次读到 ${clockOf(it)}" }.orEmpty(),
+        staleLabel = card.at.takeIf { it > 0L }?.let { staleOf(it, nowMillis) }.orEmpty(),
         busy = card.busy,
         // 有数字 + 有错误 = 「过期但有用」，数字压暗显示；没数字时的空态由卡片自己说
         failed = card.error != null && card.hasBalance,
@@ -329,7 +366,7 @@ private fun buildPower(
         kwh = power.kwh,
         money = power.money,
         forecast = forecast,
-        staleLabel = power.at.takeIf { it > 0L }?.let { "上次读到 ${clockOf(it)}" }.orEmpty(),
+        staleLabel = power.at.takeIf { it > 0L }?.let { staleOf(it, nowMillis) }.orEmpty(),
         busy = power.busy,
     )
 }
@@ -508,10 +545,25 @@ private val WEEKDAY_CHARS = listOf("一", "二", "三", "四", "五", "六", "�
 // 时刻
 // ---------------------------------------------------------------------------
 
-/** 时间戳 → 「21:23」。用于「上次读到…」。 */
-private fun clockOf(millis: Long): String = try {
-    val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault())
-    "%d:%02d".format(time.hour, time.minute)
-} catch (e: Exception) {
-    ""
+/**
+ * 时间戳 → 「上次读到…」里的那个时刻。
+ *
+ * 只给钟点会产生歧义：缓存是昨天凌晨写的，今天下午看到「上次读到 3:15」，
+ * 读者没法判断是今天凌晨还是昨天 —— 而这行字存在的意义正是说明数据有多旧。
+ * 所以跨天就带日期，只在同一天里才只给钟点。
+ */
+private fun staleOf(millis: Long, nowMillis: Long): String {
+    val time = try {
+        LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault())
+    } catch (e: Exception) {
+        return ""
+    }
+    val now = try {
+        LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), ZoneId.systemDefault())
+    } catch (e: Exception) {
+        return "上次读到 ${"%d:%02d".format(time.hour, time.minute)}"
+    }
+    val clock = "%d:%02d".format(time.hour, time.minute)
+    val sameDay = time.toLocalDate() == now.toLocalDate()
+    return if (sameDay) "上次读到 $clock" else "上次读到 ${time.monthValue}月${time.dayOfMonth}日 $clock"
 }
