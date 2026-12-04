@@ -44,6 +44,7 @@ class AppearanceController(
         systemDark = dark
         if (_ui.value.themeMode == ThemeMode.System) {
             _ui.update { it.copy(dark = dark) }
+            refreshWidget()
         }
     }
 
@@ -52,6 +53,7 @@ class AppearanceController(
         store.preference.themeMode = mode.name
         touchPrefs()
         _ui.update { it.copy(themeMode = mode, dark = themeDark(mode)) }
+        refreshWidget()
     }
 
     /** 兼容旧入口：深色开关等价于显式选 Dark / Light。 */
@@ -143,6 +145,17 @@ class AppearanceController(
      */
     private fun touchPrefs() {
         store.preference.prefAt = System.currentTimeMillis()
+    }
+
+    /**
+     * 主题变了要让桌面重画。
+     *
+     * 小组件的颜色是**渲染时**从外观偏好算出来的（见 `WidgetColors`），不是资源里的
+     * `values-night`。所以换了深浅不动一下它，桌面会一直停在旧配色上，直到下次
+     * 课表数据刷新 —— 用户会觉得「主题切换在桌面没生效」。
+     */
+    private fun refreshWidget() {
+        com.luolit.app.widget.ScheduleWidgets.refresh(store.appContext)
     }
 
     companion object {

@@ -1,5 +1,6 @@
 package com.luolit.app.feature.schedule
 
+import com.luolit.app.core.model.CourseColor
 import com.luolit.app.core.model.Lesson
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.Week
@@ -83,13 +84,10 @@ fun weekdayLabel(weekday: Int): String = WEEKDAYS.getOrElse(weekday - 1) { "" }
  * 课程色的稳定下标。
  *
  * 同一门课在任何一周、任何一次启动都得是同一种颜色，否则用户会以为换了课。
- * 用课程名的字符和取模，不依赖 hashCode —— 后者的值在不同 JVM 上不保证一致。
+ * 算法在 [com.luolit.app.core.model.CourseColor] —— 桌面小组件也要用同一份，
+ * 两边各算一遍就会出现「课表紫色、桌面蓝色」。
  */
-fun courseColorIndex(course: String): Int {
-    var hash = 0
-    for (ch in course) hash = (hash * 31 + ch.code) % 1000
-    return hash
-}
+fun courseColorIndex(course: String): Int = CourseColor.indexOf(course)
 
 private fun Week.toWeekUi(currentNo: Int, todayIso: String): ScheduleWeekUi {
     val courses = lessons.map { it.course }.distinct().size

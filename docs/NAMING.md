@@ -143,5 +143,40 @@ com.luolit.app
 4. 不存在 `Manager` / `Helper` / `Util` / `Utils` 结尾的类型。
 5. `app/model` 下不存在 `*Ui` 结尾（但非 `*UiState`）的类型。
 
+另有一份 `MochiUiConventionTest.kt` 守 UI 语言的统一：
+
+6. `src/main` 里不存在 `androidx.compose.material` / `material3` 的 import。
+7. 声明了 `@Composable` 的文件必须至少 import 一个 `ui.feice.mochi.*`
+   （Glance 小组件豁免，理由见上一节）。
+
 格式类规则（缩进、行宽、尾随逗号、import 顺序）由根目录 `.editorconfig` 声明，
 IDE 与 ktlint 直接读取，不在本文档重复。
+
+## 9. UI 语言：只用 Mochi
+
+**全项目 main 源集不许出现 `androidx.compose.material` / `androidx.compose.material3`。**
+已完成的页面、正在写的、以后再新增的，一律用 Mochi（`ui.feice.mochi.*`）。
+
+为什么这不是洁癖：
+
+- 两套语言混用时，**同一件小事在不同页面表现不同** —— 一半按钮按下有水波纹、一半没有；
+  一半是胶囊、一半是圆角矩形。用户说不清哪里不对，但会觉得这个 App 有点糙。
+- **改一次设计要改两遍**。Mochi 那边升级了组件，Material 写的页面不会跟着变，
+  于是两边越走越远。
+- Material 的主题和 Mochi 的主题**不能同时生效**，混用意味着某个页面的配色是靠猜的。
+
+缺控件时的正确做法：基于 Mochi 的基础件（`MochiListSection` / `MochiButton` /
+`MochiDropdown` / `Text`）自己拼，而不是 `import` 一个 Material 组件过来。
+
+### 唯一例外：桌面小组件
+
+Glance 跑在 `RemoteViews` 上，**没有 Compose 运行时**，Mochi 的组件一个都用不了
+（`MochiButton` 依赖 `MochiTheme` 的 `CompositionLocal`，用了会直接崩）。
+所以 `ScheduleGlance.kt` 只能用 Glance 自己的 `Text` / `Column`。
+
+但它**必须共用同一份配色**：颜色从 `LitPalette.toMochiColorScheme()` 和
+`CoursePalette` 取，不许自己写色值，也不许用 `values-night` 资源跟随系统深浅 ——
+应用允许独立选浅色 / 深色，小组件跟系统走就会出现「桌面是黑卡片、点进去是白底」。
+
+> 以前的 `colors_widget.xml` + `values-night/colors_widget.xml` 就是这么来的，
+> 已经删掉了。小组件深浅现在由 `PreferenceStore.themeMode` 决定。

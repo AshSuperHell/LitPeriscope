@@ -38,7 +38,6 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.luolit.app.MainActivity
-import com.luolit.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,13 +75,15 @@ class ScheduleGlanceWidget : GlanceAppWidget() {
             val next = WidgetRows.upcomingLessonOffsets(data, 1, LOOKAHEAD).map { viewOf(data, it) }
             WidgetModel(today, next)
         }
+        // 配色同样是一次 IO（读偏好），和上面一起放到后台
+        val colors = withContext(Dispatchers.IO) { WidgetColors.of(context) }
 
         provideContent {
             val size = LocalSize.current
             when {
-                size.width < MediumSize.width -> CompactCard(model)
-                size.width < WideSize.width -> SingleColumnCard(model)
-                else -> DualColumnCard(model)
+                size.width < MediumSize.width -> CompactCard(model, colors)
+                size.width < WideSize.width -> SingleColumnCard(model, colors)
+                else -> DualColumnCard(model, colors)
             }
         }
     }
@@ -142,15 +143,14 @@ private fun openScheduleAction(context: Context) = actionStartActivity(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun CompactCard(model: WidgetModel) {
+private fun CompactCard(model: WidgetModel, colors: WidgetColors) {
     val view = model.primary
     val day = WidgetRows.dayAt(view.offset)
     val relative = view.offset != WidgetRows.TODAY
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(CardBg)
-            .cornerRadius(20.dp)
+            .widgetCard(colors.card)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .clickable(openScheduleAction(LocalContext.current)),
         verticalAlignment = Alignment.CenterVertically,
@@ -163,25 +163,25 @@ private fun CompactCard(model: WidgetModel) {
             } else {
                 WidgetRows.dateLabel(day)
             },
-            style = TextStyle(color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = colors.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold),
             maxLines = 1,
         )
         Text(
             text = WidgetRows.weekLabel(day),
-            style = TextStyle(color = TextSecondary, fontSize = 12.sp),
+            style = TextStyle(color = colors.textSecondary, fontSize = 12.sp),
             maxLines = 1,
         )
         Spacer(GlanceModifier.height(6.dp))
         Text(
             text = if (view.summary.totalCount == 0) "无课" else "${view.summary.totalCount} 节",
-            style = TextStyle(color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            style = TextStyle(color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium),
             maxLines = 1,
         )
     }
 }
 
 @Composable
-private fun SingleColumnCard(model: WidgetModel) {
+private fun SingleColumnCard(model: WidgetModel, colors: WidgetColors) {
     val view = model.primary
     val day = WidgetRows.dayAt(view.offset)
     val relative = view.offset != WidgetRows.TODAY
@@ -189,14 +189,13 @@ private fun SingleColumnCard(model: WidgetModel) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(CardBg)
-            .cornerRadius(20.dp)
+            .widgetCard(colors.card)
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .clickable(openScheduleAction(LocalContext.current)),
     ) {
         Text(
             text = WidgetRows.headline(day),
-            style = TextStyle(color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold),
             maxLines = 1,
         )
         Text(
@@ -205,41 +204,40 @@ private fun SingleColumnCard(model: WidgetModel) {
             } else {
                 WidgetRows.subtitleLabel(view.summary)
             },
-            style = TextStyle(color = TextSecondary, fontSize = 12.sp),
+            style = TextStyle(color = colors.textSecondary, fontSize = 12.sp),
             maxLines = 1,
         )
         Spacer(GlanceModifier.height(8.dp))
         if (view.rows.isEmpty()) {
-            EmptyHint()
+            EmptyHint(colors)
         } else {
-            LessonList(view.rows)
+            LessonList(view.rows, colors)
         }
     }
 }
 
 @Composable
-private fun DualColumnCard(model: WidgetModel) {
+private fun DualColumnCard(model: WidgetModel, colors: WidgetColors) {
     Row(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(CardBg)
-            .cornerRadius(20.dp)
+            .widgetCard(colors.card)
             .padding(horizontal = 12.dp, vertical = 12.dp)
             .clickable(openScheduleAction(LocalContext.current)),
     ) {
-        DayColumn(model.primary, GlanceModifier.defaultWeight())
+        DayColumn(model.primary, colors, GlanceModifier.defaultWeight())
         Spacer(GlanceModifier.width(10.dp))
         val second = model.secondary
         if (second != null) {
-            DayColumn(second, GlanceModifier.defaultWeight())
+            DayColumn(second, colors, GlanceModifier.defaultWeight())
         } else {
-            NoMoreColumn(GlanceModifier.defaultWeight())
+            NoMoreColumn(colors, GlanceModifier.defaultWeight())
         }
     }
 }
 
 @Composable
-private fun DayColumn(view: DayView, modifier: GlanceModifier) {
+private fun DayColumn(view: DayView, colors: WidgetColors, modifier: GlanceModifier) {
     val day = WidgetRows.dayAt(view.offset)
     val relative = view.offset != WidgetRows.TODAY
     Column(
@@ -247,7 +245,7 @@ private fun DayColumn(view: DayView, modifier: GlanceModifier) {
     ) {
         Text(
             text = WidgetRows.headline(day),
-            style = TextStyle(color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold),
             maxLines = 1,
         )
         Text(
@@ -256,31 +254,31 @@ private fun DayColumn(view: DayView, modifier: GlanceModifier) {
             } else {
                 WidgetRows.dualSubtitleLabel(view.summary)
             },
-            style = TextStyle(color = TextSecondary, fontSize = 11.sp),
+            style = TextStyle(color = colors.textSecondary, fontSize = 11.sp),
             maxLines = 1,
         )
         Spacer(GlanceModifier.height(6.dp))
         if (view.rows.isEmpty()) {
             Text(
                 text = WidgetRows.emptyLabel(),
-                style = TextStyle(color = TextEnded, fontSize = 11.sp),
+                style = TextStyle(color = colors.textEnded, fontSize = 11.sp),
                 maxLines = 2,
             )
         } else {
-            LessonList(view.rows, compact = true)
+            LessonList(view.rows, colors, compact = true)
         }
     }
 }
 
 @Composable
-private fun NoMoreColumn(modifier: GlanceModifier) {
+private fun NoMoreColumn(colors: WidgetColors, modifier: GlanceModifier) {
     Column(
         modifier = modifier.fillMaxHeight().clickable(openScheduleAction(LocalContext.current)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = "后面两周没有课",
-            style = TextStyle(color = TextEnded, fontSize = 11.sp),
+            style = TextStyle(color = colors.textEnded, fontSize = 11.sp),
             maxLines = 2,
         )
     }
@@ -291,16 +289,16 @@ private fun NoMoreColumn(modifier: GlanceModifier) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun LessonList(rows: List<WidgetRows.Row>, compact: Boolean = false) {
+private fun LessonList(rows: List<WidgetRows.Row>, colors: WidgetColors, compact: Boolean = false) {
     LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
         items(rows) { row ->
-            LessonRow(row, compact)
+            LessonRow(row, colors, compact)
         }
     }
 }
 
 @Composable
-private fun LessonRow(row: WidgetRows.Row, compact: Boolean) {
+private fun LessonRow(row: WidgetRows.Row, colors: WidgetColors, compact: Boolean) {
     val ongoing = row.state == WidgetRows.LessonState.ONGOING
     val ended = row.state == WidgetRows.LessonState.ENDED
     // 间距必须由外层节点提供：Glance 的 padding 与 background 作用在同一节点上，
@@ -316,7 +314,13 @@ private fun LessonRow(row: WidgetRows.Row, compact: Boolean) {
             modifier = GlanceModifier
                 .fillMaxWidth()
                 .cornerRadius(if (compact) 8.dp else 10.dp)
-                .background(if (ongoing) OngoingBg else if (ended) EndedBg else RowBg)
+                .background(
+                    when {
+                        ongoing -> colors.rowOngoing
+                        ended -> colors.rowEnded
+                        else -> colors.row
+                    },
+                )
                 .padding(horizontal = 8.dp, vertical = if (compact) 5.dp else 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -326,14 +330,20 @@ private fun LessonRow(row: WidgetRows.Row, compact: Boolean) {
                     .width(3.dp)
                     .height(if (compact) 26.dp else 30.dp)
                     .cornerRadius(2.dp)
-                    .background(toneColor(row.toneIndex)),
+                    .background(colors.tone(row.toneIndex)),
             ) {}
             Spacer(GlanceModifier.width(7.dp))
             Column(modifier = GlanceModifier.defaultWeight()) {
                 Text(
                     text = row.title,
                     style = TextStyle(
-                        color = if (ongoing) TextOngoing else if (ended) TextEnded else TextPrimary,
+                        color = if (ongoing) {
+                            colors.textOngoing
+                        } else if (ended) {
+                            colors.textEnded
+                        } else {
+                            colors.textPrimary
+                        },
                         fontSize = if (compact) 11.sp else 13.sp,
                         fontWeight = if (row.isNext) FontWeight.Bold else FontWeight.Normal,
                     ),
@@ -343,7 +353,7 @@ private fun LessonRow(row: WidgetRows.Row, compact: Boolean) {
                 if (meta.isNotEmpty()) {
                     Text(
                         text = meta,
-                        style = TextStyle(color = TextSecondary, fontSize = if (compact) 9.sp else 11.sp),
+                        style = TextStyle(color = colors.textSecondary, fontSize = if (compact) 9.sp else 11.sp),
                         maxLines = 1,
                     )
                 }
@@ -351,7 +361,7 @@ private fun LessonRow(row: WidgetRows.Row, compact: Boolean) {
             if (!compact && row.sectionLabel.isNotEmpty()) {
                 Text(
                     text = row.sectionLabel,
-                    style = TextStyle(color = TextSecondary, fontSize = 10.sp, textAlign = TextAlign.End),
+                    style = TextStyle(color = colors.textSecondary, fontSize = 10.sp, textAlign = TextAlign.End),
                     maxLines = 1,
                 )
             }
@@ -360,7 +370,7 @@ private fun LessonRow(row: WidgetRows.Row, compact: Boolean) {
 }
 
 @Composable
-private fun EmptyHint() {
+private fun EmptyHint(colors: WidgetColors) {
     Column(
         modifier = GlanceModifier.fillMaxSize(),
         verticalAlignment = Alignment.CenterVertically,
@@ -368,13 +378,13 @@ private fun EmptyHint() {
     ) {
         Text(
             text = WidgetRows.emptyLabel(),
-            style = TextStyle(color = TextSecondary, fontSize = 12.sp),
+            style = TextStyle(color = colors.textSecondary, fontSize = 12.sp),
             maxLines = 2,
         )
         Spacer(GlanceModifier.height(4.dp))
         Text(
             text = WidgetRows.emptySubLabel(),
-            style = TextStyle(color = TextEnded, fontSize = 10.sp),
+            style = TextStyle(color = colors.textEnded, fontSize = 10.sp),
             maxLines = 2,
         )
     }
@@ -383,32 +393,10 @@ private fun EmptyHint() {
 // ---------------------------------------------------------------------------
 // 颜色
 // ---------------------------------------------------------------------------
-
-private fun color(resId: Int) = ColorProvider(resId)
-
-private val CardBg = color(R.color.widget_bg)
-private val RowBg = color(R.color.widget_card_bg)
-private val OngoingBg = color(R.color.widget_card_ongoing_bg)
-private val EndedBg = color(R.color.widget_card_ended_bg)
-
-private val TextPrimary = color(R.color.widget_text_primary)
-private val TextOngoing = color(R.color.widget_text_ongoing)
-private val TextSecondary = color(R.color.widget_text_secondary)
-private val TextEnded = color(R.color.widget_text_ended)
-
-private val Accent = color(R.color.widget_tone_1)
-
-private val ToneColors = listOf(
-    color(R.color.widget_tone_1),
-    color(R.color.widget_tone_2),
-    color(R.color.widget_tone_3),
-    color(R.color.widget_tone_4),
-    color(R.color.widget_tone_5),
-    color(R.color.widget_tone_6),
-)
-
-private fun toneColor(index: Int): ColorProvider =
-    ToneColors[(index - 1).coerceIn(0, ToneColors.lastIndex)]
+//
+// 全部来自 [WidgetColors]，也就是 Mochi 的配色方案。这里**一个色值都不定义** ——
+// 以前那两份 `colors_widget.xml` 已经删掉了：它跟系统深浅走、跟 App 主题无关，
+// 系统深色 + App 浅色时桌面和 App 会像两个应用。
 
 /**
  * 给业务侧用的刷新入口。

@@ -35,6 +35,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.core.designsystem.theme.CoursePalette
 import com.luolit.app.core.designsystem.theme.LitTheme
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.first
@@ -397,7 +398,7 @@ private fun LessonRow(lesson: ScheduleLessonUi) {
 @Composable
 private fun LessonBlock(lesson: ScheduleLessonUi, modifier: Modifier = Modifier) {
     val scheme = MochiTheme.colorScheme
-    val base = courseTint(lesson.colorIndex)
+    val base = CoursePalette.tint(lesson.colorIndex, scheme.isDark)
     val shape = RoundedCornerShape(10.dp)
     Column(
         modifier = modifier
@@ -530,38 +531,18 @@ private fun emph(style: androidx.compose.ui.text.TextStyle, weight: FontWeight) 
     fontWeight = weight,
 )
 
-/** 课程色板：六色，饱和度收着一点，压在卡片底上不能跳成标签贴纸。 */
-private val CoursePaletteLight = listOf(
-    Color(0xFF8B7BE8),
-    Color(0xFF5B8DEF),
-    Color(0xFF40BE83),
-    Color(0xFFE0A93C),
-    Color(0xFFEE7BA8),
-    Color(0xFF3FA9A0),
-)
-
-private val CoursePaletteDark = listOf(
-    Color(0xFFA99BF2),
-    Color(0xFF7FA8F5),
-    Color(0xFF6BD3A4),
-    Color(0xFFEBC168),
-    Color(0xFFF39BBE),
-    Color(0xFF66C4BC),
-)
-
-@Composable
-private fun coursePalette(): List<Color> =
-    if (MochiTheme.colorScheme.isDark) CoursePaletteDark else CoursePaletteLight
-
-@Composable
-private fun courseTint(index: Int): Color {
-    val palette = coursePalette()
-    return palette[index % palette.size]
-}
-
+/**
+ * 课程色。
+ *
+ * 色板在 [CoursePalette]（`core:designsystem`）—— 桌面小组件用同一份，
+ * 否则同一门课在桌面和 App 里会是两种颜色。
+ *
+ * 已下课的课降透明度显示：一眼能分出「上完了」和「还要上」，
+ * 但又不至于让整列看起来是灰的。
+ */
 @Composable
 private fun courseColor(index: Int, ongoing: Boolean): Color {
-    val tint = courseTint(index)
+    val tint = CoursePalette.tint(index, MochiTheme.colorScheme.isDark)
     return if (ongoing) tint else tint.copy(alpha = 0.45f)
 }
 
