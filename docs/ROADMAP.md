@@ -47,9 +47,12 @@
 
 ## 三、阶段
 
-### M1 · 数据层归位
+### M1 · 数据层归位（已完成，2026-12-04）
 
 **目标**：`:core:data` 成为唯一的取数与持久化实现，`app` 只剩组装和界面。
+
+**结果**：`app/data` 从 30 个文件、6779 行降到 10 个文件；`Store` 从 964 行降到 440 行。
+具体落地情况见本章末的「实际结果」。
 
 任务：
 
@@ -76,6 +79,30 @@
 
 **风险**：`CasAutoAuth` 与 `CasSliderSolver` 依赖 WebView 与手势，迁移时要保持 Activity 生命周期语义，不能简单搬成纯函数。做法是拆成「纯解析部分进 `core:data`」+「WebView 部分留在 `app` 的登录模块」。
 
+**实际结果**
+
+已完成：
+
+| 项 | 结果 |
+|---|---|
+| 网络与服务层 | `net` / `jw` / `card` / `campus` / `sync` / `support` 六个子包，20 个文件迁入 |
+| 平台能力解耦 | `JwAuth` 不再直接调 `CaptchaOcr`，改为注入 `CaptchaSolver`；ONNX 与模型 assets 留在 app |
+| Store 拆分 | `PreferenceStore`（444 行）+ `SessionStore`（214 行）+ `Store`（440 行，只剩缓存） |
+| cookie 加密 | Keystore AES-GCM，旧明文首次读取时就地迁移；Keystore 不可用时退回明文 |
+| 刷新收敛 | 课表/成绩/学期列表并发；考试按学期并发，限流 6 |
+| 测试迁移 | 12 个数据层测试随代码进 `core:data`，模块测试数 10 → 124 |
+
+未在 M1 做（已挪到 M2，理由见下）：
+
+- **`ui/*Manager` 迁出**：这五个类（`CampusCardManager` 959 行、`BathManager` 455、
+  `CheckinManager` 420、`WebDavSyncManager` 330、`EduAuthManager` 173）不是纯数据层，
+  它们的职责是「拿着 `UiState` 编排状态」——和 `TaskViewModel` 拆分是同一件事。
+  在 M1 硬搬只会把 `UiState` 一起拖进 `core:data`，M2 又要搬回来。
+- **仓库端口补齐**：`ExamsRepository` / `ScheduleRepository` 等端口的形状取决于 M2 拆分后的
+  ViewModel 需要什么。先定义再拆 ViewModel，等于先猜一遍需求。
+- **分级返回**：首屏先给当前学期、历史学期后台补。这需要改动 `Snapshot` 的产出方式，
+  和 M2 的状态层重构绑在一起更省事。
+
 ### M2 · 状态层拆分
 
 **目标**：`TaskViewModel` 消失，换成每页一个 ViewModel，每个不超过 300 行。
@@ -96,6 +123,13 @@
 
 3. 每页状态用单一 `data class`（`OverviewUiState`、`ScheduleUiState`…），由 Mapper 从领域模型映射，**不在 Composable 里做业务判断**。
 4. 一次性事件（登录失效、刷新结果提示）走 `Channel` → `Flow`，不用 `StateFlow` 塞布尔位。
+5. **承接 M1 挪过来的两件事**：
+   - `ui/*Manager` 五件套随对应 ViewModel 一起迁进 `core:data`（或直接消失——它们的编排逻辑
+     并进 ViewModel，只有真正的取数部分留成 Repository）。
+   - 仓库端口按拆分后的实际需求定义：`ExamsRepository`、`ScheduleRepository`、`CardRepository`、
+     `BathRepository`、`CheckinRepository`。先有调用方，再有端口，不猜。
+6. **刷新分级返回**：`refresh()` 先产出「当前学期 + 上次快照」让首屏可用，历史学期的考试在
+   同一个协程里继续补，补完再推一次。这是 M1 里唯一没做完的性能项。
 
 **验收**：
 

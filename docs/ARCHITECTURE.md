@@ -14,15 +14,13 @@
 
 ```
 com.luolit.app
-├── data/           数据层：网络、模型、持久化、纯业务规则
-│   ├── LitApi.kt           HTTP 封装（HttpURLConnection）+ 登录失效判定
-│   ├── DataService.kt      一次刷新 = 一个 Snapshot；编排取数与组装
-│   ├── ApiException.kt     接口错误（auth / 动态码分支）
-│   ├── WeekAnchor.kt       周一锚点（唯一实现）
-│   ├── Store.kt            偏好与账号门面；snapshot.json 读写委托 core:data
-│   ├── SyncPayload.kt      跨设备同步包（不含凭据）+ 冲突判定
-│   ├── HelpDoc.kt          使用手册：从 Gitee 取回 + 本地缓存
-│   └── UpdateChecker.kt    Gitee Releases 检查更新
+├── data/           还剩的 app 侧存储与平台能力
+│   ├── Store.kt            缓存数据门面：快照、手动考试、余额、电费、浴室、查寝记录
+│   ├── StoreGradesRepository.kt  成绩仓库适配器（把 Store + DataService 接成端口）
+│   ├── CaptchaOcr.kt       验证码识别（ONNX + 模型 assets，属于平台能力，不进 core:data）
+│   ├── CasSso.kt / CasAutoAuth.kt / CasSliderSolver.kt   WebView 登录流程
+│   ├── CardPasswordVault.kt / XsfwWebSession.kt / ZhydWebSession.kt
+│   └── DeviceLocation.kt
 ├── model/          与 UI 无关的纯状态模型（FontScale / UiStyle / SeedPreset）
 ├── feature/        原生功能垂直切片
 │   └── grades/             GradesUiState / mapper / GradesViewModel / 无状态 GradesScreen
@@ -38,14 +36,40 @@ com.luolit.app
 
 core/
 ├── model/          课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
-├── data/           Repository 端口、快照文件存储与统计重算
+├── data/
+│   ├── net/                LitApi（HTTP 封装 + 登录失效判定）、ApiException
+│   ├── jw/                 DataService（一次刷新 = 一个 Snapshot）、JwAuth、手动考试、周次锚点、登录日志
+│   ├── card/               CardApi、充值
+│   ├── campus/             洗浴、电费、查寝、用电预测
+│   ├── sync/               WebDav 客户端、同步包与冲突判定
+│   ├── support/            更新检查、帮助文档
+│   ├── pref/               PreferenceStore：主题、字号、排布、提醒开关、WebDAV 配置
+│   ├── session/            SessionStore：各类 cookie（Keystore 加密）、账号信息
+│   ├── security/           SyncSecret（Keystore AES-GCM）、SecretStore（自动登录凭证）
+│   ├── SnapshotStorage.kt  快照文件读写端口
+│   ├── SnapshotRecalculator.kt  统计重算
+│   └── GradesRepository.kt 成绩仓库端口
 └── designsystem/   Mochi 主题 + Ionicons 图标语义层（LitIcons / LitIcon / LitIconTile）
 ```
+
+### 2.1 三种存储的分界
+
+| 存什么 | 位置 | 退出登录时 |
+|---|---|---|
+| 主题、字号、页面/卡片排布、提醒开关、WebDAV 配置 | `PreferenceStore` | 保留（设备偏好），只重置与账号相关的开关 |
+| 教务/校园卡/查寝/电费 cookie、账号信息、自动登录凭证 | `SessionStore` | 全清 |
+| 快照、手动考试、余额、电费、浴室、查寝记录 | `Store` | 全清 |
+
+三者共用同一个 `litkb` SharedPreferences 文件，所以老用户升级不需要迁移数据。
+
+凭据用 `SyncSecret`（Android Keystore 里一把不可导出的 AES-256，AES/GCM）加密后存 `<key>.enc`。
+首次读到明文旧值时就地迁移：加密写回、删掉原文。Keystore 不可用（定制 ROM、被 root）时
+**退回明文而不是丢弃**——cookie 丢了等于每次打开都要重新登录，那比明文更糟。
 
 Gradle 模块依赖方向是 **app → feature → core:data → core:model**，以及 **app → feature → core:designsystem**。`:core:designsystem` 不依赖任何业务模块，`:core:data` 不依赖 app 或 `TaskViewModel`。反向依赖不允许：
 
 - `core:model` 不依赖 Android UI、app 或网络；
-- `core:data` 不 import `ui` 或 app 基础设施；
+- `core:data` 不 import `ui` 或 app 基础设施；平台能力（WebView 登录、ONNX 验证码识别）留在 app，通过端口注入；
 - 快照模型、学期代码、成绩统计与文件读写只在 `core:model` / `core:data` 有唯一实现，app 侧不再保留类型别名或转发入口，直接 import 核心模块；
 - 成绩页不直接发网络请求，经 `GradesRepository`；其他尚未迁移页面仍由 `DataService` / `TaskViewModel` 编排；
 - 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`。
@@ -713,8 +737,8 @@ Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 
 | 级别 | 项 | 解决阶段 | 说明 |
 |---|---|---|---|
-| 高 | 刷新请求数偏多 | M1 | `terms(24)` 逐月枚举校历 + 每学期一次 6 个月日历，冷启动约 30+ 次串行请求 |
-| 高 | 登录态明文 | M1 | 教务与校园卡的 Cookie 存 SharedPreferences，无加密（校园卡 cookie **不含密码**）。扫码同步已删除，凭据不再离开本机 |
+| 高 | 刷新请求数偏多 | 已缓解 | 课表/成绩/学期列表改为并发，考试按学期并发（限流 6）。仍会逐月探测学期区间，未做分级返回 |
+| 高 | 登录态明文 | 已解决 | 各类 cookie 改 Keystore AES-GCM 加密存 `<key>.enc`，旧明文首次读取时就地迁移。Keystore 不可用时退回明文（否则每次打开都要重登） |
 | 中 | 校园卡余额靠解析 HTML | 长期 | 学校改模板就得改解析；主取值点 `#cardbal` 是页面 JS 的钩子，比可见文字稳，但没有契约保证 |
 | 中 | 同步是整份覆盖 | M7 | WebDAV 那一侧只有「整份 PUT / 整份 GET」，两台设备同时改会互相盖掉后一次上传；冲突只靠下载后的确认框拦一道，不做合并 |
 | 中 | 无分页/增量 | M1 | 每次全量拉成绩与考试，学期变多后会更慢 |
