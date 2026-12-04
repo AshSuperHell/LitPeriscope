@@ -63,14 +63,6 @@ data class UiState(
     /** 「成绩」页当前选中的学期键，空串 = 全部学期（默认）。 */
     val gradeTerm: String = "",
     val gradeQuery: String = "",
-    /**
-     * 「该登录了」的计数器。
-     *
-     * 只读态下点了刷新、加了考试这类需要账号的操作，就把它 +1；外壳监听这个值拉起
-     * 登录页。用一个只增不减的计数而不是布尔值，是因为「连续两次点刷新」也要能触发
-     * 两次——布尔值第二次不会变化，界面收不到事件。
-     */
-    val loginRequest: Long = 0L,
 )
 
 enum class Route(val label: String) {
@@ -159,16 +151,18 @@ open class TaskViewModel(
 
     // ------------------------------------------------------------------ 生命周期：登录与退出
 
-    /** 拉起登录页：只转一次计数，界面监听 [UiState.loginRequest] 去开登录页。 */
-    open fun requestLogin() = _state.update { it.copy(loginRequest = it.loginRequest + 1) }
-
-    /**
-     * 界面消费完 [UiState.loginRequest] 后**必须调用**：把计数归零。
+    /*
+     * 「拉起登录页」这件事**只由 `GradesViewModel.loginRequest` 一个计数器表达**。
      *
-     * 计数器只增不减的话，进程重启 / Activity 重建后 `LaunchedEffect(loginRequest)`
-     * 重新执行，`> 0` 仍成立 → 登录页自己弹出来，看起来就像「点刷新自动登录」。
+     * 这里原来还有一份 `TaskViewModel.requestLogin` / `consumeLoginRequest` 和
+     * `UiState.loginRequest`。M2 把成绩页拆出独立 ViewModel 之后，界面侧改成只监听
+     * `GradesViewModel` 那个计数器，外壳这份就没人读了 —— 但设置页的「重新登录」
+     * 还在往里写。结果是一个只在部分入口生效的按钮：从成绩页点能弹登录页，
+     * 从设置页点毫无反应，而且两条路都不报错。
+     *
+     * 教训已经写进 MEMORY：**同一个事件不许有两个计数器**。要新增入口，
+     * 就往 `GradesViewModel.requestLogin()` 上接，不要另起一个。
      */
-    open fun consumeLoginRequest() = _state.update { it.copy(loginRequest = 0L) }
 
     /** 登录页把 Cookie 交回来：教务块换账号重刷。 */
     open fun onLoginResult(cookie: String?) = container.edu.onLoginResult(cookie)

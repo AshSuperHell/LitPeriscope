@@ -536,6 +536,7 @@ private object PreviewActions : SettingsActions {
     override fun checkUpdate() = Unit
     override fun dismissUpdate() = Unit
     override fun requestLogin() = Unit
+    override fun bindCard() = Unit
     override fun logout() = Unit
     override fun fullLogout() = Unit
 }

@@ -176,12 +176,27 @@ object SettingsMapper {
                     },
                 ),
             )
+            // 统一身份这一行**必须是可点的**。
+            //
+            // 校园卡走的是学校统一身份认证（带验证码与设备指纹），只能用
+            // `CardLoginActivity` 的 WebView 人工登一次。原来这里是一行纯展示的
+            // `Info`，界面上说得清「未登录」，却没有任何入口能打开那个登录页 ——
+            // 于是余额卡一直红着「登录已失效」，用户点遍整个应用也治不好。
             add(
-                SettingsRowUi.Info(
+                SettingsRowUi.Action(
                     key = "account-card",
                     title = "统一身份",
-                    subtitle = "校园卡、电费与澡堂都靠它",
-                    value = if (account.cardLoggedIn) "已登录" else "未登录",
+                    subtitle = when {
+                        account.cardLoggedIn -> "校园卡、电费与澡堂都靠它"
+                        account.cardExpired -> "已失效，重新绑定后余额与电费才会更新"
+                        else -> "还没绑定，余额与电费读不到"
+                    },
+                    value = when {
+                        account.cardLoggedIn -> "已绑定"
+                        account.cardExpired -> "已失效"
+                        else -> "未绑定"
+                    },
+                    onClick = actions::bindCard,
                 ),
             )
             account.lastSyncAt.takeIf { it > 0L }?.let { at ->

@@ -261,7 +261,7 @@ private fun LazyListScope.overviewItems(
         item(key = card.section.name) {
             when (card) {
                 is OverviewCardUi.Timeline -> TimelineCard(card)
-                is OverviewCardUi.Balance -> BalanceCard(card)
+                is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget)
                 is OverviewCardUi.Power -> PowerCard(card)
                 is OverviewCardUi.Bath -> BathCard(card)
                 is OverviewCardUi.Checkin -> CheckinCard(card)
@@ -648,10 +648,17 @@ private fun NowRow(clock: String, free: Boolean, first: Boolean) {
 
 /** 校园卡余额：中间一个大数字，下面一行卡号，右下角是读到时间。 */
 @Composable
-private fun BalanceCard(card: OverviewCardUi.Balance) {
+private fun BalanceCard(card: OverviewCardUi.Balance, onOpenTarget: (OverviewTarget) -> Unit) {
     val scheme = MochiTheme.colorScheme
     MochiListSection(header = "校园卡余额") {
-        Column(Modifier.mochiCardPadding()) {
+        // 这张卡**必须点得动**：红字「登录已失效」就写在这里，用户自然想点它。
+        // 落点是设置 → 账户分组页（那里有「统一身份」一行可以重新绑定），
+        // 而不是设置首页 —— 让用户再找一层就是又一次「点了没反应」。
+        Column(
+            Modifier
+                .mochiCardPadding()
+                .tapToActivate { onOpenTarget(OverviewTarget.Card) },
+        ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = if (card.balance.isBlank()) "—" else card.balance,

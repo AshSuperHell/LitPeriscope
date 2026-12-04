@@ -101,12 +101,15 @@ class ReadOnlySessionTest {
         // **点击后先转圈**（refreshing=true），800ms 后再切到 Warn，让用户能看到
         // 转圈动画 —— 不能点完瞬间从 ⟳ 跳到 ⚠，那样像按钮没反应。
         val vm = expiredWithCache()
-        val before = vm.state.value.loginRequest
         container.edu.refresh()
-        assertEquals("刷新不该自动拉登录", before, vm.state.value.loginRequest)
+        // 刷新只是换数据，不能顺手把用户推到登录门。原来这里比对的是
+        // `vm.state.value.loginRequest`，而那个字段已经随 M2 拆分成了死代码
+        // （界面只监听 GradesViewModel 的计数器），比对它等于什么都没测。
+        // 现在守着真正会发生的事：刷新后仍是只读态，且没有任何地方请求登录。
         // 点击当下应该进入转圈状态（Busy）
         assertTrue("点击后应该先转圈", container.edu.ui.value.refreshing)
         assertTrue(container.edu.ui.value.readOnly)
+        assertNull("刷新不该把界面推向登录门", vm.state.value.toast)
     }
 
     @Test

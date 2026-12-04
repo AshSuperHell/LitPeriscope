@@ -28,16 +28,22 @@ import kotlinx.coroutines.flow.stateIn
  * 这两件事必须**分开**给界面：它们会各自单独过期，合成一句「已登录」就会掩盖
  * 「余额是三天前的」这个事实（这是本项目踩过最多次的状态坑）。
  *
- * ## 退出登录为什么走回调
+ * ## 三个动作为什么走回调
  *
  * `logout()` / `fullLogout()` 要同时动所有块（清 cookie、清缓存、重置四五个
- * controller），实现还在外壳 `TaskViewModel` 里。这里不复制一份，而是由
- * `MainActivity` 把两个动作注进来 —— 等 M8 外壳拆掉时再搬进来。
+ * controller），实现还在外壳 `TaskViewModel` 里。`bindCard()` 要拉起一个 Activity，
+ * 那是 `MainActivity` 的事。这里都不复制一份，而是由外面注进来 ——
+ * 等 M8 外壳拆掉、界面入口统一时再收拾。
+ *
+ * **登录请求必须和成绩页共用同一个计数器**：外壳曾经也有一份 `loginRequest`，
+ * 设置页注的是外壳那份，而界面只监听 `gradesVm` 的 —— 点「重新登录」毫无反应也不报错。
+ * 现在登录只有 `GradesViewModel.loginRequest` 一个来源，绑卡同理。
  */
 class SettingsViewModel(
     private val container: AppContainer,
     private val versionName: String,
     private val onRequestLogin: () -> Unit,
+    private val onBindCard: () -> Unit,
     private val onLogout: () -> Unit,
     private val onFullLogout: () -> Unit,
 ) : ViewModel() {
@@ -58,6 +64,9 @@ class SettingsViewModel(
                 eduLoggedIn = container.store.session.loggedIn && !edu.readOnly,
                 cardLoggedIn = card.bound,
                 expired = edu.everExpired,
+                // 有卡号/余额留在盘上但会话已判失效：说的是「数字还在、但是旧的」，
+                // 与「从没绑过」的下一步不同（一个是重绑，一个是首次绑定）
+                cardExpired = !card.bound && card.hasBalance,
                 readOnly = edu.readOnly,
                 lastSyncAt = edu.lastSyncAt,
             ),
@@ -113,6 +122,7 @@ class SettingsViewModel(
 
         /* 账户 */
         override fun requestLogin() = onRequestLogin()
+        override fun bindCard() = onBindCard()
         override fun logout() = onLogout()
         override fun fullLogout() = onFullLogout()
     }
@@ -128,6 +138,7 @@ class SettingsViewModel(
         fun factory(
             container: AppContainer,
             onRequestLogin: () -> Unit,
+            onBindCard: () -> Unit,
             onLogout: () -> Unit,
             onFullLogout: () -> Unit,
         ) = object : ViewModelProvider.Factory {
@@ -136,6 +147,7 @@ class SettingsViewModel(
                 container = container,
                 versionName = versionOf(container),
                 onRequestLogin = onRequestLogin,
+                onBindCard = onBindCard,
                 onLogout = onLogout,
                 onFullLogout = onFullLogout,
             ) as T

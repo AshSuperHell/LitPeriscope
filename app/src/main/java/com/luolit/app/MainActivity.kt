@@ -23,6 +23,7 @@ import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesViewModel
 import com.luolit.app.feature.overview.OverviewLayout
+import com.luolit.app.login.CardLoginActivity
 import com.luolit.app.login.LoginActivity
 import com.luolit.app.model.Phase
 import com.luolit.app.ui.TaskViewModel
@@ -101,7 +102,19 @@ class MainActivity : ComponentActivity() {
             val settingsVm: SettingsViewModel = viewModel(
                 factory = SettingsViewModel.factory(
                     container = container,
-                    onRequestLogin = vm::requestLogin,
+                    // 登录请求必须和成绩页走**同一个**计数器。
+                    //
+                    // 外壳 `TaskViewModel` 曾经也有一份 `loginRequest`，但 M2 把成绩页
+                    // 拆出独立 ViewModel 后，界面只监听 `gradesVm` 那一个，外壳那份成了
+                    // 没人读的死字段。设置页的「重新登录」当时注的正是外壳那个 ——
+                    // 于是从成绩页点能弹登录页，从设置页点毫无反应，两边都不报错。
+                    // 现在外壳那份已删除，登录只有 `GradesViewModel.loginRequest` 一个来源。
+                    onRequestLogin = gradesVm::requestLogin,
+                    // 统一身份走另一条路：`CardLoginActivity` 是个带验证码的 WebView，
+                    // 只能拉起 Activity 让用户自己登。这里只把「要绑卡」的意图加个计数，
+                    // 真正的 launch 在下面那个 LaunchedEffect 里（Activity 的启动
+                    // 必须在 composition 里拿 launcher，不能塞进 ViewModel）。
+                    onBindCard = container.card::requestBind,
                     onLogout = vm::logout,
                     onFullLogout = vm::fullLogout,
                 ),
@@ -117,6 +130,31 @@ class MainActivity : ComponentActivity() {
                 }
                 vm.onLoginResult(cookie)
             }
+            // 「绑定校园卡」的意图计数器，与上面那条登录请求是**两套独立流程**：
+            // 教务是账号密码（`LoginActivity`），统一身份是带验证码的 SSO（`CardLoginActivity`）。
+            // 合成一个按钮会让用户以为登一次两个都有 —— 但余额卡刷不刷新只取决于这一次绑定。
+            //
+            // 用 remember 包一层：每次重组都新建 Flow 会让 collectAsState 反复重订阅。
+            val cardBindRequestFlow = remember(container) {
+                container.card.ui.map { it.bindRequest }.distinctUntilChanged()
+            }
+            val cardBindRequest by cardBindRequestFlow.collectAsState(0L)
+            val cardLoginLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val cookie = if (result.resultCode == RESULT_OK) {
+                    result.data?.getStringExtra(CardLoginActivity.RESULT_COOKIE)
+                } else {
+                    // 用户中途退出：不清旧会话。一次没登成不等于原来那份失效了 ——
+                    // 清了会让余额卡从「旧数字」变成「一片空白」，比不登更糟。
+                    null
+                }
+                if (cookie != null) {
+                    // 走 CampusCoordinator 而不是 CardController：卡和电费同源，
+                    // 换 cookie 之后要一起刷，否则电费还是上一个会话的数字。
+                    container.campus.onCookie(cookie)
+                }
+            }
 
             LaunchedEffect(eduState.snapshot, eduState.phase, eduState.readOnly) {
                 repository.reloadFromStore(isLoading = eduState.phase == Phase.Loading)
@@ -125,6 +163,12 @@ class MainActivity : ComponentActivity() {
                 if (loginRequest > 0L) {
                     gradesVm.consumeLoginRequest()
                     loginLauncher.launch(Intent(this@MainActivity, LoginActivity::class.java))
+                }
+            }
+            LaunchedEffect(cardBindRequest) {
+                if (cardBindRequest > 0L) {
+                    container.card.consumeBindRequest()
+                    cardLoginLauncher.launch(Intent(this@MainActivity, CardLoginActivity::class.java))
                 }
             }
             LaunchedEffect(systemDark) { appearanceVm.onSystemDark(systemDark) }
