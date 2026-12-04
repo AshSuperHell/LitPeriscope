@@ -10,6 +10,8 @@ import com.luolit.app.data.checkin.CheckinController
 import com.luolit.app.data.dav.DavController
 import com.luolit.app.data.exams.ExamController
 import com.luolit.app.data.settings.AppearanceController
+import com.luolit.app.data.settings.NotifyController
+import com.luolit.app.data.settings.UpdateController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -61,6 +63,24 @@ class AppContainer(val store: Store) {
     private fun systemDarkNow(): Boolean =
         store.appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
+
+    /**
+     * 提醒与保活探针。
+     *
+     * 探针跑完可能换回新的统一身份会话，校园卡与电费要重读磁盘；那两块不归它管，
+     * 所以在这里把回调接上，而不是让 `NotifyController` 反过来依赖两个校园卡控制器。
+     */
+    val notify: NotifyController by lazy {
+        NotifyController(store, events, gate, appScope).also {
+            it.onProbeFinished = {
+                card.reload()
+                power.reload()
+            }
+        }
+    }
+
+    /** 检查更新：与账号、教务、网盘都无关的独立一块。 */
+    val update: UpdateController by lazy { UpdateController(appScope) }
 
     val checkin: CheckinController by lazy {
         CheckinController(store, events, gate, appScope)

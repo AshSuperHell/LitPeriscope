@@ -19,18 +19,11 @@ import com.luolit.app.model.AutoLoginUiState
 import com.luolit.app.model.DavPreset
 import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncCard
-import com.luolit.app.core.data.support.UpdateChecker
-import com.luolit.app.core.data.support.UpdateInfo
 import com.luolit.app.core.data.sync.WebDav
 import com.luolit.app.core.data.campus.ZhydService
-import com.luolit.app.core.data.support.compareVersions
 import com.luolit.app.login.WebSession
-import com.luolit.app.notify.AppNotifier
-import com.luolit.app.notify.BackgroundHealth
 import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.ClassReminderScheduler
-import com.luolit.app.notify.KeepAliveProbeJob
-import com.luolit.app.notify.KeepAliveScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -127,8 +120,6 @@ data class UiState(
     val refreshMark: RefreshMark = RefreshMark.None,
     /** Warn 时显示给用户的原因（展开 3s、收起后黄三角再留 5s）。 */
     val refreshReason: String? = null,
-    /** 检查更新的状态。 */
-    val updateState: UpdateState = UpdateState.Idle,
     /**
      * 登录态已失效，但本地还有缓存：**照常显示数据，只是不能改、不能刷新**。
      *
@@ -161,38 +152,7 @@ data class UiState(
      * 不再挂在这份全局状态上。
      */
     val eduAuto: AutoLoginUiState = AutoLoginUiState(),
-    /** 提醒与统一身份后台保活探针状态。 */
-    val notify: NotifyUi = NotifyUi(),
 )
-
-/**
- * 提醒（课前 15 分钟 / 电费不足 10 度 / 晚间查寝）与统一身份定期后台保活探针状态。
- */
-data class NotifyUi(
-    val classReminderOn: Boolean = false,
-    val powerLowAlertOn: Boolean = false,
-    val checkinReminderOn: Boolean = false,
-    val keepAliveOn: Boolean = false,
-    val keepAliveLastAt: Long = 0L,
-    val keepAliveLastSummary: String = "",
-    val notificationsAllowed: Boolean = false,
-    val ignoringBatteryOptimizations: Boolean = false,
-    val exactAlarmAllowed: Boolean = true,
-    val keepAliveScheduled: Boolean = false,
-    val watchdogScheduled: Boolean = false,
-    val probeBusy: Boolean = false,
-)
-
-/** 检查更新的四种状态。 */
-sealed interface UpdateState {
-    data object Idle : UpdateState
-    data object Checking : UpdateState
-    /** 已是最新版本。 */
-    data object UpToDate : UpdateState
-    /** 发现新版本。 */
-    data class Available(val info: UpdateInfo) : UpdateState
-    data class Failed(val message: String) : UpdateState
-}
 
 enum class Route(val label: String) {
     Overview("概览"),
@@ -235,7 +195,6 @@ open class TaskViewModel(
             nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
             eduAuto = AutoLoginUiState(enabled = store.session.secrets.has(SecretStore.Scope.Edu)),
-            notify = readNotifyUi(),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -393,11 +352,10 @@ open class TaskViewModel(
         if (snapshot == null && dav.autoDownload && dav.configured) {
             davDownload()
         }
+        // 提醒的定时任务都排一遍；`refreshHealth()` 内部会同步保活任务并重读系统权限
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
-        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
-        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
-        refreshBackgroundHealth()
+        container.notify.refreshHealth()
     }
 
     // ------------------------------------------------------------------ WebDAV 同步
@@ -549,124 +507,6 @@ open class TaskViewModel(
 
     open fun consumeCardBindRequest() = container.card.consumeBindRequest()
 
-    /* ---------------- 提醒与统一身份后台保活探针 ---------------- */
-
-    private fun readNotifyUi(probeBusy: Boolean = false): NotifyUi {
-        val health = runCatching { BackgroundHealth.check(store.appContext) }
-            .getOrDefault(BackgroundHealth.Snapshot())
-        return NotifyUi(
-            classReminderOn = store.preference.classReminderOn,
-            powerLowAlertOn = store.preference.powerLowAlertOn,
-            checkinReminderOn = store.preference.checkinReminderOn,
-            keepAliveOn = store.preference.keepAliveOn,
-            keepAliveLastAt = store.preference.keepAliveLastAt,
-            keepAliveLastSummary = store.preference.keepAliveLastSummary,
-            notificationsAllowed = health.notificationsAllowed,
-            ignoringBatteryOptimizations = health.ignoringBatteryOptimizations,
-            exactAlarmAllowed = health.exactAlarmAllowed,
-            keepAliveScheduled = health.keepAliveScheduled,
-            watchdogScheduled = health.watchdogScheduled,
-            probeBusy = probeBusy,
-        )
-    }
-
-    open fun refreshBackgroundHealth() {
-        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
-        _state.update { it.copy(notify = readNotifyUi(probeBusy = it.notify.probeBusy)) }
-    }
-
-    open fun setCheckinReminder(on: Boolean) {
-        store.preference.checkinReminderOn = on
-        if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
-        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
-        _state.update {
-            it.copy(
-                notify = readNotifyUi(probeBusy = it.notify.probeBusy),
-                toast = if (on) {
-                    if (AppNotifier.canPostNotifications(store.appContext)) {
-                        "已开启晚间 20:35 查寝提醒"
-                    } else {
-                        "已开启查寝提醒，请授予通知权限"
-                    }
-                } else {
-                    "已关闭晚间查寝提醒"
-                },
-            )
-        }
-    }
-
-    open fun setClassReminder(on: Boolean) {
-        store.preference.classReminderOn = on
-        if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
-        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
-        _state.update {
-            it.copy(
-                notify = readNotifyUi(probeBusy = it.notify.probeBusy),
-                toast = if (on) {
-                    if (AppNotifier.canPostNotifications(store.appContext)) {
-                        "已开启课前 15 分钟提醒"
-                    } else {
-                        "已开启课前提醒，请授予通知权限"
-                    }
-                } else {
-                    "已关闭课前提醒"
-                },
-            )
-        }
-    }
-
-    open fun setPowerLowAlert(on: Boolean) {
-        store.preference.powerLowAlertOn = on
-        if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
-        _state.update {
-            it.copy(
-                notify = readNotifyUi(probeBusy = it.notify.probeBusy),
-                toast = if (on) {
-                    if (AppNotifier.canPostNotifications(store.appContext)) {
-                        "已开启低于 10 度电费提醒"
-                    } else {
-                        "已开启电费提醒，请授予通知权限"
-                    }
-                } else {
-                    "已关闭低电费提醒"
-                },
-            )
-        }
-    }
-
-    open fun setKeepAlive(on: Boolean) {
-        store.preference.keepAliveOn = on
-        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
-        _state.update {
-            it.copy(
-                notify = readNotifyUi(probeBusy = it.notify.probeBusy),
-                toast = if (on) "已开启统一身份后台保活探针（每 15 分钟）" else "已关闭统一身份后台保活探针",
-            )
-        }
-    }
-
-    open fun runKeepAliveNow() {
-        if (_state.value.notify.probeBusy) return
-        val gen = gate.current()
-        _state.update { it.copy(notify = it.notify.copy(probeBusy = true)) }
-        viewModelScope.launch {
-            val result = runCatching {
-                KeepAliveProbeJob.runProbe(store.appContext, store, source = "manual")
-            }
-            if (!gate.isCurrent(gen)) return@launch
-            // 探针可能换回了新会话，把两边的磁盘状态重读一次
-            container.card.reload()
-            container.power.reload()
-            val summary = result.getOrNull()?.summary
-            _state.update {
-                it.copy(
-                    notify = readNotifyUi(probeBusy = false),
-                    toast = if (summary != null) "探针完成：$summary" else "探针执行失败",
-                )
-            }
-        }
-    }
-
     open fun setRoute(route: Route) {
         // 隐藏的页面不能成为当前页：页面内跳转的目标可能刚被用户藏起来
         if (!_state.value.nav.isVisible(route)) return
@@ -801,37 +641,6 @@ open class TaskViewModel(
 
     open fun consumeToast() = _state.update { it.copy(toast = null) }
 
-    /** 手动检查更新：拉 Gitee Releases，与当前版本比较。 */
-    open fun checkUpdate(currentVersion: String) {
-        _state.update { it.copy(updateState = UpdateState.Checking) }
-        viewModelScope.launch {
-            try {
-                val info = withContext(Dispatchers.IO) { UpdateChecker.latest() }
-                if (info == null) {
-                    _state.update {
-                        it.copy(updateState = UpdateState.Failed("还没有发布过版本"))
-                    }
-                    return@launch
-                }
-                _state.update {
-                    it.copy(
-                        updateState = if (compareVersions(info.version, currentVersion) > 0) {
-                            UpdateState.Available(info)
-                        } else {
-                            UpdateState.UpToDate
-                        },
-                    )
-                }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(updateState = UpdateState.Failed(e.message ?: "检查更新失败"))
-                }
-            }
-        }
-    }
-
-    open fun dismissUpdateState() = _state.update { it.copy(updateState = UpdateState.Idle) }
-
     open fun onLoginResult(cookie: String?) {
         if (cookie.isNullOrBlank() || !cookie.contains("JSESSIONID")) {
             // 只剩只读数据的人点「重新登录」又取消了：不要把已有数据一起收走
@@ -951,8 +760,8 @@ open class TaskViewModel(
         // 连 WebView 的会话一起清：完全退出之后点「登录」必须重新输密码
         WebSession.clear()
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
-        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
+        container.notify.refreshHealth()
         gate.bump()
         _route.value = nav.visible.firstOrNull() ?: Route.Overview
         _state.update {
@@ -960,8 +769,7 @@ open class TaskViewModel(
                 phase = Phase.NeedLogin,
                 nav = nav,
                 overview = overview,
-                notify = readNotifyUi(),
-                toast = "已完全退出，本地数据与网盘配置已清除",
+                    toast = "已完全退出，本地数据与网盘配置已清除",
             )
         }
     }
@@ -1189,7 +997,7 @@ open class TaskViewModel(
                 if (!silent) clearMarkLater()
                 // 任一方刷成功都上传：云端永远是最新一份
                 if (anySuccess) {
-                    runCatching { KeepAliveScheduler.sync(store.appContext, store) }
+                    container.notify.refreshHealth()
                     container.dav.uploadIfConfigured()
                 }
                 // 两个已登录账户都失败（或压根没登录）→ WebDAV 兜底，至少能看到数据
