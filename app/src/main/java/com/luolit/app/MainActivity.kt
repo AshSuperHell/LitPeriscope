@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -20,13 +21,17 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
+import com.luolit.app.data.AppEvent
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesViewModel
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.login.CardLoginActivity
+import com.luolit.app.login.CheckinWebActivity
 import com.luolit.app.login.LoginActivity
 import com.luolit.app.model.Phase
 import com.luolit.app.ui.TaskViewModel
+import com.luolit.app.ui.bath.BathViewModel
+import com.luolit.app.ui.checkin.CheckinViewModel
 import com.luolit.app.ui.exams.ExamViewModel
 import com.luolit.app.ui.native.NativeApp
 import com.luolit.app.ui.overview.OverviewViewModel
@@ -42,6 +47,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.MochiToastHost
+import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.icons.MochiIonicons
 
 /**
@@ -120,6 +127,11 @@ class MainActivity : ComponentActivity() {
                 ),
             )
             val settingsState by settingsVm.ui.collectAsState()
+            // 澡堂与查寝：都是推入页，各自一条状态流 + 一组意图
+            val bathVm: BathViewModel = viewModel(factory = BathViewModel.factory(container))
+            val bathState by bathVm.ui.collectAsState()
+            val checkinVm: CheckinViewModel = viewModel(factory = CheckinViewModel.factory(container))
+            val checkinState by checkinVm.ui.collectAsState()
             val loginLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult(),
             ) { result ->
@@ -178,6 +190,37 @@ class MainActivity : ComponentActivity() {
                 pendingRoute = null
             }
 
+            // 一次性事件的总出口。
+            //
+            // `AppEvents` 从 M2 就存在，但**一直没有任何订阅方** —— 十几个
+            // `events.toast(...)`（预约成功、签到成功、探针结果）全部被静默丢掉，
+            // `OpenWeb` 更是让「打开官方查寝页」点了毫无反应。事件通道只写不读，
+            // 表现出来的就是「点了没反应也不报错」，正是这个项目已经踩过两次的坑。
+            val toastState = rememberMochiToastState()
+            val checkinWebLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                // 网页登录回来：可能拿到了新会话，让它重新读一次状态
+                checkinVm.onWebResult(result.resultCode == RESULT_OK)
+            }
+            LaunchedEffect(container) {
+                container.events.flow.collect { event ->
+                    when (event) {
+                        is AppEvent.Toast -> toastState.show(event.text)
+                        is AppEvent.OpenWeb -> when (event.tag) {
+                            // 查寝官方页：有专门的 Activity —— 它会共享 CookieManager、
+                            // 自动放行定位权限，并在落地后把新会话写回磁盘。
+                            // 换成通用浏览器就没有这些效果，签到仍会失败。
+                            "checkin" -> checkinWebLauncher.launch(
+                                Intent(this@MainActivity, CheckinWebActivity::class.java),
+                            )
+
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+
             LitTheme(
                 darkTheme = appearance.dark,
                 dynamicColor = appearance.dynamicColor,
@@ -185,38 +228,47 @@ class MainActivity : ComponentActivity() {
                 // 主题切换（含「跟随系统」时系统变深）后状态栏图标要跟着翻
                 SideEffect { applySystemBarIcons(appearance.dark) }
                 ProvideLitIcons {
-                    NativeApp(
-                        state = state,
-                        overviewState = overviewState,
-                        gradesState = gradesState,
-                        examsState = examsState,
-                        scheduleState = scheduleState,
-                        settingsState = settingsState,
-                        settingsActions = settingsVm.actions,
-                        onOverviewRefresh = overviewVm::refresh,
-                        onOverviewJumpToWeek = { index ->
-                            // 概览的学期进度点某一周：先把课表切到那一周，再翻到课表页。
-                            // 两步的顺序不能换 —— 先切页的话，课表会先闪一帧旧周次
-                            scheduleVm.selectWeek(index)
-                            vm.setRouteHint("schedule")
-                        },
-                        onOverviewOpenTarget = { target -> vm.setRouteHint(target.route) },
-                        // 设置现在是推入页，不再是标签：走 routeHint 让 NativeApp
-                        // 自己决定怎么打开，与通知、小组件进来的路径是同一条。
-                        onOverviewOpenSettings = { vm.setRouteHint("settings") },
-                        onConsumeRouteHint = vm::consumeRouteHint,
-                        onGradeQuery = gradesVm::onQueryChange,
-                        onGradeTerm = gradesVm::onTermSelected,
-                        onGradeRefresh = gradesVm::refresh,
-                        onGradeLogin = gradesVm::requestLogin,
-                        onExamTerm = examsVm::selectTerm,
-                        onExamRefresh = examsVm::refresh,
-                        onExamSave = examsVm::save,
-                        onExamDelete = examsVm::delete,
-                        onScheduleWeek = scheduleVm::selectWeek,
-                        onScheduleBackToThisWeek = scheduleVm::backToThisWeek,
-                        onScheduleRefresh = scheduleVm::refresh,
-                    )
+                    // Box 是为了叠那颗 Toast：MochiToastHost 自己铺满（fillMaxSize）
+                    // 且只有胶囊本身接触摸，所以叠在上面不会挡住页面
+                    Box {
+                        NativeApp(
+                            state = state,
+                            overviewState = overviewState,
+                            gradesState = gradesState,
+                            examsState = examsState,
+                            scheduleState = scheduleState,
+                            settingsState = settingsState,
+                            settingsActions = settingsVm.actions,
+                            bathState = bathState,
+                            bathActions = bathVm.actions,
+                            checkinState = checkinState,
+                            checkinActions = checkinVm.actions,
+                            onOverviewRefresh = overviewVm::refresh,
+                            onOverviewJumpToWeek = { index ->
+                                // 概览的学期进度点某一周：先把课表切到那一周，再翻到课表页。
+                                // 两步的顺序不能换 —— 先切页的话，课表会先闪一帧旧周次
+                                scheduleVm.selectWeek(index)
+                                vm.setRouteHint("schedule")
+                            },
+                            onOverviewOpenTarget = { target -> vm.setRouteHint(target.route) },
+                            // 设置现在是推入页，不再是标签：走 routeHint 让 NativeApp
+                            // 自己决定怎么打开，与通知、小组件进来的路径是同一条。
+                            onOverviewOpenSettings = { vm.setRouteHint("settings") },
+                            onConsumeRouteHint = vm::consumeRouteHint,
+                            onGradeQuery = gradesVm::onQueryChange,
+                            onGradeTerm = gradesVm::onTermSelected,
+                            onGradeRefresh = gradesVm::refresh,
+                            onGradeLogin = gradesVm::requestLogin,
+                            onExamTerm = examsVm::selectTerm,
+                            onExamRefresh = examsVm::refresh,
+                            onExamSave = examsVm::save,
+                            onExamDelete = examsVm::delete,
+                            onScheduleWeek = scheduleVm::selectWeek,
+                            onScheduleBackToThisWeek = scheduleVm::backToThisWeek,
+                            onScheduleRefresh = scheduleVm::refresh,
+                        )
+                        MochiToastHost(state = toastState)
+                    }
                 }
             }
         }

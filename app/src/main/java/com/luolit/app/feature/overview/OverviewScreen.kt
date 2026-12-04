@@ -263,8 +263,8 @@ private fun LazyListScope.overviewItems(
                 is OverviewCardUi.Timeline -> TimelineCard(card)
                 is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget)
                 is OverviewCardUi.Power -> PowerCard(card)
-                is OverviewCardUi.Bath -> BathCard(card)
-                is OverviewCardUi.Checkin -> CheckinCard(card)
+                is OverviewCardUi.Bath -> BathCard(card, onOpenTarget)
+                is OverviewCardUi.Checkin -> CheckinCard(card, onOpenTarget)
                 is OverviewCardUi.Exams -> ExamsCard(card, onOpenTarget)
                 is OverviewCardUi.Semester -> SemesterCard(card, onJumpToWeek)
                 is OverviewCardUi.ThisWeek -> ThisWeekCard(card, onOpenTarget)
@@ -766,14 +766,17 @@ private fun PowerCard(card: OverviewCardUi.Power) {
  * 用水码本身是这个 App 里少数「要对着念出来」的数字，所以它单独占一行、
  * 用等宽感强的粗体大字，而不是塞进某一行的小字里。
  *
- * **这张卡不接点击**：新界面还没有澡堂页，做成「能点但点了不动」比不给点更伤人。
- * 等 M7 补上页面，再把 [OverviewTarget] 里加一项接进来。
+ * 整卡可点，落地是澡堂页 —— 要续约、退订、看别的时段空位都在那一页。
  */
 @Composable
-private fun BathCard(card: OverviewCardUi.Bath) {
+private fun BathCard(card: OverviewCardUi.Bath, onOpenTarget: (OverviewTarget) -> Unit) {
     val scheme = MochiTheme.colorScheme
     MochiListSection(header = "澡堂用水码") {
-        Column(Modifier.mochiCardPadding()) {
+        Column(
+            Modifier
+                .mochiCardPadding()
+                .tapToActivate { onOpenTarget(OverviewTarget.Bath) },
+        ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = card.code.ifBlank { "—" },
@@ -810,20 +813,28 @@ private fun BathCard(card: OverviewCardUi.Bath) {
     }
 }
 
-/** 智能查寝：一行状态 + 距离。 */
+/**
+ * 智能查寝：一行状态 + 距离。
+ *
+ * 整卡可点，落地是查寝页 —— 签到、重新定位、看为什么不能签都在那一页。
+ * 卡上不给「签到」按钮：签到要核对位置，摆在首页上会让人盲点。
+ */
 @Composable
-private fun CheckinCard(card: OverviewCardUi.Checkin) {
+private fun CheckinCard(card: OverviewCardUi.Checkin, onOpenTarget: (OverviewTarget) -> Unit) {
     val scheme = MochiTheme.colorScheme
     MochiListSection(header = "智能查寝") {
         Row(
-            modifier = Modifier.mochiCardPadding(),
+            modifier = Modifier
+                .mochiCardPadding()
+                .tapToActivate { onOpenTarget(OverviewTarget.Checkin) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // 签到与否用图标表达，比一个「已签到」标签更快认
             LitIcon(
-                name = if (card.signed) "checkmark-circle" else "ellipse-outline",
+                name = if (card.signed) LitIcons.Success else LitIcons.Pending,
                 size = 22.dp,
                 tint = if (card.signed) scheme.primary else scheme.onSurfaceVariant,
+                filled = card.signed,
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {

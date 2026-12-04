@@ -49,6 +49,17 @@ class BathController(
         _ui.value = read(store)
     }
 
+    /**
+     * 清掉结果横幅。
+     *
+     * 横幅是状态字段（下单成功、退订失败都写这里），界面点一下就该消失。
+     * 不借 `refresh()` 代劳：那会顺带发一次网络请求 —— 用户只想把一行字收起来。
+     */
+    fun dismissMessage() {
+        if (_ui.value.message == null) return
+        _ui.update { it.copy(message = null, messageErr = false) }
+    }
+
     fun refresh() {
         val cur = _ui.value
         if (cur.busy || cur.ordering || cur.revoking) return

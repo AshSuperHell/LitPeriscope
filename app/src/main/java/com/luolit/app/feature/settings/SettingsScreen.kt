@@ -76,9 +76,11 @@ fun SettingsHomeScreen(
     onOpenPage: (SettingsPage) -> Unit,
     modifier: Modifier = Modifier,
     nowMillis: Long = System.currentTimeMillis(),
+    onOpenBath: (() -> Unit)? = null,
+    onOpenCheckin: (() -> Unit)? = null,
 ) {
-    val sections = remember(state, nowMillis, onOpenPage) {
-        SettingsMapper.homeSections(state, nowMillis, onOpenPage)
+    val sections = remember(state, nowMillis, onOpenPage, onOpenBath, onOpenCheckin) {
+        SettingsMapper.homeSections(state, nowMillis, onOpenPage, onOpenBath, onOpenCheckin)
     }
     MochiLazyCompactTitleScaffold(
         title = "设置",
@@ -488,6 +490,9 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "dav-download" -> LitIcons.Download
     "about-update" -> LitIcons.Update
     "about-app" -> LitIcons.Info
+    // 「校园生活」两个入口：水与床，不和上面那五个分组撞形状
+    "life-bath" -> LitIcons.Bath
+    "life-checkin" -> LitIcons.Checkin
     "signout-account" -> LitIcons.SignOut
     "signout-all" -> LitIcons.Warning
     else -> LitIcons.Info

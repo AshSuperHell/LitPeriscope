@@ -76,6 +76,23 @@ object LitIcons {
     const val Clock = "time"
     const val Pin = "location"
 
+    // 澡堂与查寝
+    /** 澡堂（水）。浴室行统一用这一个 —— 接口的 `sex` 是 "0"/"1" 这种码，
+     *  换算不出可信的男女，挂错性别图标比不挂更糟。 */
+    const val Bath = "water"
+    /** 「默认浴室」那颗星：描边=还没设、实心=已设，**同一个名字靠 `filled` 区分**。 */
+    const val Star = "star"
+    /** 已取消 / 已失效。 */
+    const val Cancel = "close-circle"
+    /** 查寝签到用。 */
+    const val Checkmark = "checkmark"
+    /** 「还没签到」。 */
+    const val Pending = "ellipse"
+    /** 扫码签到：去官方页。跟 [Link] 区分开，那个是「绑定/关联」。 */
+    const val CheckinOfficial = "open"
+    /** 查寝整块的图标（概览卡、设置行）。 */
+    const val Checkin = "bed"
+
     /**
      * Mochi 组件自己画的几个小符号（搜索框的放大镜、列表行的 ›、返回箭头、清除按钮、勾）
      * 请求的是 SF Symbols 的名字，这里翻成 Ionicons；不认识的返回 null，组件用自己的兜底画法。

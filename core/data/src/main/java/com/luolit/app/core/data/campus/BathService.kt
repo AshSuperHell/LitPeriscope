@@ -215,6 +215,18 @@ object BathService {
                 ),
             )
         }
+        // 性别码是 "0"/"1" 这两个看不出含义的值，而浴室名里并不都带「男浴」「女浴」字样
+        // （「开元校区第二浴池」就没有）。界面**不用**这个字段做任何判断，见
+        // `BathMapper.sexLabelOf`：猜错的性别会把用户引到错误的浴室。
+        // 这里只把 code、sex 与名字成对记一行，供以后真要重做判定时对照。
+        // 2026-12-04 实测：109=0(第二浴池) 111=1(九都男浴) 110=0(九都女浴)
+        // 103=0(开元女浴) 102=1(开元男浴) 107=1 108=1 106=0 105=0
+        if (bathrooms.isNotEmpty()) {
+            AuthLog.record(
+                "BathService",
+                "sex map: " + bathrooms.joinToString(", ") { "${it.code}=${it.sex}(${it.name})" },
+            )
+        }
 
         val todayStr = today.toString()
         val currTimeInt = currTime.toIntOrNull()
