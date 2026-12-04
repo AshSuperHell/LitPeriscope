@@ -52,9 +52,11 @@ import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.icon.LitSettingsButton
 import com.luolit.app.core.designsystem.theme.CoursePalette
 import com.luolit.app.core.designsystem.theme.LitTheme
+import com.luolit.app.model.RechargeTarget
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiProgressBar
@@ -86,6 +88,7 @@ fun OverviewScreen(
     onJumpToWeek: (Int) -> Unit,
     onOpenTarget: (OverviewTarget) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenRecharge: (RechargeTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (state.isLoading) {
@@ -106,6 +109,7 @@ fun OverviewScreen(
         onJumpToWeek = onJumpToWeek,
         onOpenTarget = onOpenTarget,
         onOpenSettings = onOpenSettings,
+        onOpenRecharge = onOpenRecharge,
         modifier = modifier,
     )
 }
@@ -117,6 +121,7 @@ private fun OverviewContent(
     onJumpToWeek: (Int) -> Unit,
     onOpenTarget: (OverviewTarget) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenRecharge: (RechargeTarget) -> Unit,
     modifier: Modifier,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
@@ -148,6 +153,7 @@ private fun OverviewContent(
             state = state,
             onJumpToWeek = onJumpToWeek,
             onOpenTarget = onOpenTarget,
+            onOpenRecharge = onOpenRecharge,
         )
     }
 }
@@ -156,6 +162,7 @@ private fun LazyListScope.overviewItems(
     state: OverviewUiState,
     onJumpToWeek: (Int) -> Unit,
     onOpenTarget: (OverviewTarget) -> Unit,
+    onOpenRecharge: (RechargeTarget) -> Unit,
 ) {
     // 只读 / 出错先说清楚，但**不挡内容** —— 课表、余额这些离线也有用。
     //
@@ -261,8 +268,8 @@ private fun LazyListScope.overviewItems(
         item(key = card.section.name) {
             when (card) {
                 is OverviewCardUi.Timeline -> TimelineCard(card)
-                is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget)
-                is OverviewCardUi.Power -> PowerCard(card)
+                is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget, onOpenRecharge)
+                is OverviewCardUi.Power -> PowerCard(card, onOpenRecharge)
                 is OverviewCardUi.Bath -> BathCard(card, onOpenTarget)
                 is OverviewCardUi.Checkin -> CheckinCard(card, onOpenTarget)
                 is OverviewCardUi.Exams -> ExamsCard(card, onOpenTarget)
@@ -648,7 +655,11 @@ private fun NowRow(clock: String, free: Boolean, first: Boolean) {
 
 /** 校园卡余额：中间一个大数字，下面一行卡号，右下角是读到时间。 */
 @Composable
-private fun BalanceCard(card: OverviewCardUi.Balance, onOpenTarget: (OverviewTarget) -> Unit) {
+private fun BalanceCard(
+    card: OverviewCardUi.Balance,
+    onOpenTarget: (OverviewTarget) -> Unit,
+    onOpenRecharge: (RechargeTarget) -> Unit,
+) {
     val scheme = MochiTheme.colorScheme
     MochiListSection(header = "校园卡余额") {
         // 这张卡**必须点得动**：红字「登录已失效」就写在这里，用户自然想点它。
@@ -675,6 +686,18 @@ private fun BalanceCard(card: OverviewCardUi.Balance, onOpenTarget: (OverviewTar
                 )
                 Spacer(Modifier.weight(1f))
                 if (card.busy) MochiActivityIndicator(size = 16.dp)
+                // 充值按钮放在金额这一行的右端：它是「对这个数字做的事」，
+                // 离数字越近越清楚。放卡底会被当成整卡动作的一部分。
+                //
+                // 只在**能充的时候**出现：未绑定 / 会话失效时不画，
+                // 否则点下去必然弹「请重新登录」—— 那是在错误的地方放一个假按钮。
+                if (card.canRecharge) {
+                    MochiBarButton(
+                        text = "充值",
+                        onClick = { onOpenRecharge(RechargeTarget.Card) },
+                        enabled = !card.recharging,
+                    )
+                }
             }
             if (card.holder.isNotBlank() || card.detail.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
@@ -707,7 +730,10 @@ private fun BalanceCard(card: OverviewCardUi.Balance, onOpenTarget: (OverviewTar
 
 /** 寝室电费：剩余度数 + 折合金额，下面一条预测。 */
 @Composable
-private fun PowerCard(card: OverviewCardUi.Power) {
+private fun PowerCard(
+    card: OverviewCardUi.Power,
+    onOpenRecharge: (RechargeTarget) -> Unit,
+) {
     val scheme = MochiTheme.colorScheme
     MochiListSection(header = "寝室电费") {
         Column(Modifier.mochiCardPadding()) {
@@ -727,12 +753,24 @@ private fun PowerCard(card: OverviewCardUi.Power) {
                 Spacer(Modifier.weight(1f))
                 if (card.busy) {
                     MochiActivityIndicator(size = 16.dp)
-                } else if (card.money.isNotBlank()) {
-                    Text(
-                        text = "¥${card.money}",
-                        style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
-                        color = scheme.onSurfaceVariant,
-                    )
+                } else {
+                    if (card.money.isNotBlank()) {
+                        Text(
+                            text = "¥${card.money}",
+                            style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    // 与余额卡同一个位置、同一个名字：两处充值在界面上是同一件事，
+                    // 不该一处写成「充值」、另一处写成「去缴费」
+                    if (card.canRecharge) {
+                        Spacer(Modifier.width(8.dp))
+                        MochiBarButton(
+                            text = "充值",
+                            onClick = { onOpenRecharge(RechargeTarget.Power) },
+                            enabled = !card.recharging,
+                        )
+                    }
                 }
             }
             val sub = listOf(card.room, card.forecast)
@@ -1232,7 +1270,7 @@ private fun Modifier.tapToToggle(onClick: () -> Unit): Modifier = this.tapNoRipp
 @Composable
 private fun OverviewScreenPreview() {
     LitTheme(darkTheme = false, dynamicColor = false) {
-        OverviewScreen(previewOverviewState, {}, {}, {}, {})
+        OverviewScreen(previewOverviewState, {}, {}, {}, {}, {})
     }
 }
 
@@ -1240,7 +1278,7 @@ private fun OverviewScreenPreview() {
 @Composable
 private fun OverviewScreenDarkPreview() {
     LitTheme(darkTheme = true, dynamicColor = false) {
-        OverviewScreen(previewOverviewState, {}, {}, {}, {})
+        OverviewScreen(previewOverviewState, {}, {}, {}, {}, {})
     }
 }
 

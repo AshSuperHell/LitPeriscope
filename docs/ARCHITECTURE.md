@@ -36,7 +36,7 @@ com.luolit.app
 ├── LitApplication.kt  进程入口：创建唯一的 AppContainer（手写 DI，不引 Hilt）
 ├── data/           app 侧存储、业务编排与平台能力
 │   ├── AppContainer.kt     依赖容器：Store + 事件通道 + 账号代际 + 各 Controller
-│   ├── AppEvents.kt        一次性事件通道（提示 / 打开网页），与状态流分开
+│   ├── AppEvents.kt        一次性事件通道（提示 / 打开网页 / 拉起支付页），与状态流分开
 │   ├── SessionGate.kt      账号代际，登录/退出 +1，在飞的刷新据此作废
 │   ├── Store.kt            缓存数据门面：快照、手动考试、余额、电费、浴室、查寝记录
 │   ├── StoreGradesRepository.kt  成绩仓库适配器（把 Store + DataService 接成端口）
@@ -66,6 +66,7 @@ com.luolit.app
 ├── feature/        原生功能垂直切片，一页一个目录，**不许 import app.data**
 │   │               （见 FeatureBoundaryTest）
 │   ├── overview/          OverviewScreen / Mapper / UiState + OverviewLogic / TimelineTouch / NextClassHint
+│   │                      + LitRechargeSheet（校园卡与电费共用的充值弹层）
 │   ├── schedule/          ScheduleScreen / Mapper / UiState
 │   ├── exams/             ExamsScreen / Mapper / UiState
 │   ├── grades/            GradesScreen / Mapper / UiState / GradesViewModel

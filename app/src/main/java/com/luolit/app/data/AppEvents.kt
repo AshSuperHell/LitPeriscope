@@ -45,4 +45,16 @@ sealed interface AppEvent {
 
     /** 需要打开某个网页（查寝官方页、支付页）。旧的各种 `*Request` 计数器的替代。 */
     data class OpenWeb(val url: String, val tag: String = "") : AppEvent
+
+    /**
+     * 打开支付页。
+     *
+     * 与 [OpenWeb] 分开是因为两者的**落地方式不同**：查寝是普通 WebView 页（共享
+     * CookieManager、要放行定位），支付页则要处理「跳转农行 App 再回来」「只在特定
+     * 域名里注入 JS 桥」这些事，走的是 [com.luolit.app.login.CardPayWebActivity]。
+     * 合成一个事件就得在外壳里按 url 猜意图，而 url 是后端给的，猜不准。
+     *
+     * [tag] 只是给日志与调试看的，不要拿它做分支。
+     */
+    data class OpenPay(val url: String, val tag: String = "") : AppEvent
 }

@@ -6,6 +6,7 @@ import com.luolit.app.core.data.card.CardService
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.data.AppEvent
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
@@ -397,6 +398,9 @@ class CardController(
                         payRequest = it.payRequest + 1,
                     )
                 }
+                // 下单成功只是拿到支付页地址，钱还没付。真正的落地在支付页里，
+                // 外壳收到这条事件才去拉 `CardPayWebActivity`。
+                events.emit(AppEvent.OpenPay(url, "card"))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

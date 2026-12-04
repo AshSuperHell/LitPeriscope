@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,10 +25,14 @@ import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.data.AppEvent
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesViewModel
+import com.luolit.app.feature.overview.LitRechargeSheet
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.login.CardLoginActivity
+import com.luolit.app.login.CardPayWebActivity
 import com.luolit.app.login.CheckinWebActivity
 import com.luolit.app.login.LoginActivity
+import com.luolit.app.model.RechargeTarget
+import com.luolit.app.model.RechargeUiState
 import com.luolit.app.model.Phase
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.bath.BathViewModel
@@ -104,6 +109,12 @@ class MainActivity : ComponentActivity() {
             val overviewVm: OverviewViewModel =
                 viewModel(factory = OverviewViewModel.factory(container, overviewLayout))
             val overviewState by overviewVm.ui.collectAsState()
+            // 充值弹层要读两边的「正在下单 / 错误 / 可充房间」，所以卡与电费的状态
+            // 在这一层也收一份。它们本来就在 `container` 上，只是之前只有 ViewModel 在用。
+            val cardState by container.card.ui.collectAsState()
+            val powerState by container.power.ui.collectAsState()
+            // 非空 = 弹层开着，值是充哪一边
+            var rechargeTarget by remember { mutableStateOf<RechargeTarget?>(null) }
             // 设置页：六条流合成一份状态。退出登录那两个动作还在外壳 TaskViewModel 里
             // （要同时清所有块），这里注进去 —— 等 M8 拆外壳时再搬进 ViewModel。
             val settingsVm: SettingsViewModel = viewModel(
@@ -203,6 +214,18 @@ class MainActivity : ComponentActivity() {
                 // 网页登录回来：可能拿到了新会话，让它重新读一次状态
                 checkinVm.onWebResult(result.resultCode == RESULT_OK)
             }
+            // 支付页。校园卡与电费**共用这一个 launcher**：它们都是「打开后端给的
+            // 支付地址 → 用户付完 → 回来拉一次余额」，差别只在标题与回来时刷哪边。
+            //
+            // 回来时两边都刷：一次充值只会成功一边，但多刷一次便宜的 GET 远比
+            // 「充完电费，电费卡还是旧数字」要好。`onPayReturned()` 自己会先等
+            // 当前刷新跑完再拉，所以不会和并发冲突。
+            val payLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) {
+                container.card.onPayReturned()
+                container.power.onPayReturned()
+            }
             LaunchedEffect(container) {
                 container.events.flow.collect { event ->
                     when (event) {
@@ -217,6 +240,20 @@ class MainActivity : ComponentActivity() {
 
                             else -> Unit
                         }
+                        // 支付页走自己的 Activity：它要处理「跳农行 App 再回来」、
+                        // 只对特定域名注入 JS 桥，还要在 `onPause` 之后正确收尾。
+                        // 换成通用 WebView 就拿不到支付结果，充值会卡在首页。
+                        is AppEvent.OpenPay -> payLauncher.launch(
+                            Intent(this@MainActivity, CardPayWebActivity::class.java)
+                                .putExtra(
+                                    CardPayWebActivity.EXTRA_PAY_URL,
+                                    event.url,
+                                )
+                                .putExtra(
+                                    CardPayWebActivity.EXTRA_TITLE,
+                                    if (event.tag == "power") "寝室电费充值" else "校园卡充值 · 农行掌银",
+                                ),
+                        )
                     }
                 }
             }
@@ -254,6 +291,10 @@ class MainActivity : ComponentActivity() {
                             // 设置现在是推入页，不再是标签：走 routeHint 让 NativeApp
                             // 自己决定怎么打开，与通知、小组件进来的路径是同一条。
                             onOverviewOpenSettings = { vm.setRouteHint("settings") },
+                            // 充值：卡与电费共用同一个弹层，只在这里决定是哪一个。
+                            // 房间列表来自电费状态（一个账号可能有好几个房间），
+                            // 校园卡没有这一步。
+                            onOverviewOpenRecharge = { target -> rechargeTarget = target },
                             onConsumeRouteHint = vm::consumeRouteHint,
                             onGradeQuery = gradesVm::onQueryChange,
                             onGradeTerm = gradesVm::onTermSelected,
@@ -268,6 +309,65 @@ class MainActivity : ComponentActivity() {
                             onScheduleRefresh = scheduleVm::refresh,
                         )
                         MochiToastHost(state = toastState)
+
+                        // 充值弹层。`key(target)` 让它换目标时重建，
+                        // 不会把上一次充值的金额与错误带过去。
+                        rechargeTarget?.let { target ->
+                            val rechargeState = when (target) {
+                                RechargeTarget.Card -> RechargeUiState(
+                                    target = target,
+                                    busy = cardState.recharging,
+                                    error = cardState.rechargeError,
+                                )
+
+                                RechargeTarget.Power -> {
+                                    val rooms = powerState.devices
+                                        .filter { it.roomId.isNotBlank() }
+                                        .map { device ->
+                                            RechargeUiState.Room(
+                                                id = device.roomId,
+                                                label = listOf(device.buildName, device.room)
+                                                    .filter { it.isNotBlank() }
+                                                    .joinToString(" ")
+                                                    .ifBlank { device.roomId },
+                                            )
+                                        }
+                                    RechargeUiState(
+                                        target = target,
+                                        busy = powerState.recharging,
+                                        error = powerState.rechargeError,
+                                        rooms = rooms,
+                                        // 只读一个房间时自动选中：让用户为一个
+                                        // 只有一种选择的选项再点一次是白费一步
+                                        selectedRoomId = rooms.singleOrNull()?.id.orEmpty(),
+                                    )
+                                }
+                            }
+                            var powerRoom by remember(target) { mutableStateOf("") }
+                            val effective = if (target == RechargeTarget.Power) {
+                                rechargeState.copy(
+                                    selectedRoomId = powerRoom.ifBlank { rechargeState.selectedRoomId },
+                                )
+                            } else {
+                                rechargeState
+                            }
+                            key(target) {
+                                LitRechargeSheet(
+                                    state = effective,
+                                    onDismiss = { rechargeTarget = null },
+                                    onSelectRoom = { powerRoom = it },
+                                    onSubmit = { amount ->
+                                        when (target) {
+                                            RechargeTarget.Card -> container.card.recharge(amount.toIntOrNull() ?: 0)
+                                            RechargeTarget.Power -> container.power.recharge(
+                                                amountRaw = amount,
+                                                roomId = effective.selectedRoomId,
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }

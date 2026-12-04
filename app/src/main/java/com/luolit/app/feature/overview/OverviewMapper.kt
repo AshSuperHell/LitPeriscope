@@ -342,6 +342,10 @@ private fun buildBalance(
         busy = card.busy,
         // 有数字 + 有错误 = 「过期但有用」，数字压暗显示；没数字时的空态由卡片自己说
         failed = card.error != null && card.hasBalance,
+        // 会话失效时不显示充值按钮：点了也只会弹「请重新登录」，
+        // 那等于在错误的地方放一个假按钮
+        canRecharge = card.canRecharge && card.error == null,
+        recharging = card.recharging,
     )
 }
 
@@ -368,6 +372,9 @@ private fun buildPower(
         forecast = forecast,
         staleLabel = power.at.takeIf { it > 0L }?.let { staleOf(it, nowMillis) }.orEmpty(),
         busy = power.busy,
+        // 与余额卡同理：会话失效时不给按钮，否则点下去必然失败
+        canRecharge = power.canRecharge && power.error == null,
+        recharging = power.recharging,
     )
 }
 
