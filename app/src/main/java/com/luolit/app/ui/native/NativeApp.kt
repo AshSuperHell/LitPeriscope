@@ -1,19 +1,13 @@
 package com.luolit.app.ui.native
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.luolit.app.core.designsystem.component.LitIcon
+import com.luolit.app.core.designsystem.icon.LitIcon
+import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.feature.grades.GradesScreen
 import com.luolit.app.feature.grades.GradesUiState
 import com.luolit.app.ui.UiState
@@ -39,12 +33,22 @@ fun NativeApp(
         NativeDestination.entries.map { destination ->
             MochiTabItem(
                 label = destination.label,
+                // iOS 的习惯：未选中描边，选中换成实心
+                selectedIcon = { tint ->
+                    LitIcon(
+                        name = destination.icon,
+                        tint = tint,
+                        size = TabIconSize,
+                        filled = true,
+                        contentDescription = destination.label,
+                    )
+                },
                 icon = { tint ->
                     LitIcon(
-                        imageVector = destination.icon,
-                        contentDescription = destination.label,
-                        modifier = Modifier.size(24.dp),
+                        name = destination.icon,
                         tint = tint,
+                        size = TabIconSize,
+                        contentDescription = destination.label,
                     )
                 },
             )
@@ -64,16 +68,19 @@ fun NativeApp(
             NativeDestination.Overview -> NativeMigrationPlaceholder(
                 title = "概览",
                 description = "课程状态、校园卡、电费、洗浴、查寝与考试信息会在这里汇总。",
+                features = OverviewFeatures,
             )
 
             NativeDestination.Schedule -> NativeMigrationPlaceholder(
                 title = "课表",
                 description = "将保留整周与单日视图、周次切换、课程详情和横屏适配。",
+                features = ScheduleFeatures,
             )
 
             NativeDestination.Exams -> NativeMigrationPlaceholder(
                 title = "考试",
                 description = "将支持教务考试与手动考试统一管理、学期筛选和编辑。",
+                features = ExamFeatures,
             )
 
             NativeDestination.Grades -> GradesScreen(
@@ -87,20 +94,54 @@ fun NativeApp(
             NativeDestination.Settings -> NativeMigrationPlaceholder(
                 title = "设置",
                 description = "账户、WebDAV、外观、通知、诊断与关于页面会分批接入。",
+                features = SettingsFeatures,
             )
         }
     }
 }
 
+private val OverviewFeatures = listOf(
+    PlannedFeature("megaphone", "校园通知"),
+    PlannedFeature("id-card", "校园卡余额"),
+    PlannedFeature("flash", "宿舍电费"),
+    PlannedFeature("water", "洗浴记录"),
+    PlannedFeature("bed", "查寝情况"),
+)
+
+private val ScheduleFeatures = listOf(
+    PlannedFeature("today", "整周与单日视图"),
+    PlannedFeature("swap-horizontal", "周次切换"),
+    PlannedFeature("time", "课程时间与地点"),
+    PlannedFeature("grid", "横屏与平板布局"),
+)
+
+private val ExamFeatures = listOf(
+    PlannedFeature("calendar-number", "教务考试安排"),
+    PlannedFeature("add-circle", "手动添加考试"),
+    PlannedFeature("funnel", "按学期筛选"),
+)
+
+private val SettingsFeatures = listOf(
+    PlannedFeature("person-circle", "账号与登录状态"),
+    PlannedFeature("cloud-upload", "WebDAV 备份"),
+    PlannedFeature("color-palette", "外观与字号"),
+    PlannedFeature("notifications", "通知与提醒"),
+    PlannedFeature("bug", "诊断日志"),
+    PlannedFeature("information-circle", "关于与开源许可"),
+)
+
+/** 标签图标 22dp：和 17sp 正文旁的符号框一样大（Mochi 的 iOS 尺寸） */
+private val TabIconSize = 22.dp
+
 private enum class NativeDestination(
     val label: String,
-    val icon: ImageVector,
+    val icon: String,
 ) {
-    Overview("概览", Icons.Default.Home),
-    Schedule("课表", Icons.Default.DateRange),
-    Exams("考试", Icons.Default.School),
-    Grades("成绩", Icons.AutoMirrored.Filled.MenuBook),
-    Settings("设置", Icons.Default.Settings),
+    Overview("概览", LitIcons.Overview),
+    Schedule("课表", LitIcons.Schedule),
+    Exams("考试", LitIcons.Exams),
+    Grades("成绩", LitIcons.Grades),
+    Settings("设置", LitIcons.Settings),
     ;
 
     companion object {

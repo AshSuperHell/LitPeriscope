@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.data.Store
 import com.luolit.app.data.StoreGradesRepository
@@ -23,9 +24,14 @@ import com.luolit.app.login.LoginActivity
 import com.luolit.app.ui.Phase
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.native.NativeApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import ui.feice.mochi.icons.MochiIonicons
 
 /**
- * 应用主入口：当前只承载新的原生 M3E 界面。
+ * 应用主入口：当前只承载新的原生 Mochi 界面。
  *
  * 学校登录页仍使用 WebView，但主界面不再依赖 WebShell、Vue 或 assets/www。
  */
@@ -39,6 +45,7 @@ class MainActivity : ComponentActivity() {
         pendingRoute = intent?.getStringExtra(EXTRA_ROUTE)
         val store = Store(applicationContext)
         com.luolit.app.widget.ScheduleWidget.refresh(applicationContext)
+        IconPreloadScope.launch { MochiIonicons.preload(applicationContext) }
 
         setContent {
             val systemDark = isSystemInDarkTheme()
@@ -81,14 +88,16 @@ class MainActivity : ComponentActivity() {
                 darkTheme = state.dark,
                 dynamicColor = state.dynamicColor,
             ) {
-                NativeApp(
-                    state = state,
-                    gradesState = gradesState,
-                    onGradeQuery = gradesVm::onQueryChange,
-                    onGradeTerm = gradesVm::onTermSelected,
-                    onRefresh = gradesVm::refresh,
-                    onLogin = gradesVm::requestLogin,
-                )
+                ProvideLitIcons {
+                    NativeApp(
+                        state = state,
+                        gradesState = gradesState,
+                        onGradeQuery = gradesVm::onQueryChange,
+                        onGradeTerm = gradesVm::onTermSelected,
+                        onRefresh = gradesVm::refresh,
+                        onLogin = gradesVm::requestLogin,
+                    )
+                }
             }
         }
     }
@@ -111,3 +120,9 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_ROUTE = "extra_route"
     }
 }
+
+/**
+ * 图标资源（约 600KB 文本）在后台读进来，冷启动时第一次画图标不再卡一下。
+ * 进程级、只持有 applicationContext，和界面生命周期无关。
+ */
+private val IconPreloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

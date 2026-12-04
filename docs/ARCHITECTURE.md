@@ -38,7 +38,7 @@ com.luolit.app
 core/
 ├── model/          课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
 ├── data/           Repository 端口、快照文件存储与统计重算
-└── designsystem/   Mochi 主题与图标桥接
+└── designsystem/   Mochi 主题 + Ionicons 图标语义层（LitIcons / LitIcon / LitIconTile）
 ```
 
 Gradle 模块依赖方向是 **app → feature → core:data → core:model**，以及 **app → feature → core:designsystem**。`:core:designsystem` 不依赖任何业务模块，`:core:data` 不依赖 app 或 `TaskViewModel`。反向依赖不允许：
@@ -607,15 +607,38 @@ OPTIONS/GET/HEAD/POST/PUT/DELETE/TRACE/PATCH，设 `requestMethod = "MKCOL"` 直
 
 ## 4. 主题与设计系统
 
-当前只维护一套视觉体系：**[mochi-compose](https://github.com/feice11/mochi-compose)**（`io.github.feice11:mochi-compose`）。
-旧 Neo 拟态、Monet Web 色板注入、Vue 样式和自建 M3E 主题已经删除，Compose UI 不再依赖 `androidx.compose.material3`。
+当前只维护一套视觉体系：**[mochi-compose](https://github.com/feice11/mochi-compose)**（`io.github.feice11:mochi-compose`）
+加它自带的图标库 **[mochi-icons](https://github.com/feice11/mochi-compose)**（`io.github.feice11:mochi-icons`，内置 Ionicons 8.1，MIT）。
+旧 Neo 拟态、Monet Web 色板注入、Vue 样式和自建 M3E 主题已经删除，
+Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.compose.material:material-icons-*`。
 
 唯一主题入口是 `:core:designsystem` 的 `LitTheme`，它只做一件事：把应用的深浅色偏好翻译成 Mochi 的 `ThemeController`。
 
 - 跟随系统时用 `ColorSchemeMode.MonetLight` / `MonetDark`（动态取色），显式浅色/深色时用 `Light` / `Dark`。
 - 种子色 `#4659C7`，`PaletteStyle.TonalSpot`。
 - 颜色读 `MochiTheme.colorScheme`，字号读 `MochiTheme.textStyles`；不再有 `LocalSpacing`、`LitTypography`、`LitShapes`。
-- 图标仍用 Material `ImageVector` 资源，经 `LitIcon` 交给 Mochi 的图标槽位渲染。
+- 图标来自 mochi-icons 的 Ionicons，不再有 Material `ImageVector` 资源，也不再有 `Icons.Default.*`。
+
+### 4.0 图标
+
+`:core:designsystem` 的 `icon` 包只有两个文件，页面不直接碰 mochi-icons 的 API：
+
+| 文件 | 职责 |
+|---|---|
+| `LitIcons.kt` | 图标名常量（`LitIcons.Grades = "stats-chart"`）、`LitIcon` 组合函数、`ProvideLitIcons` |
+| `LitIconTile.kt` | 列表行首的 28×28 图标块（「设置」App 那种），配 `MochiListLeadingStyle.Tile` |
+
+约定：
+
+- 图标名只在 `LitIcons` 里写一次，页面里不出现字符串字面量。写错名字在 debug 包里会抛异常，**release 包里什么也不画**，
+  所以 `app/src/test/.../icon/LitIconsTest.kt` 对着图标库真实目录逐个核对，把这类错误挡在构建阶段。
+- 选中态用实心、未选中用描边（iOS 习惯）：`MochiTabItem` 同时给 `selectedIcon` 和 `icon` 两个槽位，
+  `LitIcon(..., filled = true)` 切到 `MochiIconStyle.Filled`。
+- `ProvideLitIcons` 把 Mochi 组件**内部**画的几个符号（搜索框放大镜、列表行 ›、返回箭头、清除按钮、勾）
+  也换成 Ionicons，整屏图标出自同一套笔触。Mochi 请求的是 SF Symbols 的名字，`LitIcons.mochiSymbol` 负责翻译，
+  翻不出来就返回 null，组件退回自己手画的兜底。这里必须直接调 `MochiIonicons.vector`：
+  走 `MochiIonicon` 会回查 provider，绕回来就是无限递归。
+- 图标资源约 600KB 文本，`MainActivity` 启动时在后台 `MochiIonicons.preload`，第一次画图标不卡这一下。
 
 外观偏好仍由 `model/Appearance.kt` 中的 `FontScale`、`UiStyle`、`SeedPreset` 持久化，保证旧版本升级后不会丢设置；其中 `UiStyle.Neo` 只用于读取历史值，不再有对应渲染实现，等设置页迁到 Mochi 后连枚举一起删除。
 
@@ -638,8 +661,11 @@ OPTIONS/GET/HEAD/POST/PUT/DELETE/TRACE/PATCH，设 `requestMethod = "MKCOL"` 直
 | 按钮 | `MochiButton` / `MochiBarIconButton` |
 | 状态 | `MochiEmptyState` / `MochiActivityIndicator` |
 
-只有跨页面重复出现的语义组件才进入 `:core:designsystem`（目前只有 `LitIcon`）。旧的 `Controls.kt`、`PullRefresh.kt`、
+只有跨页面重复出现的语义组件才进入 `:core:designsystem`（目前只有 `LitIcon` 与 `LitIconTile`）。旧的 `Controls.kt`、`PullRefresh.kt`、
 `Widgets.kt`、`Haptics.kt` 等自绘组件已删除，避免同一功能出现两套实现。
+
+写页面前先翻 [mochi 的示例应用](https://github.com/feice11/mochi-compose/tree/main/example)：分组列表、图标块、
+空态、搜索、下拉刷新的组合方式它都演示过一遍，照着它的骨架写比自创布局更省事，也不会踩到组件本身的留白和动效约定。
 
 下拉刷新要等真实请求结束：`onRefresh` 里触发请求后，用 `snapshotFlow` 等 `isRefreshing` 从 true 落回 false，
 Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。

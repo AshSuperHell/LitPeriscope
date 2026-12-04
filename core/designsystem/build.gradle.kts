@@ -38,5 +38,6 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     api(libs.mochi.compose)
+    api(libs.mochi.icons)
     api(libs.kotlinx.collections.immutable)
 }
