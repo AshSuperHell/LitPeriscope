@@ -9,6 +9,14 @@ import java.io.File
 import java.time.LocalDate
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import com.luolit.app.core.data.campus.XsfwService
+import com.luolit.app.core.data.campus.ZhydService
+import com.luolit.app.core.data.campus.PowerForecast
+import com.luolit.app.core.data.campus.PowerSample
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.sync.WebDav
+import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.core.data.sync.SyncPrefs
 
 /**
  * 应用私有存储。

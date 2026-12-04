@@ -1,0 +1,203 @@
+package com.luolit.app.core.data.sync
+
+import com.luolit.app.core.model.Exam
+import com.luolit.app.core.model.Snapshot
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * 跨设备同步包：**网盘上那一份**。
+ *
+ * 和已经删掉的「扫码同步」是两件事，必须分清：
+ *
+ * | | 旧：扫码同步 | 现在：WebDAV 同步 |
+ * |---|---|---|
+ * | 传的是什么 | 教务 cookie（把另一台设备直接登上来） | 本地数据与偏好 |
+ * | 存在哪 | 别人屏幕上的二维码 | 用户自己的网盘目录 |
+ * | 谁承担泄露风险 | 截图外传即失守 | 网盘账号本身 |
+ *
+ * 所以这一版**不再包含任何登录凭据**：教务 cookie、校园卡 cookie、网盘密码都不进
+ * 同步包。换设备后仍然要各自登录一次教务、各自绑定一次校园卡 —— 这是刻意的，
+ * 「把 cookie 写进网盘」等于把学校账号的会话交给第三方存储，收益只有省一次登录。
+ *
+ * 包里放的是「登录也补不回来的东西」：
+ *  - 课表快照（`snapshot.json` 的内容）：没网、没登录时也能看；
+ *  - 手动考试：用户手敲的专业课考试，丢了要重敲；
+ *  - 校园卡余额：只是个数字与读取时间，不含凭据；
+ *  - 设备偏好：主题、字号、dock、触感、页面与卡片排布。
+ *
+ * 几个字段都不参与序列化的「默认值」语义：全部给了缺省值，这样旧包少字段、
+ * 新包多字段都能互相读（`ignoreUnknownKeys` + 缺省值），不需要做版本迁移。
+ */
+@Serializable
+data class SyncBundle(
+    /** 同步包结构版本；将来字段语义变了才升。 */
+    @SerialName("v") val version: Int = CURRENT_VERSION,
+    /** 生成时间（毫秒）。纯展示用，**不参与新旧判定**——设备时钟不可信。 */
+    @SerialName("at") val at: Long = 0L,
+    /** 生成它的设备名（Build.MODEL），界面只说「来自哪台设备」。 */
+    @SerialName("from") val from: String = "",
+    /**
+     * 数据基准时间：这台设备上**最后一次成功从教务拉数据**的时刻。
+     *
+     * 新旧判定的唯一依据。用「数据的年龄」而不是「打包的时间」：手机时钟可能被改过，
+     * 但一份 2026-11-12 拉的快照和一份 2026-11-01 拉的快照，哪个新是客观的。
+     */
+    @SerialName("dataAt") val dataAt: Long = 0L,
+    /** 偏好版本时间：最后一次改主题/字号/排布/自动同步开关的时刻。 */
+    @SerialName("prefAt") val prefAt: Long = 0L,
+    val snapshot: Snapshot? = null,
+    val manualExams: List<Exam> = emptyList(),
+    /** 校园卡余额与读取时间；**没有 cookie**。 */
+    val card: SyncCard? = null,
+    val prefs: SyncPrefs = SyncPrefs(),
+) {
+    /**
+     * 一份什么都没有的包没有上传价值。
+     *
+     * 只看**数据**（快照 / 手动考试 / 余额）：偏好单独一项时也算「有内容」——
+     * 用户在新设备上还没登录教务，但想先把主题和页面排布同步过去，这是合理的。
+     */
+    val hasData: Boolean
+        get() = snapshot != null || manualExams.isNotEmpty() || card != null
+
+    /** 整包都是空的（连偏好都没有）才叫空。 */
+    val isEmpty: Boolean
+        get() = !hasData && prefs.isEmpty
+
+    companion object {
+        const val CURRENT_VERSION = 1
+
+        private val json = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            encodeDefaults = true
+            prettyPrint = true
+        }
+
+        fun encode(bundle: SyncBundle): String = json.encodeToString(SyncBundle.serializer(), bundle)
+
+        /** 解析；不是同步包或字段对不上时返回 null（比如用户把别的 JSON 放进了同一路径）。 */
+        fun decode(text: String): SyncBundle? = runCatching {
+            json.decodeFromString(SyncBundle.serializer(), text)
+        }.getOrNull()
+    }
+}
+
+/** 同步包里的校园卡信息：只有数字和身份显示信息，没有任何凭据。 */
+@Serializable
+data class SyncCard(
+    val balance: String = "",
+    val name: String = "",
+    val cardNo: String = "",
+    val department: String = "",
+    val validUntil: String = "",
+    val at: Long = 0L,
+)
+
+/** 同步包里的设备偏好。字段名与 [Store] 的键一致，导入时逐个写回。 */
+@Serializable
+data class SyncPrefs(
+    val themeMode: String = "",
+    val themeLight: String = "",
+    val themeDark: String = "",
+    val fontScale: String = "",
+    val dockStyle: String = "",
+    /** 空串 = 没设置过（按默认「开」处理），与 Store 的存储形式一致。 */
+    val haptics: String = "",
+    val navOrder: String = "",
+    val navHidden: String = "",
+    val overviewOrder: String = "",
+    val overviewHidden: String = "",
+    /** 概览称呼：`real` / `nick`。空串 = 旧包没带。 */
+    val nameMode: String = "",
+    val nickname: String = "",
+    val uiStyle: String = "",
+    val dynamicColor: String = "",
+    val seedColor: String = "",
+    val amoled: String = "",
+    val scheduleViewMode: String = "",
+    val hideEmptyWeekend: String = "",
+    val scheduleDays: String = "",
+) {
+    /** 有没有任何一项偏好可导入。 */
+    val isEmpty: Boolean
+        get() = listOf(
+            themeMode, themeLight, themeDark, fontScale, dockStyle, haptics,
+            navOrder, navHidden, overviewOrder, overviewHidden, nameMode, nickname,
+            uiStyle, dynamicColor, seedColor, amoled, scheduleViewMode, hideEmptyWeekend, scheduleDays,
+        ).all { it.isBlank() }
+}
+
+/**
+ * 下载到本地、还没落盘的一份同步包，附带冲突判定所需的信息。
+ */
+data class ImportPlan(
+    val bundle: SyncBundle,
+    /** 云端的数据基准时间。 */
+    val remoteDataAt: Long,
+    /** 本机的数据基准时间（读不到快照时为 0）。 */
+    val localDataAt: Long,
+    /** 云端有本机设置里没有的东西（或比本机新）时，导入会覆盖本地。 */
+    val overwritesData: Boolean,
+    val overwritesPrefs: Boolean,
+) {
+    /** 有没有需要用户点头的覆盖。 */
+    val conflicts: Boolean get() = overwritesData || overwritesPrefs
+}
+
+/**
+ * 同步冲突的判定规则（纯函数，单测直接喂数）。
+ *
+ * 三条规则，按顺序：
+ *  1. **本地什么都没有 → 直接导入**。新装的机器、清过数据的机器都属于这一档，
+ *     这时候谈不上「覆盖」，不需要确认；
+ *  2. **数据新旧只看 `dataAt`**：云端基准时间比本地新，才认为云端更权威；
+ *     云端更旧时仍然导入（用户主动点的「下载」），但确认框里要说明「云端更旧」；
+ *  3. **偏好只要与本机不同就算覆盖**：偏好没有「新旧」可言，用户在当前设备上改过的
+ *     主题与排布会被替换 —— 这是必须弹确认的主要原因。
+ */
+object SyncMerge {
+
+    fun plan(
+        remote: SyncBundle,
+        localDataAt: Long,
+        localHasSnapshot: Boolean,
+        localPrefs: SyncPrefs,
+    ): ImportPlan {
+        val remoteHasData = remote.snapshot != null || remote.manualExams.isNotEmpty()
+        // 本机已有数据时，导入一律会覆盖（哪怕是同一份），所以只在本机确实有东西时需要确认
+        val overwritesData = remoteHasData && localHasSnapshot
+        // 云端偏好与本机不同才算覆盖：不然每次下载都弹确认，用户只会闭眼点「继续」
+        val overwritesPrefs = !remote.prefs.isEmpty && remote.prefs != localPrefs
+
+        return ImportPlan(
+            bundle = remote,
+            remoteDataAt = remote.dataAt,
+            localDataAt = localDataAt,
+            overwritesData = overwritesData,
+            overwritesPrefs = overwritesPrefs,
+        )
+    }
+
+    /** 给人看的一句话：云端那份是哪天的、比本机新还是旧。 */
+    fun freshnessLabel(remoteDataAt: Long, localDataAt: Long, now: Long = System.currentTimeMillis()): String {
+        val fmt = DateTimeFormatter.ofPattern("M月d日 HH:mm")
+        fun stamp(millis: Long): String = if (millis <= 0L) {
+            "未知"
+        } else {
+            LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(millis), ZoneId.systemDefault()).format(fmt)
+        }
+        val remote = stamp(remoteDataAt)
+        return when {
+            localDataAt <= 0L -> "云端数据 $remote"
+            remoteDataAt > localDataAt -> "云端数据 $remote，比本机新"
+            remoteDataAt == localDataAt -> "云端数据 $remote，与本机相同"
+            else -> "云端数据 $remote，比本机旧（本机 ${stamp(localDataAt)}）"
+        }
+    }
+}

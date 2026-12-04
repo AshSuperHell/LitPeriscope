@@ -4,11 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
-import com.luolit.app.data.AuthLog
+import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
-import com.luolit.app.data.XsfwService
+import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.data.XsfwWebSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

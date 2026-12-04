@@ -7,7 +7,7 @@ import com.luolit.app.core.model.Term
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
-import com.luolit.app.data.SyncBundle
+import com.luolit.app.core.data.sync.SyncBundle
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -53,7 +53,7 @@ class WebDavFallbackImportTest {
         // 造一个「云端比本机新」的现场，走「确认导入」路径，落盘后
         // pendingImport 必须被清空（不再有确认框挂着）
         val vm = TaskViewModel(store)
-        val plan = com.luolit.app.data.SyncMerge.plan(
+        val plan = com.luolit.app.core.data.sync.SyncMerge.plan(
             remote = bundleAt(9999L, "云端"),
             localDataAt = 1L,
             localHasSnapshot = false,

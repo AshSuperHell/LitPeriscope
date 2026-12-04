@@ -1,13 +1,13 @@
 package com.luolit.app.ui
 
 import android.webkit.CookieManager
-import com.luolit.app.data.ApiException
-import com.luolit.app.data.AuthLog
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.DeviceLocation
 import com.luolit.app.data.Store
-import com.luolit.app.data.XsfwService
+import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.data.XsfwWebSession
 import com.luolit.app.notify.KeepAliveScheduler
 import kotlinx.coroutines.CoroutineScope

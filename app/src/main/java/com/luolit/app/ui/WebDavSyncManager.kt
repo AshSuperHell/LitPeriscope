@@ -1,13 +1,13 @@
 package com.luolit.app.ui
 
 import android.os.Build
-import com.luolit.app.data.ApiException
-import com.luolit.app.data.DavConfig
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.sync.DavConfig
 import com.luolit.app.data.Store
-import com.luolit.app.data.SyncBundle
-import com.luolit.app.data.SyncMerge
-import com.luolit.app.data.WebDav
-import com.luolit.app.data.WebDavClient
+import com.luolit.app.core.data.sync.SyncBundle
+import com.luolit.app.core.data.sync.SyncMerge
+import com.luolit.app.core.data.sync.WebDav
+import com.luolit.app.core.data.sync.WebDavClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -225,7 +225,8 @@ internal class WebDavSyncManager(
         val plan = state.value.dav.pendingImport ?: return
         val bundle = plan.bundle
 
-        val snapshotOk = bundle.snapshot != null && runCatching { store.writeSnapshot(bundle.snapshot) }.isSuccess
+        val incoming = bundle.snapshot
+        val snapshotOk = incoming != null && runCatching { store.writeSnapshot(incoming) }.isSuccess
         val manual = bundle.manualExams.filter { it.manual }
         store.writeManualExams(manual)
         bundle.card?.let { store.importCard(it) }

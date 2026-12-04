@@ -26,12 +26,12 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import com.luolit.app.data.AuthLog
-import com.luolit.app.data.CardApi
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.data.DeviceLocation
 import com.luolit.app.data.SecretStore
 import com.luolit.app.data.Store
-import com.luolit.app.data.XsfwService
+import com.luolit.app.core.data.campus.XsfwService
 import org.json.JSONObject
 import java.net.URI
 import java.util.concurrent.Executors

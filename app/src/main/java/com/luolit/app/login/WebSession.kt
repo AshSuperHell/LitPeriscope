@@ -1,7 +1,7 @@
 package com.luolit.app.login
 
 import android.webkit.CookieManager
-import com.luolit.app.data.AuthLog
+import com.luolit.app.core.data.jw.AuthLog
 
 /**
  * 内置 WebView 里的会话 cookie。

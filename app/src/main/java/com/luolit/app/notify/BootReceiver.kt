@@ -3,7 +3,7 @@ package com.luolit.app.notify
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.luolit.app.data.AuthLog
+import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.data.Store
 
 /**

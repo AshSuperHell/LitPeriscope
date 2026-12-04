@@ -60,7 +60,7 @@ class DavSetupFlowTest {
 
         // 造一份「从云端下载回来、已确认导入」的现场：只要 pendingImport 在，
         // davConfirmImport 就会走与真实点击完全相同的落盘与切状态路径
-        val bundle = com.luolit.app.data.SyncBundle(
+        val bundle = com.luolit.app.core.data.sync.SyncBundle(
             dataAt = 1000L,
             snapshot = Snapshot(
                 data = TimetableData(term = Term("202601", "2026-2027 学年第一学期")),

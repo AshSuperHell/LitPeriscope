@@ -1,18 +1,18 @@
 package com.luolit.app.ui
 
 import android.webkit.CookieManager
-import com.luolit.app.data.ApiException
-import com.luolit.app.data.AuthLog
-import com.luolit.app.data.CardApi
-import com.luolit.app.data.CardRechargeService
-import com.luolit.app.data.CardService
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.card.CardRechargeService
+import com.luolit.app.core.data.card.CardService
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
-import com.luolit.app.data.PowerForecast
+import com.luolit.app.core.data.campus.PowerForecast
 import com.luolit.app.data.SecretStore
 import com.luolit.app.data.Store
-import com.luolit.app.data.SyncCard
-import com.luolit.app.data.ZhydService
+import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.data.ZhydWebSession
 import com.luolit.app.login.WebSession
 import com.luolit.app.notify.KeepAliveScheduler

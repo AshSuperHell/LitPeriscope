@@ -11,6 +11,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.LocalDateTime
+import com.luolit.app.core.data.campus.BathService
+import com.luolit.app.data.Store
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

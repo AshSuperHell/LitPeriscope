@@ -12,6 +12,7 @@ import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import com.luolit.app.core.data.campus.XsfwService
 
 /**
  * [XsfwService] 与 [CheckinReminderScheduler] 单元测试。

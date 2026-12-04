@@ -7,26 +7,26 @@ import com.luolit.app.model.UiStyle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.luolit.app.data.ApiException
-import com.luolit.app.data.AuthLog
-import com.luolit.app.data.CardApi
-import com.luolit.app.data.CardService
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.card.CardService
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
-import com.luolit.app.data.DataService
+import com.luolit.app.core.data.jw.DataService
 import com.luolit.app.core.model.Exam
-import com.luolit.app.data.ImportPlan
-import com.luolit.app.data.ManualExam
+import com.luolit.app.core.data.sync.ImportPlan
+import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.data.SecretStore
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.data.Store
-import com.luolit.app.data.SyncBundle
-import com.luolit.app.data.SyncCard
-import com.luolit.app.data.UpdateChecker
-import com.luolit.app.data.UpdateInfo
-import com.luolit.app.data.WebDav
-import com.luolit.app.data.ZhydService
-import com.luolit.app.data.compareVersions
+import com.luolit.app.core.data.sync.SyncBundle
+import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.core.data.support.UpdateChecker
+import com.luolit.app.core.data.support.UpdateInfo
+import com.luolit.app.core.data.sync.WebDav
+import com.luolit.app.core.data.campus.ZhydService
+import com.luolit.app.core.data.support.compareVersions
 import com.luolit.app.login.WebSession
 import com.luolit.app.notify.AppNotifier
 import com.luolit.app.notify.BackgroundHealth
@@ -450,9 +450,9 @@ data class BathUi(
     val selectedCode: String = "",
     val selectedSlot: String = "",
     val freeTerminals: Int? = null,
-    val bathrooms: List<com.luolit.app.data.BathService.Bathroom> = emptyList(),
-    val activeOrder: com.luolit.app.data.BathService.ActiveOrder? = null,
-    val history: List<com.luolit.app.data.BathService.HistoryOrder> = emptyList(),
+    val bathrooms: List<com.luolit.app.core.data.campus.BathService.Bathroom> = emptyList(),
+    val activeOrder: com.luolit.app.core.data.campus.BathService.ActiveOrder? = null,
+    val history: List<com.luolit.app.core.data.campus.BathService.HistoryOrder> = emptyList(),
     val at: Long = 0L,
     val message: String? = null,
     val messageErr: Boolean = false,
