@@ -157,6 +157,30 @@ git tag v1.2.9
 所以补发旧版本、改发行时间都不会把用户领错方向；但 tag 写错（`v1.2`、`v1.2-beta`）就等于放弃参赛，
 发版时请老老实实打三段式。
 
+### 签名密钥
+
+正式签名用的是 `keystore/luoli.jks`（PKCS12，别名 `luolit`），配置在同目录的
+`keystore.properties`。**两个文件都在 `.gitignore` 里**，不进版本库 ——
+clone 下来没有它们也能编译，只是 `assembleRelease` 产出未签名包。
+
+| 项 | 值 |
+|---|---|
+| 证书 SHA-1 | `1D:C1:3B:13:56:6E:3B:03:6D:39:07:33:D8:DE:A1:EE:FA:61:59:F1` |
+| 证书 SHA-256 | `52:74:25:11:D6:58:EC:2C:C5:79:30:36:39:A2:C3:D9:84:25:A9:A4:6E:E1:54:77:2E:9F:65:35:2C:6C:27:62` |
+| 有效期 | 至 2056-10-10 |
+
+```powershell
+# 校验当前解析到的签名（debug / release / androidTest 三个变体都会列出来）
+.\gradlew.bat :app:signingReport
+```
+
+**`debug` 也走这把 key**，这是 `app/build.gradle.kts` 里有意的：手机和平板上早就装着
+它签的包，用默认调试密钥签出来的包 `adb install -r` 会被
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE` 挡下，只能卸载重装、丢登录态。
+
+代价是**换 key 等于换应用**：一旦某台设备上装过别的 key 签的包，想换回正式 key
+就必须先卸载。密钥丢失没有补救办法，只能让用户卸载重装。**离线多留一份备份。**
+
 ### 历史 tag 备忘
 
 仓库里有几个不合规的历史 tag，**不要参照它们发版**。已经发布过 release 的 tag 不要删——Gitee 的
