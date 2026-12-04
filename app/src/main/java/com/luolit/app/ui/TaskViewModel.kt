@@ -142,7 +142,6 @@ open class TaskViewModel(
         // 被隐藏的页面不能当启动页：上次若把「概览」藏了，这里落到第一个可见页
         val nav = _state.value.nav
         if (!nav.isVisible(_route.value)) nav.visible.firstOrNull()?.let { _route.value = it }
-        container.exams.onChanged = ::onExamDataChanged
         // 网盘导入 / 兜底把磁盘数据换掉了：教务、考试、校园卡、外观、排布全部重读
         container.dav.onImported = ::reloadAfterDavImport
         container.dav.onFallbackLoaded = ::reloadAfterDavFallback
@@ -494,9 +493,6 @@ open class TaskViewModel(
         _state.update { if (it.toast == message) it.copy(toast = null) else it }
 
     // ------------------------------------------------------------------ 网盘导入后的界面重读
-
-    /** 手动考试改了要立刻按开关推一次同步包（别等下一次刷新）。 */
-    private fun onExamDataChanged() = container.dav.uploadIfConfigured()
 
     /**
      * 网盘导入完成：磁盘上的快照、手动考试、校园卡、偏好全换了，整份重读。

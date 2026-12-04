@@ -1,0 +1,112 @@
+package com.luolit.app.feature.exams
+
+import com.luolit.app.core.data.jw.ManualExam
+import com.luolit.app.core.model.Exam
+import com.luolit.app.core.model.TermCode
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+private val WEEKDAYS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+
+private val TERM_KEY = Regex("(\\d{4})-(\\d{4})-S([12])")
+
+/**
+ * 教务考次 + 手动记录 + 页面选择 → 考试页 UI 状态。
+ *
+ * 合并规则只有一处：[ManualExam.merge]。同一场考试手动那条会被教务覆盖，
+ * 手动与手动之间互不吞掉 —— 页面自己再排一遍或再查一次重，都会和概览页的
+ * 「下一场考试」、同步包导出的顺序对不上。
+ *
+ * @param today 抽成参数是为了单测能固定「今天」，否则倒计时文案没法断言。
+ */
+fun examsUiStateOf(
+    fetched: List<Exam>,
+    manual: List<Exam>,
+    selectedTerm: String,
+    isLoading: Boolean = false,
+    isRefreshing: Boolean = false,
+    readOnly: Boolean = false,
+    error: String? = null,
+    today: LocalDate = LocalDate.now(),
+): ExamsUiState {
+    val merged = ManualExam.merge(fetched, manual)
+    // 学期键统一归一化：`202601` 与 `2026-2027-S1` 在教务里并存，不归一会分到两组
+    val keys = TermCode.merge(merged.map { it.term }, emptyList())
+    val active = if (selectedTerm.isNotBlank() && keys.contains(selectedTerm)) selectedTerm else ""
+    val visible = if (active.isBlank()) merged else merged.filter { TermCode.key(it.term) == active }
+    val byTerm = visible.groupBy { TermCode.key(it.term) }
+    // 学期按时间倒序（[TermCode.merge] 已经排好），没填学期的垫底
+    val ordered = keys.filter { byTerm.containsKey(it) } + listOf("").filter { byTerm.containsKey("") }
+
+    return ExamsUiState(
+        isLoading = isLoading,
+        isRefreshing = isRefreshing,
+        readOnly = readOnly,
+        selectedTerm = active,
+        termOptions = keys.map { key ->
+            ExamTermOptionUi(
+                key = key,
+                title = termChipLabel(key),
+                count = merged.count { TermCode.key(it.term) == key },
+            )
+        },
+        groups = ordered.map { key ->
+            ExamTermUi(
+                key = key,
+                title = if (key.isBlank()) "未填学期" else termTitle(key),
+                exams = byTerm.getValue(key).map { it.toItem(today) },
+            )
+        },
+        total = merged.size,
+        currentTerm = TermCode.key(TermCode.ofDate(today)),
+        error = error,
+    )
+}
+
+/** 筛选胶囊要短：`2026-2027 学年第一学期` 在一排胶囊里放不下。 */
+fun termChipLabel(key: String): String {
+    val match = TERM_KEY.matchEntire(key) ?: return key
+    val (start, end, half) = match.destructured
+    return "$start-$end ${if (half == "1") "秋" else "春"}"
+}
+
+/**
+ * 分组标题。
+ *
+ * 不用 `TermCode.label`：它只认 `202601` 与 `2026-2027-1` 两种写法，
+ * 而分组键已经被 [TermCode.key] 归一成 `2026-2027-S1`，喂回去会拿不到标签。
+ */
+private fun termTitle(key: String): String {
+    val match = TERM_KEY.matchEntire(key) ?: return key
+    val (start, end, half) = match.destructured
+    return "$start-$end 学年${if (half == "1") "第一" else "第二"}学期"
+}
+
+private fun Exam.toItem(today: LocalDate): ExamItemUi {
+    // 脏数据（日期空、格式不对）不能让整页崩掉：解析不了就只丢倒计时
+    val date = runCatching { LocalDate.parse(this.date) }.getOrNull()
+    val days = date?.let { ChronoUnit.DAYS.between(today, it).toInt() }
+    return ExamItemUi(
+        id = id,
+        course = course,
+        dateLabel = date?.let { "${it.monthValue}月${it.dayOfMonth}日 ${WEEKDAYS[it.dayOfWeek.value - 1]}" }
+            ?: this.date.ifBlank { "日期未定" },
+        timeLabel = listOf(startTime, endTime).filter { it.isNotBlank() }.joinToString("-"),
+        place = place,
+        seat = seat,
+        note = note,
+        relative = when {
+            days == null -> ""
+            days < 0 -> "已结束"
+            days == 0 -> "今天"
+            days == 1 -> "明天"
+            else -> "$days 天后"
+        },
+        manual = manual,
+        isPast = days != null && days < 0,
+        rawDate = this.date,
+        rawStartTime = startTime,
+        rawEndTime = endTime,
+        rawTerm = TermCode.key(term),
+    )
+}

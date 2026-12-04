@@ -38,6 +38,12 @@ object LitIcons {
     const val Cache = "cloud-offline"
     const val Warning = "alert-circle"
 
+    // 考试页
+    const val Add = "add"
+    const val Edit = "create"
+    const val Delete = "trash"
+    const val ExamDay = "calendar-number"
+
     /**
      * Mochi 组件自己画的几个小符号（搜索框的放大镜、列表行的 ›、返回箭头、清除按钮、勾）
      * 请求的是 SF Symbols 的名字，这里翻成 Ionicons；不认识的返回 null，组件用自己的兜底画法。

@@ -22,6 +22,7 @@ import com.luolit.app.feature.grades.GradesViewModel
 import com.luolit.app.login.LoginActivity
 import com.luolit.app.model.Phase
 import com.luolit.app.ui.TaskViewModel
+import com.luolit.app.ui.exams.ExamViewModel
 import com.luolit.app.ui.native.NativeApp
 import com.luolit.app.ui.settings.AppearanceViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,9 @@ class MainActivity : ComponentActivity() {
             val gradesVm: GradesViewModel = viewModel(factory = GradesViewModel.Factory(repository))
             val gradesState by gradesVm.state.collectAsState()
             val loginRequest by gradesVm.loginRequest.collectAsState()
+            // 考试页：教务考次 + 手动记录，由自己的 ViewModel 合成
+            val examsVm: ExamViewModel = viewModel(factory = ExamViewModel.factory(container))
+            val examsState by examsVm.ui.collectAsState()
             val loginLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult(),
             ) { result ->
@@ -98,10 +102,15 @@ class MainActivity : ComponentActivity() {
                     NativeApp(
                         state = state,
                         gradesState = gradesState,
+                        examsState = examsState,
                         onGradeQuery = gradesVm::onQueryChange,
                         onGradeTerm = gradesVm::onTermSelected,
-                        onRefresh = gradesVm::refresh,
-                        onLogin = gradesVm::requestLogin,
+                        onGradeRefresh = gradesVm::refresh,
+                        onGradeLogin = gradesVm::requestLogin,
+                        onExamTerm = examsVm::selectTerm,
+                        onExamRefresh = examsVm::refresh,
+                        onExamSave = examsVm::save,
+                        onExamDelete = examsVm::delete,
                     )
                 }
             }

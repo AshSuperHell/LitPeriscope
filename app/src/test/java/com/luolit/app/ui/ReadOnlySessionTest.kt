@@ -88,7 +88,7 @@ class ReadOnlySessionTest {
                 manual = true,
             ),
         )
-        assertEquals(1, exams.ui.value.manual.size)
+        assertEquals(1, exams.manual.value.size)
         assertEquals(1, store.readManualExams().size)
     }
 
