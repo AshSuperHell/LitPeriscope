@@ -37,7 +37,7 @@ com.luolit.app
 │   ├── StoreGradesRepository.kt  成绩仓库适配器（把 Store + DataService 接成端口）
 │   ├── CaptchaOcr.kt       验证码识别（ONNX + 模型 assets，属于平台能力，不进 core:data）
 │   ├── CasSso.kt / CasAutoAuth.kt / CasSliderSolver.kt   WebView 登录流程
-│   ├── CardPasswordVault.kt / XsfwWebSession.kt / ZhydWebSession.kt
+│   ├── XsfwWebSession.kt / ZhydWebSession.kt   统一身份换票后的 WebView 会话
 │   └── DeviceLocation.kt
 ├── model/          与 UI 无关的纯状态模型（FontScale / UiStyle / SeedPreset）
 ├── feature/        原生功能垂直切片
@@ -764,6 +764,8 @@ Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 | 低 | ~~小组件另有一套渲染~~ | 已解决 | 旧的 Java + RemoteViews 已换成 Glance，与主界面同一套 Compose 写法 |
 | 低 | 无仪器测试 | M8 | 只有单元测试，UI 回归靠手测；滑动切页、主题切换目前靠真机目测 |
 | 低 | 错误文案直出 | 长期 | 接口原始 message 直接展示给用户 |
+| 低 | ~~死代码与死依赖~~ | 已解决 | 删掉零引用的 `CardPasswordVault`、`HelpDoc`、旧小组件背景 `drawable-v31/`、`values*-v31/colors_widget.xml`（里面还留着已删除的胶囊色，且会把设计色板整体换成动态系统色，与色条的品牌色混搭），以及从未使用过的 `ui-text-google-fonts` / `compose-animation` 依赖 |
+| 中 | 概览/课表纯逻辑尚无消费者 | M4/M5 | `OverviewLogic.kt`（739 行）只剩自己的单测在引用，`DateLabels` / `NextClassHint` / `TimelineTouch` 同理。它是旧界面留下的**规格**，删了 M4/M5 要重写；暂留，等新页面落地时按需取用或整段替换 |
 
 ### 7.1 版本号规范（v1.1.0 起）
 
