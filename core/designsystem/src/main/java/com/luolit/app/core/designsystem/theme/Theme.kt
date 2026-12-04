@@ -1,64 +1,40 @@
 package com.luolit.app.core.designsystem.theme
 
-import android.os.Build
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import ui.feice.mochi.theme.ColorSchemeMode
+import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.PaletteStyle
+import ui.feice.mochi.theme.ThemeController
 
-/** 全应用共享的间距阶梯，页面不得再出现魔法数字。 */
-data class Spacing(
-    val xs: Dp = 4.dp,
-    val sm: Dp = 8.dp,
-    val md: Dp = 12.dp,
-    val lg: Dp = 16.dp,
-    val xl: Dp = 20.dp,
-    val xxl: Dp = 24.dp,
-    val xxxl: Dp = 32.dp,
-)
-
-val LocalSpacing = staticCompositionLocalOf { Spacing() }
-
-object LitTheme {
-    val spacing: Spacing
-        @Composable get() = LocalSpacing.current
-}
+/** 洛理蓝，作为关闭动态取色时的种子色。 */
+private val LitSeedColor = Color(0xFF4659C7)
 
 /**
- * 新原生界面的唯一主题入口。
+ * 应用唯一主题入口。
  *
- * - Android 12+ 默认跟随壁纸取色；
- * - 低版本回退到品牌色板；
- * - 动效固定使用 M3 Expressive 的 MotionScheme，各页面不再自行定义 spring 曲线。
+ * 视觉、字阶、形状、动效和组件全部由 Mochi 提供；这里只负责把应用的外观偏好
+ * 映射成 Mochi 的配色模式，不再维护第二套 Material3 主题。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LitTheme(
     darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        darkTheme -> LitColorSchemes.Dark
-        else -> LitColorSchemes.Light
+    val controller = remember(darkTheme, dynamicColor) {
+        ThemeController(
+            colorSchemeMode = when {
+                dynamicColor && darkTheme -> ColorSchemeMode.MonetDark
+                dynamicColor -> ColorSchemeMode.MonetLight
+                darkTheme -> ColorSchemeMode.Dark
+                else -> ColorSchemeMode.Light
+            },
+            keyColor = LitSeedColor,
+            paletteStyle = PaletteStyle.TonalSpot,
+        )
     }
 
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        motionScheme = MotionScheme.expressive(),
-        shapes = LitShapes,
-        typography = LitTypography,
-    ) {
-        CompositionLocalProvider(LocalSpacing provides Spacing(), content = content)
-    }
+    MochiTheme(controller = controller, content = content)
 }

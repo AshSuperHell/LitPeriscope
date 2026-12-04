@@ -22,10 +22,25 @@ fun visibleGradeTerms(
     }
 }
 
-/** 全部学期使用累计统计，单学期使用该学期统计。 */
-fun gradeStatFor(terms: List<GradeTerm>, activeTerm: String, overall: GradeStat): GradeStat? =
-    if (activeTerm.isBlank()) {
-        overall
-    } else {
-        terms.firstOrNull { TermCode.key(it.name) == activeTerm }?.stat
-    }
+/**
+ * 统计跟着「当前显示范围」走。
+ *
+ * 页面副标题写的是「按当前显示范围统计」，所以三种范围必须一一对应：
+ *  - 有搜索词：只统计命中的课程，否则会出现「列表 2 门、上面写 53 门」的自相矛盾；
+ *  - 全部学期：用教务累计口径；
+ *  - 单学期：用该学期口径。
+ *
+ * @param visibleTerms 已经按学期和搜索词过滤后的学期，避免这里再算一遍过滤。
+ */
+fun gradeStatFor(
+    visibleTerms: List<GradeTerm>,
+    activeTerm: String,
+    query: String,
+    overall: GradeStat,
+): GradeStat? = when {
+    query.isNotBlank() ->
+        visibleTerms.flatMap { it.items }.takeIf { it.isNotEmpty() }?.let(GradeStats::statOf)
+
+    activeTerm.isBlank() -> overall
+    else -> visibleTerms.firstOrNull()?.stat
+}

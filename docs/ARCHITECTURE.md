@@ -27,7 +27,7 @@ com.luolit.app
 ├── feature/        原生功能垂直切片
 │   └── grades/             GradesUiState / mapper / GradesViewModel / 无状态 GradesScreen
 ├── ui/             原生表现层与尚待拆分的业务编排
-│   ├── native/             M3E 主导航壳与迁移占位页
+│   ├── native/             Mochi 主导航壳与迁移占位页
 │   ├── TaskViewModel.kt    当前全局状态源，后续按领域拆分
 │   ├── NavLayout.kt        导航排布（顺序 + 显隐）的模型与容错解析
 │   ├── OverviewLayout.kt   概览卡片排布（顺序 + 显隐）的模型与容错解析
@@ -39,7 +39,7 @@ com.luolit.app
 core/
 ├── model/          课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
 ├── data/           Repository 端口、快照文件存储与统计重算
-└── designsystem/   M3E 设计系统
+└── designsystem/   Mochi 主题与图标桥接
 ```
 
 Gradle 模块依赖方向是 **app → feature → core:data → core:model**，以及 **app → feature → core:designsystem**。`:core:designsystem` 不依赖任何业务模块，`:core:data` 不依赖 app 或 `TaskViewModel`。反向依赖不允许：
@@ -608,43 +608,47 @@ OPTIONS/GET/HEAD/POST/PUT/DELETE/TRACE/PATCH，设 `requestMethod = "MKCOL"` 直
 
 ## 4. 主题与设计系统
 
-当前只维护一套视觉体系：**Material 3 Expressive**。旧 Neo 拟态、Monet Web 色板注入和 Vue 样式已经删除。
+当前只维护一套视觉体系：**[mochi-compose](https://github.com/feice11/mochi-compose)**（`io.github.feice11:mochi-compose`）。
+旧 Neo 拟态、Monet Web 色板注入、Vue 样式和自建 M3E 主题已经删除，Compose UI 不再依赖 `androidx.compose.material3`。
 
-唯一主题入口是 `:core:designsystem` 的 `LitTheme`：
+唯一主题入口是 `:core:designsystem` 的 `LitTheme`，它只做一件事：把应用的深浅色偏好翻译成 Mochi 的 `ThemeController`。
 
-- `MaterialExpressiveTheme` 提供 M3E 组件、状态层与 tonal elevation。
-- `MotionScheme.expressive()` 统一动效曲线，页面不再自行定义 spring。
-- Android 12+ 使用系统动态取色；低版本使用 `LitColorSchemes` 品牌兜底。
-- `LitTypography`、`LitShapes`、`LocalSpacing` 分别管理字号、圆角和间距。
-- `LitCard`、`LitSectionHeader`、`LitLoading` 是当前允许复用的基础组件。
+- 跟随系统时用 `ColorSchemeMode.MonetLight` / `MonetDark`（动态取色），显式浅色/深色时用 `Light` / `Dark`。
+- 种子色 `#4659C7`，`PaletteStyle.TonalSpot`。
+- 颜色读 `MochiTheme.colorScheme`，字号读 `MochiTheme.textStyles`；不再有 `LocalSpacing`、`LitTypography`、`LitShapes`。
+- 图标仍用 Material `ImageVector` 资源，经 `LitIcon` 交给 Mochi 的图标槽位渲染。
 
-外观偏好仍由 `model/Appearance.kt` 中的 `FontScale`、`UiStyle`、`SeedPreset` 持久化，保证旧版本升级后不会丢设置；其中 `UiStyle.Neo` 只用于读取历史值，不再有对应渲染实现。
+外观偏好仍由 `model/Appearance.kt` 中的 `FontScale`、`UiStyle`、`SeedPreset` 持久化，保证旧版本升级后不会丢设置；其中 `UiStyle.Neo` 只用于读取历史值，不再有对应渲染实现，等设置页迁到 Mochi 后连枚举一起删除。
 
-### 4.1 尺寸令牌
+### 4.1 尺寸与留白
 
-页面只读取 `LitTheme.spacing`，不再使用旧的 `Dim` / `Dimens.kt`：
-
-| 令牌 | 值 | 语义 |
-|---|---|---|
-| `xs` | 4dp | 图标与文字、数值与单位 |
-| `sm` | 8dp | 标签与控件、同一块内相邻元素 |
-| `md` | 12dp | 卡片内分组、表单字段 |
-| `lg` | 16dp | 卡片之间、列表内容留白 |
-| `xl` | 20dp | 页面级留白 |
-| `xxl` | 24dp | 分组之间、空状态留白 |
-| `xxxl` | 32dp | 整屏单一内容 |
-
-圆角使用 `MaterialTheme.shapes`，输入框和胶囊使用对应 M3 shape，不再在页面里写魔法圆角。
+页面不再持有自己的间距表，留白由 Mochi 组件内置（`MochiListSection` 的分组间距、`MochiListRow` 的行高与内边距、
+`MochiLargeTitleScaffold` 的标题区留白）。只有页面自己拼的布局（如成绩页的四宫格统计）才写显式 `dp`，
+并且只用 4 的倍数。圆角一律来自 Mochi，不在页面里写魔法圆角。
 
 ### 4.2 组件与交互
 
-新页面直接使用 Material3 原生组件：`NavigationBar`、`TopAppBar`、`Card`、`FilterChip`、`OutlinedTextField`、`PullToRefreshBox`、`Sheet` 等。只有跨页面重复出现的语义组件才进入 `:core:designsystem`。
+新页面直接使用 Mochi 组件：
 
-旧的 `Controls.kt`、`PullRefresh.kt`、`Widgets.kt`、`Haptics.kt` 等自绘组件已删除，避免同一功能出现 M3E 与旧拟态两套实现。
+| 场景 | 组件 |
+|---|---|
+| 底部导航 | `MochiTabScaffold` + `MochiTabItem`（浮动胶囊，滚动时收缩成当前项） |
+| 页面骨架 | `MochiLargeTitleScaffold` / `MochiLazyLargeTitleScaffold`（大标题、搜索栏、下拉刷新） |
+| 列表 | `MochiListSection` / `MochiListRow` |
+| 筛选 | `MochiChipGroup` / `MochiChip` |
+| 按钮 | `MochiButton` / `MochiBarIconButton` |
+| 状态 | `MochiEmptyState` / `MochiActivityIndicator` |
+
+只有跨页面重复出现的语义组件才进入 `:core:designsystem`（目前只有 `LitIcon`）。旧的 `Controls.kt`、`PullRefresh.kt`、
+`Widgets.kt`、`Haptics.kt` 等自绘组件已删除，避免同一功能出现两套实现。
+
+下拉刷新要等真实请求结束：`onRefresh` 里触发请求后，用 `snapshotFlow` 等 `isRefreshing` 从 true 落回 false，
+Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 
 ### 4.3 触感
 
-触感偏好继续保存在 `UiState.haptics`。新页面使用 Compose 原生触感反馈或系统 `View.performHapticFeedback`，并遵守系统总开关；不再引入旧的 `LocalHaptics` 体系。
+触感偏好继续保存在 `UiState.haptics`。下拉刷新越过阈值的震动由 Mochi 自己发（`MochiHapticProfile.IosLike`），
+其余交互使用 Compose 原生触感反馈或系统 `View.performHapticFeedback`，并遵守系统总开关；不再引入旧的 `LocalHaptics` 体系。
 
 ## 5. 构建与工具链
 

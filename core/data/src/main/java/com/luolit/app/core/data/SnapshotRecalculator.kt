@@ -15,18 +15,8 @@ import com.luolit.app.core.model.Snapshot
  */
 object SnapshotRecalculator {
 
-    /** 用 items 重新算一份 [GradeStat]。 */
-    fun statOf(items: List<GradeItem>): GradeStat {
-        var credit = 0.0
-        for (item in items) credit += item.credit
-        return GradeStat(
-            courses = items.size,
-            credit = round2(credit),
-            avg = GradeStats.average(items)?.let(::round2),
-            gpa = GradeStats.gpa(items)?.let(::round2),
-            excellent = GradeStats.excellentCount(items),
-        )
-    }
+    /** 用 items 重新算一份 [GradeStat]；口径由 [GradeStats] 统一提供。 */
+    fun statOf(items: List<GradeItem>): GradeStat = GradeStats.statOf(items)
 
     /** 重建一个 [GradeTerm]，让 stat 与 items 一致。 */
     fun termOf(term: GradeTerm): GradeTerm = term.copy(stat = statOf(term.items))
@@ -39,6 +29,4 @@ object SnapshotRecalculator {
         val grades = Grades(terms, statOf(all))
         return snapshot.copy(data = data.copy(grades = grades))
     }
-
-    private fun round2(value: Double): Double = Math.round(value * 100.0) / 100.0
 }
