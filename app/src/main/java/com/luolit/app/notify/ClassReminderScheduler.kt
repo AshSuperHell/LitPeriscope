@@ -5,7 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import com.luolit.app.data.Snapshot
+import com.luolit.app.core.model.Snapshot
 import com.luolit.app.data.Store
 import java.time.LocalDate
 import java.time.LocalDateTime

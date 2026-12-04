@@ -16,8 +16,7 @@ com.luolit.app
 ├── data/           数据层：网络、模型、持久化、纯业务规则
 │   ├── LitApi.kt           HTTP 封装（HttpURLConnection）+ 登录失效判定
 │   ├── DataService.kt      一次刷新 = 一个 Snapshot；编排取数与组装
-│   ├── Model.kt            快照/成绩模型兼容别名（唯一实现位于 core:model）+ ApiException
-│   ├── TermCode.kt         学期代码兼容入口（唯一实现位于 core:model）
+│   ├── ApiException.kt     接口错误（auth / 动态码分支）
 │   ├── WeekAnchor.kt       周一锚点（唯一实现）
 │   ├── Store.kt            偏好与账号门面；snapshot.json 读写委托 core:data
 │   ├── SyncPayload.kt      跨设备同步包（不含凭据）+ 冲突判定
@@ -46,7 +45,7 @@ Gradle 模块依赖方向是 **app → feature → core:data → core:model**，
 
 - `core:model` 不依赖 Android UI、app 或网络；
 - `core:data` 不 import `ui` 或 app 基础设施；
-- 快照模型与文件读写只在 `core:model` / `core:data` 有唯一实现，app 的 `Model.kt` 与 `Store` 只保留迁移期兼容入口；
+- 快照模型、学期代码、成绩统计与文件读写只在 `core:model` / `core:data` 有唯一实现，app 侧不再保留类型别名或转发入口，直接 import 核心模块；
 - 成绩页不直接发网络请求，经 `GradesRepository`；其他尚未迁移页面仍由 `DataService` / `TaskViewModel` 编排；
 - 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`。
 - 小组件的列表走集合型组件（`WidgetService` + `ListView`），行数据由纯函数

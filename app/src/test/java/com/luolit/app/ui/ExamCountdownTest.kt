@@ -1,11 +1,11 @@
 package com.luolit.app.ui
 
-import com.luolit.app.data.Exam
+import com.luolit.app.core.model.Exam
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
 
 /**
  * 概览页考试倒计时的取数规则。

@@ -1,5 +1,10 @@
 package com.luolit.app.data
 
+import com.luolit.app.core.model.Exam
+import com.luolit.app.core.model.Snapshot
+import com.luolit.app.core.model.Term
+import com.luolit.app.core.model.TimetableData
+import com.luolit.app.core.model.Week
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

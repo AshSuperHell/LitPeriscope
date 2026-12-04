@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import com.luolit.app.core.model.Snapshot
 
 /**
  * 通知权限、忽略电池优化、精确闹钟与 JobScheduler 保活任务状态自检及系统设置快捷跳转。

@@ -14,11 +14,11 @@ import com.luolit.app.data.CardService
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.DataService
-import com.luolit.app.data.Exam
+import com.luolit.app.core.model.Exam
 import com.luolit.app.data.ImportPlan
 import com.luolit.app.data.ManualExam
 import com.luolit.app.data.SecretStore
-import com.luolit.app.data.Snapshot
+import com.luolit.app.core.model.Snapshot
 import com.luolit.app.data.Store
 import com.luolit.app.data.SyncBundle
 import com.luolit.app.data.SyncCard
@@ -45,6 +45,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
+import com.luolit.app.core.model.Week
+import com.luolit.app.core.model.Grades
 
 enum class Phase {
     Boot,

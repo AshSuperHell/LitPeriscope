@@ -1,7 +1,6 @@
 package com.luolit.app.data
 
-import org.json.JSONArray
-import org.json.JSONObject
+import com.luolit.app.core.model.User
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -10,6 +9,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 新开普一卡通「浴室预约 / 六位用水码」服务（`ecard.lit.edu.cn/bathroom`）。

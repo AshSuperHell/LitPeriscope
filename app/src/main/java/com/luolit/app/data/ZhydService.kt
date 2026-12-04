@@ -1,14 +1,15 @@
 package com.luolit.app.data
 
-import kotlinx.serialization.Serializable
-import org.json.JSONArray
-import org.json.JSONException
+import com.luolit.app.core.model.User
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlinx.serialization.Serializable
+import org.json.JSONArray
+import org.json.JSONException
 
 /**
  * 寝室电费（智慧用电，`zhyd.sec.lit.edu.cn`）。

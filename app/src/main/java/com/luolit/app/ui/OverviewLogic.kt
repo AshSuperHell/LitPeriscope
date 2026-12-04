@@ -1,9 +1,9 @@
 package com.luolit.app.ui
 
-import com.luolit.app.data.Exam
-import com.luolit.app.data.Lesson
-import com.luolit.app.data.TermCode
-import com.luolit.app.data.Week
+import com.luolit.app.core.model.Exam
+import com.luolit.app.core.model.Lesson
+import com.luolit.app.core.model.TermCode
+import com.luolit.app.core.model.Week
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeParseException

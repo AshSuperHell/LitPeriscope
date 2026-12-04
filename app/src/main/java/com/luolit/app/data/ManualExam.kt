@@ -1,5 +1,8 @@
 package com.luolit.app.data
 
+import com.luolit.app.core.model.Exam
+import com.luolit.app.core.model.Lesson
+import com.luolit.app.core.model.TermCode
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.util.UUID

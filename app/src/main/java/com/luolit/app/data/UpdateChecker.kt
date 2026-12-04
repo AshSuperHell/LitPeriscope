@@ -1,15 +1,16 @@
 package com.luolit.app.data
 
+import com.luolit.app.core.model.User
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * 通过 Gitee Releases 检查更新。

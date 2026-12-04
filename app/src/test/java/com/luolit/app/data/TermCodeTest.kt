@@ -1,9 +1,10 @@
 package com.luolit.app.data
 
+import com.luolit.app.core.model.TermCode
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
 
 /**
  * 学期代码的解析与反推。

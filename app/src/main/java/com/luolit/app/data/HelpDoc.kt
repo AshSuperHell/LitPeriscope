@@ -1,11 +1,12 @@
 package com.luolit.app.data
 
 import android.content.Context
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.luolit.app.core.model.User
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 帮助文档：**托管在 Gitee，应用只负责取回与渲染**。

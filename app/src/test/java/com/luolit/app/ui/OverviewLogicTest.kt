@@ -1,13 +1,13 @@
 package com.luolit.app.ui
 
-import com.luolit.app.data.Lesson
-import com.luolit.app.data.Week
-import com.luolit.app.data.WeekDay
+import com.luolit.app.core.model.Lesson
+import com.luolit.app.core.model.Week
+import com.luolit.app.core.model.WeekDay
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
 
 /**
  * 概览页逻辑的单元测试。

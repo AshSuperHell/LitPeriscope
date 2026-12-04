@@ -3,11 +3,12 @@ package com.luolit.app.ui
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.luolit.app.data.Snapshot
+import com.luolit.app.core.model.Snapshot
+import com.luolit.app.core.model.Term
+import com.luolit.app.core.model.TimetableData
+import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
-import com.luolit.app.data.TimetableData
-import com.luolit.app.data.Term
-import com.luolit.app.data.User
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,7 +20,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.time.Duration
 
 /**
  * 「主动退出」与「登录态失效」必须分得开。
