@@ -2,6 +2,12 @@ package com.luolit.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.core.model.GradeItem
+import com.luolit.app.core.model.GradeStat
+import com.luolit.app.core.model.GradeTerm
+import com.luolit.app.core.model.Grades
+import com.luolit.app.core.model.Snapshot
+import com.luolit.app.core.model.TimetableData
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,7 +78,7 @@ class StoreGradesRepositoryTest {
     private fun writeGrades() {
         val item = GradeItem("高等数学", 4.0, score = 92.0, gp = 4.2)
         val grades = Grades(
-            terms = listOf(GradeTerm("2025-2026-1", "第一学期", listOf(item), Stat())),
+            terms = listOf(GradeTerm("2025-2026-1", "第一学期", listOf(item), GradeStat())),
         )
         store.writeSnapshot(Snapshot(TimetableData(grades = grades)))
     }

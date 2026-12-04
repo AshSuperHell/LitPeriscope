@@ -2,6 +2,8 @@ package com.luolit.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.core.model.Exam
+import com.luolit.app.core.model.Grades
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

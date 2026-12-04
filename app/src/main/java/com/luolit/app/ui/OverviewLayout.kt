@@ -1,5 +1,7 @@
 package com.luolit.app.ui
 
+
+import com.luolit.app.core.model.Grades
 /**
  * 概览页里一张卡的种类。名字会写进偏好文件，**改名等于丢掉老用户的排布**。
  *

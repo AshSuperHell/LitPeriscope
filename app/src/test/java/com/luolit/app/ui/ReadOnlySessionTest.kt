@@ -2,12 +2,12 @@ package com.luolit.app.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.luolit.app.data.Exam
-import com.luolit.app.data.Snapshot
+import com.luolit.app.core.model.Exam
+import com.luolit.app.core.model.Snapshot
+import com.luolit.app.core.model.Term
+import com.luolit.app.core.model.TimetableData
+import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
-import com.luolit.app.data.Term
-import com.luolit.app.data.TimetableData
-import com.luolit.app.data.User
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

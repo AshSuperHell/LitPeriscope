@@ -1,7 +1,6 @@
 package com.luolit.app.data
 
-import org.json.JSONArray
-import org.json.JSONObject
+import com.luolit.app.core.model.User
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -15,6 +14,8 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 智慧学工「智能查寝」服务（`xsfw.sec.lit.edu.cn`）。

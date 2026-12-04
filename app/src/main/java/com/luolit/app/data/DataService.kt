@@ -1,12 +1,26 @@
 package com.luolit.app.data
 
-import kotlinx.coroutines.CancellationException
+import com.luolit.app.core.model.Exam
+import com.luolit.app.core.model.GradeItem
+import com.luolit.app.core.model.GradeStat
 import com.luolit.app.core.model.GradeStats
-import kotlinx.serialization.json.JsonObject
+import com.luolit.app.core.model.GradeTerm
+import com.luolit.app.core.model.Grades
+import com.luolit.app.core.model.Lesson
+import com.luolit.app.core.model.Snapshot
+import com.luolit.app.core.model.Span
+import com.luolit.app.core.model.Term
+import com.luolit.app.core.model.TermCode
+import com.luolit.app.core.model.TimetableData
+import com.luolit.app.core.model.User
+import com.luolit.app.core.model.Week
+import com.luolit.app.core.model.WeekDay
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonObject
 
 /**
  * 把教务接口的原始数据整理成 UI 直接可用的模型。
@@ -309,7 +323,7 @@ object DataService {
      * 口径见 [GradeStats]：优秀只看百分制成绩 ≥ 90，优/良/合格这类非百分制不算 ——
      * 把「优」折算成 90 是在编数据，不如不统计。
      */
-    private fun statOf(items: List<GradeItem>): Stat = GradeStats.statOf(items)
+    private fun statOf(items: List<GradeItem>): GradeStat = GradeStats.statOf(items)
 
     // -- 小工具 ------------------------------------------------------------ //
 

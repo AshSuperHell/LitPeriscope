@@ -1,5 +1,6 @@
 package com.luolit.app.data
 
+import com.luolit.app.core.model.Exam
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals

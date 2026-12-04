@@ -1,17 +1,17 @@
 package com.luolit.app.notify
 
-import com.luolit.app.data.Lesson
-import com.luolit.app.data.Snapshot
-import com.luolit.app.data.TimetableData
-import com.luolit.app.data.User
-import com.luolit.app.data.Week
-import com.luolit.app.data.WeekDay
+import com.luolit.app.core.model.Lesson
+import com.luolit.app.core.model.Snapshot
+import com.luolit.app.core.model.TimetableData
+import com.luolit.app.core.model.User
+import com.luolit.app.core.model.Week
+import com.luolit.app.core.model.WeekDay
+import java.time.LocalDateTime
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.time.LocalDateTime
-import java.time.ZoneId
 
 /**
  * 课前 15 分钟提醒调度算法测试。

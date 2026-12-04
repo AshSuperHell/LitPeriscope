@@ -1,13 +1,14 @@
 package com.luolit.app.data
 
 import android.content.Context
-import org.json.JSONObject
+import com.luolit.app.core.model.User
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
+import org.json.JSONObject
 
 /**
  * 教务自有登录口（`POST /new/login`）的纯接口登录。
