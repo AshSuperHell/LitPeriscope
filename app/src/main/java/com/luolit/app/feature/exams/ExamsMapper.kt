@@ -82,6 +82,30 @@ private fun termTitle(key: String): String {
     return "$start-$end 学年${if (half == "1") "第一" else "第二"}学期"
 }
 
+/**
+ * 表单里的学期胶囊：已有学期 + 当前学期 + 正在编辑的那个（它可能还没有任何考试）。
+ *
+ * 顺序必须和列表一致（[TermCode.merge] 的时间倒序）。这条在真机上踩过：
+ * 早先是把额外学期**追加**到末尾，新建时默认选中的当前学期就排到了屏幕外，
+ * 用户看到一排都没高亮的胶囊，以为学期没填。
+ */
+fun termChoicesOf(
+    options: List<ExamTermOptionUi>,
+    currentTerm: String,
+    selected: String,
+): List<ExamTermOptionUi> {
+    val byKey = options.associateBy { it.key }
+    val keys = TermCode.merge(options.map { it.key } + listOf(currentTerm, selected), emptyList())
+    return keys.map { key -> byKey[key] ?: ExamTermOptionUi(key = key, title = termChipLabel(key), count = 0) }
+}
+
+/** 副标题：筛选态要说清「筛出来几场 / 一共几场」，否则和列表内容打架。 */
+fun examsSubtitleOf(state: ExamsUiState): String = when {
+    state.total == 0 -> "教务只发布公共课，专业课可以自己记"
+    state.selectedTerm.isBlank() -> "共 ${state.total} 场"
+    else -> "本学期 ${state.groups.sumOf { it.exams.size }} 场 · 全部 ${state.total} 场"
+}
+
 private fun Exam.toItem(today: LocalDate): ExamItemUi {
     // 脏数据（日期空、格式不对）不能让整页崩掉：解析不了就只丢倒计时
     val date = runCatching { LocalDate.parse(this.date) }.getOrNull()

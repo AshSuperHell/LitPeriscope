@@ -9,11 +9,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
@@ -42,9 +44,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        pendingRoute = intent?.getStringExtra(EXTRA_ROUTE)
         val container = (application as LitApplication).container
+        // 先把窗口铺满（内容画到状态栏下面），图标明暗随后由 applySystemBarIcons 单独管。
+        enableEdgeToEdge()
+        applySystemBarIcons(container.appearance.ui.value.dark)
+        pendingRoute = intent?.getStringExtra(EXTRA_ROUTE)
         val store = container.store
         com.luolit.app.widget.ScheduleWidgets.refresh(applicationContext)
         IconPreloadScope.launch { MochiIonicons.preload(applicationContext) }
@@ -98,6 +102,8 @@ class MainActivity : ComponentActivity() {
                 darkTheme = appearance.dark,
                 dynamicColor = appearance.dynamicColor,
             ) {
+                // 主题切换（含「跟随系统」时系统变深）后状态栏图标要跟着翻
+                SideEffect { applySystemBarIcons(appearance.dark) }
                 ProvideLitIcons {
                     NativeApp(
                         state = state,
@@ -133,6 +139,22 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_ROUTE = "extra_route"
+    }
+}
+
+/**
+ * 状态栏 / 导航栏的图标明暗，跟着**应用主题**走。
+ *
+ * 不能交给无参 `enableEdgeToEdge()`：它按系统深浅决定图标颜色，而应用主题是
+ * 独立的 `ThemeMode`。系统深色 + 应用浅色时会得到「浅底白图标」，状态栏几乎看不见；
+ * 反过来系统浅色 + 应用深色又是「深底深图标」。所以每次主题变化都自己重设一遍。
+ *
+ * `isAppearanceLightStatusBars = true` 表示「背景是浅色，图标用深色」。
+ */
+private fun ComponentActivity.applySystemBarIcons(isDarkTheme: Boolean) {
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+        isAppearanceLightStatusBars = !isDarkTheme
+        isAppearanceLightNavigationBars = !isDarkTheme
     }
 }
 

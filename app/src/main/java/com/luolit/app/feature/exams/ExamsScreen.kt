@@ -21,9 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
+import com.luolit.app.core.model.TermCode
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -153,20 +155,20 @@ fun ExamsScreen(
                     value = draft.date,
                     onValueChange = { draft = draft.copy(date = it) },
                     label = "日期",
-                    placeholder = DATE_HINT,
+                    placeholder = DATE_PLACEHOLDER,
                 )
                 MochiListTextFieldRow(
                     value = draft.startTime,
                     onValueChange = { draft = draft.copy(startTime = it) },
                     label = "开始",
-                    placeholder = TIME_HINT,
+                    placeholder = TIME_PLACEHOLDER,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 MochiListTextFieldRow(
                     value = draft.endTime,
                     onValueChange = { draft = draft.copy(endTime = it) },
                     label = "结束",
-                    placeholder = TIME_HINT,
+                    placeholder = TIME_PLACEHOLDER,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 MochiListTextFieldRow(
@@ -266,7 +268,8 @@ private fun ExamsContent(
 
     MochiLazyLargeTitleScaffold(
         title = "考试",
-        subtitle = if (state.total == 0) "教务只发布公共课，专业课可以自己记" else "共 ${state.total} 场",
+        // 筛选态下写「共 17 场」会和列表里 3 场的实际内容打架，得说清是全量还是筛出来的
+        subtitle = examsSubtitleOf(state),
         modifier = modifier,
         actions = {
             MochiBarIconButton(onClick = onAdd, contentKey = "exams-add") {
@@ -397,15 +400,18 @@ private fun LazyListScope.examsItems(
     }
 }
 
-/** 表单里的学期胶囊：已有学期 + 按今天推算的当前学期（它可能还没有任何考试）。 */
-private fun termChoices(state: ExamsUiState, selected: String): List<ExamTermOptionUi> {
-    val known = state.termOptions.map { it.key }.toMutableSet()
-    val extra = listOf(state.currentTerm, selected).filter { it.isNotBlank() && known.add(it) }
-    return state.termOptions + extra.map { ExamTermOptionUi(key = it, title = termChipLabel(it), count = 0) }
-}
+/** 表单里的学期胶囊，顺序规则见 [termChoicesOf]。 */
+private fun termChoices(state: ExamsUiState, selected: String): List<ExamTermOptionUi> =
+    termChoicesOf(state.termOptions, state.currentTerm, selected)
 
-private const val DATE_HINT = "2026-01-05"
-private const val TIME_HINT = "09:00"
+/**
+ * 占位文字要带「例」字。
+ *
+ * 只写 `2026-01-05` 时，灰色占位和真填的值在真机上几乎分不出来，用户会直接点保存，
+ * 然后被一句「日期格式应为…」拦住 —— 他以为自己填过了。
+ */
+private const val DATE_PLACEHOLDER = "例 ${ManualExam.DATE_HINT}"
+private const val TIME_PLACEHOLDER = "例 ${ManualExam.TIME_HINT}"
 
 @Preview(name = "考试 · 浅色", showBackground = true, widthDp = 411, heightDp = 891)
 @Composable

@@ -233,4 +233,52 @@ class ExamsMapperTest {
     fun `新增考试默认落在当前学期`() {
         assertEquals("2026-2027-S1", stateOf().currentTerm)
     }
+
+    @Test
+    fun `表单里的当前学期排在最前，不会滚出屏幕`() {
+        // 真机上踩过：额外学期追加到末尾，默认选中的当前学期排到了屏幕外
+        val state = stateOf(
+            fetched = listOf(
+                fetched("2026-07-06", "大学英语", term = "202502"),
+                fetched("2026-01-19", "线性代数", term = "202501"),
+            ),
+        )
+        val choices = termChoicesOf(state.termOptions, state.currentTerm, selected = "")
+        assertEquals("2026-2027-S1", choices.first().key)
+        assertEquals("当前学期必须在第一位", "2026-2027 秋", choices.first().title)
+        // 已有的学期都得留着，不能被当前学期挤掉
+        assertTrue(choices.any { it.key == "2025-2026-S2" })
+        assertTrue(choices.any { it.key == "2025-2026-S1" })
+    }
+
+    @Test
+    fun `正在编辑的旧学期也会出现在胶囊里`() {
+        // 编辑一条早已没有考试的学期记录时，那个学期不能从选项里消失
+        val state = stateOf(fetched = listOf(fetched("2026-07-06", "大学英语", term = "202502")))
+        val choices = termChoicesOf(state.termOptions, state.currentTerm, selected = "2024-2025-S1")
+        assertTrue(choices.any { it.key == "2024-2025-S1" && it.count == 0 })
+    }
+
+    @Test
+    fun `副标题在筛选后同时给出本学期与全部场数`() {
+        val state = stateOf(
+            fetched = listOf(
+                fetched("2026-07-06", "大学英语", term = "202502"),
+                fetched("2026-01-19", "线性代数", term = "202501"),
+            ),
+            term = "2025-2026-S2",
+        )
+        assertEquals("本学期 1 场 · 全部 2 场", examsSubtitleOf(state))
+    }
+
+    @Test
+    fun `没有筛选时副标题只报总场数`() {
+        val state = stateOf(fetched = listOf(fetched("2027-01-05", "高等数学")))
+        assertEquals("共 1 场", examsSubtitleOf(state))
+    }
+
+    @Test
+    fun `一场考试都没有时副标题解释原因`() {
+        assertTrue(examsSubtitleOf(stateOf()).contains("专业课"))
+    }
 }
