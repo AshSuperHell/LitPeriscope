@@ -17,6 +17,7 @@ import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.notify.KeepAliveScheduler
 import java.net.URL
+import java.time.LocalDate
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,15 @@ import org.json.JSONObject
  *  - 用无界面 WebView 填入账号密码并解算 TianAiCaptcha 滑块；
  *  - 一旦检测到页面进入企业微信动态验证码或账号密码错误，立即停手并写入
  *    [Store.ssoAutoBlockedReason]，后续探活和刷新不再反复提交请求去轰炸风控。
+ *
+ * ## 为什么还要节流
+ *
+ * 熔断只管「明确的坏消息」（动态码、密码错）。但还有一种更隐蔽的消耗：
+ * **登录成功、会话却没粘住** —— 学校那边刚发完票就把它踢了，于是每 15 分钟的探针
+ * 各登一次，一天 96 次，每次都真解一遍滑块。这条路上没有任何「坏消息」可以触发熔断，
+ * 所以靠 [MIN_OK_GAP_MS]（两次成功之间至少隔 20 分钟）和 [MAX_LOGINS_PER_DAY]
+ * （每天最多 8 次）兜底。两者都**不写 blockedReason** —— 那是「等用户处理」，
+ * 这两个只是「先别试了」，第二天自己恢复。
  *
  * ## 动态码为什么不弹窗让人填
  *
@@ -55,6 +65,35 @@ internal object CasAutoAuth {
     private const val DEFAULT_TIMEOUT_MS = 18_000L
     private const val FAIL_COOLDOWN_MS = 5 * 60_000L
     private const val BURST_DEDUP_MS = 12_000L
+
+    /**
+     * 两次**成功**自动重登之间的最小间隔。
+     *
+     * 冷却（[FAIL_COOLDOWN_MS]）只管失败，而「登录成功但会话没粘住」是另一回事：
+     * 学校那边可能刚发完票就把它踢了，于是每 15 分钟的探针各登一次，一天 96 次，
+     * 每次都真解一遍滑块 —— 这才是最可能撞风控的形状。20 分钟足够让正常场景
+     * （TGC 能活几小时）一次都不受影响。
+     */
+    internal const val MIN_OK_GAP_MS = 20 * 60_000L
+
+    /**
+     * 每天真正发起 CAS 登录的次数上限。
+     *
+     * 取 8 是因为正常一天最多也就 TGC 到期 2~3 次；8 次留了足够的余量给
+     * 「网络抖动导致失败重试」，同时把「成功却立刻掉线」那种死循环压到不可能。
+     * 超了不写 [Store.ssoAutoBlockedReason] —— 那个语义是「等用户处理」，
+     * 这个只是「今天先别试了」，第二天自己恢复。
+     */
+    internal const val MAX_LOGINS_PER_DAY = 8
+
+    /** 距上次成功不足 [MIN_OK_GAP_MS] 就算太近。时钟回拨（差值为负）不算。 */
+    internal fun withinOkGap(now: Long, lastOkAt: Long): Boolean =
+        lastOkAt > 0L && now - lastOkAt in 0 until MIN_OK_GAP_MS
+
+    /** 今天的额度用完了没有。换天（[countDay] != [today]）自然恢复。 */
+    internal fun dailyCapReached(countDay: String, count: Int, today: String): Boolean =
+        countDay == today && count >= MAX_LOGINS_PER_DAY
+
     private const val WEB_VIEWPORT_W = 1080
     private const val WEB_VIEWPORT_H = 1920
     private val autoMutex = Mutex()
@@ -144,13 +183,38 @@ internal object CasAutoAuth {
                     return@withLock Result.Skipped("burst-dedup")
                 }
             }
+
+            /*
+             * 节流：日上限对所有人（包括用户点「立即重试」）都生效 —— 那是对学校风控
+             * 的承诺，不该被一个按钮绕过去；而「距上次成功太近」只挡自动路径，
+             * 用户明确要求重试时放行。
+             */
+            val today = LocalDate.now().toString()
+            if (dailyCapReached(store.preference.ssoAutoLoginDay, store.preference.ssoAutoLoginCount, today)) {
+                AuthLog.record(
+                    "CasAuto",
+                    "skip daily-cap count=${store.preference.ssoAutoLoginCount} force=$force",
+                )
+                return@withLock Result.Skipped("今天自动重登已达上限（$MAX_LOGINS_PER_DAY 次），请手动登录")
+            }
+            if (!force && withinOkGap(now, store.preference.ssoAutoLastOkAt)) {
+                val gapMin = (now - store.preference.ssoAutoLastOkAt) / 60_000
+                AuthLog.record("CasAuto", "skip recent-ok gapMin=$gapMin")
+                return@withLock Result.Skipped("recent-ok")
+            }
+
             val creds = store.session.secrets.load(SecretStore.Scope.Sso) ?: return@withLock Result.Skipped("no-creds")
-            AuthLog.record("CasAuto", "start timeoutMs=$timeoutMs force=$force")
+            // 计数在**发起之前**加：撞风控的是「发起」这个动作，失败也算一次。
+            store.preference.ssoAutoLoginCount =
+                if (store.preference.ssoAutoLoginDay == today) store.preference.ssoAutoLoginCount + 1 else 1
+            store.preference.ssoAutoLoginDay = today
+            AuthLog.record("CasAuto", "start timeoutMs=$timeoutMs force=$force todayCount=${store.preference.ssoAutoLoginCount}")
             val res = login(context.applicationContext, creds.account, creds.password, timeoutMs)
             when (res) {
                 is Result.Success -> {
                     store.preference.ssoAutoBlockedReason = ""
                     store.preference.ssoAutoLastFailAt = 0L
+                    store.preference.ssoAutoLastOkAt = System.currentTimeMillis()
                     store.session.cardCookie = res.ecardCookie
                     store.session.cardEverBound = true
                     AuthLog.record("CasAuto", "ok cookie=${AuthLog.cookieKeys(res.ecardCookie)}")

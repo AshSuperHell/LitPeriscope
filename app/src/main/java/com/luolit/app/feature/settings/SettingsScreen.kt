@@ -859,6 +859,7 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "diag-edu" -> LitIcons.School
     "diag-sso" -> LitIcons.Shield
     "diag-creds" -> LitIcons.Key
+    "diag-auto-login" -> LitIcons.Refresh
     "diag-view" -> LitIcons.Exams
     "diag-copy" -> LitIcons.Clipboard
     "diag-clear" -> LitIcons.Delete

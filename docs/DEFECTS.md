@@ -502,6 +502,66 @@ Windows file separators (`\`) and drive letter separators (':') must be escaped
 
 **记在这里是为了防止它以后被当成「代码缺陷」反复讨论。**
 
+### ~~D11 · 同一张卡充完第一次，第二次点充值静默失效~~ **已修复 2026-12-05**
+
+**怎么发现的**：上一版这一节把 `payRequest` / `payUrl` 判成「删不删都不影响功能的
+冗余状态」。复核时把「谁写、谁清」都查了一遍，发现 `payRequest` 同时扮演门禁：
+
+```kotlin
+// CardController.kt:328  充值入口的守卫
+if (rechargeJob?.isCompleted == false || _ui.value.payRequest != 0L) return
+
+// CardController.kt:371  下单成功后把闩拨上
+payRequest = it.payRequest + 1
+
+// CardController.kt:401  唯一的释放方式 —— 全仓零调用
+fun consumePayRequest() = _ui.update { it.copy(payRequest = 0L, payUrl = "") }
+```
+
+`reload()` 原样保留它（`:90`），只有 `onCookie()` 里 cookie 变了才清零（`:137`）。
+支付页回来时 `MainActivity:234` 只调 `onPayReturned()`，不碰这个闩。
+
+于是**同一进程内充过一次之后，再点充值什么都不发生** —— 不报错、不崩溃、没提示，
+要重启应用或重新绑定才恢复。`PowerController:317` 有一模一样的守卫，电费同样中招。
+
+**为什么一直没被发现**：`_ui` 是内存里的 `StateFlow`，**进程重启就清零**。
+所以「充完一次 → 关掉支付页 → 再充」必须发生在同一次使用里才撞得上，
+而开发者测试时往往每次重启，正好绕开。
+
+**怎么修的**：两个字段连同 `consumePayRequest()` 一起删掉，重入只靠
+`rechargeJob?.isCompleted == false`（双击时 job 还在跑，第二次直接被挡）。
+支付地址本来就通过 `AppEvent.OpenPay` 传给外壳，`payUrl` 没有任何读者。
+
+**真机验证**（`240705da`）：点充值 → 下单成功（日志 `[CardRecharge] post code=200`）
+→ 拉起 `CardPayWebActivity` → 返回 → **再点充值，弹层正常打开**。
+
+### ~~D12 · 自动重登没有节流，成功也可能一天登 96 次~~ **已加固 2026-12-05**
+
+**为什么算缺陷**：熔断（`ssoAutoBlockedReason`）只管「明确的坏消息」（动态码、
+密码错）。但还有一条更隐蔽的消耗路径 —— **登录成功、会话却没粘住**：学校那边刚发完
+票就把它踢了，于是每 15 分钟的探针各登一次，一天 96 次，每次都真解一遍滑块。
+这条路上没有任何坏消息可以触发熔断，而 `FAIL_COOLDOWN_MS` 只管失败，
+成功分支反而会把 `ssoAutoLastFailAt` 清零 —— 成功等于解除了冷却。
+
+**怎么加固的**（都不新增开关 —— 上一轮刚删掉两个）：
+
+- `CasAutoAuth.MIN_OK_GAP_MS = 20 分钟`：两次**成功**之间至少隔这么久，
+  正常场景（TGC 能活几小时）一次都不受影响；
+- `CasAutoAuth.MAX_LOGINS_PER_DAY = 8`：日上限对**所有人**都生效，包括用户点
+  「立即重试」—— 那是对学校风控的承诺，不该被一个按钮绕过去；
+- 两者都**不写** `ssoAutoBlockedReason`：那个语义是「等用户处理」，
+  这两个只是「今天先别试了」，第二天自己恢复；
+- 计数在**发起之前**加 —— 撞风控的是「发起」这个动作，失败也算一次。
+
+**可观测**：诊断页新增「自动重登 · 今天 N 次 / 最近 …」一行。
+这一行是为了不用 adb 也能回答「为什么又掉线了」。
+
+**实测数据（本机 `auth-diag.log`，2026-12-04 01:00–22:00）**：全程没有一条
+`[CasAuto]` 记录。不是因为自动重登被熔断，而是当时**本机没存统一身份凭证** ——
+`no-creds` 分支在写日志之前就 return（`CasAutoAuth.kt:104`），所以连痕迹都没有。
+表现是探针一直 `card=skip`，而不是 `auto-failed` / `need-2fa`。
+
+
 ---
 
 ## 明确不是缺陷的（防止重复误判）
@@ -509,7 +569,13 @@ Windows file separators (`\`) and drive letter separators (':') must be escaped
 这几条看代码很像缺陷，实际已经通了。写下来免得下次又怀疑一遍：
 
 **充值与绑卡是通的，只是不走 `TaskViewModel`。**
-`rechargeCard` / `payRequest` / `payUrl` 看起来一串悬空，实际链路是：
+
+> **更正（2026-12-05）**：下面这段原先写「`payRequest` / `payUrl` 是冗余状态，
+> 删不删都不影响功能」—— **错了**。那一对字段是个真 bug 的成因，见下面 **D11**。
+> 链路本身（`recharge` → `OpenPay` → `CardPayWebActivity`）确实是通的，
+> 这一点没变；错的是「字段没人读所以无害」这个推论。
+
+实际链路是：
 
 ```
 用户点充值 → 弹层 → container.card.recharge(amount)     (MainActivity:361)
@@ -518,9 +584,10 @@ Windows file separators (`\`) and drive letter separators (':') must be escaped
          → MainActivity:246 收事件 → payLauncher 拉起 CardPayWebActivity
 ```
 
-`CardController.kt` 里 `payRequest` / `payUrl` 那个字段确实是零消费方
-（只有它自己读自己写），但那是老设计留下的**冗余状态**，删不删都不影响功能 ——
-真正的通道是 `AppEvent`。别把「字段没人读」当成「功能坏了」。
+真正的通道是 `AppEvent`。**但「字段没人读」不等于「字段无害」** ——
+`payRequest` 被 `recharge()` 当门禁读，而它的清零方零调用，于是这个字段
+在「没人读」和「挡住第二次充值」之间同时成立。判据要问「谁**写**它、谁**清**它」，
+不是只问「谁读它」。
 
 同理绑卡：`bindRequest` 由 `MainActivity:162` 订阅，
 `onBindCard = container.card::requestBind`（`:135`）→ 拉起 `CardLoginActivity`（`:194`）。

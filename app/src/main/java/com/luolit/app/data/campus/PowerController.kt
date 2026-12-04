@@ -84,15 +84,12 @@ class PowerController(
         }
     }
 
-    /** 重读磁盘，保留进行中的刷新/充值/支付。 */
+    /** 重读磁盘，保留进行中的刷新/充值。 */
     fun reload() = _ui.update {
-        val power = read(store)
-        power.copy(
+        read(store).copy(
             busy = it.busy,
             recharging = it.recharging,
             rechargeError = it.rechargeError,
-            payRequest = if (power.canRecharge) it.payRequest else 0L,
-            payUrl = if (power.canRecharge) it.payUrl else "",
         )
     }
 
@@ -107,7 +104,7 @@ class PowerController(
 
     fun fetch() {
         val power = _ui.value
-        if (power.busy || fetchJob?.isActive == true || rechargeJob?.isActive == true || power.payRequest != 0L) return
+        if (power.busy || fetchJob?.isActive == true || rechargeJob?.isActive == true) return
         val gen = gate.current()
         val saved = store.session.zhydCookie
         val idsCookie = CasSso.readIdsCookie()
@@ -126,8 +123,6 @@ class PowerController(
                 it.copy(
                     busy = false,
                     canRecharge = false,
-                    payRequest = 0L,
-                    payUrl = "",
                     error = ssoBlockedText(store, "统一身份未登录，请重新绑定校园卡"),
                 )
             }
@@ -215,8 +210,6 @@ class PowerController(
                     it.copy(
                         busy = false,
                         canRecharge = !auth && canRecharge(store, it.devices),
-                        payRequest = 0L,
-                        payUrl = "",
                         error = if (auth) "统一身份未登录，请重新绑定校园卡" else (e.message ?: "读取电费失败"),
                     )
                 }
@@ -312,9 +305,10 @@ class PowerController(
 
     /* ---------------- 充值 ---------------- */
 
+    /** 重入只靠 [rechargeJob] 挡；`payRequest` 那个闩的坑见 `CardController.recharge`。 */
     fun recharge(amountRaw: String, roomId: String = "") {
         val power = _ui.value
-        if (rechargeJob?.isActive == true || power.payRequest != 0L) return
+        if (rechargeJob?.isActive == true) return
         val target = power.devices.firstOrNull {
             it.roomId.isNotBlank() && (roomId.isEmpty() || it.roomId == roomId)
         }
@@ -373,8 +367,6 @@ class PowerController(
                     it.copy(
                         recharging = false,
                         rechargeError = null,
-                        payUrl = url,
-                        payRequest = it.payRequest + 1,
                     )
                 }
                 events.emit(AppEvent.OpenPay(url, "power"))
@@ -399,15 +391,11 @@ class PowerController(
                 canRecharge = allowed,
                 recharging = false,
                 rechargeError = message,
-                payRequest = 0L,
-                payUrl = "",
             )
         }
         // 还能充的时候不弹 toast：错误已经显示在卡片上了，再弹一次是噪音。
         if (!allowed) events.toast(message)
     }
-
-    fun consumePayRequest() = _ui.update { it.copy(payRequest = 0L, payUrl = "") }
 
     /** 支付页回来：等这轮读数跑完再拉一次（充值到账有延迟）。 */
     fun onPayReturned() {
