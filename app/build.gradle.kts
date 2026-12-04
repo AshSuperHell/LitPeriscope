@@ -37,8 +37,9 @@ android {
         versionName = providers.gradleProperty("luolit.versionName").getOrElse("1.1.1")
 
         /*
-         * onnxruntime 的 AAR 带四个 ABI，全带上包体直接翻倍。目前仅面向 arm64 真机，
+         * onnxruntime 的 AAR 带四个 ABI，全带上包体直接翻倍。对外发布的包只面向 arm64 真机，
          * 其余 ABI（armeabi-v7a / x86 / x86_64）一律裁掉，只保留 arm64-v8a。
+         * debug 额外带 x86_64 给模拟器用，见下面 buildTypes.debug。
          */
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -81,6 +82,19 @@ android {
              */
             if (hasKeystore) {
                 signingConfig = signingConfigs.getByName("local")
+            }
+
+            /*
+             * 模拟器调试：x86_64 的 AVD 装得上 arm64 的包（系统不校验），但
+             * `System.loadLibrary("onnxruntime4j_jni")` 时找不到对应架构的 .so，
+             * 进程直接 SIGSEGV（tombstone 里只有 `/memfd:exec` 一帧、无符号，
+             * 看起来像玄学崩溃，其实只是 ABI 不对）。debug 多带一份 x86_64 解决。
+             *
+             * 代价：debug 包 +35MB 左右。release 不受影响，仍然只有 arm64-v8a。
+             */
+            ndk {
+                abiFilters.clear()
+                abiFilters += listOf("arm64-v8a", "x86_64")
             }
         }
         release {
