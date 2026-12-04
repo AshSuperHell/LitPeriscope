@@ -27,9 +27,23 @@
 # 补上 `<init>()`：类名保留由 Room 那条规则负责，这里只补构造器。
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
 
+# 同一个坑的第二处：WorkManager 按类名反射创建 InputMerger，`OverwritingInputMerger`
+# 是默认实现。R8 把它的无参构造器删掉后，日志里只剩
+#   `WM-InputMerger: InstantiationException: Class<OverwritingInputMerger> has no zero
+#    argument constructor`
+# 带多个输入的任务（保活探针就是）会整条跑不起来 —— 同样不崩溃、不提示。
+-keep class * extends androidx.work.InputMerger { <init>(); }
+
 # ---- 桌面小组件 -------------------------------------------------------------
 # AppWidgetProvider 由系统按类名实例化，成员方法由框架回调，保留方法名便于排查线上问题。
 -keep class com.luolit.app.widget.** { *; }
+
+# Glance 在 release 下会**静默不渲染**：`updateAll` 返回成功、没有任何异常，
+# 但 `provideGlance` 一次都不进，桌面上只剩 `initialLayout` 那个转圈占位。
+# debug 包正常 —— 和 Room / WorkManager 是同一类问题（反射 + R8 full mode），
+# 只是这次坏得没有声音。Glance 用反射装配会话与状态定义，整套保留。
+-keep class androidx.glance.** { *; }
+-dontwarn androidx.glance.**
 
 # ---- ONNX Runtime（验证码识别）---------------------------------------------
 # libonnxruntime4j_jni.so 在 native 里用 FindClass/GetMethodID 按**类名**找
