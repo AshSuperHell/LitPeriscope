@@ -739,6 +739,28 @@ Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 - Robolectric 的缓存目录由 `lit.tools.dir`（默认 `../tools`）推导；**目录不存在时不写死路径**，回退到默认缓存。
 - 若 wrapper 无法联网下载 Gradle，用本地分发：`tools/gradle-8.13-bin/gradle-8.13/bin/gradle`。
 
+### 模拟器（x86_64 AVD）调试
+
+`abiFilters` 按 buildType 分开：**release 只有 `arm64-v8a`，debug 额外带 `x86_64`**。
+
+原因：`onnxruntime` 的 AAR 同时带四种 ABI，全带上发布包会翻倍。但 x86_64 的 AVD 能装上只含 arm64 的包（系统不校验 ABI），直到 `System.loadLibrary("onnxruntime4j_jni")` 时才找不到对应架构的 `.so`，进程直接 `SIGSEGV`——tombstone 里只有一帧 `/memfd:exec (deleted)`、无符号，看起来像玄学崩溃，实际只是 ABI 不对。debug 多带一份 x86_64 解决，代价是 debug 包约 +17MB（54MB），release 不受影响（19.7MB）。
+
+```bash
+# 起模拟器（pixel37 = Android 17 / API 37 / x86_64）
+"$ANDROID_HOME/emulator/emulator.exe" -avd pixel37 -gpu auto
+adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+模拟器适合做**冒烟与适配**：启动崩溃、切页、深浅色、字号、横竖屏、小屏裁切。不适合做的：需要登录教务的真实数据（要账号密码）、桌面小组件的真实交互（`PendingIntent` 行为与真机桌面不同）、HyperOS 的后台限制与通知。这些仍走真机 `240705da`。
+
+想在没有登录态时看深色界面，直接改偏好（debug 包可 `run-as`）：
+
+```bash
+adb shell run-as com.luolit.lite sed -i s/Light/Dark/ shared_prefs/litkb.xml
+adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是启动时读的
+```
+
+
 ## 6. 测试策略
 
 - 纯逻辑（课表时间轴、学期进度、每周课量、下次上课、考试倒计时、学期代码、版本比较、考试解析、手动考试校验与合并、成绩筛选范围、校园卡首页解析与卡片文案）走 JUnit 直测，不碰 Android 框架。
