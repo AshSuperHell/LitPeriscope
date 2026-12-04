@@ -127,6 +127,10 @@ class MainActivity : ComponentActivity() {
             val settingsVm: SettingsViewModel = viewModel(
                 factory = SettingsViewModel.factory(
                     container = container,
+                    // 概览排布：读这条流、写这三个动作都归外壳 TaskViewModel。
+                    // 设置页只画，改完概览页立刻重组 —— 中间不再留第二份缓存。
+                    overviewLayout = overviewLayout,
+                    overviewWriter = vm,
                     // 登录请求必须和成绩页走**同一个**计数器。
                     //
                     // 外壳 `TaskViewModel` 曾经也有一份 `loginRequest`，但 M2 把成绩页

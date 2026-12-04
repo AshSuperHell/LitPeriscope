@@ -9,9 +9,9 @@ import com.luolit.app.data.AppContainer
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.core.data.sync.SyncBundle
-import com.luolit.app.core.data.sync.WebDav
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewSection
+import com.luolit.app.feature.settings.OverviewLayoutWriter
 import com.luolit.app.login.WebSession
 import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.ClassReminderScheduler
@@ -37,14 +37,11 @@ data class UiState(
     /**
      * 概览页卡片的排布（顺序 + 显隐）。
      *
-     * 这是**接通**的：`MainActivity` 把它传给概览页，页面真按它决定渲染哪些卡、什么顺序。
+     * 这是**接通**的：`MainActivity` 把它传给概览页，页面真按它决定渲染哪些卡、什么顺序；
+     * 设置页的「概览卡片」那一页通过 [OverviewLayoutWriter] 改它。
      * （对比曾经的 `nav` 排布 —— 那个模型也在、也有单测，但界面层从不读它，已删除。）
      */
     val overview: OverviewLayout = OverviewLayout.Default,
-    val toast: String? = null,
-    /** 「成绩」页当前选中的学期键，空串 = 全部学期（默认）。 */
-    val gradeTerm: String = "",
-    val gradeQuery: String = "",
 )
 
 /**
@@ -52,7 +49,12 @@ data class UiState(
  *
  * M2 拆分后它只剩「跨页面共享的界面状态」与「退出登录这类要同时动所有块的
  * 生命周期动作」；教务数据在 `data/edu/EduController`，校园卡 / 电费 / 澡堂 /
- * 统一身份在 `data/campus`，网盘在 `data/dav`，外观 / 通知 / 更新在 `data/settings`。
+ * 统一身份在 `data/campus`，网盘在 `data/dav`，外观 / 通知 / 更新 / 诊断在 `data/settings`。
+ *
+ * **这里不再有「转发方法」。** 2026-12-05 清掉了一批零调用包装
+ * （DAV 十一个、卡与电费十个、成绩两个），它们各自对应的 controller 早就能被
+ * 设置页直接调，留着只会让「功能到底有没有」变得不可 `grep`
+ * （见 `docs/DEFECTS.md` D6）。**新功能不要再往这里加转发层。**
  *
  * **这里不再有路由状态。** 曾经有一套 `Route` 枚举 + `_route: StateFlow<Route>` +
  * `NavLayout`（顺序与显隐），但自从界面改用 `MochiTabScaffold` + `NativeDestination`
@@ -62,7 +64,7 @@ data class UiState(
  */
 open class TaskViewModel(
     private val container: AppContainer,
-) : ViewModel() {
+) : ViewModel(), OverviewLayoutWriter {
 
     private val store: Store = container.store
 
@@ -203,24 +205,17 @@ open class TaskViewModel(
         container.notify.refreshHealth()
         gate.bump()
         container.edu.resetToLogin()
-        _state.update {
-            UiState(
-                overview = overview,
-                toast = "已完全退出，本地数据与网盘配置已清除",
-            )
-        }
+        // 这条提示以前写进 `UiState.toast`，而那个字段**没有任何消费方** ——
+        // 于是「完全退出」之后屏幕上一句话都没有，用户不知道刚才发生了什么。
+        // 一次性事件走 AppEvents，那是唯一在收的通道（`MainActivity` 订阅）。
+        container.events.toast("已完全退出，本地数据与网盘配置已清除")
+        _state.update { UiState(overview = overview) }
     }
 
     // ------------------------------------------------------------------ 教务入口转发
 
     /** 成绩 Repository 等其他数据源写入快照后，重新同步只读状态。 */
     open fun reloadSnapshotFromStore() = container.edu.reloadFromStore()
-
-    /** 课表页切周。 */
-    open fun onWeek(index: Int) = container.edu.setWeek(index)
-
-    /** 回到今天所在的那一周。 */
-    open fun jumpToWeekOfToday() = container.edu.jumpToToday()
 
     /** 未登录时进「从网盘恢复」配置页。 */
     fun requestDavImport() {
@@ -236,89 +231,43 @@ open class TaskViewModel(
         get() = container.dav.ui.value.pendingImport?.bundle
         set(value) = container.dav.setPendingImportForTest(value)
 
-    // ------------------------------------------------------------------ WebDAV 转发
+    // ------------------------------------------------------------------ WebDAV
 
-    /** 一键套用网盘预设（目前只有坚果云）。 */
-    fun applyDavPreset(preset: com.luolit.app.model.DavPreset) = container.dav.applyPreset(preset)
-
-    /** 改服务器地址。只改存储、不立即联网；下次「测试连接」才验证。 */
-    open fun setDavServer(value: String) = container.dav.setServer(value)
-
-    /** 远程目录。允许 `dav/luolit` 这种少前导斜杠的写法，拼接时由 [WebDav.remotePath] 补。 */
-    open fun setDavDirectory(value: String) = container.dav.setDirectory(value)
-
-    open fun setDavUser(value: String) = container.dav.setUser(value)
-
-    open fun setDavFile(value: String) = container.dav.setFile(value)
-
-    /** 写应用密码。传空串 = 清除。密码只以「有没有」的形式进状态，从不回显明文。 */
-    fun setDavPassword(value: String) = container.dav.setPassword(value)
-
-    open fun setDavAutoUpload(on: Boolean) = container.dav.setAutoUpload(on)
-
-    open fun setDavAutoDownload(on: Boolean) = container.dav.setAutoDownload(on)
-
-    /** 用当前填的配置探活。 */
-    fun testDav() = container.dav.test()
-
-    /** 把本机数据打包上传（不含任何登录凭据）。 */
-    fun davUpload() = container.dav.upload()
-
-    /** 从网盘下载，并先放进待确认状态。 */
-    fun davDownload() = container.dav.download()
+    /*
+     * 只剩「从网盘恢复」这条**旧流程**的入口（未登录首屏与它的确认）。
+     *
+     * 其余十一个转发（`applyDavPreset` / `setDavServer` / `testDav` / `davUpload` …）
+     * 已于 2026-12-05 删除：设置页早就直连 `container.dav`，这些方法零调用。
+     * 它们曾经让「网盘同步到底接没接上」变得不可 `grep` —— 看着有十几个入口，
+     * 实际一个都没被点过（见 `docs/DEFECTS.md` D6）。
+     */
 
     open fun davConfirmImport() = container.dav.confirmImport()
 
     open fun davCancelImport() = container.dav.cancelPendingImport()
 
-    open fun dismissDavMessage() = container.dav.dismissMessage()
+    // ------------------------------------------------------------------ 校园卡 & 寝室电费
 
-    // ------------------------------------------------------------------ 校园卡 & 寝室电费转发
-
-    open fun requestCardBind() = container.card.requestBind()
-
-    open fun onCardCookie(cookie: String?) = container.campus.onCookie(cookie)
-
-    /** 概览卡片上的刷新角标 / 设置页的「刷新余额」。 */
-    open fun refreshCard() = container.card.refresh()
-
-    open fun rechargeCard(amount: Int) = container.card.recharge(amount)
-
-    open fun consumeCardPayRequest() = container.card.consumePayRequest()
-
-    open fun onCardPayReturned() = container.card.onPayReturned()
-
-    open fun refreshPower() = container.power.fetch()
-
-    open fun rechargePower(amount: String, roomId: String) = container.power.recharge(amount, roomId)
-
-    open fun consumePowerPayRequest() = container.power.consumePayRequest()
-
-    open fun onPowerPayReturned() = container.power.onPayReturned()
-
-    open fun consumeCardBindRequest() = container.card.consumeBindRequest()
-
-    /**
-     * 解绑：容器负责校园卡 / 电费 / 澡堂 / 统一身份 / 查寝，这里补上「卡片自动刷新」开关。
+    /*
+     * 这一整块转发（绑卡、换 cookie、刷新、充值、支付回调、解绑）都删了。
+     *
+     * 真实的消费方一直是界面直连：绑卡走 `container.card::requestBind` +
+     * `MainActivity` 的 launcher，充值走 `AppEvent.OpenPay`，刷新走
+     * `AutoRefreshScheduler` 与概览页。这一层转发从来没有被点过，
+     * 而它让「解绑到底有没有入口」这种问题查不出来 —— 看起来有 `unbindCard`，
+     * 实际零调用（见 `docs/DEFECTS.md` D4 / D6）。
+     *
+     * 现在解绑由设置页直接调 `container.campus.unbind()`。
      */
-    open fun unbindCard() {
-        container.campus.unbind()
-        // 解绑后不再有卡可刷，定时刷新这项要跟着关（`unbind()` 已写偏好，这里让界面重读）
-        container.refresh.refresh()
-    }
 
     // ------------------------------------------------------------------ 自动登录凭证转发
 
-    // 教务这两套动作现在由设置页通过 `SettingsViewModel.actions` 直接调
-    // `container.eduAuth`。这里不再留 `saveEduAuto` / `saveEduLocal` / `disableEduAuto`
-    // 三个中间包装 —— 它们曾经存在、零调用，于是看起来「功能做好了，只差接线」，
-    // 实际是整条链路不存在。同理，`saveSsoAuto` / `setSsoAutoLogin` 也已由设置页直连。
-
-    open fun simulateSsoOffline() = container.campus.simulateOffline()
-
-    open fun testSsoAutoLogin() = container.campus.testAutoLogin()
-
-    open fun disableSsoAuto() = container.sso.clearCredentials()
+    // 教务与统一身份这两套动作都由设置页通过 `SettingsViewModel.actions` 直接调
+    // `container.eduAuth` / `container.sso` / `container.campus`。这里不再留中间包装 ——
+    // 它们曾经存在、零调用，于是看起来「功能做好了，只差接线」，实际是整条链路不存在。
+    // 诊断用的 `simulateSsoOffline` / `testSsoAutoLogin` 也一并删除：
+    // 后台路径上没有弹窗能力，这两个动作给用户点只会把人踢下线，
+    // 真正该给的入口是设置页那个「立即重试自动登录」。
 
     // ------------------------------------------------------------------ 定时刷新
 
@@ -341,11 +290,6 @@ open class TaskViewModel(
 
     // ------------------------------------------------------------------ 路由与页面排布
 
-    open fun onGradeQuery(query: String) = _state.update { it.copy(gradeQuery = query) }
-
-    /** 「成绩」页切换学期；空串表示回到「全部学期」。 */
-    open fun onGradeTerm(code: String) = _state.update { it.copy(gradeTerm = code) }
-
     /** 外部拉起指定页面（小组件点击、通知点击）。 */
     open fun setRouteHint(routeId: String?) {
         val clean = routeId?.trim()?.takeIf { it.isNotEmpty() } ?: return
@@ -359,18 +303,18 @@ open class TaskViewModel(
         }
     }
 
-    /* ---- 概览卡片排布 ------------------------------------------------ */
+    /* ---- 概览卡片排布（`OverviewLayoutWriter` 的实现） ---------------- */
 
     /** 把某张卡上移 / 下移一格。 */
-    open fun moveOverviewSection(section: OverviewSection, up: Boolean) =
+    override fun moveOverviewSection(section: OverviewSection, up: Boolean) =
         updateOverview { it.moved(section, up) }
 
     /** 显示 / 隐藏某张卡。最后一张关不掉，调用会被 [OverviewLayout.withVisible] 挡回。 */
-    open fun setOverviewSectionVisible(section: OverviewSection, visible: Boolean) =
+    override fun setOverviewSectionVisible(section: OverviewSection, visible: Boolean) =
         updateOverview { it.withVisible(section, visible) }
 
     /** 恢复默认顺序，并把藏起来的卡全部放出来。 */
-    open fun resetOverview() = updateOverview { OverviewLayout.Default }
+    override fun resetOverview() = updateOverview { OverviewLayout.Default }
 
     /**
      * 卡片排布变更的统一出口：先落盘再改状态。
@@ -386,11 +330,6 @@ open class TaskViewModel(
         store.preference.overviewHidden = next.encodeHidden()
         _state.update { it.copy(overview = next) }
     }
-
-    open fun consumeToast() = _state.update { it.copy(toast = null) }
-
-    open fun dismissToast(message: String?) =
-        _state.update { if (it.toast == message) it.copy(toast = null) else it }
 
     // ------------------------------------------------------------------ 网盘导入后的界面重读
 

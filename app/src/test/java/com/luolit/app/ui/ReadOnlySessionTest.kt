@@ -109,7 +109,10 @@ class ReadOnlySessionTest {
         // 点击当下应该进入转圈状态（Busy）
         assertTrue("点击后应该先转圈", container.edu.ui.value.refreshing)
         assertTrue(container.edu.ui.value.readOnly)
-        assertNull("刷新不该把界面推向登录门", vm.state.value.toast)
+        // 刷新不该把界面推向登录门。原来这里比对 `UiState.toast`，而那个字段
+        // 没有任何消费方（一次性事件早已改走 `AppEvents`），已于 2026-12-05 删除 ——
+        // 比对它等于什么都没测。现在守着真正会发生的事：仍是只读态。
+        assertTrue("刷新不该改变只读态", container.edu.ui.value.readOnly)
     }
 
     @Test

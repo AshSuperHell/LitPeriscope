@@ -66,6 +66,15 @@ object LitIcons {
     const val Moon = "moon"
     const val Heartbeat = "pulse"
     const val Link = "link"
+    /** 解绑：断开的链。与 [Cancel]（清掉某样东西）不是一回事 —— 解绑是「断开关系」。 */
+    const val Unlink = "unlink"
+    /** 排序用的上下箭头。列表行里的迷你按钮，不是「下一页」的 ›。 */
+    const val ChevronUp = "chevron-up"
+    const val ChevronDown = "chevron-down"
+    /** 诊断：日志与排错。别和 [Info] 混 —— 那个是「这是什么」。 */
+    const val Bug = "bug"
+    /** 复制日志到剪贴板。 */
+    const val Clipboard = "clipboard"
     /** 手动收发：云 + 箭头。 */
     const val Upload = "cloud-upload"
     const val Download = "cloud-download"

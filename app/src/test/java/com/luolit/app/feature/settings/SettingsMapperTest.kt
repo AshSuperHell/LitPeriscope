@@ -1,9 +1,12 @@
 package com.luolit.app.feature.settings
 
+import com.luolit.app.feature.overview.OverviewLayout
+import com.luolit.app.feature.overview.OverviewSection
 import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.AutoLoginUiState
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
+import com.luolit.app.model.DiagnosticUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
@@ -42,6 +45,13 @@ class SettingsMapperTest {
         override fun setEduRefreshMinutes(minutes: Int) = Unit
         override fun setCardRefreshOn(on: Boolean) = Unit
         override fun setCardRefreshMinutes(minutes: Int) = Unit
+        override fun moveOverviewSection(section: OverviewSection, up: Boolean) = Unit
+        override fun setOverviewSectionVisible(section: OverviewSection, visible: Boolean) = Unit
+        override fun resetOverview() = Unit
+        override fun openDiagnosticLog() = Unit
+        override fun copyDiagnosticLog() = Unit
+        override fun clearDiagnosticLog() = Unit
+        override fun refreshDiagnostics() = Unit
         override fun setDavPreset(preset: DavPreset) = Unit
         override fun openDavEditor() = Unit
         override fun setDavServer(value: String) = Unit
@@ -67,6 +77,8 @@ class SettingsMapperTest {
         override fun openEduCredentialEditor() = Unit
         override fun saveEduCredentials(account: String, password: String) = Unit
         override fun clearEduCredentials() = Unit
+        override fun unbindCard() = Unit
+        override fun retrySsoAutoLogin() = Unit
         override fun logout() = Unit
         override fun fullLogout() = Unit
     }
@@ -74,19 +86,23 @@ class SettingsMapperTest {
     private fun sections(
         account: SettingsUiState.AccountUi = SettingsUiState.AccountUi(),
         appearance: AppearanceUiState = AppearanceUiState(),
+        overview: OverviewLayout = OverviewLayout.Default,
         notify: NotifyUiState = NotifyUiState(),
         refresh: RefreshUiState = RefreshUiState(),
         dav: DavUiState = DavUiState(),
         update: UpdateUiState = UpdateUiState.Idle,
+        diagnostic: DiagnosticUiState = DiagnosticUiState(),
         versionName: String = "1.1.1",
         now: Long = NOW,
     ) = SettingsMapper.sections(
         account = account,
         appearance = appearance,
+        overview = overview,
         notify = notify,
         refresh = refresh,
         dav = dav,
         update = update,
+        diagnostic = diagnostic,
         versionName = versionName,
         nowMillis = now,
         actions = noop,
@@ -423,7 +439,7 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `分组顺序是账户自动登录外观自动刷新提醒网盘关于退出`() {
+    fun `分组顺序是账户自动登录外观概览卡片自动刷新提醒网盘关于诊断退出`() {
         val keys = sections(
             account = SettingsUiState.AccountUi(eduLoggedIn = true),
         ).map { it.key }
@@ -432,8 +448,13 @@ class SettingsMapperTest {
         //
         // 「自动刷新」单独一组、紧跟在提醒旁边，但**不能并进提醒**：
         // 那一组的 footer 讲「还差通知权限」，而定时刷新不要任何权限。
+        //
+        // 「概览卡片」紧跟外观（都是「首页长什么样」），「诊断」垫底（日常用不到）。
         assertEquals(
-            listOf("account", "auto-login", "appearance", "refresh", "notify", "dav", "about", "signout"),
+            listOf(
+                "account", "auto-login", "appearance", "overview",
+                "refresh", "notify", "dav", "about", "diagnostic", "signout",
+            ),
             keys,
         )
     }
@@ -495,6 +516,199 @@ class SettingsMapperTest {
         assertEquals("教务与校园卡都开着", (row as SettingsRowUi.Action).value)
     }
 
+    /* ---------------- 概览卡片编排 ---------------- */
+
+    private fun List<SettingsRowUi>.sortable(key: String) = first { it.key == key } as SettingsRowUi.Sortable
+
+    @Test
+    fun `概览编排按默认顺序列出全部卡片`() {
+        // 模型、持久化、概览页渲染全都在，缺的一直是写入口 —— 这一页就是它
+        val rows = sections().first { it.key == "overview" }.rows
+        val order = rows.filterIsInstance<SettingsRowUi.Sortable>().map { it.title }
+        assertEquals(OverviewSection.entries.map { it.label }, order)
+        // 全部可见时，「至少留一张」那条规则还没生效，八张都关得掉
+        assertTrue(rows.filterIsInstance<SettingsRowUi.Sortable>().all { it.canHide })
+    }
+
+    @Test
+    fun `只剩一张可见时它关不掉，并且要说清为什么`() {
+        // 整页空白会被当成加载失败，而不是「我自己全关了」。所以最后一张要置灰，
+        // 但只置灰不解释会被读成 bug —— 副标题必须写出来。
+        val layout = OverviewLayout.Default.copy(
+            hidden = OverviewSection.entries.drop(1).toSet(),
+        )
+        val row = sections(overview = layout).first { it.key == "overview" }.rows
+            .sortable("overview-timeline")
+        assertTrue("唯一可见的那张还看得见", row.visible)
+        assertFalse("最后一张不能关", row.canHide)
+        assertEquals("最后一张，不能隐藏", row.subtitle)
+    }
+
+    @Test
+    fun `隐藏的卡片仍留在列表里且保留原位置`() {
+        // 关掉之后从列表里消失的话，用户想再打开就得翻遍整页找它
+        val layout = OverviewLayout.Default.withVisible(OverviewSection.Grades, false)
+        val rows = sections(overview = layout).first { it.key == "overview" }.rows
+        val keys = rows.filterIsInstance<SettingsRowUi.Sortable>().map { it.key }
+        assertEquals(
+            "顺序不变、只是开关关着",
+            OverviewSection.entries.map { "overview-${it.name.lowercase()}" },
+            keys,
+        )
+        assertFalse(rows.sortable("overview-grades").visible)
+        assertTrue("藏起来的卡可以再打开", rows.sortable("overview-grades").canHide)
+    }
+
+    @Test
+    fun `上下移点的是对应那张卡和方向`() {
+        // 三个写方法曾经零调用（`moveOverviewSection` / `setOverviewSectionVisible` /
+        // `resetOverview`），接错方向是这一页最容易犯的错：上移变成下移不会崩，
+        // 只是「点上去它往下走了」。
+        val moved = mutableListOf<Pair<OverviewSection, Boolean>>()
+        val toggled = mutableListOf<Pair<OverviewSection, Boolean>>()
+        var reset = false
+        val actions = object : SettingsActions by noop {
+            override fun moveOverviewSection(section: OverviewSection, up: Boolean) {
+                moved += section to up
+            }
+
+            override fun setOverviewSectionVisible(section: OverviewSection, visible: Boolean) {
+                toggled += section to visible
+            }
+
+            override fun resetOverview() {
+                reset = true
+            }
+        }
+        val rows = SettingsMapper.sections(
+            account = SettingsUiState.AccountUi(),
+            appearance = AppearanceUiState(),
+            notify = NotifyUiState(),
+            dav = DavUiState(),
+            update = UpdateUiState.Idle,
+            versionName = "1.1.1",
+            nowMillis = NOW,
+            actions = actions,
+        ).first { it.key == "overview" }.rows
+
+        val card = rows.first { it.key == "overview-card" } as SettingsRowUi.Sortable
+        card.onMove(true)
+        card.onMove(false)
+        assertEquals(
+            listOf(OverviewSection.Card to true, OverviewSection.Card to false),
+            moved,
+        )
+        card.onToggle(false)
+        assertEquals(listOf(OverviewSection.Card to false), toggled)
+
+        val resetRow = rows.first { it.key == "overview-reset" } as SettingsRowUi.Action
+        resetRow.onClick()
+        assertTrue("恢复默认必须真的调下去", reset)
+    }
+
+    @Test
+    fun `第一张不能上移、最后一张不能下移`() {
+        val rows = sections().first { it.key == "overview" }.rows
+        val first = rows.sortable("overview-${OverviewSection.entries.first().name.lowercase()}")
+        val last = rows.sortable("overview-${OverviewSection.entries.last().name.lowercase()}")
+        assertFalse("第一张上面没有东西", first.canUp)
+        assertTrue(first.canDown)
+        assertTrue(last.canUp)
+        assertFalse("最后一张下面没有东西", last.canDown)
+    }
+
+    /* ---------------- 解绑 ---------------- */
+
+    @Test
+    fun `绑过卡才给解绑入口`() {
+        // `CampusCoordinator.unbind()` 写好了、能跑，却一直零调用：
+        // 用户绑过一次之后唯一的出路是「完全退出」，那会连网盘配置一起清。
+        assertNull("从没绑过的人不需要这一行", sections().row("account-card-unbind"))
+
+        val bound = sections(account = SettingsUiState.AccountUi(cardLoggedIn = true))
+        val row = bound.row("account-card-unbind") as SettingsRowUi.Action
+        assertTrue("解绑是破坏性操作，标题要用警示色", row.destructive)
+        assertTrue("副标题要说明会连凭证一起清", row.subtitle.orEmpty().contains("凭证"))
+
+        val expired = sections(
+            account = SettingsUiState.AccountUi(cardLoggedIn = false, cardExpired = true),
+        )
+        assertNotNull("失效了也要能解绑，否则只能完全退出", expired.row("account-card-unbind"))
+    }
+
+    /* ---------------- 自动重登重试 ---------------- */
+
+    @Test
+    fun `被动态码挡住时才给重试入口`() {
+        // 熔断是永久的：`canAttempt` 看到 blockedReason 非空就返回 false。
+        // 没有这个按钮，用户只能等下次自己撞上，或者重新存一遍凭证（要求他记得密码）。
+        val blocked = sections(
+            account = SettingsUiState.AccountUi(
+                sso = AutoLoginUiState(enabled = true, blockedReason = "被动态码挡住"),
+            ),
+        )
+        assertNotNull(blocked.row("account-sso-retry"))
+
+        val healthy = sections(
+            account = SettingsUiState.AccountUi(sso = AutoLoginUiState(enabled = true)),
+        )
+        assertNull("没被挡住时不啰嗦", healthy.row("account-sso-retry"))
+
+        val noCreds = sections(
+            account = SettingsUiState.AccountUi(
+                sso = AutoLoginUiState(enabled = false, blockedReason = "被动态码挡住"),
+            ),
+        )
+        assertNull("没凭证就没有可重试的", noCreds.row("account-sso-retry"))
+    }
+
+    @Test
+    fun `重试结果要显示出来`() {
+        val rows = sections(
+            account = SettingsUiState.AccountUi(
+                sso = AutoLoginUiState(
+                    enabled = true,
+                    blockedReason = "被动态码挡住",
+                    testMessage = "重登失败（2.1s）：仍要求动态码",
+                ),
+            ),
+        )
+        val info = rows.row("account-sso-test") as? SettingsRowUi.Info
+        assertNotNull("失败原因不能只弹个 toast 就没了", info)
+        assertEquals("重登失败（2.1s）：仍要求动态码", info!!.title)
+    }
+
+    /* ---------------- 诊断 ---------------- */
+
+    @Test
+    fun `没有日志时不给清空入口`() {
+        val rows = sections(diagnostic = DiagnosticUiState())
+        assertNull("空日志没有可清的", rows.row("diag-clear"))
+        val view = rows.row("diag-view") as SettingsRowUi.Action
+        assertEquals("还没有记录", view.subtitle)
+    }
+
+    @Test
+    fun `有日志时给出行数并允许清空`() {
+        val rows = sections(
+            diagnostic = DiagnosticUiState(logLines = 42, logBytes = 4096, logTail = listOf("a", "b")),
+        )
+        assertEquals("42 行", (rows.row("diag-view") as SettingsRowUi.Action).value)
+        assertNotNull(rows.row("diag-clear"))
+        // 首页摘要也要能看出「有没有东西可看」
+        assertEquals("42 行", (home(SettingsUiState(diagnostic = DiagnosticUiState(logLines = 42), versionName = "1.1.1"))
+            .first { it.key == "nav-diagnostic" } as SettingsRowUi.Action).value)
+    }
+
+    @Test
+    fun `诊断只说有没有凭证，不出现学号`() {
+        // 这一页很可能被截图发给别人。日志本身已经脱敏，界面再漏一个学号就前功尽弃。
+        val rows = sections(
+            diagnostic = DiagnosticUiState(eduCredential = true, ssoCredential = false),
+        )
+        assertEquals("只存了教务", (rows.row("diag-creds") as SettingsRowUi.Info).value)
+    }
+
     /* ---------------- 二级菜单 ---------------- */
 
     private fun home(
@@ -504,10 +718,13 @@ class SettingsMapperTest {
     @Test
     fun `首页只列分组入口，退出不在其中`() {
         val keys = home().map { it.key }
-        // 「自动刷新」插在提醒之后：它和提醒都属于「让数据自己更新」，
-        // 但代价不同（一个要通知权限，一个只在应用运行时跑）。
+        // 「概览卡片」跟在外观后面、「诊断」垫底：两个都是低频页，
+        // 但一个改的是首页内容、一个是排错用的。
         assertEquals(
-            listOf("nav-account", "nav-appearance", "nav-notify", "nav-refresh", "nav-dav", "nav-about"),
+            listOf(
+                "nav-account", "nav-appearance", "nav-overview", "nav-notify",
+                "nav-refresh", "nav-dav", "nav-about", "nav-diagnostic",
+            ),
             keys,
         )
         // 退出是破坏性操作，塞在首页入口列表里容易被误点；它在账户页最底下

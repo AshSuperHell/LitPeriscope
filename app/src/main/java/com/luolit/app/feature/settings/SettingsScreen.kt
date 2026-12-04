@@ -1,9 +1,14 @@
 package com.luolit.app.feature.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -11,10 +16,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIconTile
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
@@ -108,6 +121,11 @@ fun SettingsPageScreen(
     modifier: Modifier = Modifier,
     nowMillis: Long = System.currentTimeMillis(),
 ) {
+    // 诊断页的日志在磁盘上，进来才读一次。`key` 用 page：
+    // 从别的分组页切过来、或者退出再进，都会重读 —— 否则看到的是上次那份。
+    LaunchedEffect(page) {
+        if (page == SettingsPage.Diagnostic) actions.refreshDiagnostics()
+    }
     SettingsScaffold(
         title = page.label,
         state = state,
@@ -142,10 +160,12 @@ fun SettingsScreen(
         SettingsMapper.sections(
             account = state.account,
             appearance = state.appearance,
+            overview = state.overview,
             notify = state.notify,
             refresh = state.refresh,
             dav = state.dav,
             update = state.update,
+            diagnostic = state.diagnostic,
             versionName = state.versionName,
             nowMillis = nowMillis,
             actions = pageActions,
@@ -172,8 +192,10 @@ private fun SettingsScaffold(
     var davEdit by remember { mutableStateOf(false) }
     var ssoEdit by remember { mutableStateOf(false) }
     var eduEdit by remember { mutableStateOf(false) }
+    var diagOpen by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmFullLogout by remember { mutableStateOf(false) }
+    var confirmUnbind by remember { mutableStateOf(false) }
 
     // mapper 拿不到页面自己的状态（它必须是纯函数），所以「打开 sheet」这类意图
     // 由页面截下来处理，其余原样转发给 ViewModel。
@@ -184,8 +206,10 @@ private fun SettingsScaffold(
             openDav = { davEdit = true },
             openSso = { ssoEdit = true },
             openEdu = { eduEdit = true },
+            openDiag = { diagOpen = true },
             askLogout = { confirmLogout = true },
             askFullLogout = { confirmFullLogout = true },
+            askUnbind = { confirmUnbind = true },
         )
     }
 
@@ -456,6 +480,59 @@ private fun SettingsScaffold(
         }
     }
 
+    /* ---------------- 诊断日志 ---------------- */
+    // 日志可能有几千行，整份塞进列表会把设置页撑爆；这里只给最近 200 行，
+    // 而且是**新的在上** —— 用户打开这一页是为了看「刚才那一下怎么了」。
+    // 想拿完整那份用「复制全部日志」，那个走剪贴板。
+    if (diagOpen) {
+        val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
+        LaunchedEffect(diagOpen) { sheetState.show() }
+        val tail = state.diagnostic.logTail
+        MochiSheet(state = sheetState, onDismiss = { diagOpen = false }) {
+            MochiSheetHeader(
+                title = "诊断日志",
+                actions = {
+                    MochiButton(
+                        onClick = { actions.copyDiagnosticLog() },
+                        style = MochiButtonStyle.Text,
+                        minHeight = 36.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) {
+                        Text("复制全部")
+                    }
+                },
+            )
+            MochiSheetContent(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tail.isEmpty()) {
+                    Text(
+                        text = "还没有记录。登录、刷新、自动重登这些动作都会留下痕迹。",
+                        style = MochiTheme.textStyles.footnote,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                } else {
+                    Text(
+                        text = "最近 ${tail.size} 行，新的在上",
+                        style = MochiTheme.textStyles.footnote,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    // 等宽字体：日志的对齐靠空格，用正文字体会读成一片
+                    Text(
+                        text = tail.joinToString("\n"),
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = MochiTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+            }
+        }
+    }
+
     /* ---------------- 退出确认 ---------------- */
     // 「退出登录」只退账号、保留缓存，破坏性比「完全退出」小得多，但仍然确认一次：
     // 凭证会被清掉，要重新输密码，是不可撤销的。
@@ -501,6 +578,33 @@ private fun SettingsScaffold(
             ),
         ),
     )
+
+    /* ---------------- 解绑确认 ---------------- */
+    // 解绑比「清除统一身份凭证」重：那个只清密码，余额与房号还在盘上；
+    // 这个把卡、电费、澡堂、查寝和凭证一起抹掉。所以必须确认，且要把
+    // 「凭证也会没」说出来 —— 否则用户以为只是断开卡，结果下次要重新输密码。
+    MochiConfirmationDialog(
+        visible = confirmUnbind,
+        onDismissRequest = { confirmUnbind = false },
+        title = "解绑校园卡？",
+        message = "会清掉本机的余额、寝室电费、澡堂用水码与统一身份凭证。" +
+            "课表、成绩和网盘配置不受影响。下次要用得重新绑定。",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "取消",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmUnbind = false },
+            ),
+            MochiDialogAction(
+                label = "解绑",
+                role = MochiDialogActionRole.Destructive,
+                onClick = {
+                    confirmUnbind = false
+                    actions.unbindCard()
+                },
+            ),
+        ),
+    )
 }
 
 /**
@@ -531,8 +635,10 @@ private class PageActions(
     private val openDav: () -> Unit,
     private val openSso: () -> Unit,
     private val openEdu: () -> Unit,
+    private val openDiag: () -> Unit,
     private val askLogout: () -> Unit,
     private val askFullLogout: () -> Unit,
+    private val askUnbind: () -> Unit,
 ) : SettingsActions by delegate {
 
     override fun editNickname(current: String) = openNickname(current)
@@ -543,10 +649,15 @@ private class PageActions(
 
     override fun openEduCredentialEditor() = openEdu()
 
+    override fun openDiagnosticLog() = openDiag()
+
     // 退出必须确认：直接转给 delegate 会一点就退，用户没机会后悔
     override fun logout() = askLogout()
 
     override fun fullLogout() = askFullLogout()
+
+    // 解绑同理：它连统一身份凭证一起清，比「退出登录」还重
+    override fun unbindCard() = askUnbind()
 }
 
 /**
@@ -577,6 +688,7 @@ private fun SettingsRowView(row: SettingsRowUi) {
             value = row.value,
             onClick = row.onClick,
             leading = { LitIconTile(row.leadingIcon()) },
+            destructive = row.destructive,
             chevron = true,
         )
 
@@ -585,6 +697,38 @@ private fun SettingsRowView(row: SettingsRowUi) {
             subtitle = row.subtitle,
             value = row.value,
             leading = { LitIconTile(row.leadingIcon()) },
+        )
+
+        is SettingsRowUi.Sortable -> MochiListRow(
+            title = row.title,
+            subtitle = row.subtitle,
+            leading = { LitIconTile(row.leadingIcon()) },
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 上下移放在开关左边：开关是「要不要」，箭头是「在哪」，
+                    // 位置靠右收口，和别的行尾控件对齐
+                    ArrowButton(
+                        name = LitIcons.ChevronUp,
+                        enabled = row.canUp,
+                        description = "上移${row.title}",
+                        onClick = { row.onMove(true) },
+                    )
+                    ArrowButton(
+                        name = LitIcons.ChevronDown,
+                        enabled = row.canDown,
+                        description = "下移${row.title}",
+                        onClick = { row.onMove(false) },
+                    )
+                    MochiSwitch(
+                        checked = row.visible,
+                        onCheckedChange = row.onToggle,
+                        // 只有「最后一张可见的卡」关不掉：`canHide` 对已隐藏的卡恒为 true，
+                        // 所以直接拿它当 enabled 就对，不要写成 `canHide || visible`
+                        // —— 那个表达式恒为 true，等于没有限制。
+                        enabled = row.canHide,
+                    )
+                }
+            },
         )
 
         is SettingsRowUi.Choice -> {
@@ -615,6 +759,37 @@ private fun SettingsRowView(row: SettingsRowUi) {
 }
 
 /**
+ * 排序用的迷你箭头按钮。
+ *
+ * Mochi 没有「列表行里的图标按钮」，所以用基础件拼：32dp 的圆形可点区域。
+ * **不能用 `MochiButton`** —— 它最小高度 36dp、自带左右内边距，两个箭头加一个开关
+ * 会把标题挤成省略号。禁用的那个降到 25% 透明度，与开关的置灰口径一致。
+ */
+@Composable
+private fun ArrowButton(
+    name: String,
+    enabled: Boolean,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val base = MochiTheme.colorScheme.onSurfaceVariant
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        LitIcon(
+            name = name,
+            size = 18.dp,
+            tint = if (enabled) base else base.copy(alpha = 0.25f),
+        )
+    }
+}
+
+/**
  * 每行左边那个图标块。
  *
  * 按**具体 key** 给，不按分组前缀：账户组里「教务账户」「统一身份」「上次读到数据」
@@ -625,14 +800,17 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     // 首页的分组入口：每个分组一个图标，别让五行都挂同一个「i」
     "nav-account" -> LitIcons.Account
     "nav-appearance" -> LitIcons.Appearance
+    "nav-overview" -> LitIcons.Overview
     "nav-notify" -> LitIcons.Bell
     "nav-refresh" -> LitIcons.Refresh
     "nav-dav" -> LitIcons.Cloud
     "nav-about" -> LitIcons.Info
+    "nav-diagnostic" -> LitIcons.Bug
     "account-who" -> LitIcons.Account
     "account-edu" -> LitIcons.School
     "account-card" -> LitIcons.Card
     "account-last-sync" -> LitIcons.Clock
+    "account-card-unbind" -> LitIcons.Unlink
     // 教务凭证三行：钥匙、脉搏（自动重登）、叉（清除）。
     // 不能跟着 `account-edu` 挂学校图标 —— 那样四行一个样，真机上分不清哪行是凭证。
     "account-edu-save" -> LitIcons.Key
@@ -641,11 +819,22 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "account-sso-save" -> LitIcons.Shield
     "account-sso-auto" -> LitIcons.Heartbeat
     "account-sso-clear" -> LitIcons.Cancel
+    "account-sso-retry" -> LitIcons.Refresh
     "account-login" -> LitIcons.Login
     "appearance-theme" -> LitIcons.Contrast
     "appearance-dynamic" -> LitIcons.Palette
     "appearance-name" -> LitIcons.Badge
     "appearance-nickname" -> LitIcons.Edit
+    // 概览卡片：每张卡给一个和自己语义对得上的图标，别八行一个样
+    "overview-timeline" -> LitIcons.Clock
+    "overview-card" -> LitIcons.Card
+    "overview-grades" -> LitIcons.Power
+    "overview-bath" -> LitIcons.Bath
+    "overview-checkin" -> LitIcons.Checkin
+    "overview-exams" -> LitIcons.Exams
+    "overview-semester" -> LitIcons.Grades
+    "overview-thisweek" -> LitIcons.Schedule
+    "overview-reset" -> LitIcons.Refresh
     "notify-class" -> LitIcons.Bell
     "notify-power" -> LitIcons.Power
     "notify-checkin" -> LitIcons.Moon
@@ -666,6 +855,13 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "dav-download" -> LitIcons.Download
     "about-update" -> LitIcons.Update
     "about-app" -> LitIcons.Info
+    "diag-version" -> LitIcons.Info
+    "diag-edu" -> LitIcons.School
+    "diag-sso" -> LitIcons.Shield
+    "diag-creds" -> LitIcons.Key
+    "diag-view" -> LitIcons.Exams
+    "diag-copy" -> LitIcons.Clipboard
+    "diag-clear" -> LitIcons.Delete
     // 「校园生活」两个入口：水与床，不和上面那五个分组撞形状
     "life-bath" -> LitIcons.Bath
     "life-checkin" -> LitIcons.Checkin
@@ -703,6 +899,17 @@ private object PreviewActions : SettingsActions {
     override fun setEduRefreshMinutes(minutes: Int) = Unit
     override fun setCardRefreshOn(on: Boolean) = Unit
     override fun setCardRefreshMinutes(minutes: Int) = Unit
+    override fun moveOverviewSection(section: com.luolit.app.feature.overview.OverviewSection, up: Boolean) = Unit
+    override fun setOverviewSectionVisible(
+        section: com.luolit.app.feature.overview.OverviewSection,
+        visible: Boolean,
+    ) = Unit
+
+    override fun resetOverview() = Unit
+    override fun openDiagnosticLog() = Unit
+    override fun copyDiagnosticLog() = Unit
+    override fun clearDiagnosticLog() = Unit
+    override fun refreshDiagnostics() = Unit
     override fun setDavPreset(preset: DavPreset) = Unit
     override fun setDavServer(value: String) = Unit
     override fun setDavDirectory(value: String) = Unit
@@ -728,6 +935,8 @@ private object PreviewActions : SettingsActions {
     override fun openEduCredentialEditor() = Unit
     override fun saveEduCredentials(account: String, password: String) = Unit
     override fun clearEduCredentials() = Unit
+    override fun unbindCard() = Unit
+    override fun retrySsoAutoLogin() = Unit
     override fun logout() = Unit
     override fun fullLogout() = Unit
 }

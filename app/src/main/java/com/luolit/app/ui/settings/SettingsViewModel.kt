@@ -5,16 +5,23 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.luolit.app.data.AppContainer
+import com.luolit.app.feature.overview.OverviewLayout
+import com.luolit.app.feature.overview.OverviewSection
+import com.luolit.app.feature.settings.OverviewLayoutWriter
 import com.luolit.app.feature.settings.SettingsActions
 import com.luolit.app.feature.settings.SettingsUiState
+import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.AutoLoginUiState
 import com.luolit.app.model.CardUiState
 import com.luolit.app.model.DavPreset
+import com.luolit.app.model.DavUiState
+import com.luolit.app.model.DiagnosticUiState
 import com.luolit.app.model.EduUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
+import com.luolit.app.model.UpdateUiState
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -51,25 +58,36 @@ class SettingsViewModel(
     private val onBindCard: () -> Unit,
     private val onLogout: () -> Unit,
     private val onFullLogout: () -> Unit,
+    /**
+     * 概览卡片排布：读的那条流由外壳 `TaskViewModel` 持有，写的那三个动作也归它。
+     *
+     * 不搬进 container 是因为概览页直接吃这条流、改完要立刻重组 ——
+     * 多一层缓存就多一处不同步的机会（D1 就是这么坏的）。
+     */
+    private val overviewLayout: StateFlow<OverviewLayout>,
+    private val overviewWriter: OverviewLayoutWriter,
 ) : ViewModel() {
 
-    // `combine` 的重载最多 5 条流，而这里有七路（外观 / 提醒 / 自动刷新 / 网盘 / 更新 /
-    // 教务+校园卡+统一身份+教务凭证）。提醒与自动刷新先并成一对，后四路再并成
-    // 账户结构 —— 免得为了多几条流去用 vararg 版本，那个版本会丢类型。
+    // `combine` 的重载最多 5 条流，而这里有九路（外观+排布 / 提醒+自动刷新 /
+    // 网盘+更新+诊断 / 教务+校园卡+统一身份+教务凭证）。先各自打包，
+    // 免得为了多几条流去用 vararg 版本，那个版本会丢类型。
     private val merged = combine(
-        container.appearance.ui,
+        combine(container.appearance.ui, overviewLayout) { appearance, overview ->
+            LookParts(appearance, overview)
+        },
         combine(container.notify.ui, container.refresh.ui) { notify, refresh ->
             NotifyParts(notify, refresh)
         },
-        container.dav.ui,
-        container.update.ui,
+        combine(container.dav.ui, container.update.ui, container.diagnostic.ui) { dav, update, diagnostic ->
+            MiscParts(dav, update, diagnostic)
+        },
         combine(
             container.edu.ui,
             container.card.ui,
             container.sso.ui,
             container.eduAuth.ui,
         ) { edu, card, sso, eduCred -> AccountParts(edu, card, sso, eduCred) },
-    ) { appearance, notifyParts, dav, update, parts ->
+    ) { look, notifyParts, misc, parts ->
         SettingsUiState(
             account = SettingsUiState.AccountUi(
                 name = parts.edu.snapshot?.user?.name.orEmpty(),
@@ -85,11 +103,15 @@ class SettingsViewModel(
                 sso = parts.sso,
                 edu = parts.eduCred,
             ),
-            appearance = appearance,
+            appearance = look.appearance,
+            overview = look.overview,
             notify = notifyParts.notify,
             refresh = notifyParts.refresh,
-            dav = dav,
-            update = update,
+            dav = misc.dav,
+            update = misc.update,
+            // 版本号由这里补：controller 不碰 PackageManager（它跑在数据层，
+            // 拿不到也不该拿 Activity 的东西），而诊断页要显示它。
+            diagnostic = misc.diagnostic.copy(versionName = versionName),
             versionName = versionName,
         )
     }
@@ -102,10 +124,23 @@ class SettingsViewModel(
         val eduCred: AutoLoginUiState,
     )
 
+    /** 外观与概览排布打包：两者都是「首页长什么样」。 */
+    private data class LookParts(
+        val appearance: AppearanceUiState,
+        val overview: OverviewLayout,
+    )
+
     /** 提醒与自动刷新打包，理由同上（外层已经 5 条）。 */
     private data class NotifyParts(
         val notify: NotifyUiState,
         val refresh: RefreshUiState,
+    )
+
+    /** 网盘 / 更新 / 诊断：三块互不相干，只为凑够 combine 的参数上限。 */
+    private data class MiscParts(
+        val dav: DavUiState,
+        val update: UpdateUiState,
+        val diagnostic: DiagnosticUiState,
     )
 
     val ui: StateFlow<SettingsUiState> =
@@ -134,6 +169,21 @@ class SettingsViewModel(
         override fun setEduRefreshMinutes(minutes: Int) = container.refresh.setEduMinutes(minutes)
         override fun setCardRefreshOn(on: Boolean) = container.refresh.setCardOn(on)
         override fun setCardRefreshMinutes(minutes: Int) = container.refresh.setCardMinutes(minutes)
+
+        /* 概览卡片编排 */
+        override fun moveOverviewSection(section: OverviewSection, up: Boolean) =
+            overviewWriter.moveOverviewSection(section, up)
+
+        override fun setOverviewSectionVisible(section: OverviewSection, visible: Boolean) =
+            overviewWriter.setOverviewSectionVisible(section, visible)
+
+        override fun resetOverview() = overviewWriter.resetOverview()
+
+        /* 诊断 */
+        override fun openDiagnosticLog() = Unit // 页面自己开 sheet
+        override fun copyDiagnosticLog() = container.diagnostic.copyToClipboard()
+        override fun clearDiagnosticLog() = container.diagnostic.clear()
+        override fun refreshDiagnostics() = container.diagnostic.refresh()
 
         /* 网盘 */
         override fun setDavPreset(preset: DavPreset) = container.dav.applyPreset(preset)
@@ -169,6 +219,22 @@ class SettingsViewModel(
             container.eduAuth.saveAndVerify(account, password)
 
         override fun clearEduCredentials() = container.eduAuth.clearCredentials()
+
+        /**
+         * 解绑走 `CampusCoordinator` 而不是 `CardController`：卡、电费、澡堂、
+         * 查寝、统一身份五块要一起清，单个 controller 清不干净。
+         *
+         * 它顺带把 `autoCardRefreshOn` 写成 `false`，所以这里补一次
+         * `refresh.refresh()` 让设置页那两行跟着变 —— 否则开关还显示「开」，
+         * 而调度器已经因为没卡可刷而空转。
+         */
+        override fun unbindCard() {
+            container.campus.unbind()
+            container.refresh.refresh()
+        }
+
+        override fun retrySsoAutoLogin() = container.campus.retryAutoLogin()
+
         override fun logout() = onLogout()
         override fun fullLogout() = onFullLogout()
     }
@@ -183,6 +249,8 @@ class SettingsViewModel(
 
         fun factory(
             container: AppContainer,
+            overviewLayout: StateFlow<OverviewLayout>,
+            overviewWriter: OverviewLayoutWriter,
             onRequestLogin: () -> Unit,
             onBindCard: () -> Unit,
             onLogout: () -> Unit,
@@ -196,6 +264,8 @@ class SettingsViewModel(
                 onBindCard = onBindCard,
                 onLogout = onLogout,
                 onFullLogout = onFullLogout,
+                overviewLayout = overviewLayout,
+                overviewWriter = overviewWriter,
             ) as T
         }
     }
