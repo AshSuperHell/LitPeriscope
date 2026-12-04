@@ -2,6 +2,7 @@ package com.luolit.app.data
 
 import com.luolit.app.core.data.GradesRepository
 import com.luolit.app.core.data.GradesRepositoryState
+import com.luolit.app.core.data.SnapshotRecalculator
 import com.luolit.app.core.model.Grades
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -14,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * 成绩页的数据实现：本地读取 Store，刷新只调用成绩接口。
  *
- * 当前 Store 与 Snapshot 仍位于 app，这是迁移期的适配器；对外只暴露 core:data 端口。
+ * 当前 Store 仍是 app 的兼容门面，快照模型与文件存储已迁入核心模块；对外只暴露 core:data 端口。
  */
 class StoreGradesRepository(
     private val store: Store,
@@ -78,7 +79,7 @@ class StoreGradesRepository(
                 } else {
                     current.user
                 }
-                SnapshotRecalc.snapshotOf(
+                SnapshotRecalculator.snapshotOf(
                     current.copy(data = current.data.copy(grades = grades), user = user),
                 ).also { store.writeSnapshot(it) }
             }

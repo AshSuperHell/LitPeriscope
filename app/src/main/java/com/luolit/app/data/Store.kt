@@ -2,6 +2,7 @@ package com.luolit.app.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.luolit.app.core.data.FileSnapshotStorage
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -12,11 +13,13 @@ import java.time.LocalDate
  *
  * 登录态 Cookie 单独放在一个不是备份范围内的文件里；课表快照可能有几十 KB，
  * 用文件存而不是 SharedPreferences，避免在主线程做一次大字符串解析。
+ *
+ * 快照文件的具体读写与统计重算由 `:core:data` 的 `FileSnapshotStorage` 负责，
+ * 这里保留 schema 校验、账号信息和偏好，作为其他业务迁移前的兼容门面。
  */
 class Store(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("litkb", Context.MODE_PRIVATE)
-    private val dataFile = File(context.filesDir, "snapshot.json")
 
     /**
      * 手动添加的考试单独一个文件。
@@ -33,6 +36,7 @@ class Store(private val context: Context) {
     private val powerDailyCodec = ListSerializer(ZhydService.DailyUsage.serializer())
     private val powerDevicesCodec = ListSerializer(ZhydService.PowerDevice.serializer())
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val snapshotStorage = FileSnapshotStorage(File(context.filesDir, "snapshot.json"), json)
 
     /** 给需要 Context 的协作者用（例如 OCR 读 assets）；只取 applicationContext。 */
     val appContext: Context get() = context.applicationContext
@@ -760,17 +764,13 @@ class Store(private val context: Context) {
         set(value) = prefs.edit { putInt(KEY_SCHEMA, value) }
 
     fun readSnapshot(): Snapshot? {
-        if (!dataFile.exists()) return null
         if (snapshotSchema < SCHEMA) return null
-        val raw = runCatching { json.decodeFromString<Snapshot>(dataFile.readText()) }.getOrNull()
-            ?: return null
-        // 旧快照里的 stat 可能缺 gpa / excellent（或用了旧口径），items 才是事实。
-        // 读回后用 items 重新算一遍，缓存升级、口径变更都不用清缓存。
-        return runCatching { SnapshotRecalc.snapshotOf(raw) }.getOrDefault(raw)
+        // 文件不存在、内容损坏或旧统计口径不一致，都由核心存储层处理。
+        return snapshotStorage.read()
     }
 
     fun writeSnapshot(snapshot: Snapshot) {
-        runCatching { dataFile.writeText(json.encodeToString(Snapshot.serializer(), snapshot)) }
+        snapshotStorage.write(snapshot)
         snapshotSchema = SCHEMA
         dataAt = System.currentTimeMillis()
         userName = snapshot.user.name
@@ -779,7 +779,7 @@ class Store(private val context: Context) {
     }
 
     fun clearData() {
-        runCatching { dataFile.delete() }
+        snapshotStorage.clear()
         prefs.edit { remove(KEY_AT) }
         com.luolit.app.widget.ScheduleWidget.refresh(context)
     }

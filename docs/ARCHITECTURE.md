@@ -16,10 +16,10 @@ com.luolit.app
 ├── data/           数据层：网络、模型、持久化、纯业务规则
 │   ├── LitApi.kt           HTTP 封装（HttpURLConnection）+ 登录失效判定
 │   ├── DataService.kt      一次刷新 = 一个 Snapshot；编排取数与组装
-│   ├── Model.kt            可视模型（可序列化）+ ApiException
+│   ├── Model.kt            快照/成绩模型兼容别名（唯一实现位于 core:model）+ ApiException
 │   ├── TermCode.kt         学期代码兼容入口（唯一实现位于 core:model）
 │   ├── WeekAnchor.kt       周一锚点（唯一实现）
-│   ├── Store.kt            SharedPreferences + snapshot.json
+│   ├── Store.kt            偏好与账号门面；snapshot.json 读写委托 core:data
 │   ├── SyncPayload.kt      跨设备同步包（不含凭据）+ 冲突判定
 │   ├── HelpDoc.kt          使用手册：从 Gitee 取回 + 本地缓存
 │   └── UpdateChecker.kt    Gitee Releases 检查更新
@@ -35,12 +35,18 @@ com.luolit.app
 │   └── *Manager.kt         校园卡、洗浴、查寝、WebDAV 等业务编排
 ├── widget/         桌面小组件（Java + RemoteViews，另有一套渲染路径）
 └── login/          内置 WebView 登录（刻意不用 Compose）
+
+core/
+├── model/          课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
+├── data/           Repository 端口、快照文件存储与统计重算
+└── designsystem/   M3E 设计系统
 ```
 
 Gradle 模块依赖方向是 **app → feature → core:data → core:model**，以及 **app → feature → core:designsystem**。`:core:designsystem` 不依赖任何业务模块，`:core:data` 不依赖 app 或 `TaskViewModel`。反向依赖不允许：
 
 - `core:model` 不依赖 Android UI、app 或网络；
 - `core:data` 不 import `ui` 或 app 基础设施；
+- 快照模型与文件读写只在 `core:model` / `core:data` 有唯一实现，app 的 `Model.kt` 与 `Store` 只保留迁移期兼容入口；
 - 成绩页不直接发网络请求，经 `GradesRepository`；其他尚未迁移页面仍由 `DataService` / `TaskViewModel` 编排；
 - 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`。
 - 小组件的列表走集合型组件（`WidgetService` + `ListView`），行数据由纯函数

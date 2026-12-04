@@ -197,13 +197,14 @@ app/src/main/java/com/luolit/app/
 │   ├── ZhydService.kt     # 寝室电费：CAS 换票与剩余电量解析
 │   ├── ZhydWebSession.kt  # WebView 兜底换取电费会话
 │   ├── DataService.kt     # 一次刷新 = 一个 Snapshot
+│   ├── Model.kt           # 快照/成绩模型兼容别名，唯一实现位于 core:model
 │   ├── TermCode.kt        # 学期代码兼容入口，唯一实现位于 core:model
 │   ├── ManualExam.kt      # 手动考试：校验 / 时间归一 / 与教务考次合并
 │   ├── WeekAnchor.kt      # 周一锚点（唯一实现，小组件共用）
 │   ├── WebDav.kt          # WebDAV 同步（手写 socket HTTP 客户端，支持 HTTPS 主机名校验与 chunked）
 │   ├── SyncPayload.kt     # 同步包（不含凭据）+ 冲突判定 SyncMerge
 │   ├── SyncSecret.kt      # Android Keystore AES-GCM 加密
-│   └── Store / SecretStore / UpdateChecker
+│   └── Store / SecretStore / UpdateChecker  # 快照读写已委托 core:data
 ├── model/      # 与 UI 无关的纯状态模型（外观偏好等）
 ├── feature/    # 原生功能垂直切片
 │   └── grades/            # GradesUiState / mapper / GradesViewModel / 无状态 GradesScreen
@@ -215,8 +216,8 @@ app/src/main/java/com/luolit/app/
 └── login/      # 学校系统登录页（保留 WebView）
 core/
 ├── designsystem/         # 独立 M3E 设计系统模块
-├── model/                # 成绩模型、学期代码与成绩范围纯逻辑
-└── data/                 # GradesRepository 端口与数据状态契约
+├── model/                # 课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
+└── data/                 # Repository 端口、快照文件存储与统计重算
 ```
 
 分层规则、数据流、扩展点与技术债见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。

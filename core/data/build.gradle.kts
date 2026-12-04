@@ -28,5 +28,8 @@ kotlin {
 dependencies {
     implementation(project(":core:model"))
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
     api(project(":core:model"))
+
+    testImplementation(libs.junit)
 }
