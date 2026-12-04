@@ -223,7 +223,7 @@ internal class WebDavSyncController(
         }
     }
 
-    fun confirmImport(loadCard: () -> CardUi) {
+    fun confirmImport(onCardChanged: () -> Unit) {
         val plan = state.value.dav.pendingImport ?: return
         val bundle = plan.bundle
 
@@ -237,7 +237,6 @@ internal class WebDavSyncController(
         store.preference.davLastSyncAt = at
 
         val restored = if (snapshotOk) store.readSnapshot() else state.value.snapshot
-        val card = loadCard()
         val weekIndex = if (restored != null) TaskViewModel.weekIndexOfToday(restored) else state.value.weekIndex
 
         onExamsChanged()
@@ -246,7 +245,6 @@ internal class WebDavSyncController(
             val withPrefs = onApplyRestoredPrefs(current)
             withPrefs.copy(
                 snapshot = restored,
-                card = card,
                 weekIndex = weekIndex,
                 phase = if (wasBlocked && restored != null) Phase.Ready else current.phase,
                 readOnly = if (wasBlocked && restored != null) true else current.readOnly,
@@ -264,6 +262,7 @@ internal class WebDavSyncController(
                 ),
             )
         }
+        onCardChanged()
         onEnsureVisibleRoute()
     }
 
@@ -287,7 +286,7 @@ internal class WebDavSyncController(
 
     fun dismissMessage() = state.update { it.copy(dav = it.dav.copy(message = null)) }
 
-    fun fetchFallback(loadCard: () -> CardUi) {
+    fun fetchFallback(onCardChanged: () -> Unit) {
         if (!state.value.dav.configured) return
         scope.launch {
             try {
@@ -309,12 +308,12 @@ internal class WebDavSyncController(
                     val withPrefs = onApplyRestoredPrefs(current)
                     withPrefs.copy(
                         snapshot = restored ?: current.snapshot,
-                        card = loadCard(),
                         weekIndex = if (restored != null) TaskViewModel.weekIndexOfToday(restored) else current.weekIndex,
                         lastSyncAt = store.dataAt,
                         dav = current.dav.copy(lastAt = syncedAt),
                     )
                 }
+                onCardChanged()
             } catch (_: Exception) {
                 // 兜底失败不打扰用户
             }

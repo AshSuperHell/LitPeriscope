@@ -1,5 +1,9 @@
 package com.luolit.app.data
 
+import com.luolit.app.data.campus.CampusCoordinator
+import com.luolit.app.data.campus.CardController
+import com.luolit.app.data.campus.PowerController
+import com.luolit.app.data.campus.SsoController
 import com.luolit.app.data.checkin.CheckinController
 import com.luolit.app.data.exams.ExamController
 import kotlinx.coroutines.CoroutineScope
@@ -31,9 +35,37 @@ class AppContainer(val store: Store) {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /**
+     * 「数据变了，按开关推一次同步包」。
+     *
+     * 现在由 `TaskViewModel` 在构造时挂上（WebDAV 还在它手里）；等 WebDAV 搬进
+     * `WebDavSyncController` 之后，这里改成直接注入那个 Controller 的上传方法。
+     */
+    var onUploadRequested: () -> Unit = {}
+
     val checkin: CheckinController by lazy {
         CheckinController(store, events, gate, appScope)
     }
 
     val exams: ExamController by lazy { ExamController(store, events) }
+
+    val card: CardController by lazy {
+        CardController(
+            store = store,
+            events = events,
+            gate = gate,
+            scope = appScope,
+            onUploadIfConfigured = { onUploadRequested() },
+            onSsoChanged = { sso.reload() },
+        )
+    }
+
+    val power: PowerController by lazy { PowerController(store, events, gate, appScope) }
+
+    val sso: SsoController by lazy { SsoController(store, events, gate, appScope) }
+
+    /** 跨域动作的入口：绑定回调、模拟掉线、重登诊断、解绑。 */
+    val campus: CampusCoordinator by lazy {
+        CampusCoordinator(store, events, gate, appScope, card, power, sso)
+    }
 }

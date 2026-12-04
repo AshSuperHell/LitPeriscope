@@ -21,7 +21,7 @@
 |---|---|---|
 | `ui/TaskViewModel.kt` | 1773 | 一个 ViewModel 装五个页面的状态，任何页面改动都要碰它 |
 | `data/Store.kt` | 964 | 偏好、账号、登录态、快照读写混在一起 |
-| `ui/CampusCardController.kt` | 959 | 校园卡业务逻辑留在 `ui` 包，但里面没有 UI |
+| ~~`ui/CampusCardController.kt`~~ | ~~959~~ | 已拆成 `data/campus/` 下四个类（Card / Power / Sso / Coordinator） |
 | `ui/OverviewLogic.kt` | 738 | 概览的取数与排版计算耦合 |
 | `data/WebDav.kt` | 594 | 同步逻辑，可独立 |
 | `ui/BathController.kt` / `CheckinController.kt` / `EduAuthController.kt` | 455 / 420 / 173 | 业务逻辑错放在 `ui` 包 |
@@ -63,7 +63,7 @@
      SharedPreferences，迁移时改成 Keystore 加密，并在首次启动把已有明文值加密后删除原文。
    - `SnapshotStore`（已有，继续作为快照读写门面）
 3. 仓库端口补齐：`GradesRepository` 之外，补 `ExamsRepository`、`ScheduleRepository`、`CardRepository`、`BathRepository`。
-4. `ui` 包里的 `BathController` / `CampusCardController` / `WebDavSyncController` / `EduAuthController` 全部迁出。
+4. `ui` 包里的 `BathController` / `WebDavSyncController` / `EduAuthController` 全部迁出。
    命名已统一为 `*Controller`（2026-12-04，见 `docs/NAMING.md`）；下沉时按职责再分：纯网络与解析变 `*Service`
    进 `:core:data`，持有状态的留在 `app/data`。
 5. **刷新请求收敛**（当前最影响体感的技术债）：冷启动是「逐月枚举 24 个学期 + 每学期一次 6 个月日历」，
@@ -96,8 +96,8 @@
 
 未在 M1 做（已挪到 M2，理由见下）：
 
-- **`ui/*Controller` 迁出**：剩下这四个类（`CampusCardController` 959 行、`BathController` 455、
-  `WebDavSyncController` 330、`EduAuthController` 173；`CheckinController` 已迁到 `app/data`）不是纯数据层，
+- **`ui/*Controller` 迁出**：剩下这三个类（`BathController` 455 行、`WebDavSyncController` 333、
+  `EduAuthController` 181；`CheckinController`、`CampusCardController` 已迁到 `app/data`）不是纯数据层，
   它们的职责是「拿着 `UiState` 编排状态」——和 `TaskViewModel` 拆分是同一件事。
   在 M1 硬搬只会把 `UiState` 一起拖进 `core:data`，M2 又要搬回来。
 - **仓库端口补齐**：`ExamsRepository` / `ScheduleRepository` 等端口的形状取决于 M2 拆分后的
@@ -149,7 +149,10 @@
 | 架构约束测试（feature 不许 import app.data） | 完成 | `app/src/test/.../FeatureBoundaryTest.kt` |
 | 查寝 | 完成 | `data/checkin/CheckinController` + `ui/checkin/CheckinViewModel` |
 | 手动考试 | 完成 | `data/exams/ExamController` + `ui/exams/ExamViewModel`（排序与落盘收在 Controller） |
-| 校园卡 + 电费（`CampusCardController` 959 行，含 SSO 凭证） | 待办 | 计划拆成 Card / Power / SsoAuth 三块 |
+| 校园卡 | 完成 | `data/campus/CardController`：余额、静默续签、充值下单 |
+| 电费 | 完成 | `data/campus/PowerController`：读数、用量预测、充值（换票路径与卡不同，故独立） |
+| 统一身份凭证 | 完成 | `data/campus/SsoController`：Keystore 凭证与自动重登开关 |
+| 跨域协调 | 完成 | `data/campus/CampusCoordinator`：绑定回调、模拟掉线、重登诊断、解绑 |
 | 澡堂（`BathController` 455 行） | 待办 | 依赖校园卡会话续签，排在校园卡之后 |
 | WebDAV（`WebDavSyncController` 330 行） | 待办 | 与设置页一起搬 |
 | 设置（外观偏好 + 通知 + 更新检查） | 待办 | 顺带删 `UiStyle.Neo` / `SeedPreset` |

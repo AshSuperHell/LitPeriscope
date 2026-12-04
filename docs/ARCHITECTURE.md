@@ -44,18 +44,26 @@ com.luolit.app
 │   ├── CasSso.kt / CasAutoAuth.kt / CasSliderSolver.kt   WebView 登录流程
 │   ├── XsfwWebSession.kt / ZhydWebSession.kt   统一身份换票后的 WebView 会话
 │   ├── checkin/CheckinController.kt  智能查寝：状态、定位、签到（自有 StateFlow）
+│   ├── exams/ExamController.kt       手动考试：排序规则与落盘
+│   ├── campus/                       统一身份域，四件套
+│   │   ├── CardController.kt         校园卡：余额、静默续签、充值下单
+│   │   ├── PowerController.kt        电费：读数、用量预测、充值（换票路径与卡不同）
+│   │   ├── SsoController.kt          统一身份：Keystore 凭证与自动重登开关
+│   │   ├── CampusCoordinator.kt      跨域动作：绑定回调、模拟掉线、重登诊断、解绑
+│   │   └── SsoRenew.kt               自动重登结果 → 异常的统一映射
 │   └── DeviceLocation.kt
-├── model/          与 UI 无关的纯状态模型（FontScale / UiStyle / SeedPreset / CheckinUi）
+├── model/          与 UI 无关的纯状态模型（FontScale / UiStyle / SeedPreset / *UiState）
 ├── feature/        原生功能垂直切片（不许 import app.data，见 FeatureBoundaryTest）
 │   └── grades/             GradesUiState / mapper / GradesViewModel / 无状态 GradesScreen
 ├── ui/             原生表现层与尚待拆分的业务编排
 │   ├── native/             Mochi 主导航壳与迁移占位页
 │   ├── checkin/            CheckinViewModel：只转发 Controller 的状态与意图
+│   ├── exams/              ExamViewModel：同上
 │   ├── TaskViewModel.kt    过渡期的全局状态源，正按领域逐块搬走（M2）
 │   ├── NavLayout.kt        导航排布（顺序 + 显隐）的模型与容错解析
 │   ├── OverviewLayout.kt   概览卡片排布（顺序 + 显隐）的模型与容错解析
 │   ├── OverviewLogic.kt    概览/课表的纯逻辑（无 Compose，可单测）
-│   └── *Controller.kt      校园卡、洗浴、WebDAV 等业务编排（查寝、考试已迁出）
+│   └── *Controller.kt      洗浴、WebDAV 等业务编排（查寝、考试、校园卡已迁出）
 ├── widget/         桌面小组件（Glance + Compose，与主界面同一套设计语言）
 └── login/          内置 WebView 登录（刻意不用 Compose）
 

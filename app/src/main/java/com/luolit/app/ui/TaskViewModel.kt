@@ -9,8 +9,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.jw.AuthLog
-import com.luolit.app.core.data.card.CardApi
-import com.luolit.app.core.data.card.CardService
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.core.data.jw.DataService
@@ -22,6 +20,7 @@ import com.luolit.app.core.model.Snapshot
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
+import com.luolit.app.model.AutoLoginUiState
 import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.core.data.support.UpdateChecker
@@ -228,28 +227,15 @@ data class UiState(
      */
     val loginRequest: Long = 0L,
     /**
-     * 校园卡余额（一校通）。
-     *
-     * 和教务是两套登录态：这里失效不会影响课表，课表失效也不影响余额 ——
-     * 所以它是独立的一块状态，不复用 [readOnly]。
-     */
-    val card: CardUi = CardUi(),
-    /**
-     * 寝室电费（智慧用电）。
-     *
-     * 和校园卡同源（都靠统一身份认证的 CAS 会话），但单独一块状态：
-     * 电费会话过期只影响这张卡，不该把校园卡账号也判成失效。
-     */
-    val power: PowerUi = PowerUi(),
-    /**
      * 教务自动登录的配置状态。
      *
-     * 和 [card] 的自动登录完全独立：教务走自己的 `/new/login`（图片验证码），
+     * 和统一身份的自动登录完全独立：教务走自己的 `/new/login`（图片验证码），
      * 统一身份认证走 CAS（滑块 + 可选企业微信动态码），两套凭证分开存、分开开关。
+     *
+     * 校园卡、电费、统一身份三块已搬进 `data/campus` 各自的 Controller，
+     * 不再挂在这份全局状态上。
      */
-    val eduAuto: EduAutoUi = EduAutoUi(),
-    /** 统一身份认证（CAS）本地记住密码状态：只自动填写、不自动提交，绝不上传。 */
-    val ssoAuto: EduAutoUi = EduAutoUi(),
+    val eduAuto: AutoLoginUiState = AutoLoginUiState(),
     /** 提醒与统一身份后台保活探针状态。 */
     val notify: NotifyUi = NotifyUi(),
     /** 澡堂用水码状态。 */
@@ -297,84 +283,6 @@ data class DavUi(
     val configured: Boolean
         get() = server.isNotBlank() && user.isNotBlank() && hasPassword
 }
-
-/**
- * 校园卡余额的界面状态。
- *
- * [bound] 指「本机有卡片登录态」；[balance] 为空表示已绑定但还没读到数字。
- * [error] 只在绑定/刷新失败时短暂存在，界面上据此给出「重新绑定」而不是一片空白。
- */
-data class CardUi(
-    val bound: Boolean = false,
-    val balance: String = "",
-    val name: String = "",
-    val cardNo: String = "",
-    val department: String = "",
-    val validUntil: String = "",
-    val at: Long = 0L,
-    val busy: Boolean = false,
-    val error: String? = null,
-    /** 「该打开绑定页了」的计数器，用法同 [UiState.loginRequest]。 */
-    val bindRequest: Long = 0L,
-    val canRecharge: Boolean = false,
-    val recharging: Boolean = false,
-    val rechargeError: String? = null,
-    val payRequest: Long = 0L,
-    val payUrl: String = "",
-) {
-    /** 有数字可显示。 */
-    val hasBalance: Boolean get() = balance.isNotBlank()
-}
-
-/**
- * 寝室电费的界面状态。
- *
- * [kwh] 是剩余电量（度），[money] 是剩余金额（元）—— 两个都存字符串，页面给的就是
- * 两位小数，原样展示。会话失效时不清掉上一次的数字，和校园卡一样：
- * 一个标得出「上次更新于…」的旧数，比一片空白有用。
- */
-data class PowerUi(
-    val building: String = "",
-    val room: String = "",
-    val kwh: String = "",
-    val money: String = "",
-    val subsidy: String = "",
-    val subsidyMoney: String = "",
-    val at: Long = 0L,
-    val busy: Boolean = false,
-    val error: String? = null,
-    val dailyKwh: Double? = null,
-    val daysLeft: Int? = null,
-    val depleteDate: String = "",
-    val forecastText: String = "",
-    val sampleCount: Int = 0,
-    val recentUsage: List<ZhydService.DailyUsage> = emptyList(),
-    val devices: List<ZhydService.PowerDevice> = emptyList(),
-    val canRecharge: Boolean = false,
-    val recharging: Boolean = false,
-    val rechargeError: String? = null,
-    val payRequest: Long = 0L,
-    val payUrl: String = "",
-) {
-    val hasData: Boolean get() = kwh.isNotBlank()
-}
-
-/**
- * 教务自动登录的界面状态。
- *
- * [enabled] 只看「本机有没有教务凭证」，与校园卡那份互不影响。
- * [busy] 覆盖「保存前真登录验证」的整段时间（含验证码识别）。
- */
-data class EduAutoUi(
-    val enabled: Boolean = false,
-    val busy: Boolean = false,
-    val error: String? = null,
-    val autoLogin: Boolean = false,
-    val blockedReason: String = "",
-    val testBusy: Boolean = false,
-    val testOk: Boolean? = null,
-    val testMessage: String? = null,
-)
 
 /**
  * 提醒（课前 15 分钟 / 电费不足 10 度 / 晚间查寝）与统一身份定期后台保活探针状态。
@@ -499,10 +407,7 @@ open class TaskViewModel(
             nickname = store.preference.nickname,
             nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
-            card = CampusCardController.readCard(store),
-            power = CampusCardController.readPower(store),
-            eduAuto = EduAutoUi(enabled = store.session.secrets.has(SecretStore.Scope.Edu)),
-            ssoAuto = CampusCardController.readSsoAuto(store),
+            eduAuto = AutoLoginUiState(enabled = store.session.secrets.has(SecretStore.Scope.Edu)),
             notify = readNotifyUi(),
             dav = WebDavSyncController.readDav(store),
         ),
@@ -554,20 +459,12 @@ open class TaskViewModel(
         onExamsChanged = { container.exams.reload() },
     )
 
-    private val cardManager = CampusCardController(
-        store = store,
-        scope = viewModelScope,
-        state = _state,
-        sessionGen = gate::current,
-        onUploadIfConfigured = { davManager.uploadIfConfigured() },
-    )
-
     private val bathManager = BathController(
         store = store,
         scope = viewModelScope,
         state = _state,
         sessionGen = gate::current,
-        cardManager = cardManager,
+        card = container.card,
     )
 
     private val eduAuthManager = EduAuthController(
@@ -585,10 +482,10 @@ open class TaskViewModel(
         state = _state,
         onTouchPrefs = ::touchPrefs,
         onRefreshEdu = { refresh(silent = true, withCard = false) },
-        onRefreshCard = { cardManager.refreshCard() },
+        onRefreshCard = { container.card.refresh() },
         onRefreshPower = {
             if (store.session.zhydBound || CasSso.hasTgc(CasSso.readIdsCookie())) {
-                cardManager.fetchPower()
+                container.power.fetch()
             }
         },
     )
@@ -599,6 +496,8 @@ open class TaskViewModel(
         if (!nav.isVisible(_route.value)) nav.visible.firstOrNull()?.let { _route.value = it }
         _state.update { it.copy(bath = bathManager.initialUi()) }
         container.exams.onChanged = ::onExamDataChanged
+        // WebDAV 还在这个类里，先把它接给容器；搬走后由 WebDavSyncController 直接注入
+        container.onUploadRequested = ::uploadIfConfigured
         restore()
         // 定时刷新只在进程活着时跑：没有 WorkManager，进程没了就停。
         // 重启后第一次检查会拿开关记录的时间和系统时间比较，补上错过的那次。
@@ -679,7 +578,7 @@ open class TaskViewModel(
             System.currentTimeMillis() - store.powerAt > CARD_STALE_MS &&
             (store.session.zhydBound || store.session.cardEverBound)
         ) {
-            cardManager.fetchPower()
+            container.power.fetch()
         }
 
         // 统一身份不做开机静默重登：失效后由用户去设置里手动登录。
@@ -735,7 +634,7 @@ open class TaskViewModel(
     /** 从网盘下载，并先放进待确认状态。 */
     fun davDownload() = davManager.download()
 
-    open fun davConfirmImport() = davManager.confirmImport(cardManager::loadCard)
+    open fun davConfirmImport() = davManager.confirmImport { container.card.reload() }
 
     /** 测试入口：直接放入一份「已下载、待确认」的同步包。 */
     internal var pendingImportForTest: SyncBundle?
@@ -748,26 +647,26 @@ open class TaskViewModel(
 
     // ------------------------------------------------------------------ 校园卡 & 寝室电费
 
-    open fun requestCardBind() = cardManager.requestBind()
+    open fun requestCardBind() = container.card.requestBind()
 
-    open fun onCardCookie(cookie: String?) = cardManager.onCardCookie(cookie)
+    open fun onCardCookie(cookie: String?) = container.campus.onCookie(cookie)
 
     /** 概览卡片上的刷新角标 / 设置页的「刷新余额」。 */
-    open fun refreshCard() = cardManager.refreshCard()
+    open fun refreshCard() = container.card.refresh()
 
-    open fun rechargeCard(amount: Int) = cardManager.rechargeCard(amount)
+    open fun rechargeCard(amount: Int) = container.card.recharge(amount)
 
-    open fun consumeCardPayRequest() = cardManager.consumePayRequest()
+    open fun consumeCardPayRequest() = container.card.consumePayRequest()
 
-    open fun onCardPayReturned() = cardManager.onCardPayReturned()
+    open fun onCardPayReturned() = container.card.onPayReturned()
 
-    open fun refreshPower() = cardManager.fetchPower()
+    open fun refreshPower() = container.power.fetch()
 
-    open fun rechargePower(amount: String, roomId: String) = cardManager.rechargePower(amount, roomId)
+    open fun rechargePower(amount: String, roomId: String) = container.power.recharge(amount, roomId)
 
-    open fun consumePowerPayRequest() = cardManager.consumePowerPayRequest()
+    open fun consumePowerPayRequest() = container.power.consumePayRequest()
 
-    open fun onPowerPayReturned() = cardManager.onPowerPayReturned()
+    open fun onPowerPayReturned() = container.power.onPayReturned()
 
     /* ---------------- 教务自动登录 ---------------- */
 
@@ -777,19 +676,26 @@ open class TaskViewModel(
 
     open fun disableEduAuto() = eduAuthManager.disableAuto()
 
-    open fun saveSsoAuto(account: String, password: String) = cardManager.saveSsoCredentials(account, password)
+    open fun saveSsoAuto(account: String, password: String) = container.sso.save(account, password)
 
-    open fun setSsoAutoLogin(on: Boolean) = cardManager.setSsoAutoLogin(on)
+    open fun setSsoAutoLogin(on: Boolean) = container.sso.setAutoLogin(on)
 
-    open fun simulateSsoOffline() = cardManager.simulateSsoOffline()
+    open fun simulateSsoOffline() = container.campus.simulateOffline()
 
-    open fun testSsoAutoLogin() = cardManager.testSsoAutoLogin()
+    open fun testSsoAutoLogin() = container.campus.testAutoLogin()
 
-    open fun disableSsoAuto() = cardManager.clearSsoCredentials()
+    open fun disableSsoAuto() = container.sso.clearCredentials()
 
-    open fun unbindCard() = cardManager.unbind()
+    /**
+     * 解绑：容器负责校园卡 / 电费 / 统一身份 / 查寝，这里补上还挂在 [UiState] 上的
+     * 澡堂状态与「卡片自动刷新」开关 —— 它们会随 M2 剩下的两块一起搬走。
+     */
+    open fun unbindCard() {
+        container.campus.unbind()
+        _state.update { it.copy(bath = BathUi(), cardRefresh = it.cardRefresh.copy(enabled = false)) }
+    }
 
-    open fun consumeCardBindRequest() = cardManager.consumeBindRequest()
+    open fun consumeCardBindRequest() = container.card.consumeBindRequest()
 
     /* ---------------- 提醒与统一身份后台保活探针 ---------------- */
 
@@ -910,11 +816,12 @@ open class TaskViewModel(
                 KeepAliveProbeJob.runProbe(store.appContext, store, source = "manual")
             }
             if (!gate.isCurrent(gen)) return@launch
+            // 探针可能换回了新会话，把两边的磁盘状态重读一次
+            container.card.reload()
+            container.power.reload()
             val summary = result.getOrNull()?.summary
             _state.update {
                 it.copy(
-                    card = CampusCardController.readCard(store),
-                    power = cardManager.loadPower(it.power),
                     notify = readNotifyUi(probeBusy = false),
                     toast = if (summary != null) "探针完成：$summary" else "探针执行失败",
                 )
@@ -1304,6 +1211,10 @@ open class TaskViewModel(
         WebSession.clear()
         // 正在飞的刷新结果一律作废（见 [SessionGate]）
         gate.bump()
+        // 校园卡 / 电费 / 统一身份三块有自己的 StateFlow，得单独清
+        container.card.reset()
+        container.power.reset()
+        container.sso.reset()
         _state.update {
             val hasCache = it.snapshot != null
             it.copy(
@@ -1311,11 +1222,8 @@ open class TaskViewModel(
                 phase = if (hasCache) Phase.Ready else Phase.NeedLogin,
                 readOnly = hasCache,
                 everExpired = false,
-                card = CardUi(),
-                power = PowerUi(),
                 bath = BathUi(),
-                eduAuto = EduAutoUi(),
-                ssoAuto = EduAutoUi(),
+                eduAuto = AutoLoginUiState(),
                 eduRefresh = it.eduRefresh.copy(enabled = false),
                 cardRefresh = it.cardRefresh.copy(enabled = false),
                 toast = if (hasCache) "已退出登录，仍可浏览本地数据" else "已退出登录",
@@ -1474,7 +1382,7 @@ open class TaskViewModel(
                     }
                     // 兜底只在「确实失效」时做：主动退出的人刚看过本地数据，
                     // 再拿云端那份盖一遍，只会把更新的数据换成更旧的。
-                    if (expired) davManager.fetchFallback(cardManager::loadCard)
+                    if (expired) davManager.fetchFallback { container.card.reload() }
                     if (!silent) clearMarkLater()
                     return@launch
                 }
@@ -1495,7 +1403,7 @@ open class TaskViewModel(
                 // 一卡通单独刷余额（不管教务成败）。先走 fetchOrRenewCard 尝试 CAS 静默续签；
                 // 若仍提示 auth = true，**保留异常**，让界面能如实检测到「登录失效」。
                 val cardResult = if (hasCard) {
-                    runCatching { cardManager.fetchOrRenewCard(cardCookie, idsCookie) }
+                    runCatching { container.card.fetchOrRenew(cardCookie, idsCookie) }
                 } else {
                     // 「从未绑定」不是「登录失效」，用 auth=false 免得被算进 cardAuthFailed
                     Result.failure(ApiException(false, "校园卡未绑定"))
@@ -1588,30 +1496,21 @@ open class TaskViewModel(
                             else -> RefreshMark.Ok
                         },
                         refreshReason = if (silent) it.refreshReason else reason.ifBlank { null },
-                        // 一卡通失效/成功状态**当场落地**，不用等用户进设置再点一次刷新
-                        card = when {
-                            cardAuthFailed -> it.card.copy(
-                                bound = false,
-                                canRecharge = false,
-                                payRequest = 0L,
-                                payUrl = "",
-                                busy = false,
-                                error = cardResult.exceptionOrNull()?.message?.takeIf { m -> m.isNotBlank() }
-                                    ?: "登录已失效，请到设置里重新登录",
-                            )
-                            cardOk -> cardManager.loadCard(it.card)
-                            else -> it.card
-                        },
-                        ssoAuto = CampusCardController.readSsoAuto(store),
                     )
                 }
+                // 一卡通失效/成功状态**当场落地**，不用等用户进设置再点一次刷新
+                when {
+                    cardAuthFailed -> container.card.onRefreshAuthFailed(cardResult.exceptionOrNull()?.message)
+                    cardOk -> container.card.reload()
+                }
+                container.sso.reload()
                 // 教务 cookie 被服务端判掉：存过密码就静默重登一次，
                 // 成功后会自己再跑一遍刷新，把这次该拿的数据补回来。
                 if (jwAuthFailed && store.session.secrets.has(SecretStore.Scope.Edu)) {
                     eduAuthManager.retryWithAuto(report = !silent)
                 }
                 // 电费与校园卡同源（统一身份认证）：这次带上了卡这一侧，就顺手把电费也续上
-                if (withCard && (store.session.zhydBound || store.session.cardEverBound)) cardManager.fetchPower()
+                if (withCard && (store.session.zhydBound || store.session.cardEverBound)) container.power.fetch()
                 // 校园卡会话失效不自动重登：状态里已经提示去设置手动登录
                 if (!silent) clearMarkLater()
                 // 任一方刷成功都上传：云端永远是最新一份
@@ -1620,7 +1519,7 @@ open class TaskViewModel(
                     uploadIfConfigured()
                 }
                 // 两个已登录账户都失败（或压根没登录）→ WebDAV 兜底，至少能看到数据
-                if (!anySuccess) davManager.fetchFallback(cardManager::loadCard)
+                if (!anySuccess) davManager.fetchFallback { container.card.reload() }
             } finally {
                 refreshGuard.set(false)
             }

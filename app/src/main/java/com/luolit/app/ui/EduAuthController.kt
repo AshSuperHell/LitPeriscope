@@ -6,6 +6,7 @@ import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.CaptchaOcr
 import com.luolit.app.data.Store
+import com.luolit.app.model.AutoLoginUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -111,7 +112,7 @@ internal class EduAuthController(
             } else {
                 state.update {
                     it.copy(
-                        eduAuto = EduAutoUi(enabled = true, busy = false, error = null),
+                        eduAuto = AutoLoginUiState(enabled = true, busy = false, error = null),
                         toast = "教务账号密码已加密存本机（不上传）",
                     )
                 }
