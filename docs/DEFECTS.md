@@ -489,7 +489,7 @@ private val canAutoLoginEdu: () -> Boolean,
 `if (target == "card")` 分派，字符串字面量硬编码在四个地方 ——
 接 D1 的界面时顺手换成枚举，否则「card」拼错一次就静默走到 edu 分支。
 
-### D10 · `local.properties` 的 lint Error（**本机环境，不是仓库问题**）
+### ~~D10 · `local.properties` 的 lint Error~~ **已在本机修掉 2026-12-05（仓库无需改动）**
 
 ```
 PropertyEscape: local.properties:2
@@ -497,11 +497,8 @@ Windows file separators (`\`) and drive letter separators (':') must be escaped
 ```
 
 `local.properties` 在 `.gitignore` 里（`.gitignore:9`），`git ls-files` 返回空
-—— 没有入库，不影响别人构建。手改成本机形式即可：
-
-```properties
-sdk.dir=D:\\Software\\android-sdk
-```
+—— 没有入库，不影响别人构建。本机已改成转义形式（`sdk.dir=D\:/Software/android-sdk`），
+`lintDebug` 随后 0 Error。
 
 **记在这里是为了防止它以后被当成「代码缺陷」反复讨论。**
 
