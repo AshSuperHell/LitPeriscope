@@ -3,10 +3,9 @@ package com.luolit.app.feature.exams
 import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.TermCode
+import com.luolit.app.core.model.weekdayLabelOfIso
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-
-private val WEEKDAYS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 private val TERM_KEY = Regex("(\\d{4})-(\\d{4})-S([12])")
 
@@ -113,7 +112,7 @@ private fun Exam.toItem(today: LocalDate): ExamItemUi {
     return ExamItemUi(
         id = id,
         course = course,
-        dateLabel = date?.let { "${it.monthValue}月${it.dayOfMonth}日 ${WEEKDAYS[it.dayOfWeek.value - 1]}" }
+        dateLabel = date?.let { "${it.monthValue}月${it.dayOfMonth}日 ${weekdayLabelOfIso(it.dayOfWeek.value)}" }
             ?: this.date.ifBlank { "日期未定" },
         timeLabel = listOf(startTime, endTime).filter { it.isNotBlank() }.joinToString("-"),
         place = place,

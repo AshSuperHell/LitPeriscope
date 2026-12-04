@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -21,16 +22,23 @@ import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesViewModel
+import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.login.LoginActivity
 import com.luolit.app.model.Phase
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.exams.ExamViewModel
 import com.luolit.app.ui.native.NativeApp
+import com.luolit.app.ui.overview.OverviewViewModel
 import com.luolit.app.ui.schedule.ScheduleViewModel
 import com.luolit.app.ui.settings.AppearanceViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ui.feice.mochi.icons.MochiIonicons
 
@@ -75,6 +83,18 @@ class MainActivity : ComponentActivity() {
             // 课表页：只读教务快照，「看第几周」存在容器里，与概览/小组件共用
             val scheduleVm: ScheduleViewModel = viewModel(factory = ScheduleViewModel.factory(container))
             val scheduleState by scheduleVm.ui.collectAsState()
+            // 概览页：六条数据流合成一份状态。卡片排布由 TaskViewModel 持有（设置页改完要立刻生效），
+            // 这里把那条流引过去，概览只读不写
+            val overviewLayout: StateFlow<OverviewLayout> = remember(vm) {
+                vm.state.map { it.overview }.distinctUntilChanged()
+            }.stateIn(
+                scope = rememberCoroutineScope(),
+                started = SharingStarted.Eagerly,
+                initialValue = vm.state.value.overview,
+            )
+            val overviewVm: OverviewViewModel =
+                viewModel(factory = OverviewViewModel.factory(container, overviewLayout))
+            val overviewState by overviewVm.ui.collectAsState()
             val loginLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult(),
             ) { result ->
@@ -111,9 +131,19 @@ class MainActivity : ComponentActivity() {
                 ProvideLitIcons {
                     NativeApp(
                         state = state,
+                        overviewState = overviewState,
                         gradesState = gradesState,
                         examsState = examsState,
                         scheduleState = scheduleState,
+                        onOverviewRefresh = overviewVm::refresh,
+                        onOverviewJumpToWeek = { index ->
+                            // 概览的学期进度点某一周：先把课表切到那一周，再翻到课表页。
+                            // 两步的顺序不能换 —— 先切页的话，课表会先闪一帧旧周次
+                            scheduleVm.selectWeek(index)
+                            vm.setRouteHint("schedule")
+                        },
+                        onOverviewOpenTarget = { target -> vm.setRouteHint(target.route) },
+                        onConsumeRouteHint = vm::consumeRouteHint,
                         onGradeQuery = gradesVm::onQueryChange,
                         onGradeTerm = gradesVm::onTermSelected,
                         onGradeRefresh = gradesVm::refresh,

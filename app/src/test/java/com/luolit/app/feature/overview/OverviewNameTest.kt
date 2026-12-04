@@ -1,4 +1,4 @@
-package com.luolit.app.ui
+package com.luolit.app.feature.overview
 
 import com.luolit.app.model.NameMode
 import org.junit.Assert.assertEquals
