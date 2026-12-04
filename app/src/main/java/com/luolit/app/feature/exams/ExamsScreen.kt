@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.core.designsystem.icon.LitSettingsButton
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.core.model.TermCode
 import kotlinx.collections.immutable.persistentListOf
@@ -67,6 +68,7 @@ fun ExamsScreen(
     onRefresh: () -> Unit,
     onSave: (ExamDraft) -> Unit,
     onDelete: (String) -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var draft by remember { mutableStateOf(ExamDraft()) }
@@ -117,6 +119,7 @@ fun ExamsScreen(
             state = state,
             onTermSelected = onTermSelected,
             onRefresh = onRefresh,
+            onOpenSettings = onOpenSettings,
             onAdd = openNew,
             onEdit = { item ->
                 draft = ExamDraft.of(item)
@@ -260,6 +263,7 @@ private fun ExamsContent(
     state: ExamsUiState,
     onTermSelected: (String) -> Unit,
     onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
     onAdd: () -> Unit,
     onEdit: (ExamItemUi) -> Unit,
     modifier: Modifier,
@@ -272,16 +276,12 @@ private fun ExamsContent(
         subtitle = examsSubtitleOf(state),
         modifier = modifier,
         actions = {
+            // 刷新交给下拉 —— 右上角再放一个刷新按钮是重复入口。
+            // 加号是这一页独有的操作，留着；设置每个一级页面都有。
             MochiBarIconButton(onClick = onAdd, contentKey = "exams-add") {
                 LitIcon(LitIcons.Add, contentDescription = "添加考试")
             }
-            MochiBarIconButton(
-                onClick = onRefresh,
-                enabled = !state.isRefreshing,
-                contentKey = "exams-refresh",
-            ) {
-                LitIcon(LitIcons.Refresh, contentDescription = "刷新考试")
-            }
+            LitSettingsButton(onClick = onOpenSettings)
         },
         onRefresh = {
             onRefresh()
@@ -423,6 +423,7 @@ private fun ExamsScreenPreview() {
             onRefresh = {},
             onSave = {},
             onDelete = {},
+            onOpenSettings = {},
         )
     }
 }
@@ -437,6 +438,7 @@ private fun ExamsScreenDarkPreview() {
             onRefresh = {},
             onSave = {},
             onDelete = {},
+            onOpenSettings = {},
         )
     }
 }

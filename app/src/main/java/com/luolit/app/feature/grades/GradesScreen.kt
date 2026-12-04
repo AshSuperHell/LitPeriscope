@@ -20,12 +20,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.core.designsystem.icon.LitSettingsButton
 import com.luolit.app.core.designsystem.theme.LitTheme
 import java.util.Locale
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.basic.MochiActivityIndicator
-import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
@@ -51,6 +51,7 @@ fun GradesScreen(
     onTermSelected: (String) -> Unit,
     onRefresh: () -> Unit,
     onLogin: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when {
@@ -88,6 +89,7 @@ fun GradesScreen(
             onTermSelected = onTermSelected,
             onRefresh = onRefresh,
             onLogin = onLogin,
+            onOpenSettings = onOpenSettings,
             modifier = modifier,
         )
     }
@@ -100,6 +102,7 @@ private fun GradesContent(
     onTermSelected: (String) -> Unit,
     onRefresh: () -> Unit,
     onLogin: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
@@ -108,15 +111,8 @@ private fun GradesContent(
         title = "成绩",
         subtitle = "按当前显示范围统计",
         modifier = modifier,
-        actions = {
-            MochiBarIconButton(
-                onClick = onRefresh,
-                enabled = !state.isRefreshing,
-                contentKey = "grades-refresh",
-            ) {
-                LitIcon(LitIcons.Refresh, contentDescription = "刷新成绩")
-            }
-        },
+        // 刷新交给下拉；右上角空出来的位置给设置，四个一级页面都一样。
+        actions = { LitSettingsButton(onClick = onOpenSettings) },
         searchBar = {
             MochiSearchBar(
                 query = state.query,
@@ -343,6 +339,7 @@ private fun GradesScreenPreview() {
             onTermSelected = {},
             onRefresh = {},
             onLogin = {},
+            onOpenSettings = {},
         )
     }
 }
@@ -357,6 +354,7 @@ private fun GradesScreenDarkPreview() {
             onTermSelected = {},
             onRefresh = {},
             onLogin = {},
+            onOpenSettings = {},
         )
     }
 }
