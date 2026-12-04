@@ -66,4 +66,33 @@ class RefreshAccountKickTest {
         store.session.sessionExpired = false
         assertFalse(store.session.sessionExpired)
     }
+
+    @Test
+    fun `绑过卡但会话已失效时不能报已更新`() {
+        // 真机回归现场（2026-12-04）：
+        //   [CardMgr] refreshCard -> not bound, opening login
+        //   [PowerMgr] fetchPower skip: no session and no TGC
+        //   → 界面却打对号「已更新」
+        //
+        // 根因是 `cardEverBound` 被误存成数字、读的时候按数字读，老数据的 "on" 读成 false，
+        // 于是 `cardExpected` 恒为假，校园卡整块被排除在成败判定之外。
+        // `cardEverBound` 现在的兼容读取已修，这条用例守「修完之后判定仍然正确」。
+        store.session.cardEverBound = true
+        store.session.cardCookie = ""
+        // 教务这边是成功的，所以这次是「一半成功」
+        store.writeSnapshot(Snapshot(data = TimetableData(), user = User("李小明", "B24000001")))
+        store.session.cookie = "JSESSIONID=ok"
+
+        val container = AppContainer(store)
+        TaskViewModel(container)
+        val edu: EduController = container.edu
+
+        edu.refresh()
+        // 该用例只判「绑过卡的设备不会被静默放过」这一条硬约束：
+        // 校园卡没刷成，就不该出现对号。
+        assertFalse(
+            "绑过卡却没刷成，不能报已更新",
+            edu.ui.value.refreshMark == RefreshMark.Ok,
+        )
+    }
 }

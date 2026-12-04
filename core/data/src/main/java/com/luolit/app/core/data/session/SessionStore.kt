@@ -68,10 +68,24 @@ class SessionStore(context: Context) {
 
     val cardBound: Boolean get() = cardCookie.contains("JSESSIONID")
 
-    /** 绑定过就算 true，解绑也不清——用来区分「从没绑过」和「绑过但解绑了」。 */
+    /**
+     * 绑定过就算 true，解绑也不清——用来区分「从没绑过」和「绑过但解绑了」。
+     *
+     * **读取必须同时兼容 `"on"` 与数字**。这一项历来存的是 `"on"/"off"`（与 [PreferenceStore]
+     * 里那些开关同一套写法），但拆 Store 时这一处被误改成 `putLong(...)`，于是老用户的
+     * `"on"` 在新代码里读成 `false` —— 表现是「明明绑过卡，刷新时却完全不判校园卡」。
+     * 只改回读 `"on"` 又会把已经被写成 `1L` 的机器判成 `false`，所以两种都要认。
+     *
+     * 写回统一用 `"on"/"off"`：与同文件其他开关一致，也让上面那段兼容只承担「认老数据」。
+     */
     var cardEverBound: Boolean
-        get() = num(KEY_CARD_EVER_BOUND, 0L) > 0L
-        set(value) = prefs.edit { putLong(KEY_CARD_EVER_BOUND, if (value) 1L else 0L) }
+        get() = when (val raw = prefs.all[KEY_CARD_EVER_BOUND]) {
+            is String -> raw == "on"
+            is Number -> raw.toLong() > 0L
+            is Boolean -> raw
+            else -> false
+        }
+        set(value) = prefs.edit { putString(KEY_CARD_EVER_BOUND, if (value) "on" else "off") }
 
     /**
      * 统一身份认证页面的设备指纹，自动重登时复用同一个「浏览器」。

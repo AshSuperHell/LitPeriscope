@@ -23,8 +23,10 @@ class RefreshReasonTest {
 
     @Test
     fun `只有统一身份失效 说统一身份`() {
+        // 用「登录已失效」而不是「需登录」：余额卡上那行红字写的是「登录已失效」，
+        // 同一个事实在两个地方用两种说法，用户会以为是两件事。
         assertEquals(
-            "统一身份需登录",
+            "统一身份登录已失效",
             refreshReasonLabel(jwFailed = false, cardFailed = true, jwAuthFailed = false, cardAuthFailed = true),
         )
     }
@@ -32,7 +34,7 @@ class RefreshReasonTest {
     @Test
     fun `两个都失效 一句话说完`() {
         assertEquals(
-            "登录已失效",
+            "两个账户都需重新登录",
             refreshReasonLabel(jwFailed = true, cardFailed = true, jwAuthFailed = true, cardAuthFailed = true),
         )
     }
