@@ -4,18 +4,18 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
+import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
-import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.data.XsfwWebSession
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.LocalDate
 
 /**
  * 每天 20:35 触发一次：静默核对今晚是否需要查寝签到，需要时发本地通知引导一键定位签到。
@@ -26,7 +26,7 @@ class CheckinReminderReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext ?: context
         AuthLog.attach(appContext)
         val store = Store(appContext)
-        if (!store.checkinReminderOn) {
+        if (!store.preference.checkinReminderOn) {
             CheckinReminderScheduler.sync(appContext, store)
             return
         }
@@ -35,7 +35,7 @@ class CheckinReminderReceiver : BroadcastReceiver() {
         CheckinReminderScheduler.scheduleNextDay(appContext, store)
 
         val today = LocalDate.now().toString()
-        if (store.checkinReminderLastDate == today) {
+        if (store.preference.checkinReminderLastDate == today) {
             AuthLog.record("Checkin", "20:35 skip already notified today")
             return
         }
@@ -68,7 +68,7 @@ class CheckinReminderReceiver : BroadcastReceiver() {
     }
 
     private suspend fun evaluateAndNotify(context: Context, store: Store, today: String) {
-        var cookie = store.xsfwCookie
+        var cookie = store.session.xsfwCookie
         var status = if (XsfwService.hasSession(cookie)) {
             runCatching { XsfwService.fetchStatus(cookie) }.getOrNull()
         } else {
@@ -89,14 +89,14 @@ class CheckinReminderReceiver : BroadcastReceiver() {
                 cookie = obtained
                 status = runCatching { XsfwService.fetchStatus(cookie) }.getOrNull()
                 if (status != null) {
-                    store.xsfwCookie = cookie
+                    store.session.xsfwCookie = cookie
                 }
             }
         }
 
         if (status == null) {
             AuthLog.record("Checkin", "20:35 fallback notify (session unavailable)")
-            store.checkinReminderLastDate = today
+            store.preference.checkinReminderLastDate = today
             AppNotifier.notifyCheckin(
                 context,
                 "晚间查寝提醒",
@@ -111,7 +111,7 @@ class CheckinReminderReceiver : BroadcastReceiver() {
 
         if (status.needsReminderTonight) {
             AuthLog.record("Checkin", "20:35 notify required date=${status.kqrq} inTime=${status.inTime}")
-            store.checkinReminderLastDate = today
+            store.preference.checkinReminderLastDate = today
             val datePrefix = if (status.kqrq.isNotBlank()) "${status.kqrq} " else "今晚"
             val tail = if (status.inTime) "当前已在签到时段内，点此一键定位签到" else "点此查看查寝状态"
             AppNotifier.notifyCheckin(

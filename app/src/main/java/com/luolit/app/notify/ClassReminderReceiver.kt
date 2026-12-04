@@ -13,7 +13,7 @@ class ClassReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val appContext = context.applicationContext
         val store = Store(appContext)
-        if (!store.classReminderOn) return
+        if (!store.preference.classReminderOn) return
 
         val key = intent.getStringExtra(EXTRA_KEY).orEmpty()
         val startAt = intent.getLongExtra(EXTRA_START_AT, 0L)
@@ -25,11 +25,11 @@ class ClassReminderReceiver : BroadcastReceiver() {
 
         val now = System.currentTimeMillis()
         if (key.isNotBlank() &&
-            key != store.lastClassReminderKey &&
+            key != store.preference.lastClassReminderKey &&
             course.isNotBlank() &&
             (startAt <= 0L || now < startAt + 5 * 60_000L)
         ) {
-            store.lastClassReminderKey = key
+            store.preference.lastClassReminderKey = key
             AppNotifier.notifyClass(
                 context = appContext,
                 course = course,

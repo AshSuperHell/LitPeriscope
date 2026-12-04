@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
+import java.util.Locale
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.basic.MochiActivityIndicator
@@ -37,7 +38,6 @@ import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLargeTitleScaffold
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
-import java.util.Locale
 
 /**
  * 原生成绩页：无状态、可预览、只依赖 [GradesUiState]。

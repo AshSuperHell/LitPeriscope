@@ -2,6 +2,7 @@ package com.luolit.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.core.data.security.SecretStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

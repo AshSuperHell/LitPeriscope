@@ -1,6 +1,7 @@
 package com.luolit.app.data
 
 import android.content.Context
+import com.luolit.app.core.data.security.SyncSecret
 import org.json.JSONObject
 
 /** 仅保存在本机，永不加入同步数据。 */

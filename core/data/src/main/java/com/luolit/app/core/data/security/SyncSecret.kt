@@ -1,4 +1,4 @@
-package com.luolit.app.data
+package com.luolit.app.core.data.security
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -12,8 +12,7 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * WebDAV 应用密码的落盘加密。
  *
- * 网盘密码不能像 cookie 那样明文躺在 SharedPreferences 里：cookie 只在教务站内有用，
- * 应用密码却能直接登进用户的坚果云。所以这里用 Android Keystore 里一把**不可导出**的
+ * 应用密码与登录 cookie 都不能明文躺在 SharedPreferences 里。这里用 Android Keystore 里一把**不可导出**的
  * AES-256 密钥做 AES/GCM 加密，密文（IV 拼接）再交给 [Store] 存偏好文件。
  *
  * 三条约束：
@@ -23,7 +22,7 @@ import javax.crypto.spec.GCMParameterSpec
  *  - **解密失败一律当「没有密码」**。换机恢复、卸载重装、Keystore 被系统重置都会让
  *    老密文永远解不开；这时候抛异常会把设置页也打崩，正确做法是让用户重填一次。
  */
-internal object SyncSecret {
+object SyncSecret {
 
     private const val KEYSTORE = "AndroidKeyStore"
     private const val ALIAS = "luolit.webdav"
@@ -63,7 +62,7 @@ internal object SyncSecret {
      * 密钥库状态不一致）。测试里不单独探一次：加密失败时 [encrypt] 返回空串，
      * 界面会显示「未配置」，用户重填一次就知道失败——比启动时崩掉好。
      */
-    internal fun available(): Boolean = runCatching { secretKey() }.isSuccess
+    fun available(): Boolean = runCatching { secretKey() }.isSuccess
 
     /** 已有的密钥就复用：每次重新生成都会让上一份密文作废。 */
     private fun secretKey(): SecretKey {

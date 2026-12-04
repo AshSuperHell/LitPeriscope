@@ -42,7 +42,7 @@ class StoreGradesRepositoryTest {
     @Test
     fun `有缓存无登录时保留成绩并进入只读`() {
         writeGrades()
-        store.clearCookie()
+        store.session.clearCookie()
 
         val repository = StoreGradesRepository(store)
 
@@ -55,7 +55,7 @@ class StoreGradesRepositoryTest {
     @Test
     fun `有缓存且有登录时可刷新`() {
         writeGrades()
-        store.cookie = "JSESSIONID=test"
+        store.session.cookie = "JSESSIONID=test"
 
         val repository = StoreGradesRepository(store)
 
@@ -66,7 +66,7 @@ class StoreGradesRepositoryTest {
     @Test
     fun `无登录刷新不发网络请求且保持只读`() = runTest {
         writeGrades()
-        store.clearCookie()
+        store.session.clearCookie()
         val repository = StoreGradesRepository(store)
 
         repository.refresh()

@@ -65,10 +65,10 @@ class PowerAlertAndKeepAliveTest {
         )
 
         // 充值回到 50 度后重置冷却时间戳
-        store.powerLowAlertOn = true
-        store.powerLowAlertAt = t0
+        store.preference.powerLowAlertOn = true
+        store.preference.powerLowAlertAt = t0
         PowerAlertChecker.evaluateAndNotify(context, store, "50.00", "子衿楼-122", t0 + 1000L)
-        assertEquals(0L, store.powerLowAlertAt)
+        assertEquals(0L, store.preference.powerLowAlertAt)
     }
 
     @Test
@@ -78,35 +78,35 @@ class PowerAlertAndKeepAliveTest {
 
         val shadowAm = Shadows.shadowOf(context.getSystemService(AlarmManager::class.java))
         val jobScheduler = context.getSystemService(JobScheduler::class.java)!!
-        store.keepAliveOn = true
+        store.preference.keepAliveOn = true
         KeepAliveScheduler.sync(context, store)
         assertTrue(KeepAliveScheduler.isScheduled(context))
         assertTrue(KeepAliveScheduler.isWatchdogScheduled(context))
         assertTrue(jobScheduler.allPendingJobs.any { it.id == KeepAliveScheduler.WATCHDOG_JOB_ID })
-        val firstTrigger = store.keepAliveNextAt
+        val firstTrigger = store.preference.keepAliveNextAt
         assertTrue(firstTrigger > System.currentTimeMillis())
         assertEquals(1, shadowAm.scheduledAlarms.size)
         assertFalse(KeepAliveScheduler.isAlarmStale(context, store))
 
         // 未到期前重复 sync 不重置下一次触发时间
         KeepAliveScheduler.sync(context, store)
-        assertEquals(firstTrigger, store.keepAliveNextAt)
+        assertEquals(firstTrigger, store.preference.keepAliveNextAt)
 
         // 模拟闹钟计划已过期超过宽限期：isAlarmStale 返回 true 且 sync 会立即重排
-        store.keepAliveNextAt = System.currentTimeMillis() - 120_000L
+        store.preference.keepAliveNextAt = System.currentTimeMillis() - 120_000L
         assertTrue(KeepAliveScheduler.isAlarmStale(context, store))
         KeepAliveScheduler.sync(context, store)
-        assertTrue(store.keepAliveNextAt > System.currentTimeMillis())
+        assertTrue(store.preference.keepAliveNextAt > System.currentTimeMillis())
 
         // scheduleNext 强制排下一轮
         KeepAliveScheduler.scheduleNext(context, store)
-        assertTrue(store.keepAliveNextAt >= firstTrigger)
+        assertTrue(store.preference.keepAliveNextAt >= firstTrigger)
 
-        store.keepAliveOn = false
+        store.preference.keepAliveOn = false
         KeepAliveScheduler.sync(context, store)
         assertFalse(KeepAliveScheduler.isScheduled(context))
         assertFalse(KeepAliveScheduler.isWatchdogScheduled(context))
-        assertEquals(0L, store.keepAliveNextAt)
+        assertEquals(0L, store.preference.keepAliveNextAt)
 
         val logs = AuthLog.readAll()
         assertTrue(logs.contains("[KeepAlive] scheduled"))

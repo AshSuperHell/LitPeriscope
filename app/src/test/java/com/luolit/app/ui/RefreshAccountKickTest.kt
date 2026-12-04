@@ -2,6 +2,7 @@ package com.luolit.app.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
@@ -13,7 +14,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import com.luolit.app.core.data.net.ApiException
 
 /**
  * 刷新时的账户状态判定。
@@ -42,7 +42,7 @@ class RefreshAccountKickTest {
     fun `两个账户都没登录时点击刷新不会显示成功`() {
         // 造现场：两个 cookie 都空 + 本地有缓存（= 登录过但都失效了）
         store.writeSnapshot(Snapshot(data = TimetableData(), user = User("李小明", "B24000001")))
-        store.sessionExpired = true
+        store.session.sessionExpired = true
         val vm = TaskViewModel(store)
 
         vm.refresh()
@@ -56,9 +56,9 @@ class RefreshAccountKickTest {
 
     @Test
     fun `教务登录失效标记会持久化`() {
-        store.sessionExpired = true
-        assertTrue(store.sessionExpired)
-        store.sessionExpired = false
-        assertFalse(store.sessionExpired)
+        store.session.sessionExpired = true
+        assertTrue(store.session.sessionExpired)
+        store.session.sessionExpired = false
+        assertFalse(store.session.sessionExpired)
     }
 }

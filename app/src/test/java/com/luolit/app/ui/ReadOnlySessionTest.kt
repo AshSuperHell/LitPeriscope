@@ -47,8 +47,8 @@ class ReadOnlySessionTest {
                 user = User("李小明", "B24000001"),
             ),
         )
-        store.clearCookie()
-        store.sessionExpired = true
+        store.session.clearCookie()
+        store.session.sessionExpired = true
         return TaskViewModel(store)
     }
 
@@ -111,9 +111,9 @@ class ReadOnlySessionTest {
         val vm = expiredWithCache()
         vm.logout()
         assertTrue("退出后仍可浏览本地数据", vm.state.value.readOnly)
-        assertFalse(store.sessionExpired)
+        assertFalse(store.session.sessionExpired)
         // cookie 清了
-        assertTrue(store.cookie.isBlank())
+        assertTrue(store.session.cookie.isBlank())
         // 缓存保留
         assertNotNull(store.readSnapshot())
     }
@@ -121,7 +121,7 @@ class ReadOnlySessionTest {
     @Test
     fun `只读标记跟着缓存走 没有缓存就不算只读`() {
         // 失效标记还在，但缓存被清掉了（比如用户清过数据）：等于从没登录过
-        store.sessionExpired = true
+        store.session.sessionExpired = true
         store.clearData()
         val vm = TaskViewModel(store)
         assertEquals(Phase.NeedLogin, vm.state.value.phase)

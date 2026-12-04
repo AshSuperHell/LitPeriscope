@@ -2,6 +2,9 @@ package com.luolit.app.widget
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,9 +13,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
-import java.time.LocalDate
-import java.time.LocalTime
 
 /**
  * 小组件一屏一天：列表里只有「选中的那一天」的课，点胶囊在今天 / 明天之间切。

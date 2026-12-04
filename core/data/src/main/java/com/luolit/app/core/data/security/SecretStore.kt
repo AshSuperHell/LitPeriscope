@@ -1,4 +1,4 @@
-package com.luolit.app.data
+package com.luolit.app.core.data.security
 
 import android.content.Context
 import org.json.JSONObject

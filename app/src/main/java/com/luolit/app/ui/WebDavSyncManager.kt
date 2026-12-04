@@ -3,11 +3,11 @@ package com.luolit.app.ui
 import android.os.Build
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.sync.DavConfig
-import com.luolit.app.data.Store
 import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncMerge
 import com.luolit.app.core.data.sync.WebDav
 import com.luolit.app.core.data.sync.WebDavClient
+import com.luolit.app.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,24 +39,24 @@ internal class WebDavSyncManager(
 
     companion object {
         fun readDav(store: Store): DavUi = DavUi(
-            server = store.davServer,
-            directory = store.davDirectory,
-            user = store.davUser,
-            hasPassword = store.davHasPassword,
-            file = store.davFile.ifBlank { WebDav.DEFAULT_REMOTE_FILE },
-            autoUpload = store.davAutoUpload,
-            autoDownload = store.davAutoDownload,
-            lastAt = store.davLastSyncAt,
+            server = store.preference.davServer,
+            directory = store.preference.davDirectory,
+            user = store.preference.davUser,
+            hasPassword = store.preference.davHasPassword,
+            file = store.preference.davFile.ifBlank { WebDav.DEFAULT_REMOTE_FILE },
+            autoUpload = store.preference.davAutoUpload,
+            autoDownload = store.preference.davAutoDownload,
+            lastAt = store.preference.davLastSyncAt,
         )
     }
 
     private suspend fun davConfig(): DavConfig = withContext(Dispatchers.IO) {
         DavConfig(
-            server = store.davServer,
-            directory = store.davDirectory,
-            user = store.davUser,
-            password = store.davPassword,
-            file = store.davFile.ifBlank { WebDav.DEFAULT_REMOTE_FILE },
+            server = store.preference.davServer,
+            directory = store.preference.davDirectory,
+            user = store.preference.davUser,
+            password = store.preference.davPassword,
+            file = store.preference.davFile.ifBlank { WebDav.DEFAULT_REMOTE_FILE },
         )
     }
 
@@ -88,47 +88,47 @@ internal class WebDavSyncManager(
     }
 
     fun applyPreset(preset: DavPreset) {
-        store.davServer = preset.server
-        store.davDirectory = preset.directory
+        store.preference.davServer = preset.server
+        store.preference.davDirectory = preset.directory
         state.update {
             it.copy(dav = it.dav.copy(server = preset.server, directory = preset.directory, tested = null))
         }
     }
 
     fun setServer(value: String) {
-        store.davServer = value
+        store.preference.davServer = value
         state.update { it.copy(dav = it.dav.copy(server = value, tested = null)) }
     }
 
     fun setDirectory(value: String) {
-        store.davDirectory = value
+        store.preference.davDirectory = value
         state.update { it.copy(dav = it.dav.copy(directory = value, tested = null)) }
     }
 
     fun setUser(value: String) {
-        store.davUser = value
+        store.preference.davUser = value
         state.update { it.copy(dav = it.dav.copy(user = value, tested = null)) }
     }
 
     fun setFile(value: String) {
         val file = value.trim().ifBlank { WebDav.DEFAULT_REMOTE_FILE }
-        store.davFile = file
+        store.preference.davFile = file
         state.update { it.copy(dav = it.dav.copy(file = file)) }
     }
 
     fun setPassword(value: String) {
-        store.davPassword = value
-        state.update { it.copy(dav = it.dav.copy(hasPassword = store.davHasPassword, tested = null)) }
+        store.preference.davPassword = value
+        state.update { it.copy(dav = it.dav.copy(hasPassword = store.preference.davHasPassword, tested = null)) }
     }
 
     fun setAutoUpload(on: Boolean) {
-        store.davAutoUpload = on
+        store.preference.davAutoUpload = on
         onTouchPrefs()
         state.update { it.copy(dav = it.dav.copy(autoUpload = on)) }
     }
 
     fun setAutoDownload(on: Boolean) {
-        store.davAutoDownload = on
+        store.preference.davAutoDownload = on
         onTouchPrefs()
         state.update { it.copy(dav = it.dav.copy(autoDownload = on)) }
     }
@@ -161,7 +161,7 @@ internal class WebDavSyncManager(
     }
 
     fun uploadIfConfigured() {
-        if (!store.davAutoUpload) return
+        if (!store.preference.davAutoUpload) return
         if (state.value.dav.configured) upload()
     }
 
@@ -173,11 +173,11 @@ internal class WebDavSyncManager(
                 at = System.currentTimeMillis(),
                 from = Build.MODEL.orEmpty(),
                 dataAt = store.dataAt,
-                prefAt = store.prefAt,
+                prefAt = store.preference.prefAt,
                 snapshot = store.readSnapshot(),
                 manualExams = store.readManualExams(),
                 card = store.exportCard().takeIf { it.name.isNotBlank() || it.balance.isNotBlank() },
-                prefs = store.exportPrefs(),
+                prefs = store.preference.exportPrefs(),
             )
         }
         if (!bundle.hasData && bundle.prefs.isEmpty) {
@@ -185,7 +185,7 @@ internal class WebDavSyncManager(
         }
         withContext(Dispatchers.IO) { WebDavClient(config).upload(SyncBundle.encode(bundle)) }
         val at = System.currentTimeMillis()
-        withContext(Dispatchers.IO) { store.davLastSyncAt = at }
+        withContext(Dispatchers.IO) { store.preference.davLastSyncAt = at }
         ok {
             it.copy(
                 tested = true,
@@ -208,7 +208,7 @@ internal class WebDavSyncManager(
                 remote = bundle,
                 localDataAt = store.dataAt,
                 localHasSnapshot = store.readSnapshot() != null,
-                localPrefs = store.exportPrefs(),
+                localPrefs = store.preference.exportPrefs(),
             )
         }
         ok {
@@ -230,9 +230,9 @@ internal class WebDavSyncManager(
         val manual = bundle.manualExams.filter { it.manual }
         store.writeManualExams(manual)
         bundle.card?.let { store.importCard(it) }
-        store.importPrefs(bundle.prefs)
+        store.preference.importPrefs(bundle.prefs)
         val at = System.currentTimeMillis()
-        store.davLastSyncAt = at
+        store.preference.davLastSyncAt = at
 
         val restored = if (snapshotOk) store.readSnapshot() else state.value.snapshot
         val card = loadCard()
@@ -274,7 +274,7 @@ internal class WebDavSyncManager(
             remote = value,
             localDataAt = store.dataAt,
             localHasSnapshot = store.readSnapshot() != null,
-            localPrefs = store.exportPrefs(),
+            localPrefs = store.preference.exportPrefs(),
         )
         state.update { it.copy(dav = it.dav.copy(pendingImport = plan)) }
     }
@@ -297,10 +297,10 @@ internal class WebDavSyncManager(
                     val manual = bundle.manualExams.filter { it.manual }
                     if (manual.isNotEmpty()) store.writeManualExams(manual)
                     bundle.card?.let { store.importCard(it) }
-                    store.importPrefs(bundle.prefs)
-                    store.davLastSyncAt = System.currentTimeMillis()
+                    store.preference.importPrefs(bundle.prefs)
+                    store.preference.davLastSyncAt = System.currentTimeMillis()
                 }
-                val syncedAt = store.davLastSyncAt
+                val syncedAt = store.preference.davLastSyncAt
                 val restored = store.readSnapshot()
                 state.update { current ->
                     val withPrefs = onApplyRestoredPrefs(current)

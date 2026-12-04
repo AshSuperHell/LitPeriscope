@@ -26,21 +26,21 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import com.luolit.app.core.data.jw.AuthLog
-import com.luolit.app.core.data.card.CardApi
-import com.luolit.app.data.DeviceLocation
-import com.luolit.app.data.SecretStore
-import com.luolit.app.data.Store
 import com.luolit.app.core.data.campus.XsfwService
-import org.json.JSONObject
+import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.security.SecretStore
+import com.luolit.app.data.DeviceLocation
+import com.luolit.app.data.Store
 import java.net.URI
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 /**
  * 官方智能查寝页面直达 WebView：
  *  - 共享 `CookieManager`（已有 TGC / 查寝会话可直达，过期时复用本地保存的统一身份账号密码自动填表）；
  *  - 对 `xsfw.sec.lit.edu.cn` 自动放行 `onGeolocationPermissionsShowPrompt`，避免「不在签到范围内」因弹窗未点引起；
- *  - 落地 `xsfw.sec.lit.edu.cn` 且拿到 `JSESSIONID + _WEU` 后立即同步落盘到 [Store.xsfwCookie]。
+ *  - 落地 `xsfw.sec.lit.edu.cn` 且拿到 `JSESSIONID + _WEU` 后立即同步落盘到 [SessionStore.xsfwCookie]。
  */
 class CheckinWebActivity : ComponentActivity() {
 
@@ -176,7 +176,7 @@ class CheckinWebActivity : ComponentActivity() {
                     if (XsfwService.hasSession(cookie)) {
                         updatedCookie = true
                         io.execute {
-                            Store(applicationContext).xsfwCookie = cookie!!
+                            Store(applicationContext).session.xsfwCookie = cookie!!
                         }
                         AuthLog.record("CheckinWeb", "session captured keys=${AuthLog.cookieKeys(cookie)}")
                     }
@@ -226,7 +226,7 @@ class CheckinWebActivity : ComponentActivity() {
         val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
         if (XsfwService.hasSession(cookie)) {
             updatedCookie = true
-            Store(applicationContext).xsfwCookie = cookie!!
+            Store(applicationContext).session.xsfwCookie = cookie!!
         }
         setResult(if (updatedCookie) RESULT_OK else RESULT_CANCELED, Intent())
         finish()

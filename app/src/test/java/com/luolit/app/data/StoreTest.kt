@@ -47,13 +47,13 @@ class StoreTest {
         prefs.edit().clear().commit()
 
         val store = Store(context)
-        assertEquals("", store.cookie)
-        assertEquals("Large", store.fontScale)
-        assertEquals("", store.dockStyle)
+        assertEquals("", store.session.cookie)
+        assertEquals("Large", store.preference.fontScale)
+        assertEquals("", store.preference.dockStyle)
         assertEquals(0L, store.dataAt)
-        assertTrue(!store.loggedIn)
+        assertTrue(!store.session.loggedIn)
         // 触感是默认体验：没设置过（升级上来的老用户）应当是开，而不是悄悄静音
-        assertTrue(store.haptics)
+        assertTrue(store.preference.haptics)
     }
 
     /**
@@ -66,13 +66,13 @@ class StoreTest {
     fun `触感开关默认开且关掉后退登仍保留`() {
         prefs.edit().clear().commit()
         val store = Store(context)
-        assertTrue(store.haptics)
+        assertTrue(store.preference.haptics)
 
-        store.haptics = false
-        assertTrue(!Store(context).haptics)
+        store.preference.haptics = false
+        assertTrue(!Store(context).preference.haptics)
 
         store.clearAll()
-        assertTrue(!Store(context).haptics)
+        assertTrue(!Store(context).preference.haptics)
     }
 
     /**
@@ -85,31 +85,31 @@ class StoreTest {
     fun `概览排布原样存取且退登后仍保留`() {
         prefs.edit().clear().commit()
         val store = Store(context)
-        assertEquals("", store.overviewOrder)
+        assertEquals("", store.preference.overviewOrder)
 
-        store.overviewOrder = "Semester,Timeline,Exams,Card,ThisWeek,Grades"
-        store.overviewHidden = "Card"
+        store.preference.overviewOrder = "Semester,Timeline,Exams,Card,ThisWeek,Grades"
+        store.preference.overviewHidden = "Card"
         store.clearAll()
 
         val fresh = Store(context)
-        assertEquals("Semester,Timeline,Exams,Card,ThisWeek,Grades", fresh.overviewOrder)
-        assertEquals("Card", fresh.overviewHidden)
+        assertEquals("Semester,Timeline,Exams,Card,ThisWeek,Grades", fresh.preference.overviewOrder)
+        assertEquals("Card", fresh.preference.overviewHidden)
     }
 
     @Test
     fun `正常写入的类型可以原样读回`() {
         prefs.edit().clear().commit()
         val store = Store(context)
-        store.cookie = "JSESSIONID=ABC"
-        store.fontScale = "Huge"
-        store.dockStyle = "Capsule"
+        store.session.cookie = "JSESSIONID=ABC"
+        store.preference.fontScale = "Huge"
+        store.preference.dockStyle = "Capsule"
         store.dataAt = 1794313598108L
 
         val reopened = Store(context)
-        assertEquals("JSESSIONID=ABC", reopened.cookie)
-        assertTrue(reopened.loggedIn)
-        assertEquals("Huge", reopened.fontScale)
-        assertEquals("Capsule", reopened.dockStyle)
+        assertEquals("JSESSIONID=ABC", reopened.session.cookie)
+        assertTrue(reopened.session.loggedIn)
+        assertEquals("Huge", reopened.preference.fontScale)
+        assertEquals("Capsule", reopened.preference.dockStyle)
         assertEquals(1794313598108L, reopened.dataAt)
     }
 
@@ -171,8 +171,8 @@ class StoreTest {
     fun `校园卡凭证与教务cookie分开存`() {
         prefs.edit().clear().commit()
         val store = Store(context)
-        store.cookie = "JSESSIONID=JW"
-        store.cardCookie = "JSESSIONID=CARD"
+        store.session.cookie = "JSESSIONID=JW"
+        store.session.cardCookie = "JSESSIONID=CARD"
         store.cardBalance = "10.62"
         store.cardNo = "B24000001"
         store.cardName = "李小明"
@@ -181,18 +181,18 @@ class StoreTest {
         store.cardAt = 1794313598108L
 
         // 教务失效只清教务
-        store.clearCookie()
+        store.session.clearCookie()
         val afterJw = Store(context)
-        assertEquals(0, afterJw.cookie.length)
-        assertTrue(afterJw.cardBound)
+        assertEquals(0, afterJw.session.cookie.length)
+        assertTrue(afterJw.session.cardBound)
         assertEquals("10.62", afterJw.cardBalance)
 
         // 解绑校园卡只清校园卡，不碰教务登录态
-        afterJw.cookie = "JSESSIONID=JW"
+        afterJw.session.cookie = "JSESSIONID=JW"
         afterJw.clearCard()
         val afterCard = Store(context)
-        assertEquals("JSESSIONID=JW", afterCard.cookie)
-        assertTrue(!afterCard.cardBound)
+        assertEquals("JSESSIONID=JW", afterCard.session.cookie)
+        assertTrue(!afterCard.session.cardBound)
         assertEquals("", afterCard.cardBalance)
         assertEquals(0L, afterCard.cardAt)
     }
@@ -201,15 +201,15 @@ class StoreTest {
     fun `退出登录连校园卡一起清`() {
         prefs.edit().clear().commit()
         val store = Store(context)
-        store.cookie = "JSESSIONID=JW"
-        store.cardCookie = "JSESSIONID=CARD"
+        store.session.cookie = "JSESSIONID=JW"
+        store.session.cardCookie = "JSESSIONID=CARD"
         store.cardBalance = "10.62"
 
         store.clearAll()
         val reopened = Store(context)
-        assertTrue(!reopened.cardBound)
+        assertTrue(!reopened.session.cardBound)
         assertEquals("", reopened.cardBalance)
-        assertEquals("", reopened.cookie)
+        assertEquals("", reopened.session.cookie)
     }
 
     @Test

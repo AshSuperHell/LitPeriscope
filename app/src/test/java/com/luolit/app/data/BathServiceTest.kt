@@ -1,5 +1,9 @@
 package com.luolit.app.data
 
+import com.luolit.app.core.data.campus.BathService
+import com.luolit.app.data.Store
+import java.time.LocalDate
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -9,10 +13,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.LocalDate
-import java.time.LocalDateTime
-import com.luolit.app.core.data.campus.BathService
-import com.luolit.app.data.Store
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

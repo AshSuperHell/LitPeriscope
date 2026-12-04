@@ -24,15 +24,15 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import com.luolit.app.core.data.net.ApiException
-import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.card.CardService
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.CasSso
-import com.luolit.app.data.SecretStore
-import com.luolit.app.core.data.campus.ZhydService
-import org.json.JSONObject
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 /**
  * 校园卡绑定页：只做一件事 —— 让用户登录一次，然后把 cookie 交回去。

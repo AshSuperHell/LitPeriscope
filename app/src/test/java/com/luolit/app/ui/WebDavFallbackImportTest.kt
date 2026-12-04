@@ -2,12 +2,12 @@ package com.luolit.app.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.Term
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
-import com.luolit.app.core.data.sync.SyncBundle
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -57,7 +57,7 @@ class WebDavFallbackImportTest {
             remote = bundleAt(9999L, "云端"),
             localDataAt = 1L,
             localHasSnapshot = false,
-            localPrefs = store.exportPrefs(),
+            localPrefs = store.preference.exportPrefs(),
         )
         vm.pendingImportForTest = bundleAt(9999L, "云端")
         vm.davConfirmImport()

@@ -1,10 +1,10 @@
 package com.luolit.app.ui
 
-import com.luolit.app.core.data.net.ApiException
-import com.luolit.app.core.data.jw.JwAuth
 import com.luolit.app.core.data.jw.CaptchaSolver
+import com.luolit.app.core.data.jw.JwAuth
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.CaptchaOcr
-import com.luolit.app.data.SecretStore
 import com.luolit.app.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +50,7 @@ internal class EduAuthManager(
                 }
                 if (gen != sessionGen()) return@launch
                 val saved = withContext(Dispatchers.IO) {
-                    store.secrets.remember(SecretStore.Scope.Edu, user, password)
+                    store.session.secrets.remember(SecretStore.Scope.Edu, user, password)
                 }
                 if (!saved) {
                     state.update {
@@ -64,8 +64,8 @@ internal class EduAuthManager(
                     return@launch
                 }
                 withContext(Dispatchers.IO) {
-                    store.cookie = session.cookie
-                    store.sessionExpired = false
+                    store.session.cookie = session.cookie
+                    store.session.sessionExpired = false
                     store.clearData()
                 }
                 onBumpGeneration()
@@ -101,7 +101,7 @@ internal class EduAuthManager(
         state.update { it.copy(eduAuto = it.eduAuto.copy(busy = true, error = null)) }
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
-                store.secrets.remember(SecretStore.Scope.Edu, user, password)
+                store.session.secrets.remember(SecretStore.Scope.Edu, user, password)
             }
             if (gen != sessionGen()) return@launch
             if (!saved) {
@@ -120,7 +120,7 @@ internal class EduAuthManager(
     }
 
     fun disableAuto() {
-        scope.launch(Dispatchers.IO) { store.secrets.forget(SecretStore.Scope.Edu) }
+        scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Edu) }
         state.update {
             it.copy(
                 eduAuto = it.eduAuto.copy(enabled = false, error = null),
@@ -130,8 +130,8 @@ internal class EduAuthManager(
     }
 
     suspend fun autoLoginMissing() {
-        val credsEdu = if (store.cookie.isBlank() && store.sessionExpired) {
-            withContext(Dispatchers.IO) { store.secrets.load(SecretStore.Scope.Edu) }
+        val credsEdu = if (store.session.cookie.isBlank() && store.session.sessionExpired) {
+            withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
         } else {
             null
         }
@@ -141,8 +141,8 @@ internal class EduAuthManager(
                     JwAuth.login(credsEdu.account, credsEdu.password, captchaSolver())
                 }
                 withContext(Dispatchers.IO) {
-                    store.cookie = session.cookie
-                    store.sessionExpired = false
+                    store.session.cookie = session.cookie
+                    store.session.sessionExpired = false
                 }
                 state.update { it.copy(eduAuto = it.eduAuto.copy(error = null)) }
             } catch (e: Exception) {
@@ -156,15 +156,15 @@ internal class EduAuthManager(
         if (eduAutoJob?.isActive == true) return
         val gen = sessionGen()
         eduAutoJob = scope.launch {
-            val creds = withContext(Dispatchers.IO) { store.secrets.load(SecretStore.Scope.Edu) } ?: return@launch
+            val creds = withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) } ?: return@launch
             try {
                 val session = withContext(Dispatchers.IO) {
                     JwAuth.login(creds.account, creds.password, captchaSolver())
                 }
                 if (gen != sessionGen()) return@launch
                 withContext(Dispatchers.IO) {
-                    store.cookie = session.cookie
-                    store.sessionExpired = false
+                    store.session.cookie = session.cookie
+                    store.session.sessionExpired = false
                 }
                 state.update { it.copy(eduAuto = it.eduAuto.copy(error = null)) }
                 delay(80)

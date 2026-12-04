@@ -2,6 +2,10 @@ package com.luolit.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.core.data.security.SyncSecret
+import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.core.data.sync.SyncPrefs
+import com.luolit.app.core.data.sync.WebDav
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Grades
 import com.luolit.app.core.model.Week
@@ -14,9 +18,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import com.luolit.app.core.data.sync.WebDav
-import com.luolit.app.core.data.sync.SyncCard
-import com.luolit.app.core.data.sync.SyncPrefs
 
 /**
  * WebDAV 配置的存取：密码必须加密落盘，偏好导入不能把「没设置过」写成显式值。
@@ -42,12 +43,12 @@ class DavStoreTest {
     @Test
     fun `默认指向坚果云`() {
         val store = Store(context)
-        assertEquals(WebDav.JIANGUOYUN_URL, store.davServer)
-        assertEquals("/luolit", store.davDirectory)
-        assertEquals(WebDav.DEFAULT_REMOTE_FILE, store.davFile)
-        assertFalse("默认没有密码", store.davHasPassword)
-        assertTrue("自动上传默认开：开关接线前就是每次刷新都传，升级不该让老用户的云端存档静默停掉", store.davAutoUpload)
-        assertTrue("自动下载默认开：新装机器第一次打开就该有数据", store.davAutoDownload)
+        assertEquals(WebDav.JIANGUOYUN_URL, store.preference.davServer)
+        assertEquals("/luolit", store.preference.davDirectory)
+        assertEquals(WebDav.DEFAULT_REMOTE_FILE, store.preference.davFile)
+        assertFalse("默认没有密码", store.preference.davHasPassword)
+        assertTrue("自动上传默认开：开关接线前就是每次刷新都传，升级不该让老用户的云端存档静默停掉", store.preference.davAutoUpload)
+        assertTrue("自动下载默认开：新装机器第一次打开就该有数据", store.preference.davAutoDownload)
     }
 
     @Test
@@ -57,58 +58,58 @@ class DavStoreTest {
         // 由 `@RequiresApi` 之外的实际 Keystore 保证，Robolectric 本来就不模拟它。
         org.junit.Assume.assumeTrue("Robolectric 没有可用的 AndroidKeyStore", SyncSecret.available())
         val store = Store(context)
-        store.davPassword = "abcd-efgh-ijkl-mnop"
+        store.preference.davPassword = "abcd-efgh-ijkl-mnop"
 
         val raw = prefs.all["davPassword"] as String
         assertNotEquals("偏好文件里不能是明文", "abcd-efgh-ijkl-mnop", raw)
         assertFalse(raw.contains("abcd"))
-        assertEquals("abcd-efgh-ijkl-mnop", store.davPassword)
-        assertTrue(store.davHasPassword)
+        assertEquals("abcd-efgh-ijkl-mnop", store.preference.davPassword)
+        assertTrue(store.preference.davHasPassword)
     }
 
     @Test
     fun `空密码表示未配置`() {
         val store = Store(context)
-        store.davPassword = ""
-        assertFalse(store.davHasPassword)
-        assertEquals("", store.davPassword)
+        store.preference.davPassword = ""
+        assertFalse(store.preference.davHasPassword)
+        assertEquals("", store.preference.davPassword)
     }
 
     @Test
     fun `退出登录不清网盘配置`() {
         val store = Store(context)
-        store.davUser = "a@b.com"
-        store.davDirectory = "/mine"
-        store.cookie = "JSESSIONID=JW"
+        store.preference.davUser = "a@b.com"
+        store.preference.davDirectory = "/mine"
+        store.session.cookie = "JSESSIONID=JW"
 
         store.clearAll()
 
         val again = Store(context)
-        assertEquals("网盘配置属于设备，不属于教务账号", "a@b.com", again.davUser)
-        assertEquals("/mine", again.davDirectory)
-        assertEquals("", again.cookie)
+        assertEquals("网盘配置属于设备，不属于教务账号", "a@b.com", again.preference.davUser)
+        assertEquals("/mine", again.preference.davDirectory)
+        assertEquals("", again.session.cookie)
     }
 
     @Test
     fun `偏好导出与导入往返`() {
         val store = Store(context)
-        store.themeMode = "Dark"
-        store.themeLight = "Everforest"
-        store.themeDark = "Dracula"
-        store.fontScale = "Larger"
-        store.dockStyle = "Capsule"
-        store.haptics = false
-        store.navOrder = "Week,Overview,Exam,Grades,Settings"
-        store.navHidden = "Exam"
-        store.overviewOrder = "Semester,Timeline,Exams,Card,ThisWeek,Grades"
-        store.overviewHidden = "Card"
+        store.preference.themeMode = "Dark"
+        store.preference.themeLight = "Everforest"
+        store.preference.themeDark = "Dracula"
+        store.preference.fontScale = "Larger"
+        store.preference.dockStyle = "Capsule"
+        store.preference.haptics = false
+        store.preference.navOrder = "Week,Overview,Exam,Grades,Settings"
+        store.preference.navHidden = "Exam"
+        store.preference.overviewOrder = "Semester,Timeline,Exams,Card,ThisWeek,Grades"
+        store.preference.overviewHidden = "Card"
 
-        val exported = store.exportPrefs()
+        val exported = store.preference.exportPrefs()
 
         prefs.edit().clear().commit()
-        Store(context).importPrefs(exported)
+        Store(context).preference.importPrefs(exported)
 
-        val restored = Store(context).exportPrefs()
+        val restored = Store(context).preference.exportPrefs()
         with(restored) {
             assertEquals("Dark", themeMode)
             assertEquals("Everforest", themeLight)
@@ -124,31 +125,31 @@ class DavStoreTest {
     @Test
     fun `导入时缺项不覆盖本机设置`() {
         val store = Store(context)
-        store.themeMode = "Light"
-        store.fontScale = "Normal"
+        store.preference.themeMode = "Light"
+        store.preference.fontScale = "Normal"
 
         // 旧版客户端上传的包可能没有这些字段
-        store.importPrefs(SyncPrefs(themeMode = "", fontScale = "", dockStyle = "Capsule"))
+        store.preference.importPrefs(SyncPrefs(themeMode = "", fontScale = "", dockStyle = "Capsule"))
 
         val after = Store(context)
-        assertEquals("空串表示这份包没带，不该把本机设置清空", "Light", after.themeMode)
-        assertEquals("Normal", after.fontScale)
-        assertEquals("Capsule", after.dockStyle)
+        assertEquals("空串表示这份包没带，不该把本机设置清空", "Light", after.preference.themeMode)
+        assertEquals("Normal", after.preference.fontScale)
+        assertEquals("Capsule", after.preference.dockStyle)
     }
 
     @Test
     fun `偏好写入会推进 prefAt`() {
         val store = Store(context)
-        val before = store.prefAt
+        val before = store.preference.prefAt
         Thread.sleep(5)
-        store.importPrefs(SyncPrefs(themeMode = "Dark"))
-        assertTrue(store.prefAt > before)
+        store.preference.importPrefs(SyncPrefs(themeMode = "Dark"))
+        assertTrue(store.preference.prefAt > before)
     }
 
     @Test
     fun `余额可导出但不能带出 cookie`() {
         val store = Store(context)
-        store.cardCookie = "JSESSIONID=CARD"
+        store.session.cardCookie = "JSESSIONID=CARD"
         store.cardBalance = "10.62"
         store.cardName = "李小明"
 
@@ -161,6 +162,6 @@ class DavStoreTest {
         Store(context).importCard(card)
         val after = Store(context)
         assertEquals("10.62", after.cardBalance)
-        assertFalse(after.cardBound)
+        assertFalse(after.session.cardBound)
     }
 }

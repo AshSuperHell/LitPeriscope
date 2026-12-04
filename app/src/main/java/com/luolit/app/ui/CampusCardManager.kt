@@ -1,18 +1,18 @@
 package com.luolit.app.ui
 
 import android.webkit.CookieManager
-import com.luolit.app.core.data.net.ApiException
-import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.campus.PowerForecast
+import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.card.CardRechargeService
 import com.luolit.app.core.data.card.CardService
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.security.SecretStore
+import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
-import com.luolit.app.core.data.campus.PowerForecast
-import com.luolit.app.data.SecretStore
 import com.luolit.app.data.Store
-import com.luolit.app.core.data.sync.SyncCard
-import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.data.ZhydWebSession
 import com.luolit.app.login.WebSession
 import com.luolit.app.notify.KeepAliveScheduler
@@ -68,13 +68,13 @@ internal class CampusCardManager(
         private const val INCOMPLETE_POWER = "电费登录或房间信息不完整，请刷新电费后重试"
 
         private fun canRecharge(store: Store): Boolean =
-            store.cardBound && store.cardNo.isNotBlank() && store.cardWaterOpenId.isNotBlank()
+            store.session.cardBound && store.cardNo.isNotBlank() && store.cardWaterOpenId.isNotBlank()
 
         private fun canRechargePower(store: Store, devices: List<ZhydService.PowerDevice>): Boolean =
-            store.zhydCookie.isNotBlank() && store.powerRoom.isNotBlank() && devices.any { it.roomId.isNotBlank() }
+            store.session.zhydCookie.isNotBlank() && store.powerRoom.isNotBlank() && devices.any { it.roomId.isNotBlank() }
 
         fun readCard(store: Store): CardUi = CardUi(
-            bound = store.cardBound,
+            bound = store.session.cardBound,
             balance = store.cardBalance,
             name = store.cardName,
             cardNo = store.cardNo,
@@ -85,9 +85,9 @@ internal class CampusCardManager(
         )
 
         fun readSsoAuto(store: Store): EduAutoUi = EduAutoUi(
-            enabled = store.secrets.has(SecretStore.Scope.Sso),
-            autoLogin = store.ssoAutoLoginOn,
-            blockedReason = store.ssoAutoBlockedReason,
+            enabled = store.session.secrets.has(SecretStore.Scope.Sso),
+            autoLogin = store.preference.ssoAutoLoginOn,
+            blockedReason = store.preference.ssoAutoBlockedReason,
         )
 
         fun readPower(store: Store): PowerUi {
@@ -138,15 +138,15 @@ internal class CampusCardManager(
     fun onCardCookie(cookie: String?) {
         if (!CardApi.hasSession(cookie)) return
         AuthLog.record("CardMgr", "bound cookie=${AuthLog.cookieKeys(cookie)} ids=${idsKeysInWebView()}")
-        val changedSession = cookie != store.cardCookie
+        val changedSession = cookie != store.session.cardCookie
         if (changedSession) {
             rechargeJob?.cancel()
             store.cardWaterOpenId = ""
         }
-        store.cardCookie = cookie!!
-        store.cardEverBound = true
-        store.ssoAutoBlockedReason = ""
-        store.ssoAutoLastFailAt = 0L
+        store.session.cardCookie = cookie!!
+        store.session.cardEverBound = true
+        store.preference.ssoAutoBlockedReason = ""
+        store.preference.ssoAutoLastFailAt = 0L
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         state.update {
             it.copy(
@@ -167,7 +167,7 @@ internal class CampusCardManager(
     }
 
     fun refreshCard() {
-        if (!store.cardBound) {
+        if (!store.session.cardBound) {
             AuthLog.record("CardMgr", "refreshCard -> not bound, opening login")
             requestBind()
             return
@@ -187,7 +187,7 @@ internal class CampusCardManager(
         }
 
         val gen = sessionGen()
-        val cookie = store.cardCookie
+        val cookie = store.session.cardCookie
         val cardNo = store.cardNo
         val openId = store.cardWaterOpenId
         state.update { it.copy(card = it.card.copy(recharging = true, rechargeError = null)) }
@@ -205,7 +205,7 @@ internal class CampusCardManager(
                     if (!canRecharge(store)) throw ApiException(false, INCOMPLETE_CARD)
                     val renewedCardNo = store.cardNo
                     if (renewedCardNo != cardNo) throw ApiException(false, "校园卡账户已变化，请确认学工号后重试")
-                    val renewedCookie = store.cardCookie
+                    val renewedCookie = store.session.cardCookie
                     val renewedOpenId = store.cardWaterOpenId
                     withContext(Dispatchers.IO) {
                         CardRechargeService.createAbcOrder(renewedCookie, renewedOpenId, renewedCardNo, amount)
@@ -252,11 +252,11 @@ internal class CampusCardManager(
     }
 
     fun onCardPayReturned() {
-        if (!store.cardBound) return
+        if (!store.session.cardBound) return
         val gen = sessionGen()
         scope.launch {
             state.first { !it.card.busy || !it.card.bound }
-            if (gen == sessionGen() && store.cardBound) refreshCard()
+            if (gen == sessionGen() && store.session.cardBound) refreshCard()
         }
     }
 
@@ -269,9 +269,9 @@ internal class CampusCardManager(
 
     fun failAuth(reasonMessage: String? = null) {
         AuthLog.record("CardMgr", "failAuth ids=${idsKeysInWebView()}")
-        store.cardCookie = ""
-        val fallbackMsg = if (store.ssoAutoBlockedReason.isNotBlank()) {
-            CasAutoAuth.blockedMessage(store.ssoAutoBlockedReason)
+        store.session.cardCookie = ""
+        val fallbackMsg = if (store.preference.ssoAutoBlockedReason.isNotBlank()) {
+            CasAutoAuth.blockedMessage(store.preference.ssoAutoBlockedReason)
         } else {
             "登录已失效，请到设置里重新登录"
         }
@@ -291,7 +291,7 @@ internal class CampusCardManager(
     }
 
     fun fetchCard() {
-        val cookie = store.cardCookie
+        val cookie = store.session.cardCookie
         val gen = sessionGen()
         val idsCookie = CasSso.readIdsCookie()
         scope.launch {
@@ -346,7 +346,7 @@ internal class CampusCardManager(
         }
         return CasSso.withCardRenewLock {
             // 等待锁期间可能刚被保活探针或其他刷新换回了新 cookie，先复用一次避免重复开 WebView
-            val latestCookie = withContext(Dispatchers.IO) { store.cardCookie }
+            val latestCookie = withContext(Dispatchers.IO) { store.session.cardCookie }
             if (latestCookie.isNotBlank() && latestCookie != cookie) {
                 val retry = runCatching { withContext(Dispatchers.IO) { CardService.fetch(latestCookie) } }
                 retry.getOrNull()?.let {
@@ -382,14 +382,14 @@ internal class CampusCardManager(
                 is CasAutoAuth.Result.BadCredentials -> throw ApiException(true, autoRes.message)
                 is CasAutoAuth.Result.Failed -> throw ApiException(true, autoRes.message)
                 is CasAutoAuth.Result.Skipped -> {
-                    val blocked = store.ssoAutoBlockedReason
+                    val blocked = store.preference.ssoAutoBlockedReason
                     val msg = if (blocked.isNotBlank()) CasAutoAuth.blockedMessage(blocked) else "校园卡登录已失效，请重新绑定"
                     throw ApiException(true, msg)
                 }
             }
             withContext(Dispatchers.IO) {
-                store.cardCookie = finalCookie
-                store.cardEverBound = true
+                store.session.cardCookie = finalCookie
+                store.session.cardEverBound = true
             }
             AuthLog.record("CardMgr", "silent renew ok cookie=${AuthLog.cookieKeys(finalCookie)}")
             val info = withContext(Dispatchers.IO) { CardService.fetch(finalCookie) }
@@ -409,7 +409,7 @@ internal class CampusCardManager(
             }
         }
         return CasSso.withPowerRenewLock {
-            val latestCookie = store.zhydCookie
+            val latestCookie = store.session.zhydCookie
             if (latestCookie.isNotBlank() && latestCookie != cookie) {
                 try {
                     return@withPowerRenewLock latestCookie to withContext(Dispatchers.IO) { fetch(latestCookie) }
@@ -429,7 +429,7 @@ internal class CampusCardManager(
             }
             val renewed = session?.takeIf { it.isNotBlank() } ?: throw ApiException(
                 true,
-                store.ssoAutoBlockedReason.takeIf { it.isNotBlank() }?.let { CasAutoAuth.blockedMessage(it) }
+                store.preference.ssoAutoBlockedReason.takeIf { it.isNotBlank() }?.let { CasAutoAuth.blockedMessage(it) }
                     ?: "统一身份认证需重新登录",
             )
             // 旧会话已被拒绝，只有服务端校验成功后才能恢复充值。
@@ -444,13 +444,13 @@ internal class CampusCardManager(
     private suspend fun refreshPowerDevices(cookie: String, gen: Int): List<ZhydService.PowerDevice> {
         val result = withContext(Dispatchers.IO) { runCatching { ZhydService.fetchRechargeDevices(cookie) } }
         if (gen != sessionGen()) return emptyList()
-        if (store.zhydCookie != cookie) return store.readPowerDevices()
+        if (store.session.zhydCookie != cookie) return store.readPowerDevices()
         val failure = result.exceptionOrNull()
         if (failure != null) {
             val auth = (failure as? ApiException)?.auth == true
             AuthLog.record("PowerMgr", "recharge devices failed auth=$auth")
             if (!auth) return store.readPowerDevices()
-            store.zhydCookie = ""
+            store.session.zhydCookie = ""
         }
         val devices = result.getOrDefault(emptyList())
         store.writePowerDevices(devices)
@@ -458,8 +458,8 @@ internal class CampusCardManager(
     }
 
     private fun cachePowerInfo(cookie: String, info: ZhydService.PowerInfo, at: Long) {
-        if (store.zhydCookie != cookie || store.powerRoom != info.room) store.writePowerDevices(emptyList())
-        store.zhydCookie = cookie
+        if (store.session.zhydCookie != cookie || store.powerRoom != info.room) store.writePowerDevices(emptyList())
+        store.session.zhydCookie = cookie
         store.powerBuilding = info.building
         store.powerRoom = info.room
         store.powerKwh = info.kwh
@@ -473,7 +473,7 @@ internal class CampusCardManager(
         val power = state.value.power
         if (power.busy || powerFetchJob?.isActive == true || powerRechargeJob?.isActive == true || power.payRequest != 0L) return
         val gen = sessionGen()
-        val saved = store.zhydCookie
+        val saved = store.session.zhydCookie
         val idsCookie = CasSso.readIdsCookie()
         val hasTgc = CasSso.hasTgc(idsCookie)
         val webPowerCookie = runCatching {
@@ -486,7 +486,7 @@ internal class CampusCardManager(
         }
         if (initialCookie.isBlank() && !hasTgc && !CasAutoAuth.canAttempt(store)) {
             AuthLog.record("PowerMgr", "fetchPower skip: no session and no TGC ids=${AuthLog.cookieKeys(idsCookie)}")
-            val blocked = store.ssoAutoBlockedReason
+            val blocked = store.preference.ssoAutoBlockedReason
             state.update {
                 it.copy(
                     power = it.power.copy(
@@ -579,7 +579,7 @@ internal class CampusCardManager(
                 if (gen != sessionGen()) return@launch
                 val auth = (e as? ApiException)?.auth == true
                 AuthLog.record("PowerMgr", "fetchPower failed auth=$auth msg=${e.message}")
-                if (auth) store.zhydCookie = ""
+                if (auth) store.session.zhydCookie = ""
                 state.update {
                     it.copy(
                         power = it.power.copy(
@@ -616,7 +616,7 @@ internal class CampusCardManager(
             try {
                 powerFetchJob?.join()
                 if (gen != sessionGen()) return@launch
-                val cookie = store.zhydCookie
+                val cookie = store.session.zhydCookie
                 val room = store.powerRoom
                 if (cookie.isBlank() || room.isBlank()) throw ApiException(false, INCOMPLETE_POWER)
                 val (session, verified) = fetchOrRenewPower(cookie) {
@@ -624,7 +624,7 @@ internal class CampusCardManager(
                 }
                 if (gen != sessionGen()) return@launch
                 val (info, devices) = verified
-                store.zhydCookie = session
+                store.session.zhydCookie = session
                 if (info.room != room) {
                     store.writePowerDevices(emptyList())
                     throw ApiException(false, "绑定房间已变化，请刷新电费后重试")
@@ -663,7 +663,7 @@ internal class CampusCardManager(
             } catch (e: Exception) {
                 if (gen != sessionGen()) return@launch
                 val failure = e as? ApiException
-                if (failure?.auth == true) store.zhydCookie = ""
+                if (failure?.auth == true) store.session.zhydCookie = ""
                 AuthLog.record("PowerMgr", "recharge failed auth=${failure?.auth == true}")
                 powerRechargeFailed(failure?.message ?: "无法打开电费充值，请稍后重试")
             }
@@ -707,13 +707,13 @@ internal class CampusCardManager(
         val gen = sessionGen()
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
-                store.secrets.remember(SecretStore.Scope.Sso, user, password)
+                store.session.secrets.remember(SecretStore.Scope.Sso, user, password)
             }
             if (gen != sessionGen()) return@launch
             if (saved) {
                 withContext(Dispatchers.IO) {
-                    store.ssoAutoBlockedReason = ""
-                    store.ssoAutoLastFailAt = 0L
+                    store.preference.ssoAutoBlockedReason = ""
+                    store.preference.ssoAutoLastFailAt = 0L
                 }
             }
             state.update {
@@ -730,7 +730,7 @@ internal class CampusCardManager(
     }
 
     fun setSsoAutoLogin(on: Boolean) {
-        if (on && !store.secrets.has(SecretStore.Scope.Sso)) {
+        if (on && !store.session.secrets.has(SecretStore.Scope.Sso)) {
             state.update {
                 it.copy(
                     ssoAuto = currentSsoAuto().copy(error = "请先在下方保存统一身份账号密码"),
@@ -739,10 +739,10 @@ internal class CampusCardManager(
             }
             return
         }
-        store.ssoAutoLoginOn = on
+        store.preference.ssoAutoLoginOn = on
         if (on) {
-            store.ssoAutoBlockedReason = ""
-            store.ssoAutoLastFailAt = 0L
+            store.preference.ssoAutoBlockedReason = ""
+            store.preference.ssoAutoLastFailAt = 0L
         }
         state.update {
             it.copy(
@@ -759,10 +759,10 @@ internal class CampusCardManager(
         powerFetchJob?.cancel()
         powerRechargeJob?.cancel()
         ssoTestJob?.cancel()
-        store.cardCookie = ""
-        store.zhydCookie = ""
-        store.ssoAutoBlockedReason = ""
-        store.ssoAutoLastFailAt = 0L
+        store.session.cardCookie = ""
+        store.session.zhydCookie = ""
+        store.preference.ssoAutoBlockedReason = ""
+        store.preference.ssoAutoLastFailAt = 0L
         WebSession.clear()
         state.update {
             it.copy(
@@ -787,7 +787,7 @@ internal class CampusCardManager(
     /** 清空现有会话后立即执行一次完整自动过滑块重登并校验校园卡与电费接口。 */
     fun testSsoAutoLogin() {
         if (state.value.ssoAuto.testBusy) return
-        if (!store.secrets.has(SecretStore.Scope.Sso)) {
+        if (!store.session.secrets.has(SecretStore.Scope.Sso)) {
             state.update {
                 it.copy(
                     ssoAuto = currentSsoAuto(
@@ -806,10 +806,10 @@ internal class CampusCardManager(
         rechargeJob?.cancel()
         powerFetchJob?.cancel()
         powerRechargeJob?.cancel()
-        store.cardCookie = ""
-        store.zhydCookie = ""
-        store.ssoAutoBlockedReason = ""
-        store.ssoAutoLastFailAt = 0L
+        store.session.cardCookie = ""
+        store.session.zhydCookie = ""
+        store.preference.ssoAutoBlockedReason = ""
+        store.preference.ssoAutoLastFailAt = 0L
         WebSession.clear()
         state.update {
             it.copy(
@@ -843,8 +843,8 @@ internal class CampusCardManager(
                     val cardInfo = cardRes.getOrNull()
                     if (cardInfo != null) {
                         withContext(Dispatchers.IO) {
-                            store.cardCookie = res.ecardCookie
-                            store.cardEverBound = true
+                            store.session.cardCookie = res.ecardCookie
+                            store.session.cardEverBound = true
                             cacheCardInfo(cardInfo)
                         }
                     }
@@ -920,10 +920,10 @@ internal class CampusCardManager(
     }
 
     fun clearSsoCredentials() {
-        store.ssoAutoLoginOn = false
-        store.ssoAutoBlockedReason = ""
-        store.ssoAutoLastFailAt = 0L
-        scope.launch(Dispatchers.IO) { store.secrets.forget(SecretStore.Scope.Sso) }
+        store.preference.ssoAutoLoginOn = false
+        store.preference.ssoAutoBlockedReason = ""
+        store.preference.ssoAutoLastFailAt = 0L
+        scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
         state.update {
             it.copy(
                 ssoAuto = EduAutoUi(),
@@ -942,9 +942,9 @@ internal class CampusCardManager(
         store.clearPower()
         store.clearCheckin()
         WebSession.clear()
-        store.ssoAutoLoginOn = false
-        scope.launch(Dispatchers.IO) { store.secrets.forget(SecretStore.Scope.Sso) }
-        store.autoCardRefreshOn = false
+        store.preference.ssoAutoLoginOn = false
+        scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
+        store.preference.autoCardRefreshOn = false
         state.update {
             it.copy(
                 card = CardUi(),

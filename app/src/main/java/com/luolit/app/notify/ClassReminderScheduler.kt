@@ -85,12 +85,12 @@ object ClassReminderScheduler {
     fun sync(context: Context, store: Store) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         cancel(context, am)
-        if (!store.classReminderOn) return
+        if (!store.preference.classReminderOn) return
 
         val next = findNextReminder(
             snapshot = store.readSnapshot(),
             nowMillis = System.currentTimeMillis(),
-            lastNotifiedKey = store.lastClassReminderKey,
+            lastNotifiedKey = store.preference.lastClassReminderKey,
         ) ?: return
 
         val pi = buildPendingIntent(context, next)

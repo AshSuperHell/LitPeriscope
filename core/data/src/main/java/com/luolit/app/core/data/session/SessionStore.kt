@@ -1,0 +1,214 @@
+package com.luolit.app.core.data.session
+
+import android.content.Context
+import androidx.core.content.edit
+import com.luolit.app.core.data.campus.XsfwService
+import com.luolit.app.core.data.security.SecretStore
+import com.luolit.app.core.data.security.SyncSecret
+
+/**
+ * 登录凭据：教务 cookie、校园卡 cookie、查寝 cookie、电费 cookie、账号信息。
+ *
+ * 与偏好分开的理由不是「文件要分开」，而是**清理时机不同**：退出登录要清掉这里的一切，
+ * 但主题、字号、页面排布得留着；反过来同步偏好包时不能把凭据带出去。
+ *
+ * ## cookie 的加密
+ *
+ * cookie 用 [SyncSecret]（Android Keystore 里一把不可导出的 AES-256，AES/GCM）加密后落盘。
+ * 教务 cookie 本身就是登录态，拿到它等于能看这个人的成绩课表；校园卡 cookie 同理。
+ * 旧版是明文存 SharedPreferences，所以这里带一次迁移：第一次读到明文时加密写回、删掉原文。
+ *
+ * 解密结果在内存里缓存一份——Keystore 加解密比读字符串慢一个量级，
+ * 而 [loggedIn] 这类判断在界面重组时会被频繁读。
+ */
+class SessionStore(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    /** 明文（解密后）缓存，避免每次读 cookie 都动一次 Keystore。 */
+    private val cache = HashMap<String, String>(4)
+
+    /** 自动登录用的学号/密码（独立文件 + 独立 Keystore 别名）。 */
+    val secrets by lazy { SecretStore(appContext) }
+
+    /* ---- 教务 --------------------------------------------------------- */
+
+    var cookie: String
+        get() = secret(KEY_COOKIE)
+        set(value) { writeSecret(KEY_COOKIE, value) }
+
+    val loggedIn: Boolean get() = cookie.contains("JSESSIONID")
+
+    /**
+     * 登录态被判失效过（教务返回未登录）。
+     *
+     * 单独记一个标记而不是靠「cookie 为空」推断：401 之后 cookie 已经清掉，
+     * 但缓存数据还留着，重新打开时要能认出「这是只读浏览」而不是「从没登录过」。
+     */
+    var sessionExpired: Boolean
+        get() = num(KEY_EXPIRED, 0L) > 0L
+        set(value) = prefs.edit { putLong(KEY_EXPIRED, if (value) System.currentTimeMillis() else 0L) }
+
+    /* ---- 账号信息 ----------------------------------------------------- */
+
+    var userName: String
+        get() = str(KEY_NAME)
+        set(value) = prefs.edit { putString(KEY_NAME, value) }
+
+    var userId: String
+        get() = str(KEY_ID)
+        set(value) = prefs.edit { putString(KEY_ID, value) }
+
+    /* ---- 校园卡（一校通） ---------------------------------------------- */
+
+    var cardCookie: String
+        get() = secret(KEY_CARD_COOKIE)
+        set(value) { writeSecret(KEY_CARD_COOKIE, value) }
+
+    val cardBound: Boolean get() = cardCookie.contains("JSESSIONID")
+
+    /** 绑定过就算 true，解绑也不清——用来区分「从没绑过」和「绑过但解绑了」。 */
+    var cardEverBound: Boolean
+        get() = num(KEY_CARD_EVER_BOUND, 0L) > 0L
+        set(value) = prefs.edit { putLong(KEY_CARD_EVER_BOUND, if (value) 1L else 0L) }
+
+    /**
+     * 统一身份认证页面的设备指纹，自动重登时复用同一个「浏览器」。
+     *
+     * 服务端按它区分「同一台设备」，每次登录都变会被当成异常设备；
+     * 首次使用时生成一次后落盘，退出登录也不清——它描述的是设备，不是账号。
+     */
+    val casFingerprint: String
+        get() = str(KEY_CAS_FINGERPRINT).ifBlank {
+            val random = java.security.SecureRandom()
+            val value = buildString(32) {
+                repeat(32) { append("0123456789abcdef"[random.nextInt(16)]) }
+            }
+            prefs.edit { putString(KEY_CAS_FINGERPRINT, value) }
+            value
+        }
+
+    /* ---- 查寝（xsfw） -------------------------------------------------- */
+
+    var xsfwCookie: String
+        get() = secret(KEY_XSFW_COOKIE)
+        set(value) { writeSecret(KEY_XSFW_COOKIE, value) }
+
+    val xsfwBound: Boolean get() = XsfwService.hasSession(xsfwCookie)
+
+    /* ---- 电费（zhyd） -------------------------------------------------- */
+
+    var zhydCookie: String
+        get() = secret(KEY_ZHYD_COOKIE)
+        set(value) { writeSecret(KEY_ZHYD_COOKIE, value) }
+
+    val zhydBound: Boolean get() = zhydCookie.contains("JSESSIONID")
+
+    /* ---- 清理 --------------------------------------------------------- */
+
+    /** 退出教务登录：清 cookie 与失效标记，保留缓存数据（下次登录前仍可只读浏览）。 */
+    fun clearCookie() {
+        writeSecret(KEY_COOKIE, "")
+        sessionExpired = false
+        prefs.edit { remove(KEY_EXPIRED) }
+    }
+
+    fun clearXsfw() {
+        writeSecret(KEY_XSFW_COOKIE, "")
+    }
+
+    fun clearZhyd() {
+        writeSecret(KEY_ZHYD_COOKIE, "")
+    }
+
+    fun clearCard() {
+        writeSecret(KEY_CARD_COOKIE, "")
+        prefs.edit { remove(KEY_CARD_EVER_BOUND) }
+    }
+
+    /** 清掉所有凭据（换人登录、彻底退出）。缓存与偏好不在这里清。 */
+    fun clearAll() {
+        listOf(KEY_COOKIE, KEY_CARD_COOKIE, KEY_XSFW_COOKIE, KEY_ZHYD_COOKIE)
+            .forEach { writeSecret(it, "") }
+        prefs.edit {
+            remove(KEY_EXPIRED)
+            remove(KEY_NAME)
+            remove(KEY_ID)
+        }
+        secrets.forgetAll()
+    }
+
+    /* ---- 加密存储 ----------------------------------------------------- */
+
+    /**
+     * 读一个凭据。
+     *
+     * 优先读密文槽（`<key>.enc`）；没有密文但存在明文旧值时就地迁移——
+     * 加密写回、删掉明文。迁移只发生一次，之后走缓存。
+     */
+    private fun secret(key: String): String {
+        cache[key]?.let { return it }
+
+        val encrypted = prefs.getString(key + SUFFIX, null)
+        if (!encrypted.isNullOrEmpty()) {
+            val plain = SyncSecret.decrypt(encrypted)
+            if (plain.isNotEmpty()) {
+                cache[key] = plain
+                return plain
+            }
+            // 密文解不开（换机、Keystore 被重置）：当没登录，别让一条坏密文卡住启动
+            prefs.edit { remove(key + SUFFIX) }
+            return ""
+        }
+
+        val legacy = prefs.getString(key, null)
+        if (legacy.isNullOrEmpty()) return ""
+
+        writeSecret(key, legacy)
+        return legacy
+    }
+
+    /**
+     * 写一个凭据。
+     *
+     * @return 是否按加密方式写入。false 表示 Keystore 不可用、退回了明文。
+     *
+     * Keystore 在某些定制 ROM 上会抛异常（系统被 root、密钥库状态不一致）。这时候
+     * **退回明文而不是丢弃**：cookie 丢了就等于每次打开都要重新登录，那比明文更糟。
+     * 读取路径本来就兼容明文，下次启动若 Keystore 恢复，[secret] 会顺手再加密一次。
+     */
+    private fun writeSecret(key: String, value: String): Boolean {
+        cache[key] = value
+        prefs.edit { remove(key) }
+        if (value.isEmpty()) {
+            prefs.edit { remove(key + SUFFIX) }
+            return true
+        }
+        val blob = SyncSecret.encrypt(value)
+        if (blob.isEmpty()) {
+            prefs.edit().putString(key, value).commit()
+            return false
+        }
+        return prefs.edit().putString(key + SUFFIX, blob).commit()
+    }
+
+    private fun str(key: String, def: String = ""): String = prefs.all[key] as? String ?: def
+
+    private fun num(key: String, def: Long): Long = (prefs.all[key] as? Number)?.toLong() ?: def
+
+    private companion object {
+        /** 与偏好共用同一个文件，老数据不需要迁移就能读到。 */
+        const val FILE = "litkb"
+        const val SUFFIX = ".enc"
+        const val KEY_COOKIE = "cookie"
+        const val KEY_EXPIRED = "sessionExpired"
+        const val KEY_NAME = "userName"
+        const val KEY_ID = "userId"
+        const val KEY_CARD_COOKIE = "cardCookie"
+        const val KEY_CARD_EVER_BOUND = "cardEverBound"
+        const val KEY_CAS_FINGERPRINT = "casFingerprint"
+        const val KEY_XSFW_COOKIE = "xsfwCookie"
+        const val KEY_ZHYD_COOKIE = "zhydCookie"
+    }
+}

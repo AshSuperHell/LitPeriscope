@@ -1,6 +1,6 @@
 package com.luolit.app.ui
 
-import com.luolit.app.data.SecretStore
+import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.Store
 import com.luolit.app.notify.KeepAliveScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -35,14 +35,14 @@ internal class AutoRefreshScheduler(
     fun setEnabled(target: String, on: Boolean) {
         val now = System.currentTimeMillis()
         if (target == "card") {
-            store.autoCardRefreshOn = on
-            if (on) store.autoCardRefreshAt = now
+            store.preference.autoCardRefreshOn = on
+            if (on) store.preference.autoCardRefreshAt = now
             state.update {
                 it.copy(cardRefresh = it.cardRefresh.copy(enabled = on, at = if (on) now else it.cardRefresh.at))
             }
         } else {
-            store.autoEduRefreshOn = on
-            if (on) store.autoEduRefreshAt = now
+            store.preference.autoEduRefreshOn = on
+            if (on) store.preference.autoEduRefreshAt = now
             state.update {
                 it.copy(eduRefresh = it.eduRefresh.copy(enabled = on, at = if (on) now else it.eduRefresh.at))
             }
@@ -54,12 +54,12 @@ internal class AutoRefreshScheduler(
         val value = minutes.coerceIn(15, 1440)
         val now = System.currentTimeMillis()
         if (target == "card") {
-            store.autoCardRefreshMinutes = value
-            store.autoCardRefreshAt = now
+            store.preference.autoCardRefreshMinutes = value
+            store.preference.autoCardRefreshAt = now
             state.update { it.copy(cardRefresh = it.cardRefresh.copy(minutes = value, at = now)) }
         } else {
-            store.autoEduRefreshMinutes = value
-            store.autoEduRefreshAt = now
+            store.preference.autoEduRefreshMinutes = value
+            store.preference.autoEduRefreshAt = now
             state.update { it.copy(eduRefresh = it.eduRefresh.copy(minutes = value, at = now)) }
         }
         onTouchPrefs()
@@ -70,18 +70,18 @@ internal class AutoRefreshScheduler(
         val now = System.currentTimeMillis()
         val edu = state.value.eduRefresh
         if (edu.due(now)) {
-            store.autoEduRefreshAt = now
+            store.preference.autoEduRefreshAt = now
             state.update { it.copy(eduRefresh = it.eduRefresh.copy(at = now)) }
-            val canEdu = store.cookie.isNotBlank() ||
-                (store.sessionExpired && store.secrets.has(SecretStore.Scope.Edu))
+            val canEdu = store.session.cookie.isNotBlank() ||
+                (store.session.sessionExpired && store.session.secrets.has(SecretStore.Scope.Edu))
             if (canEdu) onRefreshEdu()
         }
         val card = state.value.cardRefresh
         if (card.due(now)) {
-            store.autoCardRefreshAt = now
+            store.preference.autoCardRefreshAt = now
             state.update { it.copy(cardRefresh = it.cardRefresh.copy(at = now)) }
-            if (store.cardBound) onRefreshCard()
-            if (store.zhydBound || store.cardEverBound) onRefreshPower()
+            if (store.session.cardBound) onRefreshCard()
+            if (store.session.zhydBound || store.session.cardEverBound) onRefreshPower()
         }
     }
 }

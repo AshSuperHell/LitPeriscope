@@ -2,6 +2,7 @@ package com.luolit.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -11,7 +12,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlin.math.abs
 
 /**
  * 统一身份滑块缺口匹配算法与自动重登熔断/冷却策略测试。
@@ -106,20 +106,20 @@ class CasSliderSolverTest {
         assertFalse(CasAutoAuth.canAttempt(store))
 
         secretPrefs.edit().putString("credentials.sso", "encrypted-blob").commit()
-        store.ssoAutoLoginOn = true
+        store.preference.ssoAutoLoginOn = true
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L))
 
         // 触发企业微信动态验证码后立刻停止自动尝试
-        store.ssoAutoBlockedReason = CasAutoAuth.BLOCKED_DYNAMIC_CODE
+        store.preference.ssoAutoBlockedReason = CasAutoAuth.BLOCKED_DYNAMIC_CODE
         assertFalse(CasAutoAuth.canAttempt(store, now = 1_000_000L))
 
         // 解绑 / 清除卡片态会清掉熔断标记
         store.clearCard()
-        assertEquals("", store.ssoAutoBlockedReason)
+        assertEquals("", store.preference.ssoAutoBlockedReason)
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L))
 
         // 普通滑块/网络失败进入 5 分钟冷却期
-        store.ssoAutoLastFailAt = 1_000_000L
+        store.preference.ssoAutoLastFailAt = 1_000_000L
         assertFalse(CasAutoAuth.canAttempt(store, now = 1_000_000L + 60_000L))
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L + 6 * 60_000L))
 
