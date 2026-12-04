@@ -22,28 +22,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 定时刷新的一组设置：开关、间隔（分钟）、上次触发时间。
+ * 外壳 ViewModel 的界面状态。
  *
- * [at] 不叫 lastAt：它记的是**上一次真正到点并触发刷新**的时刻，不是数据更新时间。
- * 进程被杀期间不会刷新，重新启动时拿系统时间和它比一次，补上错过的那次。
+ * **定时刷新不在这里。** 它曾经有一对 `AutoRefreshUi`（开关 / 间隔 / 上次触发时刻）
+ * 挂在这份状态上，但唯一的写入方是旧 Web 界面的 `WebBridge` —— Web 界面删除后
+ * 那两个 `enabled` 永远是 `false`，定时刷新整整一代版本没跑过。
+ * 现在开关与间隔由 `RefreshController` 直接读写偏好，到期判定在
+ * `AutoRefreshScheduler` 里现场算（见 `docs/DEFECTS.md` D1）：
+ * **配置只有一份，就是偏好，中间不再有第二份内存副本需要同步。**
  */
-data class AutoRefreshUi(
-    val enabled: Boolean = false,
-    val minutes: Int = 60,
-    val at: Long = 0L,
-) {
-    /** 距上次触发是否已经超过一个间隔。 */
-    fun due(now: Long = System.currentTimeMillis()): Boolean =
-        enabled && at > 0L && now - at >= minutes * 60_000L
-}
-
 data class UiState(
     /** 外部拉起指定页面（例如小组件点击跳转到 "schedule"）。 */
     val routeHint: String? = null,
-    /** 教务数据的定时刷新（只影响课表/考试/成绩）。 */
-    val eduRefresh: AutoRefreshUi = AutoRefreshUi(),
-    /** 统一身份账户（校园卡）的定时刷新。 */
-    val cardRefresh: AutoRefreshUi = AutoRefreshUi(),
     /**
      * 概览页卡片的排布（顺序 + 显隐）。
      *
@@ -81,16 +71,6 @@ open class TaskViewModel(
 
     private val _state = MutableStateFlow(
         UiState(
-            eduRefresh = AutoRefreshUi(
-                enabled = store.preference.autoEduRefreshOn,
-                minutes = store.preference.autoEduRefreshMinutes,
-                at = store.preference.autoEduRefreshAt,
-            ),
-            cardRefresh = AutoRefreshUi(
-                enabled = store.preference.autoCardRefreshOn,
-                minutes = store.preference.autoCardRefreshMinutes,
-                at = store.preference.autoCardRefreshAt,
-            ),
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
         ),
     )
@@ -99,8 +79,6 @@ open class TaskViewModel(
     private val autoRefreshScheduler = AutoRefreshScheduler(
         store = store,
         scope = viewModelScope,
-        state = _state,
-        onTouchPrefs = ::touchPrefs,
         onRefreshEdu = { container.edu.refresh(silent = true, withCard = false) },
         onRefreshCard = { container.card.refresh() },
         onRefreshPower = {
@@ -109,6 +87,8 @@ open class TaskViewModel(
             }
         },
         canAutoLoginEdu = container.eduAuth::canAutoLogin,
+        // 调度器改了偏好里的「上次刷新时刻」，设置页那几行要跟着重读
+        onTick = container.refresh::refresh,
     )
 
     init {
@@ -190,12 +170,9 @@ open class TaskViewModel(
         container.eduAuth.reset()
         // 阶段与只读态由教务块收尾（有缓存就留在只读浏览）
         container.edu.onLoggedOut()
-        _state.update {
-            it.copy(
-                eduRefresh = it.eduRefresh.copy(enabled = false),
-                cardRefresh = it.cardRefresh.copy(enabled = false),
-            )
-        }
+        // 定时刷新已在上面（`autoEduRefreshOn = false`）关掉并落到偏好，
+        // 设置页从偏好重读一遍就一致了 —— 不再需要跟着改一份内存副本。
+        container.refresh.refresh()
     }
 
     /**
@@ -326,7 +303,8 @@ open class TaskViewModel(
      */
     open fun unbindCard() {
         container.campus.unbind()
-        _state.update { it.copy(cardRefresh = it.cardRefresh.copy(enabled = false)) }
+        // 解绑后不再有卡可刷，定时刷新这项要跟着关（`unbind()` 已写偏好，这里让界面重读）
+        container.refresh.refresh()
     }
 
     // ------------------------------------------------------------------ 自动登录凭证转发
@@ -344,11 +322,12 @@ open class TaskViewModel(
 
     // ------------------------------------------------------------------ 定时刷新
 
-    /** 定时刷新开关。scope 只有 `edu` / `card` 两种，两套账户各一套。 */
-    open fun setAutoRefresh(scope: String, on: Boolean) = autoRefreshScheduler.setEnabled(scope, on)
-
-    /** 改间隔。改完重新计时，避免刚改完就立刻触发一次。 */
-    open fun setAutoRefreshMinutes(scope: String, minutes: Int) = autoRefreshScheduler.setMinutes(scope, minutes)
+    // 开关与间隔现在由设置页通过 `SettingsViewModel.actions` 直接调
+    // `container.refresh`，调度器自己每 60 秒读一次偏好。
+    // 这里曾经有 `setAutoRefresh` / `setAutoRefreshMinutes` 两个转发方法，
+    // 唯一的调用方是旧 Web 界面的 `WebBridge`；Web 界面删除后它们成了孤儿，
+    // 于是定时刷新整整一代版本没有跑过（见 `docs/DEFECTS.md` D1）。
+    // **不要再加回来**：配置的唯一事实来源是偏好，不需要中间层。
 
     /**
      * 记录「设备偏好变过」。

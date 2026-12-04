@@ -13,6 +13,7 @@ import com.luolit.app.data.edu.EduController
 import com.luolit.app.data.exams.ExamController
 import com.luolit.app.data.settings.AppearanceController
 import com.luolit.app.data.settings.NotifyController
+import com.luolit.app.data.settings.RefreshController
 import com.luolit.app.data.settings.UpdateController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +84,15 @@ class AppContainer(val store: Store) {
 
     /** 检查更新：与账号、教务、网盘都无关的独立一块。 */
     val update: UpdateController by lazy { UpdateController(appScope) }
+
+    /**
+     * 后台定时刷新的开关与间隔（教务 / 校园卡）。
+     *
+     * 它**不持有调度器**：调度器在 `TaskViewModel` 里，`viewModelScope` 死了就该停。
+     * 这个 controller 只负责让设置页读写同一份偏好 —— 事实来源始终是偏好本身，
+     * 所以两边不需要互相通知。
+     */
+    val refresh: RefreshController by lazy { RefreshController(store, events) }
 
     /** 教务自动登录（图片验证码 OCR）：只管拿到会话，阶段流转交给 [edu]。 */
     val eduAuth: EduAuthController by lazy { EduAuthController(store, events, gate, appScope) }

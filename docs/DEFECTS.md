@@ -1,0 +1,430 @@
+# 洛理Lite 缺陷清单
+
+> 更新于 2026-12-05。这份文档只记**现在不对的东西**，不记「以后想做什么」——
+> 那部分在 `ROADMAP.md`。两者分开的理由：路线图是推进计划，缺陷是会过期的事实，
+> 混在一起会让路线图变成长病历，读到第三十条已经不知道哪些还成立。
+
+**已修复的条目整段保留、标题加 `~~删除线~~`，并在开头写清「怎么修的」。**
+删掉整段的话，下一个人会重新怀疑一遍同一件事，等于白查。
+
+## 怎么读这份清单
+
+每条都带**证据**（文件 + 行号 + 怎么查到的），因为这份项目已经栽过好几次
+「代码齐全、manifest 齐全、点了没反应、不报错不崩溃」—— 这类问题靠读代码看不出来，
+只能靠 `grep` 确认「有没有消费方」。**证据比结论重要**，行号会漂，`grep` 命令不会。
+
+严重度按「用户能不能感知到」分，不按「代码难看程度」分：
+
+| 级别 | 含义 |
+|---|---|
+| **P0** | 用户能直接撞上：功能不生效、行为错、每次重组的真实开销 |
+| **P1** | 能力写好了但没有入口。用户需要它时找不到，表现为「这个 App 没有这个功能」 |
+| **P2** | 技术债与文档失真。不影响使用，但会误导后来的人 |
+
+---
+
+## P0
+
+### ~~D1 · 教务与校园卡的定时刷新整条链没有界面入口（功能回归）~~ **已修复 2026-12-05**
+
+**怎么修的（原诊断保留在下面，因为「为什么会丢」比「改了什么」更值得记）**
+
+1. 新增 `data/settings/RefreshController`（`app/src/main/java/com/luolit/app/data/settings/`）：
+   读写偏好里的四个键，不缓存自己的副本。**偏好是唯一事实来源** ——
+   这条是修法的核心，不是顺手写的风格。
+2. `AutoRefreshScheduler` 不再收 `UiState`，改成每轮 tick 直接读偏好现场算到期。
+   参数从 `(store, scope, state, onTouchPrefs, …)` 缩成 `(store, scope, onRefresh*, canAutoLoginEdu, onTick)`。
+3. `UiState` 里的 `eduRefresh` / `cardRefresh` 两个字段与 `AutoRefreshUi` 数据类型
+   **整段删除**。它们就是「第二份内存副本」，留着必然再次不同步。
+4. 设置页新增「自动刷新」分组页（`SettingsPage.Refresh`），四行：
+   教务开关 / 教务间隔 / 校园卡开关 / 校园卡间隔。间隔只在开着时出现。
+5. `TaskViewModel` 的 `setAutoRefresh` / `setAutoRefreshMinutes` 两个转发方法删除，
+   原位置写了注释说明「不要再加回来」。
+
+**与「自动重登开关」的区别（这是本次没有沿用上一条判据的关键）**
+
+上一条的判据是「看有没有凭证，不要让用户拨开关」。定时刷新**反过来**：
+它的代价是真实的（后台请求、耗电、可能撞教务风控），必须由用户知情地选择，
+所以它就该是一个显式的开关、且默认关着。两件事看起来都是「要不要自动做」，
+但一个是「用户不需要学的能力」，一个是「用户需要权衡的代价」。
+
+**验证**：`:app:testDebugUnitTest` 506 条通过（新增 5 条）；
+`lintDebug` 从 3 个 Error 降到 0；`assembleDebug` 通过。
+真机未验（需要等一个真实间隔）。
+
+**原始诊断**
+
+`AutoRefreshScheduler.checkDue()`（`app/.../ui/AutoRefreshScheduler.kt:74`）要跑起来，
+第一个条件是 `state.value.eduRefresh.due(now)`；而 `due()`（`TaskViewModel.kt:36`）
+第一项就是 `enabled`，`AutoRefreshUi.enabled` 默认 `false`（`:31`）。
+
+能把 `enabled` 改成 `true` 的路径只有一条：
+
+```
+AutoRefreshScheduler.setEnabled()  ← TaskViewModel.setAutoRefresh()  ← 零调用
+        (AutoRefreshScheduler.kt:41)      (TaskViewModel.kt:348)
+```
+
+所以 `checkDue()` 里两个 `if (...due(now))` 恒为假，**教务数据、校园卡余额、寝室电费
+的定时刷新从不执行**。进程存活时每 60 秒醒一次，醒来什么也不做。
+
+**这不是从没做过，是搬界面时丢的。**
+旧版有 Web 桥供 Vue 界面调：
+
+```
+$ git grep -n "setAutoRefresh" 73a7f30 -- app/src/main/java
+73a7f30:.../ui/TaskViewModel.kt:1544:  open fun setAutoRefresh(scope: String, on: Boolean) {
+73a7f30:.../ui/web/WebBridge.kt:220:    fun setAutoRefresh(scope: String, on: Boolean) = onUi { vm.setAutoRefresh(scope, on) }
+```
+
+`WebBridge` 随 Web 界面在 `4537e52`（迁到 M3E 原生界面）一起删除，
+原生界面没有补上这两行开关，`TaskViewModel` 的转发方法就成了孤儿。
+
+**两种用户的两种坏法**（这点比「完全死掉」更麻烦）：
+
+1. **全新安装 / 从没拨过开关**：`autoEduRefreshOn` 是 `off`，链子死透，界面上也看不到
+   它存在。用户以为「数据会自己更新」，实际只有手动下拉或切页时才更新。
+2. **从 Web 版升级、当年拨开过的老用户**：`shared_prefs` 里仍是 `"on"`，
+   `TaskViewModel:84-93` 初始化时读进去 → `enabled = true` → **链子是活的**，
+   会每 `autoEduRefreshMinutes`（默认 60）分钟真的去刷一次教务和校园卡 ——
+   但界面上**没有任何地方能关掉它**。
+
+第 2 种是「有消费方、没界面」，和本项目反复踩的那个坑同形
+（`navOrder/Hidden` 是「有界面、没消费方」的反面）。
+
+**反证：这链子当初是活的。** `logout()` 里还在写：
+
+```kotlin
+// TaskViewModel.kt:177-179
+// 账号都退了，定时刷新也一并停掉；凭证已清，不会再有静默登录
+store.preference.autoEduRefreshOn = false
+store.preference.autoCardRefreshOn = false
+```
+
+`CampusCoordinator.unbind()`（`:195`）同样写 `autoCardRefreshOn = false`。
+两处都在「往一个没人拨的方向写默认值」。
+
+**注意别和保活混淆。** 设置页「提醒」组的 `notify-keepalive`（每 15 分钟续一次会话）
+是**另一条独立链路**：`KeepAliveProbeJob` + `AlarmManager`，只看
+`keepAliveOn`（`PreferenceStore.kt:168`），走 `KeepAliveReceiver` →
+`CasAutoAuth`，续的是 CAS 会话、不刷业务数据。它现在是好的。
+所以「设置页有个保活开关」不能当成「定时刷新已经有了」。
+
+**当时考虑的两条路（实际选了 A，但实现方式比 A 更彻底）**
+
+- **A（推荐）补界面入口**：最终选了这条。但**没有**按原计划「接上
+  `setAutoRefresh` / `setAutoRefreshMinutes` 即可、`AutoRefreshScheduler` 一行都不用改」——
+  那两个转发方法本身就是问题的成因（它们守着一份没人拨的内存副本）。
+  实际做的是把中间层整个拿掉，让调度器直接读偏好。
+- **B 整条删掉**：`KeepAliveScheduler.sync` 那行（原 `AutoRefreshScheduler.kt:75`）
+  确实靠这个 60 秒循环兜底调用，所以删链子要额外搬代码 —— 这也是选 A 的原因之一。
+
+**留给下一次验证的**：真机上拨开开关、把间隔调成 30 分钟，
+观察概览页「上次读到数据」是否自己往前走，或看 `auth-diag.log` 有没有新的教务请求。
+
+---
+
+### D2 · 概览卡片的排序与显隐没有编辑入口
+
+**现象**
+`OverviewLayout`（`app/.../feature/overview/OverviewLayout.kt`）模型是完整的：
+
+| 成员 | 作用 |
+|---|---|
+| `order` / `hidden` | 顺序 + 隐藏集 |
+| `visible` / `isVisible` / `canHide` | 「至少留一张卡」的规则就写在 `canHide` 里 |
+| `withVisible` | 开关单张卡 |
+| `moved` | 上移/下移一格，隐藏项跟着挪位置 |
+| `encodeOrder` / `encodeHidden` / `parse` | 持久化，含脏数据容错 |
+| `Default` | 恢复默认 |
+
+概览页**真的按它渲染**（`OverviewViewModel` 收 `StateFlow<OverviewLayout>`），
+`TaskViewModel:94` 也真的从偏好里 `parse` 出来了。缺的只有写入口：
+
+```
+$ git grep -n "moveOverviewSection\|setOverviewSectionVisible\|resetOverview" -- app/src
+TaskViewModel.kt:386:  open fun moveOverviewSection(...)
+TaskViewModel.kt:390:  open fun setOverviewSectionVisible(...)
+TaskViewModel.kt:394:  open fun resetOverview()
+OverviewViewModel.kt:137: （注释）排布的修改入口只有 TaskViewModel.moveOverviewSection 那一组
+```
+
+三个定义，零调用。`OverviewViewModel:137` 那句注释指着的那一组，本身没有消费方。
+
+**影响**
+用户不能调卡片顺序、不能隐藏不用的卡（比如没住校的人想关掉「寝室电费」）。
+偏好可以读可以写，但只能手改 shared_prefs。
+
+**修法**
+设置页加一个「概览卡片」分组或弹层：每张卡一行（开关 + 上移/下移），
+底部一个「恢复默认」。`canHide` 返回 false 的那张要显式标「固定」而不是
+「开了但点不动」—— 后者会被读成 bug。
+
+**验证**
+改完顺序回概览页，卡片顺序立刻变（`TaskViewModel` 持有这条流就是为了这个）；
+杀掉进程重开，排布还在。
+
+---
+
+### ~~D3 · `MainActivity` 的 `overviewLayout` 每次重组都新建~~ **已修复 2026-12-05**
+
+**怎么修的**：整条链连 `stateIn` 一起放进 `remember(vm)`，scope 从
+`rememberCoroutineScope()` 换成 `vm.viewModelScope`（它不随重组换新，
+流的生命周期与 ViewModel 对齐）：
+
+```kotlin
+val overviewLayout: StateFlow<OverviewLayout> = remember(vm) {
+    vm.state.map { it.overview }
+        .distinctUntilChanged()
+        .stateIn(vm.viewModelScope, SharingStarted.Eagerly, vm.state.value.overview)
+}
+```
+
+**验证**：`lintDebug --rerun-tasks` 从 3 个 Error 降到 **0**；
+`FlowOperatorInvokedInComposition` 与 `StateFlowValueCalledInComposition` 都消失。
+顺带把 `local.properties` 那条第也是本机唯一剩下的 Error 一起处理了（见 D10）。
+
+**原始诊断**
+
+**现象**
+
+```kotlin
+// MainActivity.kt:102-108
+val overviewLayout: StateFlow<OverviewLayout> = remember(vm) {
+    vm.state.map { it.overview }.distinctUntilChanged()
+}.stateIn(                                  // ← .stateIn 落在 remember 外面
+    scope = rememberCoroutineScope(),
+    started = SharingStarted.Eagerly,
+    initialValue = vm.state.value.overview,
+)
+```
+
+`remember(vm)` 只包住了上游的 `map`，`.stateIn(...)` 不在里面。
+
+**影响**
+每次 `MainActivity` 的这块 composition 重组（切标签回来、弹层开合、
+`appearance` / `cardState` / `powerState` 变化都会触发），都会新建一个
+`SharingStarted.Eagerly` 的 StateFlow 并起一条 collect 协程；旧的不会停，
+一直到 composition 销毁为止。同时 `rememberCoroutineScope()` 也在重组时换新
+（它自己是 remember 的，但被当作新 StateFlow 的 scope 用），旧 scope 里的协程
+跟着旧 flow 一起滞留。
+
+**这是 lint 报的两个 Error**：
+
+```
+FlowOperatorInvokedInComposition    MainActivity.kt:104
+StateFlowValueCalledInComposition   MainActivity.kt:107
+```
+
+**当时的修法草案（已按此实现，留档）**
+把整条链放进 `remember`，scope 用 `viewModelScope`。
+`initialValue` 只在这个 lambda 里读一次，`StateFlowValueCalledInComposition` 一并消失。
+
+---
+
+## P1
+
+### D4 · 校园卡「解绑」没有界面入口
+
+**现象**
+
+```
+$ git grep -n "unbind" -- app/src/main
+CampusCoordinator.kt:180:  fun unbind() { ... }        ← 真身，能跑
+TaskViewModel.kt:327:      open fun unbindCard() { ... }  ← 包装，零调用
+```
+
+设置页「账户」组五行（`account-who` / `account-edu` / `account-card` /
+`account-last-sync` / `account-login`）与「自动登录」组四行，都没有解绑。
+`grep -n "解绑" app/src/main` 的结果全在**注释**里，没有一处 `title = "解绑"`。
+
+**影响**
+用户绑过一次卡之后没法解绑。现在能做的只有：
+清除统一身份凭证（`clearSsoCredentials`，只清凭证，卡与电费缓存还在）、
+或完全退出登录（`fullLogout`，把网盘配置和提醒也一起清了）。
+
+**顺带**：上一轮刚在 `unbind()` 里加的「解绑时清掉熔断标记」
+（`CampusCoordinator.kt:191-193`）目前**永远不会执行** —— 因为没人调 `unbind()`。
+那处修复等这个入口接上才有效。
+
+**修法**
+设置页「账户」组加一行「解绑校园卡」，走二次确认。
+不要放在概览页卡片上 —— 解绑是跨域的重动作，不适合出现在随手滑的地方。
+
+**验证**
+绑定 → 解绑 → 余额卡回到「未绑定」、电费清空、`credentials.sso` 被清。
+
+---
+
+### D5 · SSO 自动重登的诊断入口全部悬空
+
+**现象**
+
+```
+$ git grep -n "simulateSsoOffline\|testSsoAutoLogin\|disableSsoAuto" -- app/src/main
+TaskViewModel.kt:339:  open fun simulateSsoOffline() = container.campus.simulateOffline()
+TaskViewModel.kt:341:  open fun testSsoAutoLogin() = container.campus.testAutoLogin()
+TaskViewModel.kt:343:  open fun disableSsoAuto() = container.sso.clearCredentials()
+```
+
+三个都是零调用。对应真身都在，而且都能跑（`CampusCoordinator.kt:50` / `:69`），
+还会 `events.toast("已模拟掉线（保留账号密码）")` / `"自动重登测试成功"` ——
+事件通道是通的，只是没人触发。
+
+**影响**
+自动重登出问题时（最常见是被企业微信动态码挡住），用户没有「立刻试一次」的手段，
+只能等它下次自己撞上，而撞上之后就熔断了（`ssoAutoBlockedReason` 非空，
+`canAttempt` 返回 false，永久停手）。设置页现在只说「被动态码挡住，需手动登一次」，
+但**没有一个按钮能替用户做这件事**。
+
+上一轮撤掉开关、改成「有凭证就试」之后，这个「手动试一次」反而更该有：
+以前用户可以通过关掉再打开开关来重试（虽然那也不该是重试的正确形态）。
+
+**修法**
+「自动登录」组加一行「立即重试自动登记录」——重试前先清 `ssoAutoBlockedReason`
+与 `ssoAutoLastFailAt`，否则 `canAttempt` 会直接挡住。
+`simulateOffline` 是开发期工具，**不要**放界面（真正在用的用户点了只会掉线）。
+`disableSsoAuto` 已被设置页的 `clearSsoCredentials` 取代，直接删。
+
+**验证**
+真机上制造一次熔断（或手写 `ssoAutoBlockedReason`），点重试，看是否真的重新走 CAS。
+
+---
+
+### D6 · `TaskViewModel` 里 18 个零调用方法（**多数不是死代码，是没接线**）
+
+> 2026-12-05 更新：`setAutoRefresh` / `setAutoRefreshMinutes` 已随 D1 删除，
+> 下面的名单同步移除了这两项。其余未动。
+
+**现象**
+
+`TaskViewModel.kt` 459 行、41 个 `open fun`。逐个 `git grep`（已排除定义行与
+`vm::method` 方法引用误报）后零调用的：
+
+```
+onWeek  jumpToWeekOfToday  dismissDavMessage  requestCardBind  onCardCookie
+rechargeCard  consumeCardPayRequest  onCardPayReturned
+refreshPower  rechargePower  consumePowerPayRequest  onPowerPayReturned
+consumeCardBindRequest  unbindCard
+simulateSsoOffline  testSsoAutoLogin  disableSsoAuto
+setAutoRefresh  setAutoRefreshMinutes        ← D1
+setOverviewSectionVisible  resetOverview     ← D2
+consumeToast  dismissToast
+```
+
+**关键：不要整批删。** 这批里至少有四类，修法完全不同：
+
+| 类 | 例子 | 该怎么处理 |
+|---|---|---|
+| **能力缺失** | `unbindCard` / `simulateSsoOffline` / `testSsoAutoLogin` / `setOverviewSectionVisible` | 接上界面，不是删（D4 / D5 / D2） |
+| **已被更好的路取代** | `rechargeCard` / `consumeCardPayRequest` / `onCardPayReturned` / `consumeCardBindRequest` | **删**。充值现在走 `AppEvent.OpenPay`（`CardController.kt:403` → `MainActivity:246`），绑卡走 `container.card.ui.bindRequest` 流（`MainActivity:162`），这两条都不经过 `TaskViewModel` |
+| **纯冗余包装** | `dismissDavMessage` / `disableSsoAuto` / `onCardCookie` | **删**。设置页已直连（`SettingsViewModel:136` / `:149`），`MainActivity:178` 直连 `container.campus.onCookie` |
+| **旧界面残留** | `onWeek` / `jumpToWeekOfToday` / `onGradeQuery` / `onGradeTerm` 这一族 | **删**。周次改由 `ScheduleViewModel.selectWeek`（`MainActivity:287`），成绩改由 `GradesViewModel`（`:299`） |
+
+删之前先 `grep` 确认一次，别信这份清单的行号。
+
+**顺带**：`UiState` 里 `toast` / `gradeTerm` / `gradeQuery` 三个字段也零消费方 ——
+toast 已由 `AppEvents` 通道取代（`MainActivity:232` 消费 `AppEvent.Toast`），
+成绩筛选状态迁到了 `GradesViewModel`。这三个字段连同 `consumeToast` /
+`dismissToast` / `onGradeQuery` / `onGradeTerm` 一起删。
+
+**影响**
+不影响使用，但这是上面 D1/D2/D4/D5 的共同成因：
+**一堆「看起来接好了」的转发方法，让「功能是否存在」变得不可 grep**。
+这也是本项目最贵的教训之一 —— `CardLoginActivity`、`CardPayWebActivity`、
+`recharge` 三次都是「代码齐全、零调用」。
+
+---
+
+## P2
+
+### D7 · `versionName` 与 tag 未对齐
+
+`gradle.properties`：`luolit.versionName=2.1.0` / `versionCode=20100`；
+最新 tag 是 `v2.0.1`（2026-11-24）。
+
+`checkVersionTag`（`build.gradle.kts:21`）只在 `assembleRelease` 时跑，
+而且「当前提交没有 tag 就跳过」，所以日常构建不会报。这意味着
+**下一次打 release 且 HEAD 恰好带 `v2.0.1` 时会失败**，或者打出一个
+版本号与 tag 不同源的包 —— 用户会反复收到同一个更新提示
+（`app/build.gradle.kts:196` 那句注释就是在防这个）。
+
+发版前把 tag 打到 `v2.1.0`，或把 `versionName` 降回 `2.0.1`（取决于
+2.1.0 是否真的是一次功能更新 —— 从 `33489a4` 这一串看，是）。
+
+### D8 · 诊断页未做
+
+`AuthLog.readAll()`（`core/data/.../jw/AuthLog.kt:59`）全仓只有测试在读
+（`PowerAlertAndKeepAliveTest.kt:111`）。线上问题只能靠
+`adb shell run-as com.luolit.lit cat files/auth-diag.log`。
+
+`ROADMAP.md` M7 表格里标着「**未做**」，这条与文档一致，不算文档失真 ——
+记在这里只是为了说明「`AuthLog` 写得很勤，但用户看不到」。
+
+### D9 · `AutoRefreshScheduler` 的注释在说谎
+
+```kotlin
+// AutoRefreshScheduler.kt:22-27
+/**
+ * 教务「会话失效了还能不能自己登回来」。
+ *
+ * 由外面传进来而不是在这里读 `secrets.has(...)`：这个判定要包含用户新加的
+ * 自动重登开关，散在四个地方各写一份的话，开关迟早只在一处生效。
+ */
+private val canAutoLoginEdu: () -> Boolean,
+```
+
+那个「用户新加的自动重登开关」已经在 `33489a4` 删掉了，现在判据是本机有没有凭证。
+注释留在原地，下一个读它的人会去找一个不存在的开关。
+
+同一文件 `setEnabled` / `setMinutes` 的 `target: String` 靠
+`if (target == "card")` 分派，字符串字面量硬编码在四个地方 ——
+接 D1 的界面时顺手换成枚举，否则「card」拼错一次就静默走到 edu 分支。
+
+### D10 · `local.properties` 的 lint Error（**本机环境，不是仓库问题**）
+
+```
+PropertyEscape: local.properties:2
+Windows file separators (`\`) and drive letter separators (':') must be escaped
+```
+
+`local.properties` 在 `.gitignore` 里（`.gitignore:9`），`git ls-files` 返回空
+—— 没有入库，不影响别人构建。手改成本机形式即可：
+
+```properties
+sdk.dir=D:\\Software\\android-sdk
+```
+
+**记在这里是为了防止它以后被当成「代码缺陷」反复讨论。**
+
+---
+
+## 明确不是缺陷的（防止重复误判）
+
+这几条看代码很像缺陷，实际已经通了。写下来免得下次又怀疑一遍：
+
+**充值与绑卡是通的，只是不走 `TaskViewModel`。**
+`rechargeCard` / `payRequest` / `payUrl` 看起来一串悬空，实际链路是：
+
+```
+用户点充值 → 弹层 → container.card.recharge(amount)     (MainActivity:361)
+         → CardController.recharge 拿到 payUrl
+         → events.emit(AppEvent.OpenPay(url, "card"))    (CardController.kt:403)
+         → MainActivity:246 收事件 → payLauncher 拉起 CardPayWebActivity
+```
+
+`CardController.kt` 里 `payRequest` / `payUrl` 那个字段确实是零消费方
+（只有它自己读自己写），但那是老设计留下的**冗余状态**，删不删都不影响功能 ——
+真正的通道是 `AppEvent`。别把「字段没人读」当成「功能坏了」。
+
+同理绑卡：`bindRequest` 由 `MainActivity:162` 订阅，
+`onBindCard = container.card::requestBind`（`:135`）→ 拉起 `CardLoginActivity`（`:194`）。
+
+**保活是独立链路，不属于 D1。**
+`keepAliveOn` 有界面（`notify-keepalive`）、有 `KeepAliveScheduler` 全套、
+有 `KeepAliveProbeJob` 看门狗。它和 `AutoRefreshScheduler` 只共用
+「`checkDue` 里顺手 `KeepAliveScheduler.sync` 一下」这一根线（`:75`）。
+
+**`reloadSnapshotFromStore` 不是死代码。**
+它作为 `vm::reloadSnapshotFromStore` 传给 `StoreGradesRepository`（`MainActivity:89`），
+是回调，不是直接调用。**方法引用不算零调用** —— 这条是统计脚本最爱出错的地方。

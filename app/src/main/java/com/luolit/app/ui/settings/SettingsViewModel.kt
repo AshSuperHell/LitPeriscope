@@ -12,6 +12,8 @@ import com.luolit.app.model.CardUiState
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.EduUiState
 import com.luolit.app.model.NameMode
+import com.luolit.app.model.NotifyUiState
+import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,12 +53,14 @@ class SettingsViewModel(
     private val onFullLogout: () -> Unit,
 ) : ViewModel() {
 
-    // `combine` 的重载最多 5 条流，而这里有六路（外观 / 提醒 / 网盘 / 更新 /
-    // 教务+校园卡+统一身份+教务凭证）。后四路都是「账户」这一组的，先并成一个
-    // 四元结构，免得为了多几条流去用 vararg 版本 —— 那个版本会丢类型。
+    // `combine` 的重载最多 5 条流，而这里有七路（外观 / 提醒 / 自动刷新 / 网盘 / 更新 /
+    // 教务+校园卡+统一身份+教务凭证）。提醒与自动刷新先并成一对，后四路再并成
+    // 账户结构 —— 免得为了多几条流去用 vararg 版本，那个版本会丢类型。
     private val merged = combine(
         container.appearance.ui,
-        container.notify.ui,
+        combine(container.notify.ui, container.refresh.ui) { notify, refresh ->
+            NotifyParts(notify, refresh)
+        },
         container.dav.ui,
         container.update.ui,
         combine(
@@ -65,7 +69,7 @@ class SettingsViewModel(
             container.sso.ui,
             container.eduAuth.ui,
         ) { edu, card, sso, eduCred -> AccountParts(edu, card, sso, eduCred) },
-    ) { appearance, notify, dav, update, parts ->
+    ) { appearance, notifyParts, dav, update, parts ->
         SettingsUiState(
             account = SettingsUiState.AccountUi(
                 name = parts.edu.snapshot?.user?.name.orEmpty(),
@@ -82,7 +86,8 @@ class SettingsViewModel(
                 edu = parts.eduCred,
             ),
             appearance = appearance,
-            notify = notify,
+            notify = notifyParts.notify,
+            refresh = notifyParts.refresh,
             dav = dav,
             update = update,
             versionName = versionName,
@@ -95,6 +100,12 @@ class SettingsViewModel(
         val card: CardUiState,
         val sso: AutoLoginUiState,
         val eduCred: AutoLoginUiState,
+    )
+
+    /** 提醒与自动刷新打包，理由同上（外层已经 5 条）。 */
+    private data class NotifyParts(
+        val notify: NotifyUiState,
+        val refresh: RefreshUiState,
     )
 
     val ui: StateFlow<SettingsUiState> =
@@ -117,6 +128,12 @@ class SettingsViewModel(
         override fun setKeepAlive(on: Boolean) = container.notify.setKeepAlive(on)
         override fun runProbeNow() = container.notify.runProbeNow()
         override fun refreshNotifyHealth() = container.notify.refreshHealth()
+
+        /* 自动刷新 */
+        override fun setEduRefreshOn(on: Boolean) = container.refresh.setEduOn(on)
+        override fun setEduRefreshMinutes(minutes: Int) = container.refresh.setEduMinutes(minutes)
+        override fun setCardRefreshOn(on: Boolean) = container.refresh.setCardOn(on)
+        override fun setCardRefreshMinutes(minutes: Int) = container.refresh.setCardMinutes(minutes)
 
         /* 网盘 */
         override fun setDavPreset(preset: DavPreset) = container.dav.applyPreset(preset)

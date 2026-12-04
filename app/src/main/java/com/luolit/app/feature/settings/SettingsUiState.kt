@@ -6,6 +6,7 @@ import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
+import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
 import com.luolit.app.model.UpdateUiState
 
@@ -26,6 +27,14 @@ data class SettingsUiState(
     val account: AccountUi = AccountUi(),
     val appearance: AppearanceUiState = AppearanceUiState(),
     val notify: NotifyUiState = NotifyUiState(),
+    /**
+     * 后台定时刷新的开关与间隔。
+     *
+     * 单独一项、不并进 [notify]：那一组讲「提醒 + 系统让不让发通知」，缺权限时整组要
+     * 一起降级；定时刷新不发通知，混进去会让「还差通知权限」那句话变成假话
+     * （见 `docs/DEFECTS.md` D1）。
+     */
+    val refresh: RefreshUiState = RefreshUiState(),
     val dav: DavUiState = DavUiState(),
     val update: UpdateUiState = UpdateUiState.Idle,
     /** 本机版本号，来自 `PackageManager`，由 ViewModel 查一次带进来。 */
@@ -93,6 +102,8 @@ enum class SettingsPage(val key: String, val label: String) {
     Account("account", "账户"),
     Appearance("appearance", "外观"),
     Notify("notify", "提醒"),
+    /** 后台定时刷新。放在「提醒」旁边：两者都是「让数据自己更新」，但代价不同。 */
+    Refresh("refresh", "自动刷新"),
     Dav("dav", "网盘同步"),
     About("about", "关于"),
     ;
@@ -186,6 +197,12 @@ interface SettingsActions {
     fun setKeepAlive(on: Boolean)
     fun runProbeNow()
     fun refreshNotifyHealth()
+
+    /* 自动刷新：教务与校园卡各一套开关 + 间隔 */
+    fun setEduRefreshOn(on: Boolean)
+    fun setEduRefreshMinutes(minutes: Int)
+    fun setCardRefreshOn(on: Boolean)
+    fun setCardRefreshMinutes(minutes: Int)
     fun setDavPreset(preset: DavPreset)
 
     /** 打开网盘配置表（服务器/账号/密码那几个字段在 sheet 里编辑）。 */
