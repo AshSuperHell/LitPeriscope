@@ -13,6 +13,7 @@ coroutines = "1.11.0"
 mochi = "0.3.0"
 immutable = "0.5.2"
 okhttp = "5.5.1"
+glance = "1.2.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
 androidxTestExtJunit = "1.3.0"
@@ -45,6 +46,8 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 # 统一网络层：连接池 / 自动 gzip / 任意方法名（WebDAV 的 MKCOL、PROPFIND）
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver3-junit4", version.ref = "okhttp" }
+# 桌面小组件用 Compose 写，替代 RemoteViews + 7 个 XML 布局
+glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
 # 教务验证码 OCR：必须是 full 版（int8 模型里有 ConvInteger，mobile 版没有该算子）
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 

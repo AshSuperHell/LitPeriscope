@@ -200,31 +200,22 @@ class WidgetRowsTest {
         assertEquals(1, summary.remainingCount)
         assertEquals(2, summary.tomorrowCount)
         assertEquals("08:00", summary.tomorrowFirstStart)
-        assertEquals("第13周 · 剩 1 节 / 共 2 节", WidgetRows.subtitleLabel(summary, 0))
+        assertEquals("第13周 · 剩 1 节 / 共 2 节", WidgetRows.subtitleLabel(summary))
     }
 
     @Test
-    fun `只有今天和明天 偏移越界都夹回来`() {
-        assertEquals(0, WidgetRows.clampOffset(0))
-        assertEquals(1, WidgetRows.clampOffset(1))
-        assertEquals(1, WidgetRows.clampOffset(2))
-        assertEquals(0, WidgetRows.clampOffset(-1))
+    fun `没有胶囊 只有一句空态文案`() {
+        assertEquals("接下来两周都没有课", WidgetRows.emptyLabel())
+        assertEquals("课表同步后会自动出现", WidgetRows.emptySubLabel())
     }
 
     @Test
-    fun `点一下在两天之间来回切`() {
-        assertEquals(1, WidgetRows.nextOffset(0))
-        assertEquals(0, WidgetRows.nextOffset(1))
-        assertEquals(0, WidgetRows.nextOffset(9))
-    }
-
-    @Test
-    fun `胶囊与没课文案`() {
-        assertEquals("今日 ⇄", WidgetRows.switchLabel(0))
-        assertEquals("明日 ⇄", WidgetRows.switchLabel(1))
-        assertEquals("明日 ⇄", WidgetRows.switchLabel(9))
-        assertEquals("今天没有课，好好休息吧", WidgetRows.emptyLabel(0))
-        assertEquals("明天没有课，好好休息吧", WidgetRows.emptyLabel(1))
+    fun `标题今天给日期 别的日子给相对说法`() {
+        assertEquals(
+            "${WidgetRows.dateLabel(today)}  ${WidgetRows.weekLabel(today)}",
+            WidgetRows.headline(today),
+        )
+        assertEquals(WidgetRows.upcomingHeadline(tomorrow), WidgetRows.headline(tomorrow))
     }
 
     @Test
@@ -242,4 +233,83 @@ class WidgetRowsTest {
         assertEquals("11/13", WidgetRows.dateLabel(day))
         assertEquals("周五", WidgetRows.weekLabel(day))
     }
+
+    // -----------------------------------------------------------------------
+    // 今天没课时往前滚：找到下次课程，并说清是哪一天
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `今天没课时往后找到第一个有课的日子`() {
+        val dayAfterTomorrow = today.plusDays(2)
+        seed(
+            listOf(
+                lesson(dayAfterTomorrow, "高等数学", "08:00", "09:40", "A302"),
+            ),
+        )
+        val data = WidgetRows.load(context)
+
+        assertEquals("从明天开始找，第一个有课的是后天", listOf(2), WidgetRows.upcomingLessonOffsets(data, 1, 2))
+        assertEquals(1, WidgetRows.rowsAt(data, 2, LocalTime.of(7, 30)).size)
+    }
+
+    @Test
+    fun `两周内都没课时不给日子`() {
+        seed(listOf(lesson(today.plusDays(30), "体育", "08:00", "09:40", "操场")))
+        val data = WidgetRows.load(context)
+
+        assertTrue(WidgetRows.upcomingLessonOffsets(data, 1, 2).isEmpty())
+    }
+
+    @Test
+    fun `没有快照时也不假装有下次课程`() {
+        assertTrue(WidgetRows.upcomingLessonOffsets(WidgetRows.load(context), 1, 2).isEmpty())
+    }
+
+    @Test
+    fun `相对日期按今天 明天 后天 本周 下周 依次退化`() {
+        assertEquals("今天", WidgetRows.relativeLabel(today))
+        assertEquals("明天", WidgetRows.relativeLabel(today.plusDays(1)))
+        assertEquals("后天", WidgetRows.relativeLabel(today.plusDays(2)))
+        assertEquals("", WidgetRows.relativeLabel(today.minusDays(1)))
+
+        // 同一周内的第四天：本周X；跨到下周四：下周X
+        val inFourDays = today.plusDays(4)
+        val expectedInFour = if (sameWeek(today, inFourDays)) {
+            "本周" + WidgetRows.weekChar(inFourDays)
+        } else {
+            "下周" + WidgetRows.weekChar(inFourDays)
+        }
+        assertEquals(expectedInFour, WidgetRows.relativeLabel(inFourDays))
+
+        // 整七天后一定是「下周」的同一天
+        val nextWeekSameDay = today.plusDays(7)
+        assertEquals("下周" + WidgetRows.weekChar(nextWeekSameDay), WidgetRows.relativeLabel(nextWeekSameDay))
+
+        // 两周以后不再给相对说法，退回具体日期
+        assertEquals("", WidgetRows.relativeLabel(today.plusDays(15)))
+    }
+
+    @Test
+    fun `前滚标题不重复星期 并带上具体日期`() {
+        val tomorrowHeadline = WidgetRows.upcomingHeadline(tomorrow)
+        assertEquals("明天 ${WidgetRows.dateLabel(tomorrow)} ${WidgetRows.weekLabel(tomorrow)}", tomorrowHeadline)
+
+        val nextWeek = today.plusDays(7)
+        // 「下周一」本身已经有星期，标题里不该再出现第二个「周一」
+        assertEquals("下周${WidgetRows.weekChar(nextWeek)} ${WidgetRows.dateLabel(nextWeek)}", WidgetRows.upcomingHeadline(nextWeek))
+    }
+
+    @Test
+    fun `前滚副标题只报周次和节数`() {
+        seed(listOf(lesson(today.plusDays(2), "高等数学", "08:00", "09:40", "A302")), currentWeek = 13)
+        val data = WidgetRows.load(context)
+        val summary = WidgetRows.summaryAt(data, 2)
+
+        assertEquals("第13周 · 共 1 节", WidgetRows.upcomingSubtitle(summary))
+    }
+
+    /** 与实现同源的「同一 ISO 周」判断，只为算出上面那个期望值。 */
+    private fun sameWeek(a: LocalDate, b: LocalDate): Boolean =
+        a.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)) ==
+            b.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
 }

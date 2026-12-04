@@ -10,16 +10,10 @@
     <color name="widget_text_secondary">#5F6678</color>
     <color name="widget_text_ended">#8A90A2</color>
 
-    <color name="widget_pill_today_bg">#0B57D0</color>
-    <color name="widget_pill_today_fg">#FFFFFF</color>
-    <color name="widget_pill_tomorrow_bg">#C2E7FF</color>
-    <color name="widget_pill_tomorrow_fg">#001D35</color>
-
     <color name="widget_tone_1">#0B57D0</color>
     <color name="widget_tone_2">#5E5CE6</color>
     <color name="widget_tone_3">#146C2E</color>
     <color name="widget_tone_4">#B06000</color>
     <color name="widget_tone_5">#B3261E</color>
     <color name="widget_tone_6">#006A6A</color>
-    <color name="widget_divider">#DCE1EC</color>
 </resources>
