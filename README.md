@@ -1,10 +1,10 @@
 # 洛理Lite
 
-洛阳理工学院教务客户端。采用 **Kotlin 能力层 + Jetpack Compose / Material 3 Expressive 原生表现层 + 原生 RemoteViews 桌面小组件**架构，只读访问教务接口，不修改任何教务数据。登录态与可选自动登录凭证仅保存在本机（Android Keystore AES-GCM 加密）。
+洛阳理工学院教务客户端。采用 **Kotlin 能力层 + Jetpack Compose（mochi-compose）原生表现层 + Glance 桌面小组件**架构，只读访问教务接口，不修改任何教务数据。登录态与可选自动登录凭证仅保存在本机（Android Keystore AES-GCM 加密）。
 
 > 当前版本：**v2.1.0**（版本号规范见「发版」）
 >
-> 界面状态：旧 Web 主界面已删除，当前主入口为原生 M3E 导航壳。成绩页已原生，其余页面正在逐个迁移并在界面中显示占位说明。
+> 界面状态：旧 Web 主界面与 M3E 主题已删除，**七个页面全部原生**（概览 / 课表 / 考试 / 成绩 / 设置 / 澡堂 / 查寝）。学校登录页仍保留 WebView —— 那些页面学校随时会改，原生重写没有收益。
 
 ## 功能
 
@@ -181,46 +181,44 @@ release 挂在 tag 上，删掉会让下载链接直接失效：
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest
-cd web && npm test
+.\gradlew.bat :core:data:testDebugUnitTest
 ```
 
-单元测试覆盖核心数据层与表现层逻辑：课表/时间轴/学期进度/每周课量/下次上课/考试倒计时/状态卡渲染、WebState 契约与翻周隔离、学期代码反推与区间、手动考试校验与合并、更新检测与版本比较、绩点口径、主题解析、成绩筛选范围、只读兜底、退出与完全退出边界、刷新文案、WebView 会话清理、校园卡余额解析、寝室电费解析、本地存储容错与凭证分仓、WebDAV 协议/chunked 解码与冲突判定、桌面小组件行构建与渲染、`markdown.js`（含 XSS 拦截）与 `timeline.js`。
+单元测试覆盖核心数据层与表现层逻辑：课表/时间轴/学期进度/每周课量/下次上课/考试倒计时/状态卡渲染、
+学期代码反推与区间、手动考试校验与合并、更新检测与版本比较、绩点口径、主题解析、成绩筛选范围、
+只读兜底、退出与完全退出边界、刷新文案、WebView 会话清理、校园卡余额解析、寝室电费解析、
+查寝会话与角色绑定、本地存储容错与凭证分仓、WebDAV 协议/chunked 解码与冲突判定、桌面小组件行构建与渲染。
 
 ## 项目结构
 
 ```
 app/src/main/java/com/luolit/app/
-├── data/       # 数据层：接口、模型、存储、纯规则
-│   ├── LitApi.kt          # HTTP 封装 + 登录失效判定
-│   ├── JwAuth.kt          # 教务自有登录口自动登录（ONNX OCR + AES）
-│   ├── CardApi.kt         # 一校通余额：页面解析 + 带 cookie 取数
-│   ├── ZhydService.kt     # 寝室电费：CAS 换票与剩余电量解析
-│   ├── ZhydWebSession.kt  # WebView 兜底换取电费会话
-│   ├── DataService.kt     # 一次刷新 = 一个 Snapshot
-│   ├── Model.kt           # 快照/成绩模型兼容别名，唯一实现位于 core:model
-│   ├── TermCode.kt        # 学期代码兼容入口，唯一实现位于 core:model
-│   ├── ManualExam.kt      # 手动考试：校验 / 时间归一 / 与教务考次合并
-│   ├── WeekAnchor.kt      # 周一锚点（唯一实现，小组件共用）
-│   ├── WebDav.kt          # WebDAV 同步（手写 socket HTTP 客户端，支持 HTTPS 主机名校验与 chunked）
-│   ├── SyncPayload.kt     # 同步包（不含凭据）+ 冲突判定 SyncMerge
-│   ├── SyncSecret.kt      # Android Keystore AES-GCM 加密
-│   └── Store / SecretStore / UpdateChecker  # 快照读写已委托 core:data
-├── model/      # 与 UI 无关的纯状态模型（外观偏好等）
-├── feature/    # 原生功能垂直切片
-│   └── grades/            # GradesUiState / mapper / GradesViewModel / 无状态 GradesScreen
-├── ui/         # 原生表现层与尚待拆分的业务编排
-│   ├── native/            # M3E 主导航壳、迁移占位页
-│   ├── TaskViewModel.kt   # 当前全局状态源，后续按领域拆分
-│   └── ...                # OverviewLogic / Controller / 纯规则
-├── widget/     # 桌面小组件（Java / RemoteViews，支持 2×3 / 4×3 与 Material You 动态取色）
+├── data/       # app 侧存储、业务编排与平台能力
+│   ├── AppContainer.kt    # 手写 DI 容器
+│   ├── Store.kt           # 缓存数据门面
+│   ├── CasSso / CasAutoAuth / CasSliderSolver   # WebView 登录流程
+│   ├── CaptchaOcr.kt      # 验证码识别（ONNX，平台能力，不进 core:data）
+│   ├── campus/            # 校园卡 / 电费 / 统一身份 / 澡堂 / 跨域协调
+│   ├── edu/               # 教务刷新与登录失效
+│   ├── checkin/ exams/ dav/ settings/   # 各域 Controller
+│   └── StoreGradesRepository.kt          # 成绩仓库适配器
+├── model/      # 与 UI 无关的纯状态模型（AppearancePrefs / *UiState）
+├── feature/    # 原生功能垂直切片，一页一个目录（不许 import app.data）
+│   ├── overview/ schedule/ exams/ grades/
+│   └── checkin/ bath/ settings/
+├── ui/         # 表现层公共部分与各页 ViewModel
+│   ├── native/            # Mochi 导航壳（MochiTabScaffold + MochiNavHost）
+│   ├── NavLayout.kt       # 导航排布模型
+│   └── TaskViewModel.kt   # 跨页共享的界面状态
+├── widget/     # 桌面小组件（Glance + Compose，与主界面共用 Mochi 配色）
 └── login/      # 学校系统登录页（保留 WebView）
 core/
-├── designsystem/         # 独立 M3E 设计系统模块
 ├── model/                # 课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
-└── data/                 # Repository 端口、快照文件存储与统计重算
+├── data/                 # 网络（LitHttp + LitApi）、解析、持久化、各业务端口
+└── designsystem/         # Mochi 主题 + Ionicons 图标语义层（含 LitPalette / CoursePalette）
 ```
 
-分层规则、数据流、扩展点与技术债见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
+分层规则、数据流、导航结构、扩展点与技术债见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 ## 相关
 

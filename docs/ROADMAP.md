@@ -15,37 +15,43 @@
 | 成绩页 | 完成 | 数据层、ViewModel、Mapper 三段解耦，Mochi 全组件实现，真机验证过滚动、搜索、下拉刷新、深色 |
 | 考试页 | 完成 | 教务 + 手动合并、学期筛选、表单增删改；真机跑真实数据验证过（2026-12-04） |
 | 课表页 | 完成 | 按天卡 + 时间轴一套形态，周次下拉、回到本周、正在上课/已上完；真机验证过深色、大字号、空周（2026-12-04） |
-| 其余两页 | 占位 | 概览 / 设置 只显示迁移占位页 |
+| 概览页 | 完成 | 六张卡片按 `OverviewLayout` 渲染，校园卡 / 电费 / 澡堂 / 查寝四块接入；真机验证「未绑卡不再弹登录页」与只读态（2026-12-04） |
+| 设置页 | 完成 | 首页五个分组入口 + 五张分组页；`UiStyle` / `SeedPreset` 已删。真机验证点余额卡落账户页、统一身份重新绑定（2026-12-04） |
 
 **技术债的准确位置**（这是路线图要解决的全部问题）：
 
 | 文件 | 行数 | 问题 |
 |---|---|---|
-| `ui/TaskViewModel.kt` | 1773 | 一个 ViewModel 装五个页面的状态，任何页面改动都要碰它 |
-| `data/Store.kt` | 964 | 偏好、账号、登录态、快照读写混在一起 |
+| ~~`ui/TaskViewModel.kt`~~ | ~~1773~~ → 538 | 已缓解：教务、校园卡、电费、澡堂、查寝、外观、提醒、更新各有 Controller。剩下的是跨页共享状态与生命周期动作 |
+| `data/Store.kt` | 964 | 偏好、账号、登录态、快照读写混在一起（**未动**） |
 | ~~`ui/CampusCardController.kt`~~ | ~~959~~ | 已拆成 `data/campus/` 下四个类（Card / Power / Sso / Coordinator） |
-| `ui/OverviewLogic.kt` | 738 | 概览的取数与排版计算耦合 |
-| `data/WebDav.kt` | 594 | 同步逻辑，可独立 |
-| `ui/BathController.kt` / `CheckinController.kt` / `EduAuthController.kt` | 455 / 420 / 173 | 业务逻辑错放在 `ui` 包 |
-| `data/LitApi.kt` / `DataService.kt` | 257 / 336 | 网络与解析仍在 app，`:core:data` 只有持久化 |
+| ~~`ui/OverviewLogic.kt`~~ | ~~738~~ | 已搬进 `feature/overview/`，且被概览页真实调用 |
+| ~~`data/WebDav.kt`~~ | ~~594~~ | 已迁入 `core:data/sync/` |
+| ~~`ui/BathController.kt` / `CheckinController.kt` / `EduAuthController.kt`~~ | ~~455 / 420 / 173~~ | 已分别迁到 `data/campus/`、`data/checkin/`、`data/edu/` |
+| ~~`data/LitApi.kt` / `DataService.kt`~~ | ~~257 / 336~~ | 已迁入 `core:data/net/` 与 `core:data/jw/`；`:core:data` 现在有完整网络与解析 |
+| `PreferenceStore.fontScale` / `haptics` | — | 有读写、有同步，**没有消费方**（`LitTheme` 不接收字号，设置页也没有那一行） |
+| `ui/NavLayout.kt` + `overviewOrder/Hidden` | — | 模型与解析有单测，但**编辑入口不在设置页**，`moveRoute` / `setRouteVisible` 零调用方 |
 
 ## 二、目标形态
 
 ```text
-:app                    组装根：Application、导航壳、桌面小组件
+:app                    组装根：Application、导航壳、桌面小组件、feature/* 各页
 :core:model             纯 Kotlin 模型（无 Android 依赖）
 :core:data              网络、认证、解析、持久化、仓库实现
-:core:designsystem      Mochi 主题 + 图标语义层
-:feature:grades         成绩页
-:feature:exams          考试页
-:feature:schedule       课表页
-:feature:overview       概览页
-:feature:settings       设置页
+:core:designsystem      Mochi 主题 + 图标语义层 + 共用色板
 ```
 
-依赖方向单向：`feature:* → core:*`，`app → feature:*`。`feature` 之间不互相依赖，跨页共享的东西往上提到 `core`。
+依赖方向单向：`:app → :core:*`，`:core` 之间只按 `designsystem` 独立、`model ← data` 排。
 
-**判断标准**：新增一个页面，只需要新建一个 `feature` 模块并在 `:app` 里挂一个目的地，不需要改任何既有页面的代码。
+**为什么 `feature` 没拆成独立 Gradle 模块**：每个页面都要读好几个 Controller 的
+`StateFlow`，拆成模块后要么给每个 Controller 建一遍端口接口，要么让 `:feature:*`
+依赖 `:app`（反向）。现在的做法是 `:app` 内的 `feature/` **包**，由
+`FeatureBoundaryTest` 守住同样的边界 —— 它检查 `feature` 下任何文件
+**不 import `com.luolit.app.data`**。等到模块边界真能带来编译期收益（比如要并行开发、
+要单独出包）再拆，不为了模块好看先付一遍接口税。
+
+**判断标准**：新增一个页面，只需新建 `feature/<name>/` 三件套 + `ui/<name>/` 一个 ViewModel，
+再在 `NativeApp` 挂一个目的地，不需要改任何既有页面的代码。
 
 ## 三、阶段
 
@@ -102,14 +108,25 @@
   `EduAuthController` 181；`CheckinController`、`CampusCardController` 已迁到 `app/data`）不是纯数据层，
   它们的职责是「拿着 `UiState` 编排状态」——和 `TaskViewModel` 拆分是同一件事。
   在 M1 硬搬只会把 `UiState` 一起拖进 `core:data`，M2 又要搬回来。
+  （后续：M2 已完成这部分 —— `BathController` → `data/campus/`，
+  `WebDavSyncController` → `data/dav/DavController`，`EduAuthController` → `data/edu/`。）
 - **仓库端口补齐**：`ExamsRepository` / `ScheduleRepository` 等端口的形状取决于 M2 拆分后的
   ViewModel 需要什么。先定义再拆 ViewModel，等于先猜一遍需求。
 - **分级返回**：首屏先给当前学期、历史学期后台补。这需要改动 `Snapshot` 的产出方式，
   和 M2 的状态层重构绑在一起更省事。
 
-### M2 · 状态层拆分
+### M2 · 状态层拆分（大部分完成，2026-12-04）
 
 **目标**：`TaskViewModel` 消失，换成每页一个 ViewModel，每个不超过 300 行。
+
+**实际结果**：`TaskViewModel` 仍在（538 行，从 1773 降下来），但它现在只剩「跨页共享的
+界面状态 + 生命周期动作」——教务、校园卡、电费、澡堂、查寝、外观、提醒、更新全部各有
+Controller，每页也各有 ViewModel。**没有按验收第一条删掉它**，因为剩下这些确实是跨页的：
+`Route`/`NavLayout`、`overview` 排布、`gradeTerm`/`gradeQuery`、以及 `logout` / `fullLogout`
+这类要同时动所有块的动作。硬拆只会把同一份状态复制到几个 ViewModel 里。
+
+原计划的第 1–5 条都做完了；第 6 条（刷新分级返回，首屏先用上次快照、历史学期后台补）
+**没做**，仍是 `ARCHITECTURE.md` 技术债表里那条「无分页/增量」。
 
 任务：
 
@@ -137,9 +154,9 @@
 
 **验收**：
 
-- `TaskViewModel.kt` 删除，全项目无残留引用。
-- 每个 ViewModel ≤ 300 行，每个 `UiState` 是单一不可变 data class。
-- 新增 `:app` 架构测试：`feature` 包里不允许出现 `com.luolit.app.data` 的 import。
+- `TaskViewModel.kt` 删除，全项目无残留引用。❌ 未做，理由见上（只剩跨页状态，538 行）
+- 每个 ViewModel ≤ 300 行，每个 `UiState` 是单一不可变 data class。✅
+- 新增 `:app` 架构测试：`feature` 包里不允许出现 `com.luolit.app.data` 的 import。✅ `FeatureBoundaryTest`
 
 **风险**：拆分过程中容易出现「两个 ViewModel 抢同一份状态」（比如刷新同时影响概览与课表）。解法是把刷新收敛到仓库层的单一 `refresh()`，各 ViewModel 订阅同一条数据流，而不是各自发请求。
 
@@ -286,7 +303,7 @@
 `resolvedDarkOrNull` 保留「界面还没写过」这一态，那种情况小组件才自己兜底。
 `ResolvedDarkTest` 守住写入格式与三种读取结果。
 
-### M5 · 概览页
+### M5 · 概览页（已完成，2026-12-04）
 
 **目标**：首页，六张卡片的编排与实时状态。
 
@@ -412,7 +429,7 @@
 余额与电费才会更新」；点该行 → `CardLoginActivity` 拉起学校统一身份认证表单；
 点「取消」回账户页，状态不变（旧数字没被清掉）；返回概览下拉刷新**不再弹登录页**。
 
-### M6 · 设置页
+### M6 · 设置页（已完成，2026-12-04）
 
 **目标**：把散在旧界面的所有偏好收进来，并清掉最后一批旧模型。
 
@@ -459,34 +476,51 @@ manifest 里，全代码库没有一处 `startActivity`，`CampusCoordinator.onC
 `amoled` / `fontScale` / `haptics` 在新界面的消费点均为 0 处，拨了不生效。等有了消费方再加，
 `SettingsMapperTest` 里有一条测试守着它们不许出现。
 
-#### 第二轮：待做
+#### 第二轮：已做与未做
 
-- 分组：页面、概览、诊断、帮助。
-- 外观改用 Mochi 的 `PaletteStyle` + 种子色预设，**删除 `model/AppearancePrefs.kt` 里的 `UiStyle`（含 `Neo`）与 `SeedPreset`**，这是旧界面最后的残留。
-- 字号三档（标准 / 大 / 特大）：用 Mochi 的 `textStyles` 整体缩放实现，不自建字体系统。
-  **前提是先有消费方**：`fontScale` 现在没有任何页面在读。
-- 页面顺序与显隐：`MochiListRow` + 拖拽排序；需要 `NativeApp` 改读 `NavLayout`，并处理 `Route.Settings` 存废。
-- 触感开关：接 Mochi 的 `MochiHapticProfile`。
-- 帮助文档：沿用现有「先缓存后网络」的拉取逻辑，`MochiSheet` 内渲染。
+已做：
 
-**验收**：
+- 分组：账户、外观、提醒、网盘、关于、退出，五个分组页。
+- 外观改用 Mochi 的 `PaletteStyle` + 种子色预设，**`UiStyle`（含 `Neo`）与 `SeedPreset` 已删除**
+  （`grep UiStyle` 为空）。
 
-- 旧外观枚举彻底删除，`grep UiStyle` 为空。
-- 换主题、换字号、换页面顺序后重启，设置全部保留。
-- 帮助文档离线可读。
+**没做（留着，别以为已经能用）**：
 
-### M7 · 周边能力
+- **字号三档**：`PreferenceStore.fontScale` 读写正常、也进同步包，但 `LitTheme` 只接
+  `darkTheme` / `dynamicColor`，没有 `fontScale` 参数。真要接，用 Mochi 的 `textStyles`
+  整体缩放，不自建字体系统。
+- **触感开关**：`AppearanceController.setHaptics` 已就位，但设置页那七项
+  （字号、触感、AMOLED、dock 形态、课表视图/天数/隐藏空周末）**被有意排除在外**，
+  见 `SettingsMapper.appearanceSection` 的注释 —— 拨了不会变，放上去就是假开关。
+- **页面顺序与显隐**：`NavLayout` 模型、解析、单测都在，`TaskViewModel.moveRoute` /
+  `setRouteVisible` 也写好了，但**没有界面调用它们**，`NativeApp` 也不读 `nav.visible`。
+  缺的是设置页那一组「上移/下移 + 开关」。
+- **概览卡片顺序与显隐**同理：渲染端通着，编辑入口没有。
+- **帮助文档**：`HelpDoc` 已随死代码清理删除，`core:data/support/` 现在只剩
+  `UpdateChecker`。设置页「关于」组里没有帮助入口。
 
-| 项 | 内容 | 依赖 |
+这几条正好撞上项目里那条约定 —— **没有消费方的偏好不许做成开关**。所以现状是
+「偏好存着但改不了」或「功能整个没有」，要么补上，要么把写好的 setter 一起删掉，
+别留一个看起来能用、点了没反应的东西。
+
+**验收**（只有后一条满足）：
+
+- 旧外观枚举彻底删除，`grep UiStyle` 为空。✅
+- 换主题、换字号、换页面顺序后重启，设置全部保留。❌ 字号与页面顺序改不了
+- 帮助文档离线可读。❌ 功能不存在
+
+### M7 · 周边能力（大部分已完成，2026-12-04）
+
+| 项 | 内容 | 状态 |
 |---|---|---|
 | 桌面小组件 | 已重写为 Glance：紧凑/单栏/双栏三档、今天无课自动显示下次课程 | 已完成 |
 | 澡堂详情页 | 浴室列表 / 选时段 / 空位 / 下单 / 用水码 / 退订 / 历史 | 已完成 |
 | 查寝详情页 | 今日状态 / 定位距离 / 一键签到 / 扫码签到转官方页 | 已完成 |
 | 液态玻璃 | `mochiGlassMaterials` 接进 `LitTheme`，底部标签栏半透明，不给开关 | 已完成 |
-| 上课提醒 | 基于课表快照的本地通知，可设提前量 | M4 |
-| 更新检查 | Gitee Releases 取 tag 最大版本，迁进 `:core:data` | M1 |
-| WebDAV 同步 | 全量备份与取回，凭据不落明文 | M6 |
-| 诊断页 | 日志导出、缓存清理、快照重算 | M1 |
+| 更新检查 | Gitee Releases 取 tag 最大版本，迁进 `:core:data/support/` | 已完成 |
+| WebDAV 同步 | 全量备份与取回，凭据不落明文 | 已完成 |
+| 上课提醒 | 基于课表快照的本地通知，可设提前量 | 已完成（`data/settings/NotifyController`） |
+| 诊断页 | 日志导出、缓存清理、快照重算 | **未做**（定位靠 `AuthLog` + adb 读日志） |
 
 **这一轮踩过的三个坑，写在这里免得重犯：**
 
@@ -503,7 +537,8 @@ manifest 里，全代码库没有一处 `startActivity`，`CampusCoordinator.onC
 
 ### M8 · 收尾
 
-- 删除 `debug/NativeUiActivity` 与全部占位页。
+- ~~删除 `debug/NativeUiActivity` 与全部占位页~~：占位页（`NativeMigrationPlaceholder.kt`）
+  已于 2026-12-04 删除；`debug/NativeUiActivity` 仍在，它是有用的调试入口，留着。
 - 无障碍：TalkBack 标签、48dp 最小点击区、大字号不截断。
 - 性能：冷启动到首屏可交互、列表滚动掉帧检查、图标预加载是否还需要。
 - 补关键路径的仪器测试（Compose UI Test）：标签切换、搜索过滤、下拉刷新、主题切换。

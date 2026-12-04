@@ -98,8 +98,9 @@
 
 - 常量 `UPPER_SNAKE_CASE`，且**必须**是 `const val` 或 `@JvmField`：`SCAN_DAYS`、`KEY_THEME_MODE`。
 - 可变的类字段用 `private var`，不暴露 `var` 到公共 API（状态变更走方法）。
-- 资源：`colors_widget.xml` 里的 `widget_text_primary`、`widget_tone_1..6` 用 `模块_语义_修饰` 三段式，
-  颜色名描述**用途**而不是色值（`widget_card_bg` 而不是 `widget_gray_1`）。
+- 资源：`模块_语义_修饰` 三段式，名字描述**用途**而不是色值（`widget_card_bg` 而不是
+  `widget_gray_1`）。注意小组件现在**不走颜色资源**了，配色由 `LitPalette` / `CoursePalette`
+  在代码里生成（见第 9 节），所以 `res/values*` 里只剩 `themes.xml` 这类框架必需项。
 - 文案不写在代码里？—— 现阶段中文硬编码是**有意的**（只有中文一种语言，抽 strings.xml 会让
   「文案跟布局一起读」这个优势消失）。一旦要加第二语言，必须全量抽到 `strings.xml`。
 
@@ -126,11 +127,15 @@ com.luolit.app
 
 | 名字 | 现状 | 何时消化 |
 |---|---|---|
-| `Store` | 名字太泛（和 `PreferenceStore`/`SessionStore`/`SecretStore` 并列时看不出层级），但 142 处引用 | M2 结束后改 `AppStore` |
-| `UiStyle` / `SeedPreset` | 旧外观枚举，`Neo` 已无渲染实现 | M6 设置页落地时删 |
-| `DataService` | 名字没信息量（实际是教务数据解析） | M2 并入 `JwApi` |
-| `OverviewLogic` 及其配套 | 旧页面的行为规格，只剩自己的单测在引用 | M4/M5 按需取用或整段替换 |
+| `Store` | 名字太泛（和 `PreferenceStore`/`SessionStore`/`SecretStore` 并列时看不出层级），但引用处太多 | 未定。M2 拆完它只剩缓存门面，改名仍是大范围改动 |
+| `DataService` | 名字没信息量（实际是教务数据解析） | 未定。已迁到 `core:data/jw/`，改名影响面小了，随时可做 |
 | `Xsfw*` / `Zhyd*` | 学校系统原名（学工服务 / 智慧水电），不翻译 | 长期保留 |
+
+已消化（曾在本表里）：
+
+- ~~`UiStyle` / `SeedPreset`~~ —— M6 连同旧渲染实现一起删除。
+- ~~`OverviewLogic` 及其配套~~ —— 已搬进 `feature/overview/` 并被概览页真实调用，
+  不再是「只剩单测在引用」的孤儿。
 
 ## 8. 机器检查
 
