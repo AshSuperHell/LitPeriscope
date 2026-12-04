@@ -38,6 +38,9 @@ class SignedOutStateTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private val store by lazy { Store(context) }
 
+    /** 与 ViewModel 共用同一个容器：校园卡状态已经搬进容器里的 Controller。 */
+    private lateinit var container: AppContainer
+
     @Before
     fun clear() {
         context.getSharedPreferences("litkb", Context.MODE_PRIVATE).edit().clear().commit()
@@ -55,7 +58,8 @@ class SignedOutStateTest {
                 user = User("李小明", "B24000001"),
             ),
         )
-        return TaskViewModel(AppContainer(store))
+        container = AppContainer(store)
+        return TaskViewModel(container)
     }
 
     private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
@@ -87,8 +91,8 @@ class SignedOutStateTest {
 
         assertTrue("卡片 cookie 要清", store.session.cardCookie.isBlank())
         assertTrue("余额不能留", store.cardBalance.isBlank())
-        assertEquals("界面上也不该还挂着数字", "", vm.state.value.card.balance)
-        assertFalse("不该再显示已绑定", vm.state.value.card.bound)
+        assertEquals("界面上也不该还挂着数字", "", container.card.ui.value.balance)
+        assertFalse("不该再显示已绑定", container.card.ui.value.bound)
     }
 
     @Test

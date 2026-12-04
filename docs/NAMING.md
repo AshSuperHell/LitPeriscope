@@ -24,6 +24,9 @@
 - 小组件：`ScheduleGlance.kt` 同时放 `ScheduleGlanceWidget` / `ScheduleWidgetReceiver` / 入口对象。
   Glance 的 widget 与 receiver 是强绑定的，拆文件只会增加跳转成本。
 - `AppearancePrefs.kt`：三个外观枚举放一起，因为它们共享同一个偏好命名空间（M6 会删掉其中两个）。
+- `SsoRenew.kt`：只有几个顶层扩展函数（`CasAutoAuth.Result.ecardOrThrow` 等），没有主类型。
+  文件名取**这组函数服务的那件事**，而不是硬凑一个只有静态方法的 object —— 后者会让人误以为
+  它需要实例化。
 
 ## 2. 类型后缀
 

@@ -1,0 +1,426 @@
+package com.luolit.app.data.campus
+
+import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.card.CardRechargeService
+import com.luolit.app.core.data.card.CardService
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.data.AppEvents
+import com.luolit.app.data.CasAutoAuth
+import com.luolit.app.data.CasSso
+import com.luolit.app.data.SessionGate
+import com.luolit.app.data.Store
+import com.luolit.app.model.CardUiState
+import com.luolit.app.notify.KeepAliveScheduler
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 校园卡（`ecard.lit.edu.cn`）：余额读取、会话静默续签、充值下单。
+ *
+ * 从 `ui/CampusCardController`（959 行）拆出来时做了两件事：
+ *  - 状态从「整份 `UiState` 的一个字段」变成自己的 `StateFlow<CardUiState>`；
+ *  - 「登录回来顺手刷新电费」这类**跨域**动作上移到 [CampusCoordinator]，这里只管卡自己。
+ *
+ * 会话续签仍留在这里而不是继续上移：校园卡和电费走的是**两套不同的换票路径**
+ * （`ecard` 用 `CasSso.obtainSessionWeb` + TGC，`zhyd` 用 `ZhydWebSession.obtain`），
+ * 强行合并只会变成一堆 if。两边共用的只有「自动重登结果 → 异常」那段映射，
+ * 已抽到 [renewFailure]。
+ */
+class CardController(
+    private val store: Store,
+    private val events: AppEvents,
+    private val gate: SessionGate,
+    private val scope: CoroutineScope,
+    /** 卡信息变了要按开关推一次同步包。 */
+    private val onUploadIfConfigured: () -> Unit = {},
+    /** 卡失效/绑定会改统一身份的「阻断原因」，通知那边重读一次。 */
+    private val onSsoChanged: () -> Unit = {},
+) {
+
+    private var rechargeJob: Job? = null
+
+    private val _ui = MutableStateFlow(read(store))
+    val ui: StateFlow<CardUiState> = _ui.asStateFlow()
+
+    companion object {
+
+        private const val INCOMPLETE = "校园卡未登录或信息不完整，请登录或刷新余额后重试"
+
+        /** 有卡号、有水控 openId、且确实绑定过，才谈得上充值。 */
+        fun canRecharge(store: Store): Boolean =
+            store.session.cardBound && store.cardNo.isNotBlank() && store.cardWaterOpenId.isNotBlank()
+
+        /** 从磁盘读一份界面状态。瞬时字段（忙碌、错误、支付请求）一律取默认值。 */
+        fun read(store: Store): CardUiState = CardUiState(
+            bound = store.session.cardBound,
+            balance = store.cardBalance,
+            name = store.cardName,
+            cardNo = store.cardNo,
+            department = store.cardDept,
+            validUntil = store.cardValid,
+            at = store.cardAt,
+            canRecharge = canRecharge(store),
+        )
+    }
+
+    /**
+     * 重读磁盘上的持久字段，保留进行中的充值/支付。
+     *
+     * [keepBusy] 用于「正在充值、顺手把新余额读回来」的场景：那里 [busy] 指的是刷新，
+     * 不该被一次内部重读抹掉。
+     */
+    fun reload(keepBusy: Boolean = false) = _ui.update {
+        read(store).copy(
+            bindRequest = it.bindRequest,
+            busy = if (keepBusy) it.busy else false,
+            recharging = it.recharging,
+            rechargeError = it.rechargeError,
+            payRequest = it.payRequest,
+            payUrl = it.payUrl,
+        )
+    }
+
+    /** 退出登录 / 解绑：连瞬时字段一起清掉。 */
+    fun reset() {
+        rechargeJob?.cancel()
+        _ui.value = CardUiState()
+    }
+
+    /* ---------------- 绑定 ---------------- */
+
+    fun requestBind() = _ui.update { it.copy(bindRequest = it.bindRequest + 1) }
+
+    fun consumeBindRequest() = _ui.update { it.copy(bindRequest = 0L) }
+
+    private fun idsKeysInWebView(): String = AuthLog.cookieKeys(CasSso.readIdsCookie())
+
+    /** 绑定页回来了：换上新 cookie，清掉旧卡的水控凭证，立刻读一次余额。 */
+    fun onCookie(cookie: String?) {
+        if (!CardApi.hasSession(cookie)) return
+        AuthLog.record("CardMgr", "bound cookie=${AuthLog.cookieKeys(cookie)} ids=${idsKeysInWebView()}")
+        val changedSession = cookie != store.session.cardCookie
+        if (changedSession) {
+            rechargeJob?.cancel()
+            store.cardWaterOpenId = ""
+        }
+        store.session.cardCookie = cookie!!
+        store.session.cardEverBound = true
+        store.preference.ssoAutoBlockedReason = ""
+        store.preference.ssoAutoLastFailAt = 0L
+        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
+        _ui.update {
+            it.copy(
+                bound = true,
+                canRecharge = it.cardNo.isNotBlank() && canRecharge(store),
+                busy = true,
+                error = null,
+                rechargeError = if (changedSession) null else it.rechargeError,
+                payRequest = if (changedSession) 0L else it.payRequest,
+                payUrl = if (changedSession) "" else it.payUrl,
+            )
+        }
+        onSsoChanged()
+        fetch()
+    }
+
+    /* ---------------- 余额 ---------------- */
+
+    fun refresh() {
+        if (!store.session.cardBound) {
+            AuthLog.record("CardMgr", "refreshCard -> not bound, opening login")
+            requestBind()
+            return
+        }
+        if (_ui.value.busy) return
+        _ui.update { it.copy(busy = true, error = null) }
+        fetch()
+    }
+
+    fun fetch() {
+        val cookie = store.session.cardCookie
+        val gen = gate.current()
+        val idsCookie = CasSso.readIdsCookie()
+        scope.launch {
+            try {
+                val info = fetchOrRenew(cookie, idsCookie)
+                if (!gate.isCurrent(gen)) return@launch
+                withContext(Dispatchers.IO) { adoptInfo(info) }
+                if (!gate.isCurrent(gen)) return@launch
+                reload()
+                runCatching { KeepAliveScheduler.sync(store.appContext, store) }
+                onUploadIfConfigured()
+            } catch (e: ApiException) {
+                if (!gate.isCurrent(gen)) return@launch
+                onSsoChanged()
+                if (e.auth) {
+                    failAuth(e.message)
+                } else {
+                    _ui.update {
+                        it.copy(
+                            canRecharge = it.bound && it.cardNo.isNotBlank() && canRecharge(store),
+                            busy = false,
+                            error = e.message ?: "读取余额失败",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 先用当前 `ecard` 会话读余额；若提示会话过期（`auth = true`），仅在 `ids.lit.edu.cn`
+     * 仍有有效 `TGC` 时走隐身 WebView 静默换取新 `JSESSIONID`，不触发动态验证码；
+     * 无 `TGC` 时退到保存过密码的自动重登，再不行就直接短路返回失效。
+     */
+    suspend fun fetchOrRenew(cookie: String, idsCookie: String, forceRenew: Boolean = false): CardApi.CardInfo {
+        if (!forceRenew && cookie.isNotBlank()) {
+            val first = runCatching { withContext(Dispatchers.IO) { CardService.fetch(cookie) } }
+            first.getOrNull()?.let {
+                if (it.waterOpenId.isNotBlank()) {
+                    withContext(Dispatchers.IO) { store.cardWaterOpenId = it.waterOpenId }
+                }
+                return it
+            }
+            val failure = first.exceptionOrNull()
+            if ((failure as? ApiException)?.auth != true) {
+                throw failure ?: ApiException(false, "读取余额失败")
+            }
+        }
+        return CasSso.withCardRenewLock {
+            // 等待锁期间可能刚被保活探针或其他刷新换回了新 cookie，先复用一次避免重复开 WebView
+            val latestCookie = withContext(Dispatchers.IO) { store.session.cardCookie }
+            if (latestCookie.isNotBlank() && latestCookie != cookie) {
+                val retry = runCatching { withContext(Dispatchers.IO) { CardService.fetch(latestCookie) } }
+                retry.getOrNull()?.let {
+                    if (it.waterOpenId.isNotBlank()) {
+                        withContext(Dispatchers.IO) { store.cardWaterOpenId = it.waterOpenId }
+                    }
+                    return@withCardRenewLock it
+                }
+                val retryErr = retry.exceptionOrNull()
+                if ((retryErr as? ApiException)?.auth != true) {
+                    throw retryErr ?: ApiException(false, "读取余额失败")
+                }
+            }
+            val latestIds = CasSso.readIdsCookie().ifBlank { idsCookie }
+            val silentCookie = if (CasSso.hasTgc(latestIds)) {
+                CasSso.obtainSessionWeb(
+                    context = store.appContext,
+                    homeUrl = CardApi.HOME,
+                    targetHost = "ecard.lit.edu.cn",
+                    fallbackCookieUrl = CardApi.BASE,
+                    logTag = "CardWeb",
+                )
+            } else {
+                AuthLog.record("CardMgr", "renew skip: no TGC ids=${AuthLog.cookieKeys(latestIds)}")
+                null
+            }
+
+            val finalCookie = silentCookie
+                ?: CasAutoAuth.tryAutoLoginIfEnabled(store.appContext, store, bypassCooldown = true)
+                    .ecardOrThrow(store)
+            withContext(Dispatchers.IO) {
+                store.session.cardCookie = finalCookie
+                store.session.cardEverBound = true
+            }
+            AuthLog.record("CardMgr", "silent renew ok cookie=${AuthLog.cookieKeys(finalCookie)}")
+            val info = withContext(Dispatchers.IO) { CardService.fetch(finalCookie) }
+            if (info.waterOpenId.isNotBlank()) {
+                withContext(Dispatchers.IO) { store.cardWaterOpenId = info.waterOpenId }
+            }
+            info
+        }
+    }
+
+    /** 把一次卡信息落到磁盘。给 [CampusCoordinator] 的重登测试复用。 */
+    fun adoptInfo(info: CardApi.CardInfo) {
+        if (info.waterOpenId.isNotBlank() || (info.cardNo.isNotBlank() && info.cardNo != store.cardNo)) {
+            store.cardWaterOpenId = info.waterOpenId
+        }
+        store.importCard(
+            SyncCard(
+                info.balance,
+                info.name,
+                info.cardNo,
+                info.department,
+                info.validUntil,
+                System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    /** 会话确认失效：清 cookie，并把界面切成「未绑定」。 */
+    fun failAuth(reasonMessage: String? = null) {
+        AuthLog.record("CardMgr", "failAuth ids=${idsKeysInWebView()}")
+        store.session.cardCookie = ""
+        val fallbackMsg = if (store.preference.ssoAutoBlockedReason.isNotBlank()) {
+            CasAutoAuth.blockedMessage(store.preference.ssoAutoBlockedReason)
+        } else {
+            "登录已失效，请到设置里重新登录"
+        }
+        _ui.update {
+            it.copy(
+                bound = false,
+                canRecharge = false,
+                payRequest = 0L,
+                payUrl = "",
+                busy = false,
+                error = reasonMessage?.takeIf { m -> m.isNotBlank() } ?: fallbackMsg,
+            )
+        }
+        onSsoChanged()
+    }
+
+    /**
+     * 整体刷新时顺带发现卡会话失效：只标记这张卡，**不清 cookie** ——
+     * 一次刷新失败不等于会话作废，清了会让用户白丢一次绑定。
+     */
+    fun onRefreshAuthFailed(message: String?) = _ui.update {
+        it.copy(
+            bound = false,
+            canRecharge = false,
+            payRequest = 0L,
+            payUrl = "",
+            busy = false,
+            error = message?.takeIf { m -> m.isNotBlank() } ?: "登录已失效，请到设置里重新登录",
+        )
+    }
+
+    /* ---------------- 诊断（由 CampusCoordinator 驱动） ---------------- */
+
+    /** 模拟掉线：会话已被协调器清掉，这里只把界面切成「失效但凭证还在」。 */
+    fun markOffline(message: String) {
+        rechargeJob?.cancel()
+        _ui.update {
+            it.copy(
+                bound = false,
+                canRecharge = false,
+                recharging = false,
+                rechargeError = null,
+                payRequest = 0L,
+                payUrl = "",
+                busy = false,
+                error = message,
+            )
+        }
+    }
+
+    /** 重登测试开始：清掉界面上的会话痕迹，等结果回来再贴。 */
+    fun prepareProbe() {
+        rechargeJob?.cancel()
+        _ui.update {
+            it.copy(
+                bound = false,
+                canRecharge = false,
+                recharging = false,
+                rechargeError = null,
+                payRequest = 0L,
+                payUrl = "",
+                busy = true,
+                error = null,
+            )
+        }
+    }
+
+    /** 重登测试结束：把验卡结果贴到界面上。 */
+    fun applyProbeResult(ok: Boolean, error: String?) {
+        reload()
+        _ui.update { it.copy(bound = ok, canRecharge = ok && canRecharge(store), busy = false, error = error) }
+    }
+
+    /* ---------------- 充值 ---------------- */
+
+    fun recharge(amount: Int) {
+        if (rechargeJob?.isCompleted == false || _ui.value.payRequest != 0L) return
+        val amountError = CardRechargeService.validateAmount(amount)
+        val error = amountError ?: if (canRecharge(store)) null else INCOMPLETE
+        if (error != null) {
+            rechargeFailed(error)
+            return
+        }
+
+        val gen = gate.current()
+        val cookie = store.session.cardCookie
+        val cardNo = store.cardNo
+        val openId = store.cardWaterOpenId
+        _ui.update { it.copy(recharging = true, rechargeError = null) }
+        rechargeJob = scope.launch {
+            try {
+                val url = try {
+                    withContext(Dispatchers.IO) {
+                        CardRechargeService.createAbcOrder(cookie, openId, cardNo, amount)
+                    }
+                } catch (e: ApiException) {
+                    if (!e.auth) throw e
+                    if (!gate.isCurrent(gen)) return@launch
+                    val info = fetchOrRenew(cookie, CasSso.readIdsCookie(), forceRenew = true)
+                    if (!gate.isCurrent(gen)) return@launch
+                    withContext(Dispatchers.IO) { adoptInfo(info) }
+                    reload(keepBusy = true)
+                    onSsoChanged()
+                    if (!canRecharge(store)) throw ApiException(false, INCOMPLETE)
+                    val renewedCardNo = store.cardNo
+                    if (renewedCardNo != cardNo) throw ApiException(false, "校园卡账户已变化，请确认学工号后重试")
+                    val renewedCookie = store.session.cardCookie
+                    val renewedOpenId = store.cardWaterOpenId
+                    withContext(Dispatchers.IO) {
+                        CardRechargeService.createAbcOrder(renewedCookie, renewedOpenId, renewedCardNo, amount)
+                    }
+                }
+                if (!gate.isCurrent(gen)) return@launch
+                if (!canRecharge(store) || store.cardNo != cardNo) throw ApiException(false, INCOMPLETE)
+                _ui.update {
+                    it.copy(
+                        recharging = false,
+                        rechargeError = null,
+                        payUrl = url,
+                        payRequest = it.payRequest + 1,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!gate.isCurrent(gen)) return@launch
+                val failure = e as? ApiException
+                if (failure?.auth == true) failAuth(failure.message)
+                rechargeFailed(failure?.message ?: "校园卡充值下单失败")
+            } finally {
+                _ui.update { if (it.recharging) it.copy(recharging = false) else it }
+            }
+        }
+    }
+
+    private fun rechargeFailed(message: String) {
+        _ui.update {
+            it.copy(
+                canRecharge = it.bound && it.cardNo.isNotBlank() && canRecharge(store),
+                recharging = false,
+                rechargeError = message,
+            )
+        }
+        events.toast(message)
+    }
+
+    fun consumePayRequest() = _ui.update { it.copy(payRequest = 0L, payUrl = "") }
+
+    /** 支付页回来：等这轮刷新跑完再拉一次余额（充值到账有延迟）。 */
+    fun onPayReturned() {
+        if (!store.session.cardBound) return
+        val gen = gate.current()
+        scope.launch {
+            ui.first { !it.busy || !it.bound }
+            if (gate.isCurrent(gen) && store.session.cardBound) refresh()
+        }
+    }
+}

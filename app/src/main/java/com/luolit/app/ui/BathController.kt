@@ -6,6 +6,7 @@ import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
+import com.luolit.app.data.campus.CardController
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,7 @@ internal class BathController(
     private val scope: CoroutineScope,
     private val state: MutableStateFlow<UiState>,
     private val sessionGen: () -> Int,
-    private val cardManager: CampusCardController,
+    private val card: CardController,
 ) {
 
     fun initialUi(): BathUi {
@@ -429,7 +430,7 @@ internal class BathController(
         var cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
         var openId = withContext(Dispatchers.IO) { store.cardWaterOpenId }
         if (!CardApi.hasSession(cookie) || openId.isBlank()) {
-            val info = cardManager.fetchOrRenewCard(cookie, CasSso.readIdsCookie())
+            val info = card.fetchOrRenew(cookie, CasSso.readIdsCookie())
             cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
             openId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
         }
@@ -437,7 +438,7 @@ internal class BathController(
             withContext(Dispatchers.IO) { block(cookie, openId) }
         } catch (e: ApiException) {
             if (!e.auth) throw e
-            val info = cardManager.fetchOrRenewCard("", CasSso.readIdsCookie())
+            val info = card.fetchOrRenew("", CasSso.readIdsCookie())
             val freshCookie = withContext(Dispatchers.IO) { store.session.cardCookie }
             val freshOpenId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
             withContext(Dispatchers.IO) { block(freshCookie, freshOpenId) }

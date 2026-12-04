@@ -7,6 +7,7 @@ import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
+import com.luolit.app.model.PowerUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,6 +31,9 @@ class LogoutScopeTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private val store by lazy { Store(context) }
 
+    /** 与 ViewModel 共用同一个容器：校园卡/电费状态已经搬进容器里的 Controller。 */
+    private lateinit var container: AppContainer
+
     @Before
     fun clear() {
         context.getSharedPreferences("litkb", Context.MODE_PRIVATE).edit().clear().commit()
@@ -47,7 +51,8 @@ class LogoutScopeTest {
         store.preference.davServer = "https://dav.jianguoyun.com/dav/"
         store.preference.davUser = "me@example.com"
         store.preference.davPassword = "app-pass"
-        return TaskViewModel(AppContainer(store))
+        container = AppContainer(store)
+        return TaskViewModel(container)
     }
 
     @Test
@@ -61,7 +66,7 @@ class LogoutScopeTest {
         assertTrue(store.session.zhydCookie.isBlank())
         assertTrue(store.powerRoom.isBlank())
         assertTrue(store.powerKwh.isBlank())
-        assertEquals(PowerUi(), vm.state.value.power)
+        assertEquals(PowerUiState(), container.power.ui.value)
         // 缓存还在
         assertNotNullSnapshot(store.readSnapshot())
         // WebDAV 配置还在（密码走 Keystore 加密，Robolectric 下不可靠，只验明文项）
