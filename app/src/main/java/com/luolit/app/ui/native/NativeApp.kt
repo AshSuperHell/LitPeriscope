@@ -8,6 +8,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.feature.bath.BathActions
+import com.luolit.app.feature.bath.BathScreen
+import com.luolit.app.feature.bath.BathUiState
+import com.luolit.app.feature.checkin.CheckinActions
+import com.luolit.app.feature.checkin.CheckinScreen
+import com.luolit.app.feature.checkin.CheckinUiState
 import com.luolit.app.feature.exams.ExamDraft
 import com.luolit.app.feature.exams.ExamsScreen
 import com.luolit.app.feature.exams.ExamsUiState
@@ -37,6 +43,12 @@ private const val TabsRoute = "tabs"
 /** 设置页在导航栈里的路由。 */
 private const val SettingsRoute = "settings"
 
+/** 澡堂预约页的路由（推入页）。 */
+private const val BathRoute = "bath"
+
+/** 查寝打卡页的路由（推入页）。 */
+private const val CheckinRoute = "checkin"
+
 /**
  * 设置分组页的路由前缀。
  *
@@ -56,6 +68,15 @@ private fun settingsPageRoute(page: SettingsPage): String = SettingsPagePrefix +
  */
 private fun String.isInSettings(): Boolean =
     this == SettingsRoute || startsWith(SettingsPagePrefix)
+
+/**
+ * 这个路由是不是「压标签页上面的一层」。
+ *
+ * 设置与澡堂、查寝都是推入页：它们共用同一条栈、共用同一套退栈规则。
+ * 曾经只有设置算推入页，判断写成 `isInSettings()`；再加两个页面时如果照抄
+ * 那个写法，会出现「从澡堂点通知回课表」时澡堂页还压在栈里、返回键退不干净的怪事。
+ */
+private fun String.isPushedPage(): Boolean = isInSettings() || this == BathRoute || this == CheckinRoute
 
 /**
  * 把外面传进来的 hint 归一成栈里真实存在的路由。
@@ -79,6 +100,10 @@ fun NativeApp(
     scheduleState: ScheduleUiState,
     settingsState: SettingsUiState,
     settingsActions: SettingsActions,
+    bathState: BathUiState,
+    bathActions: BathActions,
+    checkinState: CheckinUiState,
+    checkinActions: CheckinActions,
     onOverviewRefresh: () -> Unit,
     onOverviewJumpToWeek: (Int) -> Unit,
     onOverviewOpenTarget: (OverviewTarget) -> Unit,
@@ -136,7 +161,7 @@ fun NativeApp(
     LaunchedEffect(state.routeHint) {
         val raw = state.routeHint ?: return@LaunchedEffect
         val hint = normalizeHint(raw)
-        // 设置是推入页，不影响标签选中；其余 hint 都是标签路由
+        // 设置 / 澡堂 / 查寝都是推入页，不影响标签选中；其余 hint 都是标签路由
         if (hint.isInSettings()) {
             // 具体到某个分组页（概览余额卡给的就是 "setting/account"）：直接落到那一页，
             // 而不是先推设置首页再让用户自己找。栈里已经是它就不重复推。
@@ -149,10 +174,19 @@ fun NativeApp(
                 if (hint != SettingsRoute) nav.push(SettingsRoute)
                 nav.push(hint)
             }
+        } else if (hint == BathRoute || hint == CheckinRoute) {
+            // 澡堂 / 查寝：单层推入页。栈里已经有别的推入页就先退干净 ——
+            // 从澡堂点通知跳查寝，栈里留着澡堂页会让返回键退不干净。
+            if (nav.current != hint) {
+                while (nav.current.isPushedPage() && nav.pop()) {
+                    // 退到标签页为止
+                }
+                nav.push(hint)
+            }
         } else {
-            // 从设置页按通知跳回某个标签：把设置整条栈退干净。
-            // 只 pop 一次不够 —— 用户可能在二级分组页，退一页还是设置。
-            while (nav.current.isInSettings() && nav.pop()) {
+            // 从推入页按通知跳回某个标签：把上面那层全部退干净。
+            // 只 pop 一次不够 —— 用户可能在设置二级分组页，退一页还是设置。
+            while (nav.current.isPushedPage() && nav.pop()) {
                 // 一直退到标签页为止
             }
             NativeDestination.fromRoute(hint)?.let { tabState.select(it.ordinal) }
@@ -186,6 +220,8 @@ fun NativeApp(
                     SettingsHomeScreen(
                         state = settingsState,
                         onOpenPage = { nav.push(settingsPageRoute(it)) },
+                        onOpenBath = { nav.push(BathRoute) },
+                        onOpenCheckin = { nav.push(CheckinRoute) },
                     )
                 }
             }
@@ -193,7 +229,32 @@ fun NativeApp(
             route == SettingsRoute -> SettingsHomeScreen(
                 state = settingsState,
                 onOpenPage = { nav.push(settingsPageRoute(it)) },
+                onOpenBath = { nav.push(BathRoute) },
+                onOpenCheckin = { nav.push(CheckinRoute) },
             )
+
+            route == BathRoute -> {
+                // 进页面刷一次。
+                //
+                // `BathController` 的初始状态只有磁盘上的默认浴室码，`bathrooms` 是空的
+                // —— 不刷的话这一页永远是「还没读到浴室开放情况」。同理查寝那边
+                // 不刷就永远显示「还没读到状态」。
+                //
+                // 只在离开时停、不在重组时重复：key 是 Unit，一页只跑一次。
+                LaunchedEffect(Unit) { bathActions.refresh() }
+                BathScreen(
+                    state = bathState,
+                    actions = bathActions,
+                )
+            }
+
+            route == CheckinRoute -> {
+                LaunchedEffect(Unit) { checkinActions.refresh() }
+                CheckinScreen(
+                    state = checkinState,
+                    actions = checkinActions,
+                )
+            }
 
             else -> MochiTabScaffold(
                 items = items,

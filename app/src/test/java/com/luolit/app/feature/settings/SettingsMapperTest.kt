@@ -296,7 +296,7 @@ class SettingsMapperTest {
 
     private fun home(
         state: SettingsUiState = SettingsUiState(versionName = "1.1.1"),
-    ) = SettingsMapper.homeSections(state, NOW) {}.flatMap { it.rows }
+    ) = SettingsMapper.homeSections(state, NOW, onOpenPage = {}).flatMap { it.rows }
 
     @Test
     fun `首页只列五个分组入口，退出不在其中`() {
@@ -397,9 +397,11 @@ class SettingsMapperTest {
     @Test
     fun `点首页入口会把对应分组带出来`() {
         var opened: SettingsPage? = null
-        val rows = SettingsMapper.homeSections(SettingsUiState(versionName = "1.1.1"), NOW) {
-            opened = it
-        }.flatMap { it.rows }
+        val rows = SettingsMapper.homeSections(
+            SettingsUiState(versionName = "1.1.1"),
+            NOW,
+            onOpenPage = { opened = it },
+        ).flatMap { it.rows }
         (rows.first { it.key == "nav-notify" } as SettingsRowUi.Action).onClick()
         assertEquals(SettingsPage.Notify, opened)
     }

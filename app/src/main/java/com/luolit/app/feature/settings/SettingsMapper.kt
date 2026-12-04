@@ -67,6 +67,8 @@ object SettingsMapper {
         state: SettingsUiState,
         nowMillis: Long,
         onOpenPage: (SettingsPage) -> Unit,
+        onOpenBath: (() -> Unit)? = null,
+        onOpenCheckin: (() -> Unit)? = null,
     ): List<SettingsSectionUi> {
         val rows = SettingsPage.entries.map { page ->
             SettingsRowUi.Action(
@@ -77,14 +79,71 @@ object SettingsMapper {
                 onClick = { onOpenPage(page) },
             )
         }
-        return listOf(
+        return listOfNotNull(
             SettingsSectionUi(
                 key = "home",
                 header = null,
                 rows = rows,
                 footer = "洛理Lite ${state.versionName}".trim().takeIf { state.versionName.isNotBlank() },
             ),
+            lifeSection(state, onOpenBath, onOpenCheckin),
         )
+    }
+
+    /**
+     * 「校园生活」：澡堂与查寝的常驻入口。
+     *
+     * 为什么不只靠概览卡：
+     *  - **澡堂卡只在有进行中的订单时才出现**（没订单时那张卡只会说「去预约」，
+     *    那是澡堂页的事）。可用户恰恰是**没订单时才来约**的；
+     *  - **查寝卡要 `bound && loaded`**，而 `loaded` 只有本次进程里读过一次状态才成立。
+     *    冷启动直接进设置、或者从没刷新成功的用户，首页上根本没有这张卡。
+     *
+     * 结果就是「页面做好了、入口却找不到」—— 与 `CardLoginActivity` 声明了很久
+     * 却没有一个 `startActivity` 是同一类问题。所以给一个不依赖任何数据的常驻入口。
+     *
+     * 两个回调都可空：`SettingsHomeScreen` 的预览与「一次性看全」场景不接它们，
+     * 这时整组不出现，而不是留两个点了不动的位置。
+     */
+    fun lifeSection(
+        state: SettingsUiState,
+        onOpenBath: (() -> Unit)?,
+        onOpenCheckin: (() -> Unit)?,
+    ): SettingsSectionUi? {
+        if (onOpenBath == null && onOpenCheckin == null) return null
+        val rows = buildList {
+            if (onOpenBath != null) {
+                add(
+                    SettingsRowUi.Action(
+                        key = "life-bath",
+                        title = "澡堂预约",
+                        // 只说这一页能干什么，不复述状态：状态是概览卡的事，
+                        // 两处各写一份迟早说法不一致
+                        subtitle = if (state.account.cardLoggedIn) {
+                            "预约时段、看用水码与空位"
+                        } else {
+                            "需先绑定统一身份"
+                        },
+                        onClick = onOpenBath,
+                    ),
+                )
+            }
+            if (onOpenCheckin != null) {
+                add(
+                    SettingsRowUi.Action(
+                        key = "life-checkin",
+                        title = "智能查寝",
+                        subtitle = if (state.account.cardLoggedIn) {
+                            "今日签到状态、位置与一键签到"
+                        } else {
+                            "需先绑定统一身份"
+                        },
+                        onClick = onOpenCheckin,
+                    ),
+                )
+            }
+        }
+        return SettingsSectionUi(key = "life", header = "校园生活", rows = rows)
     }
 
     /**

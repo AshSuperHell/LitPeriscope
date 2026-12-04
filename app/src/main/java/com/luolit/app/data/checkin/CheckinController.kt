@@ -60,6 +60,18 @@ class CheckinController(
         _ui.value = initialUi()
     }
 
+    /**
+     * 清掉上一次操作的回执。
+     *
+     * `message` 是状态字段（签到成功、距离不够都写这里），会一直留着 ——
+     * 界面点了就该消失。不借 `refreshStatus()` 代劳：那会顺带读一次接口，
+     * 而用户只是想把一行字收起来。
+     */
+    fun dismissMessage() {
+        if (_ui.value.message == null) return
+        _ui.update { it.copy(message = null, messageErr = false) }
+    }
+
     /** 请外壳打开官方查寝页（签到失败时的兜底入口）。 */
     fun requestOpenWeb() {
         events.emit(AppEvent.OpenWeb(XsfwService.SERVICE_URL, tag = "checkin"))
