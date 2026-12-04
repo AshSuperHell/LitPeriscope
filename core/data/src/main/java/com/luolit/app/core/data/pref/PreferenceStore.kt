@@ -75,11 +75,14 @@ class PreferenceStore(context: Context) {
 
     fun clearLegacyTheme() = prefs.edit { remove(KEY_THEME_LEGACY) }
 
-    var fontScale: String
-        get() = str(KEY_FONT, "Large")
-        set(value) = prefs.edit { putString(KEY_FONT, value) }
-
-    /** 竖屏 dock 外观（`Classic` / `Capsule`）。空串 = 没设置过，由界面回落经典。 */
+    /**
+     * 竖屏 dock 外观（`Classic` / `Capsule`）。空串 = 没设置过，由界面回落经典。
+     *
+     * 顺记一句：这里**曾经有过 `fontScale`**（标准 / 大 / 特大三档），但它从来没有渲染
+     * 消费方 —— 主题只接深浅与动态取色。按「没有消费方的偏好不许做成开关」的约定整个
+     * 删掉，字号现在跟系统走。旧设备上残留的 `fontScale` 键不主动清理：读不到就没人读，
+     * 无害；主动 `remove` 反而会让回滚到旧版本的用户丢掉设置。
+     */
     var dockStyle: String
         get() = str(KEY_DOCK)
         set(value) = prefs.edit { putString(KEY_DOCK, value) }
@@ -305,7 +308,6 @@ class PreferenceStore(context: Context) {
         themeMode = themeMode,
         themeLight = themeLight,
         themeDark = themeDark,
-        fontScale = str(KEY_FONT, "Large"),
         dockStyle = dockStyle,
         haptics = hapticsRaw(),
         navOrder = navOrder,
@@ -333,7 +335,6 @@ class PreferenceStore(context: Context) {
             if (incoming.themeMode.isNotBlank()) putString(KEY_THEME_MODE, incoming.themeMode)
             if (incoming.themeLight.isNotBlank()) putString(KEY_THEME_LIGHT, incoming.themeLight)
             if (incoming.themeDark.isNotBlank()) putString(KEY_THEME_DARK, incoming.themeDark)
-            if (incoming.fontScale.isNotBlank()) putString(KEY_FONT, incoming.fontScale)
             if (incoming.dockStyle.isNotBlank()) putString(KEY_DOCK, incoming.dockStyle)
             if (incoming.haptics.isNotBlank()) putString(KEY_HAPTIC, incoming.haptics)
             if (incoming.navOrder.isNotBlank()) putString(KEY_NAV_ORDER, incoming.navOrder)
@@ -407,7 +408,6 @@ class PreferenceStore(context: Context) {
         const val KEY_THEME_LIGHT = "themeLight"
         const val KEY_THEME_DARK = "themeDark"
         const val KEY_THEME_LEGACY = "theme"
-        const val KEY_FONT = "fontScale"
         const val KEY_DOCK = "dockStyle"
         const val KEY_AMOLED = "amoled"
         const val KEY_HAPTIC = "haptics"

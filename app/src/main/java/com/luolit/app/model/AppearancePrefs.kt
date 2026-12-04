@@ -1,23 +1,14 @@
 package com.luolit.app.model
 
-/** 字号档位：设置里可切换，默认「大」。 */
-enum class FontScale(val label: String, val scale: Float) {
-    Normal("标准", 1.0f),
-    Large("大", 1.15f),
-    Larger("特大", 1.3f),
-    ;
-
-    companion object {
-        fun of(name: String?): FontScale =
-            entries.firstOrNull { it.name == name } ?: Large
-    }
-}
-
 /**
  * 外观的三种选择。
  *
  * [System] 跟着系统的深色开关走：系统变了只改当前显示的深浅，不改用户选过的模式。
  * 旧版本只存 Light / Dark，读到 System 之外的值一律回落 Light。
+ *
+ * **字号不再是可选项。** 曾经有一份 `FontScale`（标准 / 大 / 特大）三档枚举，但它从来
+ * 没有渲染消费方 —— `LitTheme` 只接 `darkTheme` / `dynamicColor`，拨了字号页面不会变。
+ * 按「没有消费方的偏好不许做成开关」的约定整个删掉，字号就跟系统字号走。
  */
 enum class ThemeMode(val label: String) {
     Light("浅色"),

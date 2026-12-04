@@ -29,7 +29,7 @@
 | ~~`data/WebDav.kt`~~ | ~~594~~ | 已迁入 `core:data/sync/` |
 | ~~`ui/BathController.kt` / `CheckinController.kt` / `EduAuthController.kt`~~ | ~~455 / 420 / 173~~ | 已分别迁到 `data/campus/`、`data/checkin/`、`data/edu/` |
 | ~~`data/LitApi.kt` / `DataService.kt`~~ | ~~257 / 336~~ | 已迁入 `core:data/net/` 与 `core:data/jw/`；`:core:data` 现在有完整网络与解析 |
-| `PreferenceStore.fontScale` / `haptics` | — | 有读写、有同步，**没有消费方**（`LitTheme` 不接收字号，设置页也没有那一行） |
+| `PreferenceStore.haptics` | — | 有读写、有同步，**没有消费方**（设置页有意不放这个开关）。字号已按同一约定删除 |
 | `ui/NavLayout.kt` + `overviewOrder/Hidden` | — | 模型与解析有单测，但**编辑入口不在设置页**，`moveRoute` / `setRouteVisible` 零调用方 |
 
 ## 二、目标形态
@@ -174,7 +174,7 @@ Controller，每页也各有 ViewModel。**没有按验收第一条删掉它**�
 | 跨域协调 | 完成 | `data/campus/CampusCoordinator`：绑定回调、模拟掉线、重登诊断、解绑 |
 | 澡堂（`BathController` 455 行） | 完成 | `data/campus/BathController` + `model/BathUiState`：浴室列表、预约、退订、空位；续签复用 `CardController.fetchOrRenew` |
 | WebDAV（`WebDavSyncController` 330 行） | 完成 | `data/dav/DavController` + `model/DavUiState`：配置、测试、上传、下载、导入、兜底。导入后的界面重读用 `onImported` / `onFallbackLoaded` 回调交给外壳（快照与登录阶段还在教务那块）；**暂不做独立 ViewModel**，等设置页搬过来由 `SettingsViewModel` 一起持有 |
-| 设置 · 外观与称呼 | 完成 | `data/settings/AppearanceController` + `model/AppearanceUiState`：深浅模式、字号、dock、动态取色、课表显示、触感、昵称。`MainActivity` 改为读 `AppearanceViewModel` 的主题；顺带删掉 `UiStyle`（Neo 无渲染实现）与 `SeedPreset`（无消费者） |
+| 设置 · 外观与称呼 | 完成 | `data/settings/AppearanceController` + `model/AppearanceUiState`：深浅模式、dock、动态取色、课表显示、触感、昵称（字号后来整条删除了，见文末）。`MainActivity` 改为读 `AppearanceViewModel` 的主题；顺带删掉 `UiStyle`（Neo 无渲染实现）与 `SeedPreset`（无消费者） |
 | 设置 · 通知与更新检查 | 完成 | `data/settings/NotifyController` + `model/NotifyUiState`：课前/电费/查寝开关、保活探针与系统权限自检；探针换回会话后由容器回调重读校园卡与电费。`data/settings/UpdateController` + `model/UpdateUiState`：查 Gitee Releases 比版本。ViewModel 为 `ui/settings/SettingsViewModel` |
 | 设置 · 页面本体（M6 第一轮） | 完成 | `feature/settings/` 三件套 + `ui/settings/SettingsViewModel`，账户/外观/提醒/网盘/关于/退出六组。七项无消费方的偏好**故意不放** |
 | 教务数据（快照刷新 + 登录/退出 + phase） | 完成 | `data/edu/EduController`（571 行）+ `model/EduUiState`：恢复、刷新、登录结果、退出收尾、周次、网盘导入收尾；`EduAuthController` 同搬并改持自己的 `AutoLoginUiState` 流。**`TaskViewModel` 降为外壳（546 行）**：只剩导航排布、路由、toast、`loginRequest`、定时刷新调度与 `logout` / `fullLogout` 这类跨块生命周期动作，等 M3-M6 各页 ViewModel 建立后删除 |
@@ -473,7 +473,7 @@ manifest 里，全代码库没有一处 `startActivity`，`CampusCoordinator.onC
 现在改成只记日志直接返回 —— 绑定是用户主动动作，不该由刷新触发。
 
 **七项「假开关」先不放**：`dockStyle` / `scheduleViewMode` / `hideEmptyWeekend` / `scheduleDays` /
-`amoled` / `fontScale` / `haptics` 在新界面的消费点均为 0 处，拨了不生效。等有了消费方再加，
+`amoled` / `haptics` 在新界面的消费点均为 0 处，拨了不生效。等有了消费方再加，
 `SettingsMapperTest` 里有一条测试守着它们不许出现。
 
 #### 第二轮：已做与未做
@@ -484,13 +484,20 @@ manifest 里，全代码库没有一处 `startActivity`，`CampusCoordinator.onC
 - 外观改用 Mochi 的 `PaletteStyle` + 种子色预设，**`UiStyle`（含 `Neo`）与 `SeedPreset` 已删除**
   （`grep UiStyle` 为空）。
 
+**已按约定删除**：
+
+- **字号三档**：`FontScale`（标准 / 大 / 特大）从来没有渲染消费方 —— `LitTheme` 只接
+  `darkTheme` / `dynamicColor`。按「没有消费方的偏好不许做成开关」的约定，2026-12-04
+  把枚举、`PreferenceStore.fontScale` 偏好键、`SyncPrefs.fontScale` 同步字段、控制器与
+  ViewModel 的 `setFontScale` 一起删了。**字号现在跟系统走**，用户要调大就用系统的
+  「字体大小」——那才是真正被所有界面尊重的那个开关。
+  旧设备上残留的 `fontScale` 键不主动清（读不到就没人读）；老同步包里的这个字段由
+  `ignoreUnknownKeys` 跳过，有测试守着（`DavStoreTest.旧包里的 fontScale 字段不会让解析失败`）。
+
 **没做（留着，别以为已经能用）**：
 
-- **字号三档**：`PreferenceStore.fontScale` 读写正常、也进同步包，但 `LitTheme` 只接
-  `darkTheme` / `dynamicColor`，没有 `fontScale` 参数。真要接，用 Mochi 的 `textStyles`
-  整体缩放，不自建字体系统。
-- **触感开关**：`AppearanceController.setHaptics` 已就位，但设置页那七项
-  （字号、触感、AMOLED、dock 形态、课表视图/天数/隐藏空周末）**被有意排除在外**，
+- **触感开关**：`AppearanceController.setHaptics` 已就位，但设置页那几项
+  （触感、AMOLED、dock 形态、课表视图/天数/隐藏空周末）**被有意排除在外**，
   见 `SettingsMapper.appearanceSection` 的注释 —— 拨了不会变，放上去就是假开关。
 - **页面顺序与显隐**：`NavLayout` 模型、解析、单测都在，`TaskViewModel.moveRoute` /
   `setRouteVisible` 也写好了，但**没有界面调用它们**，`NativeApp` 也不读 `nav.visible`。
@@ -499,14 +506,13 @@ manifest 里，全代码库没有一处 `startActivity`，`CampusCoordinator.onC
 - **帮助文档**：`HelpDoc` 已随死代码清理删除，`core:data/support/` 现在只剩
   `UpdateChecker`。设置页「关于」组里没有帮助入口。
 
-这几条正好撞上项目里那条约定 —— **没有消费方的偏好不许做成开关**。所以现状是
-「偏好存着但改不了」或「功能整个没有」，要么补上，要么把写好的 setter 一起删掉，
+剩下这几条撞的是同一条约定。要么补上，要么把写好的 setter 一起删掉，
 别留一个看起来能用、点了没反应的东西。
 
-**验收**（只有后一条满足）：
+**验收**：
 
 - 旧外观枚举彻底删除，`grep UiStyle` 为空。✅
-- 换主题、换字号、换页面顺序后重启，设置全部保留。❌ 字号与页面顺序改不了
+- 换主题、换页面顺序后重启，设置全部保留。⚠️ 主题保留正常，页面顺序改不了
 - 帮助文档离线可读。❌ 功能不存在
 
 ### M7 · 周边能力（大部分已完成，2026-12-04）
@@ -559,7 +565,7 @@ manifest 里，全代码库没有一处 `startActivity`，`CampusCoordinator.onC
 | 电费 / 洗浴 / 查寝 | 已迁（概览卡 + 详情页） | 完成 |
 | 页面顺序与显隐 | 旧界面 | M6 |
 | 概览卡片编排 | 旧界面 | M6 |
-| 外观 / 字号 / 触感 | 旧界面 | M6 |
+| 外观 / 触感 | 旧界面 | M6 |
 | WebDAV 同步 | 旧界面 | M7 |
 | 桌面小组件 | 已用 Glance 重写，与主界面同源 | 已完成 |
 | 上课提醒 | 旧实现 | M7 |

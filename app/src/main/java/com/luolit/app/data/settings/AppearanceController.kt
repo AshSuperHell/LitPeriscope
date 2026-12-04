@@ -3,7 +3,6 @@ package com.luolit.app.data.settings
 import com.luolit.app.data.Store
 import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.DockStyle
-import com.luolit.app.model.FontScale
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,7 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * 外观与称呼：深浅模式、字号、dock 形态、动态取色、课表显示、触感、昵称。
+ * 外观与称呼：深浅模式、dock 形态、动态取色、课表显示、触感、昵称。
  *
  * 这些全是**设备偏好**：一次写盘就完事，不需要协程，也不该随账号退出而重置。
  * 所以这里没有 `scope`、没有 `busy`、没有 `reset()`。
@@ -20,6 +19,9 @@ import kotlinx.coroutines.flow.update
  * 唯一有点绕的是 [dark]：用户选的是模式（浅 / 深 / 跟随系统），而界面要的是
  * 「这一刻到底深不深」。后者要把模式和系统当前深浅合起来算，所以 [onSystemDark]
  * 由外壳在系统切换时喂进来。
+ *
+ * **字号不在这里**：它曾经有一个 `setFontScale`，但从来没有渲染消费方，
+ * 已整个删掉，字号跟系统走。
  */
 class AppearanceController(
     private val store: Store,
@@ -84,12 +86,6 @@ class AppearanceController(
     fun setDark(dark: Boolean) = setThemeMode(if (dark) ThemeMode.Dark else ThemeMode.Light)
 
     fun toggleDark() = setDark(!_ui.value.dark)
-
-    fun setFontScale(value: FontScale) {
-        store.preference.fontScale = value.name
-        touchPrefs()
-        _ui.update { it.copy(fontScale = value) }
-    }
 
     /** dock 外观是设备偏好，切换后立即落盘，不必等退出。 */
     fun setDockStyle(style: DockStyle) {
@@ -164,7 +160,7 @@ class AppearanceController(
     /**
      * 记录「设备偏好变过」。
      *
-     * 每次改主题 / 字号 / dock / 触感 / 排布都调一次，给同步包标 `prefAt`。它不参与自动合并
+     * 每次改主题 / dock / 触感 / 排布都调一次，给同步包标 `prefAt`。它不参与自动合并
      * （偏好没有可靠的合并规则），只让界面能说清「云端那份设置是什么时候的」。
      */
     private fun touchPrefs() {
@@ -194,7 +190,6 @@ class AppearanceController(
                     ThemeMode.System -> systemDark
                 },
                 themeMode = mode,
-                fontScale = FontScale.of(store.preference.fontScale),
                 dockStyle = DockStyle.of(store.preference.dockStyle),
                 dynamicColor = store.preference.dynamicColor,
                 amoled = store.preference.amoled,

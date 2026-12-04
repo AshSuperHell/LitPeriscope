@@ -13,7 +13,6 @@ package com.luolit.app.model
 data class AppearanceUiState(
     val dark: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.Light,
-    val fontScale: FontScale = FontScale.Large,
     /** 竖屏 dock 的外观：经典通栏 / 悬浮胶囊。 */
     val dockStyle: DockStyle = DockStyle.Classic,
     /** 是否跟随 Android 12+ 壁纸动态取色（Material You）。 */
