@@ -18,12 +18,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 校园卡 / 电费 / 统一身份三个控制器之上的一层**协调**，本身不写业务逻辑。
+ * 校园卡 / 电费 / 澡堂 / 统一身份四个控制器之上的一层**协调**，本身不写业务逻辑。
  *
  * 存在的理由：有些动作天生跨域，硬塞进任何一个 Controller 都会让它反过来依赖另外两个。
  *  - 绑定页回来：一张卡和一间寝室电表是同一个 CAS 会话换出来的，必须一起刷；
  *  - 「模拟掉线」「重登测试」：诊断功能，要同时清两边的会话、同时贴两边的结果；
- *  - 解绑：三块数据一起清。
+ *  - 解绑：四块数据一起清。
  *
  * 判断标准很简单：**只影响一个域的动作放各自的 Controller，影响两个以上的放这里。**
  */
@@ -34,6 +34,7 @@ class CampusCoordinator(
     private val scope: CoroutineScope,
     val card: CardController,
     val power: PowerController,
+    val bath: BathController,
     val sso: SsoController,
 ) {
 
@@ -184,6 +185,8 @@ class CampusCoordinator(
         store.clearCard()
         store.clearPower()
         store.clearCheckin()
+        // 澡堂的用水码挂在校园卡会话上，磁盘字段已由 clearCard() 带走，内存里的也得清
+        bath.reset()
         WebSession.clear()
         store.preference.ssoAutoLoginOn = false
         scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }

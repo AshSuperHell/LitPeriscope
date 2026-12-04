@@ -1,5 +1,6 @@
 package com.luolit.app.data
 
+import com.luolit.app.data.campus.BathController
 import com.luolit.app.data.campus.CampusCoordinator
 import com.luolit.app.data.campus.CardController
 import com.luolit.app.data.campus.PowerController
@@ -62,10 +63,13 @@ class AppContainer(val store: Store) {
 
     val power: PowerController by lazy { PowerController(store, events, gate, appScope) }
 
+    /** 澡堂用水码：和校园卡共用会话，续签走 [card]。 */
+    val bath: BathController by lazy { BathController(store, events, gate, appScope, card) }
+
     val sso: SsoController by lazy { SsoController(store, events, gate, appScope) }
 
     /** 跨域动作的入口：绑定回调、模拟掉线、重登诊断、解绑。 */
     val campus: CampusCoordinator by lazy {
-        CampusCoordinator(store, events, gate, appScope, card, power, sso)
+        CampusCoordinator(store, events, gate, appScope, card, power, bath, sso)
     }
 }
