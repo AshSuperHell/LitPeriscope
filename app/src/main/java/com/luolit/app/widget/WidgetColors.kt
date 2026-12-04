@@ -23,8 +23,13 @@ import ui.feice.mochi.theme.MochiColorScheme
  *    桌面是黑卡片，点进去是白底 —— 看起来像两个应用。
  * 2. 它是一套独立的色号，跟 Mochi 的主题色没有任何关系。改一次品牌色要改两处。
  *
- * 现在：深浅由**应用自己的外观偏好**决定（[PreferenceStore.themeMode]），
- * 颜色由 [toMochiColorScheme] 从种子色生成 —— 也就是界面用的那同一份。
+ * 现在：深浅由**应用自己的外观偏好**决定，颜色由 [toMochiColorScheme] 从种子色生成
+ * —— 也就是界面用的那同一份。
+ *
+ * 深浅读的是 [PreferenceStore.resolvedDark]（界面已经算好的结果），**不是**小组件自己
+ * 去判断系统深不深。这一句原来踩过坑：小组件的后台渲染路径上
+ * `applicationContext.resources.configuration.uiMode` 不可靠，「跟随系统 + 系统深色」
+ * 会读出浅色，桌面卡片一直是白的；显式选「深色」又正常。差别只在「谁来判系统深浅」。
  *
  * 代价：小组件跑在 `RemoteViews` 上，没有 Compose 运行时，取不到
  * `MochiTheme.colorScheme`，所以这里自己调一次生成函数。生成规则只有唯一一处
@@ -75,34 +80,26 @@ internal class WidgetColors private constructor(
         fun of(context: Context): WidgetColors {
             val store = PreferenceStore(context)
             val palette = LitPalette(
-                dark = resolveDark(context, store),
+                dark = store.resolvedDarkOrNull ?: fallbackDark(store, context),
                 dynamicColor = store.dynamicColor,
             )
             return WidgetColors(palette.dark, palette.toMochiColorScheme())
         }
 
         /**
-         * 把 `themeMode` 翻成「此刻深不深」。
+         * 界面还没写过 `resolvedDark` 时的兜底：只有这种情况才自己判断系统深浅。
          *
-         * 和 `AppearanceController.read` 是同一个规则，但这里不能直接用它 ——
-         * 那是个 `AppearanceController` 的静态方法，要一个完整的 `Store`。
-         * 小组件只需要这一个字段，不该为了它把整个数据层拉起来。
-         *
-         * 注意**读不到值时的兜底**：偏好没迁移过（空串）时按浅色处理，
-         * 和界面的默认值一致（见 `AppearanceController.loadThemeMode`）。
+         * 正常路径不会走到这里 —— [com.luolit.app.data.settings.AppearanceController]
+         * 构造时就会写一次。会走到的情况是「进程只为渲染卡片被拉起」，那时没有
+         * 界面帮忙判断，只能自己读资源配置；就算这里读得不准，用户一打开 App
+         * 就会被纠正过来。
          */
-        private fun resolveDark(context: Context, store: PreferenceStore): Boolean =
-            when (store.themeMode.trim().lowercase()) {
-                "dark" -> true
-                "system" -> systemDark(context)
-                // 空串 = 还没迁移过；界面此时也会落到浅色
-                else -> false
-            }
-
-        /** 系统是否深色。只在 `themeMode = System` 时用得上。 */
-        private fun systemDark(context: Context): Boolean =
-            (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        private fun fallbackDark(store: PreferenceStore, context: Context): Boolean {
+            if (store.themeMode.trim().equals("dark", ignoreCase = true)) return true
+            val nightMask = context.applicationContext.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            return nightMask == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
     }
 }
 

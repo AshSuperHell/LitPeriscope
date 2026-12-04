@@ -31,9 +31,17 @@ class AppearanceController(
     private val _ui = MutableStateFlow(read(store, systemDark))
     val ui: StateFlow<AppearanceUiState> = _ui.asStateFlow()
 
+    init {
+        // 首帧就把「此刻深不深」落到磁盘上，小组件才有得读。构造时机在进程启动、
+        // 界面还没画之前，所以桌面卡片第一次渲染就能拿到正确颜色。
+        publishResolvedDark(_ui.value.dark)
+    }
+
     /** 导入同步包 / 换账号之后从磁盘重读（偏好可能被整体替换）。 */
     fun reload() {
-        _ui.value = read(store, systemDark)
+        val next = read(store, systemDark)
+        _ui.value = next
+        store.preference.resolvedDark = next.dark
     }
 
     /**
@@ -44,6 +52,7 @@ class AppearanceController(
         systemDark = dark
         if (_ui.value.themeMode == ThemeMode.System) {
             _ui.update { it.copy(dark = dark) }
+            publishResolvedDark(dark)
             refreshWidget()
         }
     }
@@ -52,8 +61,23 @@ class AppearanceController(
     fun setThemeMode(mode: ThemeMode) {
         store.preference.themeMode = mode.name
         touchPrefs()
-        _ui.update { it.copy(themeMode = mode, dark = themeDark(mode)) }
+        val dark = themeDark(mode)
+        _ui.update { it.copy(themeMode = mode, dark = dark) }
+        publishResolvedDark(dark)
         refreshWidget()
+    }
+
+    /**
+     * 把算好的深浅写给小组件。
+     *
+     * 小组件不能自己判断系统深浅 —— 它跑在后台渲染路径上，`uiMode` 读到的是旧值，
+     * 「跟随系统 + 系统深色」时桌面卡片会是白的。所以统一由界面算、写盘、小组件读。
+     *
+     * 先写盘再 [refreshWidget]：顺序反了的话，小组件可能按旧值画一次再被纠正，
+     * 用户就会看到「黑一下又变回来」。
+     */
+    private fun publishResolvedDark(dark: Boolean) {
+        store.preference.resolvedDark = dark
     }
 
     /** 兼容旧入口：深色开关等价于显式选 Dark / Light。 */

@@ -54,6 +54,29 @@ data class SettingsUiState(
 }
 
 /**
+ * 设置的分组页。
+ *
+ * 设置首页只列分组入口，点进去才是具体开关 —— 一屏平铺六组的话，最常见的那两个
+ * 操作（改深浅、重登）会被二十多行淹掉。分组页与首页是同一套 [SettingsSectionUi]
+ * 渲染，只是数据来源不同（见 `SettingsMapper.sectionsFor`）。
+ *
+ * [label] 同时用作首页入口的标题和分组页的标题栏，避免两处写法走散。
+ */
+enum class SettingsPage(val key: String, val label: String) {
+    Account("account", "账户"),
+    Appearance("appearance", "外观"),
+    Notify("notify", "提醒"),
+    Dav("dav", "网盘同步"),
+    About("about", "关于"),
+    ;
+
+    companion object {
+        fun of(key: String?): SettingsPage? =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) }
+    }
+}
+
+/**
  * 一行设置项要显示的东西。
  *
  * 用密封接口而不是「标题 + 开关 / 标题 + 值 + 回调」的宽结构：设置页的行长得不一样，

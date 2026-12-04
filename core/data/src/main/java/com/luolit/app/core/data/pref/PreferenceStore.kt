@@ -33,6 +33,34 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_THEME_MODE)
         set(value) = prefs.edit { putString(KEY_THEME_MODE, value) }
 
+    /**
+     * 界面**已经算好**的深浅结果，给桌面小组件用。
+     *
+     * 为什么不叫小组件自己去判断：小组件跑在主进程之外的后台渲染路径上，
+     * `applicationContext.resources.configuration` 那份 `uiMode` 在这里不可靠 ——
+     * 实测「跟随系统 + 系统深色」时它读到的是浅色，于是桌面卡片一直是白的，
+     * 而显式选「深色」时又正常。差别只在「谁来判断系统深不深」这一句。
+     *
+     * 界面每次确定深浅（启动首帧、用户切模式、系统深浅变化）都会写一次，
+     * 小组件只做一个 `== "dark"` 的判断，不再有自己的系统深浅逻辑。
+     */
+    var resolvedDark: Boolean
+        get() = resolvedDarkOrNull ?: false
+        set(value) = prefs.edit { putString(KEY_RESOLVED_DARK, if (value) "dark" else "light") }
+
+    /**
+     * 和 [resolvedDark] 同源，但没有值时返回 `null` 而不是 `false`。
+     *
+     * 小组件要能区分「界面说过是浅色」和「界面还没写过」：前者照办，后者得自己
+     * 兜底算一次（比如进程只为渲染卡片而被拉起，界面根本没跑起来）。
+     */
+    val resolvedDarkOrNull: Boolean?
+        get() = when (str(KEY_RESOLVED_DARK).trim().lowercase()) {
+            "dark" -> true
+            "light" -> false
+            else -> null
+        }
+
     var themeLight: String
         get() = str(KEY_THEME_LIGHT)
         set(value) = prefs.edit { putString(KEY_THEME_LIGHT, value) }
@@ -374,6 +402,8 @@ class PreferenceStore(context: Context) {
         /** 与旧版共用同一个文件，老用户的偏好不需要迁移就能读到。 */
         const val FILE = "litkb"
         const val KEY_THEME_MODE = "themeMode"
+        /** 界面算好的深浅结果（"dark" / "light"），只给小组件读，见 [resolvedDark]。 */
+        const val KEY_RESOLVED_DARK = "resolvedDark"
         const val KEY_THEME_LIGHT = "themeLight"
         const val KEY_THEME_DARK = "themeDark"
         const val KEY_THEME_LEGACY = "theme"

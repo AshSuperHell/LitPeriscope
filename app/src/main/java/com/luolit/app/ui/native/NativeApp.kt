@@ -18,7 +18,9 @@ import com.luolit.app.feature.overview.OverviewTarget
 import com.luolit.app.feature.overview.OverviewUiState
 import com.luolit.app.feature.schedule.ScheduleScreen
 import com.luolit.app.feature.settings.SettingsActions
-import com.luolit.app.feature.settings.SettingsScreen
+import com.luolit.app.feature.settings.SettingsHomeScreen
+import com.luolit.app.feature.settings.SettingsPage
+import com.luolit.app.feature.settings.SettingsPageScreen
 import com.luolit.app.feature.settings.SettingsUiState
 import com.luolit.app.feature.schedule.ScheduleUiState
 import com.luolit.app.ui.UiState
@@ -37,6 +39,26 @@ private const val TabsRoute = "tabs"
 
 /** 设置页在导航栈里的路由。 */
 private const val SettingsRoute = "settings"
+
+/**
+ * 设置分组页的路由前缀。
+ *
+ * 每个分组是导航栈里独立的一页（`setting/account` 这样），而不是设置页内部的一个
+ * `when` 分支 —— 这样预测性返回、右滑手势、返回键对二级页一样有效，
+ * 不需要在设置页里再写一套 `BackHandler`。
+ */
+private const val SettingsPagePrefix = "setting/"
+
+private fun settingsPageRoute(page: SettingsPage): String = SettingsPagePrefix + page.key
+
+/**
+ * 当前路由是否在设置里（首页或任一分组页）。
+ *
+ * 设置现在有两层，判断「要不要再推一层设置」和「要不要退干净」都不能只比
+ * `== SettingsRoute`，否则停在分组页时会叠出两层设置页、或者只退一页还留在设置里。
+ */
+private fun String.isInSettings(): Boolean =
+    this == SettingsRoute || startsWith(SettingsPagePrefix)
 
 /** 新原生应用的一级导航。页面逐个迁移期间，未完成的目的地显示明确的占位态。 */
 @Composable
@@ -106,11 +128,15 @@ fun NativeApp(
         val hint = state.routeHint ?: return@LaunchedEffect
         // 设置是推入页，不影响标签选中；其余 hint 都是标签路由
         if (hint.trim().lowercase() in SettingsRoutes) {
-            // 已经在设置页就别叠第二层：通知连点时不该出现两层设置
-            if (nav.current != SettingsRoute) nav.push(SettingsRoute)
+            // 已经在设置页（含分组页）就别叠第二层：通知连点时不该出现两层设置。
+            // 判 isInSettings 而不是 equals：用户可能正停在某个分组页上。
+            if (!nav.current.isInSettings()) nav.push(SettingsRoute)
         } else {
-            // 从设置页按通知跳回某个标签：先退回标签根页，否则标签切换被设置页盖着看不见
-            if (nav.current == SettingsRoute) nav.pop()
+            // 从设置页按通知跳回某个标签：把设置整条栈退干净。
+            // 只 pop 一次不够 —— 用户可能在二级分组页，退一页还是设置。
+            while (nav.current.isInSettings() && nav.pop()) {
+                // 一直退到标签页为止
+            }
             NativeDestination.fromRoute(hint)?.let { tabState.select(it.ordinal) }
         }
         onConsumeRouteHint()
@@ -127,11 +153,30 @@ fun NativeApp(
         modifier = modifier,
         predictiveBack = true,
     ) { route ->
-        when (route) {
-            SettingsRoute -> SettingsScreen(
+        when {
+            // 分组页优先匹配：它是 "setting/xxx"，也是以 "setting" 开头的
+            route.startsWith(SettingsPagePrefix) -> {
+                val page = SettingsPage.of(route.removePrefix(SettingsPagePrefix))
+                if (page != null) {
+                    SettingsPageScreen(
+                        page = page,
+                        state = settingsState,
+                        actions = settingsActions,
+                    )
+                } else {
+                    // 路由拼错了就退回设置首页，别留一屏空白
+                    SettingsHomeScreen(
+                        state = settingsState,
+                        onOpenPage = { nav.push(settingsPageRoute(it)) },
+                    )
+                }
+            }
+
+            route == SettingsRoute -> SettingsHomeScreen(
                 state = settingsState,
-                actions = settingsActions,
+                onOpenPage = { nav.push(settingsPageRoute(it)) },
             )
+
             else -> MochiTabScaffold(
                 items = items,
                 state = tabState,
