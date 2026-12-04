@@ -32,23 +32,29 @@
 
 ```
 com.luolit.app
+├── LitApplication.kt  进程入口：创建唯一的 AppContainer（手写 DI，不引 Hilt）
 ├── data/           还剩的 app 侧存储与平台能力
+│   ├── AppContainer.kt     依赖容器：Store + 事件通道 + 账号代际 + 各 Controller
+│   ├── AppEvents.kt        一次性事件通道（提示 / 打开网页），与状态流分开
+│   ├── SessionGate.kt      账号代际，登录/退出 +1，在飞的刷新据此作废
 │   ├── Store.kt            缓存数据门面：快照、手动考试、余额、电费、浴室、查寝记录
 │   ├── StoreGradesRepository.kt  成绩仓库适配器（把 Store + DataService 接成端口）
 │   ├── CaptchaOcr.kt       验证码识别（ONNX + 模型 assets，属于平台能力，不进 core:data）
 │   ├── CasSso.kt / CasAutoAuth.kt / CasSliderSolver.kt   WebView 登录流程
 │   ├── XsfwWebSession.kt / ZhydWebSession.kt   统一身份换票后的 WebView 会话
+│   ├── checkin/CheckinController.kt  智能查寝：状态、定位、签到（自有 StateFlow）
 │   └── DeviceLocation.kt
-├── model/          与 UI 无关的纯状态模型（FontScale / UiStyle / SeedPreset）
-├── feature/        原生功能垂直切片
+├── model/          与 UI 无关的纯状态模型（FontScale / UiStyle / SeedPreset / CheckinUi）
+├── feature/        原生功能垂直切片（不许 import app.data，见 FeatureBoundaryTest）
 │   └── grades/             GradesUiState / mapper / GradesViewModel / 无状态 GradesScreen
 ├── ui/             原生表现层与尚待拆分的业务编排
 │   ├── native/             Mochi 主导航壳与迁移占位页
-│   ├── TaskViewModel.kt    当前全局状态源，后续按领域拆分
+│   ├── checkin/            CheckinViewModel：只转发 Controller 的状态与意图
+│   ├── TaskViewModel.kt    过渡期的全局状态源，正按领域逐块搬走（M2）
 │   ├── NavLayout.kt        导航排布（顺序 + 显隐）的模型与容错解析
 │   ├── OverviewLayout.kt   概览卡片排布（顺序 + 显隐）的模型与容错解析
 │   ├── OverviewLogic.kt    概览/课表的纯逻辑（无 Compose，可单测）
-│   └── *Manager.kt         校园卡、洗浴、查寝、WebDAV 等业务编排
+│   └── *Manager.kt         校园卡、洗浴、查寝、WebDAV 等业务编排（查寝已迁出）
 ├── widget/         桌面小组件（Glance + Compose，与主界面同一套设计语言）
 └── login/          内置 WebView 登录（刻意不用 Compose）
 
@@ -766,6 +772,7 @@ Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 | 低 | 错误文案直出 | 长期 | 接口原始 message 直接展示给用户 |
 | 低 | ~~死代码与死依赖~~ | 已解决 | 删掉零引用的 `CardPasswordVault`、`HelpDoc`、旧小组件背景 `drawable-v31/`、`values*-v31/colors_widget.xml`（里面还留着已删除的胶囊色，且会把设计色板整体换成动态系统色，与色条的品牌色混搭），以及从未使用过的 `ui-text-google-fonts` / `compose-animation` 依赖 |
 | 中 | 概览/课表纯逻辑尚无消费者 | M4/M5 | `OverviewLogic.kt`（739 行）只剩自己的单测在引用，`DateLabels` / `NextClassHint` / `TimelineTouch` 同理。它是旧界面留下的**规格**，删了 M4/M5 要重写；暂留，等新页面落地时按需取用或整段替换 |
+| 中 | ~~状态层是一个 1773 行的类~~ | M2 | `TaskViewModel` 同时管外观、刷新、校园卡、澡堂、网盘、考试、路由。拆分进行中：`AppContainer` + `AppEvents` + `SessionGate` 已就位，查寝已迁成 `CheckinController` + `CheckinViewModel`；其余按「一次搬一块、每块单独提交」推进 |
 
 ### 7.1 版本号规范（v1.1.0 起）
 

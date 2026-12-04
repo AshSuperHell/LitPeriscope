@@ -2,6 +2,7 @@ package com.luolit.app.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.data.AppContainer
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
@@ -46,7 +47,7 @@ class LogoutScopeTest {
         store.preference.davServer = "https://dav.jianguoyun.com/dav/"
         store.preference.davUser = "me@example.com"
         store.preference.davPassword = "app-pass"
-        return TaskViewModel(store)
+        return TaskViewModel(AppContainer(store))
     }
 
     @Test

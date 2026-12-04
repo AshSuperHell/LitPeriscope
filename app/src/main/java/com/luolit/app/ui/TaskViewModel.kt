@@ -19,6 +19,8 @@ import com.luolit.app.core.data.sync.ImportPlan
 import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.core.model.Snapshot
+import com.luolit.app.data.AppContainer
+import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncCard
@@ -259,8 +261,6 @@ data class UiState(
     val ssoAuto: EduAutoUi = EduAutoUi(),
     /** 提醒与统一身份后台保活探针状态。 */
     val notify: NotifyUi = NotifyUi(),
-    /** 智能查寝状态。 */
-    val checkin: CheckinUi = CheckinUi(),
     /** 澡堂用水码状态。 */
     val bath: BathUi = BathUi(),
     /**
@@ -404,39 +404,6 @@ data class NotifyUi(
 )
 
 /**
- * 智能查寝（`xsfw.sec.lit.edu.cn`）界面状态。
- */
-data class CheckinUi(
-    val bound: Boolean = false,
-    val busy: Boolean = false,
-    val locating: Boolean = false,
-    val signing: Boolean = false,
-    val loaded: Boolean = false,
-    val cqfs: String = "",
-    val kqrq: String = "",
-    val inDate: Boolean = false,
-    val inTime: Boolean = false,
-    val hasQd: Boolean = false,
-    val qdsj: String = "",
-    val isZcgs: Boolean = false,
-    val isWg: Boolean = false,
-    val isQj: Boolean = false,
-    val isCqmd: Boolean = false,
-    val canSign: Boolean = false,
-    val statusText: String = "",
-    val nearestName: String = "",
-    val distanceMeters: Int? = null,
-    val allowMeters: Int? = null,
-    val inRange: Boolean? = null,
-    val accuracyMeters: Int? = null,
-    val at: Long = 0L,
-    val message: String? = null,
-    val messageErr: Boolean = false,
-    val error: String? = null,
-    val openWebRequest: Long = 0L,
-)
-
-/**
  * 澡堂用水码（`ecard.lit.edu.cn/bathroom`）界面状态。
  */
 data class BathUi(
@@ -494,11 +461,19 @@ enum class Route(val label: String) {
  *
  * 和旧版相比，登录状态不再是「Java 静态变量 + JS 轮询 /api/login/status」，
  * 而是登录页直接把 Cookie 交回来，拿不到就带上原因返回。
+ *
+ * **正在被拆掉**（`docs/ROADMAP.md` M2）：查寝已经搬去 `CheckinController`，
+ * 后续校园卡、电费、澡堂、网盘、设置依次搬走，最后这个类会消失。
  */
 open class TaskViewModel(
-    private val store: Store,
+    private val container: AppContainer,
     initialSystemDark: Boolean = false,
 ) : ViewModel() {
+
+    private val store: Store = container.store
+
+    /** 账号代际在容器里，和已经搬走的 Controller 共用同一个数。 */
+    private val gate: SessionGate = container.gate
 
     /** 系统当前的深浅；只有 [ThemeMode.System] 会读它。Activity 重建/系统切换时由外层更新。 */
     private var systemDark = initialSystemDark
@@ -572,8 +547,6 @@ open class TaskViewModel(
      * 用户下次启动又看见「上一个人的余额」。（`runCatching` 会连
      * CancellationException 一起吞掉，光靠 cancel 协程挡不住这条路径。）
      */
-    private var sessionGeneration = 0
-
     /** 上一次「几秒后收回刷新标记」的协程，新的标记出现时要把旧的取消掉。 */
     private var clearMarkJob: Job? = null
 
@@ -594,22 +567,15 @@ open class TaskViewModel(
         store = store,
         scope = viewModelScope,
         state = _state,
-        sessionGen = { sessionGeneration },
+        sessionGen = gate::current,
         onUploadIfConfigured = { davManager.uploadIfConfigured() },
-    )
-
-    private val checkinManager = CheckinManager(
-        store = store,
-        scope = viewModelScope,
-        state = _state,
-        sessionGen = { sessionGeneration },
     )
 
     private val bathManager = BathManager(
         store = store,
         scope = viewModelScope,
         state = _state,
-        sessionGen = { sessionGeneration },
+        sessionGen = gate::current,
         cardManager = cardManager,
     )
 
@@ -617,8 +583,8 @@ open class TaskViewModel(
         store = store,
         scope = viewModelScope,
         state = _state,
-        sessionGen = { sessionGeneration },
-        onBumpGeneration = { sessionGeneration++ },
+        sessionGen = gate::current,
+        onBumpGeneration = { gate.bump() },
         onRefresh = { silent -> refresh(silent = silent) },
     )
 
@@ -735,7 +701,6 @@ open class TaskViewModel(
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
-        _state.update { it.copy(checkin = checkinManager.initialUi()) }
         refreshBackgroundHealth()
     }
 
@@ -860,20 +825,6 @@ open class TaskViewModel(
         _state.update { it.copy(notify = readNotifyUi(probeBusy = it.notify.probeBusy)) }
     }
 
-    /* ---------------- 智能查寝 ---------------- */
-
-    open fun refreshCheckin(withLocation: Boolean = false) = checkinManager.refreshStatus(withLocation)
-
-    open fun locateCheckin() = checkinManager.locateNow()
-
-    open fun submitCheckin() = checkinManager.submitCheckin()
-
-    open fun openCheckinWeb() = checkinManager.requestOpenWeb()
-
-    open fun consumeCheckinWebRequest() = checkinManager.consumeOpenWebRequest()
-
-    open fun onCheckinWebResult(ok: Boolean) = checkinManager.onWebFinished(ok)
-
     /* ---------------- 澡堂用水码 ---------------- */
 
     open fun refreshBath() = bathManager.refresh()
@@ -960,13 +911,13 @@ open class TaskViewModel(
 
     open fun runKeepAliveNow() {
         if (_state.value.notify.probeBusy) return
-        val gen = sessionGeneration
+        val gen = gate.current()
         _state.update { it.copy(notify = it.notify.copy(probeBusy = true)) }
         viewModelScope.launch {
             val result = runCatching {
                 KeepAliveProbeJob.runProbe(store.appContext, store, source = "manual")
             }
-            if (gen != sessionGeneration) return@launch
+            if (!gate.isCurrent(gen)) return@launch
             val summary = result.getOrNull()?.summary
             _state.update {
                 it.copy(
@@ -1336,7 +1287,7 @@ open class TaskViewModel(
         store.session.sessionExpired = false
         store.clearData()
         // 换了账号：上一个账号还在飞的刷新结果不能再落到这个账号上
-        sessionGeneration++
+        gate.bump()
         _state.update {
             it.copy(
                 phase = Phase.Loading,
@@ -1372,6 +1323,7 @@ open class TaskViewModel(
         store.clearCard()
         store.clearPower()
         store.clearCheckin()
+        container.checkin.reset()
         // 主动退出登录 = 不再自动登录：两套密码一起清，否则下次开屏又静默登回去了
         store.session.secrets.forgetAll()
         // 姓名/学号也是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
@@ -1384,8 +1336,8 @@ open class TaskViewModel(
         // **WebView 的 cookie 罐是另外一份会话**：不清它，下次点「登录」WebView 会带着
         // 旧 JSESSIONID 直接跳回内网，用户根本没机会输密码，看起来像「退出没生效」。
         WebSession.clear()
-        // 正在飞的刷新结果一律作废（见 [sessionGeneration]）
-        sessionGeneration++
+        // 正在飞的刷新结果一律作废（见 [SessionGate]）
+        gate.bump()
         _state.update {
             val hasCache = it.snapshot != null
             it.copy(
@@ -1395,7 +1347,6 @@ open class TaskViewModel(
                 everExpired = false,
                 card = CardUi(),
                 power = PowerUi(),
-                checkin = CheckinUi(),
                 bath = BathUi(),
                 eduAuto = EduAutoUi(),
                 ssoAuto = EduAutoUi(),
@@ -1433,12 +1384,13 @@ open class TaskViewModel(
         val nickname = _state.value.nickname
         store.clearAll()
         store.clearDav()
+        container.checkin.reset()
         // 连 WebView 的会话一起清：完全退出之后点「登录」必须重新输密码
         WebSession.clear()
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
-        sessionGeneration++
+        gate.bump()
         _route.value = nav.visible.firstOrNull() ?: Route.Overview
         _state.update {
             UiState(
@@ -1506,11 +1458,11 @@ open class TaskViewModel(
 
         viewModelScope.launch {
             try {
-                val gen = sessionGeneration
+                val gen = gate.current()
                 // 刷新时先给「该登录但会话已失效」的账户一次静默登录机会。
                 // 用户主动退出后凭证已被清掉，因此这里不会把账户又登回去。
                 eduAuthManager.autoLoginMissing()
-                if (gen != sessionGeneration) return@launch
+                if (!gate.isCurrent(gen)) return@launch
 
                 val cookie = store.session.cookie
                 // 定时刷新可以只刷教务：这时不要把校园卡的 cookie 带进来，也不要它参与成败判定
@@ -1531,7 +1483,7 @@ open class TaskViewModel(
                     //  - **未登录**：本机根本没有登录数据 —— 主动退出、从没登录、刚解绑。
                     delay(800)
                     // 这 800ms 里用户可能已经登录成功：那就别再按「没登录」写状态
-                    if (gen != sessionGeneration) return@launch
+                    if (!gate.isCurrent(gen)) return@launch
                     val expired = store.session.sessionExpired || store.session.cardEverBound
                     _state.update {
                         val hasCache = it.snapshot != null
@@ -1572,7 +1524,7 @@ open class TaskViewModel(
                 val jwAuthFailed = (jwResult.exceptionOrNull() as? ApiException)?.auth == true
                 val snapshot = jwResult.getOrNull()
                 // 拉数据这段时间里用户退出了：这次结果已经作废，别往盘上写
-                if (gen != sessionGeneration) return@launch
+                if (!gate.isCurrent(gen)) return@launch
                 // 一卡通单独刷余额（不管教务成败）。先走 fetchOrRenewCard 尝试 CAS 静默续签；
                 // 若仍提示 auth = true，**保留异常**，让界面能如实检测到「登录失效」。
                 val cardResult = if (hasCard) {
@@ -1586,7 +1538,7 @@ open class TaskViewModel(
                 val cardAuthFailed = hasCard && (cardResult.exceptionOrNull() as? ApiException)?.auth == true
                 // 卡片也请求完了，再确认一次代际。**落盘统一放到这道检查之后**：
                 // 否则「退出登录」与「刷新」撞车时，刚被 clearCard 清掉的余额会在这里被写回去。
-                if (gen != sessionGeneration) return@launch
+                if (!gate.isCurrent(gen)) return@launch
                 cardResult.getOrNull()?.let { info ->
                     store.importCard(
                         SyncCard(info.balance, info.name, info.cardNo, info.department, info.validUntil, System.currentTimeMillis()),
@@ -1754,10 +1706,10 @@ open class TaskViewModel(
         /** 卡片余额多久算「旧」：超过就顺手在启动时拉一次。 */
         private const val CARD_STALE_MS = 3 * 60 * 60 * 1000L
 
-        fun factory(store: Store, systemDark: Boolean = false) = object : ViewModelProvider.Factory {
+        fun factory(container: AppContainer, systemDark: Boolean = false) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                TaskViewModel(store, systemDark) as T
+                TaskViewModel(container, systemDark) as T
         }
 
         fun weekIndexOfToday(snapshot: Snapshot?): Int {

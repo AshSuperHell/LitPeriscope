@@ -3,6 +3,7 @@ package com.luolit.app.ui
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.data.AppContainer
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.Term
 import com.luolit.app.core.model.TimetableData
@@ -54,7 +55,7 @@ class SignedOutStateTest {
                 user = User("李小明", "B24000001"),
             ),
         )
-        return TaskViewModel(store)
+        return TaskViewModel(AppContainer(store))
     }
 
     private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
@@ -115,7 +116,7 @@ class SignedOutStateTest {
         val vm = seeded()
         vm.logout()
 
-        val again = TaskViewModel(store)
+        val again = TaskViewModel(AppContainer(store))
         assertEquals("有缓存就该进 Ready", Phase.Ready, again.state.value.phase)
         assertTrue("并且是只读", again.state.value.readOnly)
         assertFalse("文案不该说失效", again.state.value.everExpired)

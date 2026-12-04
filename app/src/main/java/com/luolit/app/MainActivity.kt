@@ -17,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
-import com.luolit.app.data.Store
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesViewModel
 import com.luolit.app.login.LoginActivity
@@ -43,13 +42,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingRoute = intent?.getStringExtra(EXTRA_ROUTE)
-        val store = Store(applicationContext)
+        val container = (application as LitApplication).container
+        val store = container.store
         com.luolit.app.widget.ScheduleWidgets.refresh(applicationContext)
         IconPreloadScope.launch { MochiIonicons.preload(applicationContext) }
 
         setContent {
             val systemDark = isSystemInDarkTheme()
-            val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(store, systemDark))
+            val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(container, systemDark))
             val state by vm.state.collectAsState()
             val repository = remember(store, vm) {
                 StoreGradesRepository(store, onSnapshotChanged = vm::reloadSnapshotFromStore)
@@ -111,8 +111,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         runCatching {
-            val appContext = applicationContext
-            com.luolit.app.notify.KeepAliveScheduler.sync(appContext, Store(appContext))
+            val app = application as LitApplication
+            com.luolit.app.notify.KeepAliveScheduler.sync(app, app.container.store)
         }
     }
 
