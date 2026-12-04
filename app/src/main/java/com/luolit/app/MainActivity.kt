@@ -16,9 +16,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
@@ -98,14 +98,21 @@ class MainActivity : ComponentActivity() {
             val scheduleVm: ScheduleViewModel = viewModel(factory = ScheduleViewModel.factory(container))
             val scheduleState by scheduleVm.ui.collectAsState()
             // 概览页：六条数据流合成一份状态。卡片排布由 TaskViewModel 持有（设置页改完要立刻生效），
-            // 这里把那条流引过去，概览只读不写
+            // 这里把那条流引过去，概览只读不写。
+            //
+            // **整条链连 `stateIn` 一起放进 `remember`**：只 remember 上游、把 `stateIn` 留在外面
+            // 的话，每次重组都会新建一个 `SharingStarted.Eagerly` 的 StateFlow 并起一条
+            // collect 协程，旧的又不会停 —— 切几次标签就攒几条。`rememberCoroutineScope()`
+            // 也换成 `viewModelScope`：它不随重组换新，流的生命周期跟 ViewModel 对齐。
             val overviewLayout: StateFlow<OverviewLayout> = remember(vm) {
-                vm.state.map { it.overview }.distinctUntilChanged()
-            }.stateIn(
-                scope = rememberCoroutineScope(),
-                started = SharingStarted.Eagerly,
-                initialValue = vm.state.value.overview,
-            )
+                vm.state.map { it.overview }
+                    .distinctUntilChanged()
+                    .stateIn(
+                        scope = vm.viewModelScope,
+                        started = SharingStarted.Eagerly,
+                        initialValue = vm.state.value.overview,
+                    )
+            }
             val overviewVm: OverviewViewModel =
                 viewModel(factory = OverviewViewModel.factory(container, overviewLayout))
             val overviewState by overviewVm.ui.collectAsState()

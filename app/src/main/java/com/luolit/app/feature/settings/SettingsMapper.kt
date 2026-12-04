@@ -4,6 +4,7 @@ import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
+import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
 import com.luolit.app.model.UpdateUiState
 import java.time.Instant
@@ -44,10 +45,12 @@ object SettingsMapper {
         versionName: String,
         nowMillis: Long,
         actions: SettingsActions,
+        refresh: RefreshUiState = RefreshUiState(),
     ): List<SettingsSectionUi> = listOfNotNull(
         accountSection(account, nowMillis, actions),
         autoLoginSection(account, actions),
         appearanceSection(appearance, actions),
+        refreshSection(refresh, actions),
         notifySection(notify, actions),
         davSection(dav, actions),
         aboutSection(update, versionName, actions),
@@ -167,6 +170,7 @@ object SettingsMapper {
 
         SettingsPage.Appearance -> listOf(appearanceSection(state.appearance, actions))
         SettingsPage.Notify -> listOf(notifySection(state.notify, actions))
+        SettingsPage.Refresh -> listOf(refreshSection(state.refresh, actions))
         SettingsPage.Dav -> listOf(davSection(state.dav, actions))
         SettingsPage.About -> listOf(aboutSection(state.update, state.versionName, actions))
     }
@@ -191,6 +195,8 @@ object SettingsMapper {
             if (on == 0) "都关着" else "开了 $on 项"
         }
 
+        SettingsPage.Refresh -> state.refresh.summary
+
         SettingsPage.Dav -> if (state.dav.configured) state.dav.user.ifBlank { "已配置" } else "未配置"
         SettingsPage.About -> state.versionName.ifBlank { null }
     }
@@ -205,6 +211,14 @@ object SettingsMapper {
         }
 
         SettingsPage.Notify -> notifyHealthFooter(state.notify)
+        // 定时刷新不需要任何系统权限，只在真开着时提醒一句「只在应用运行时跑」——
+        // 这是它和「后台保活」最容易混淆的地方，用户会以为关屏也一直刷。
+        SettingsPage.Refresh -> if (state.refresh.eduOn || state.refresh.cardOn) {
+            "只在应用运行时生效，关掉进程后要等下次打开"
+        } else {
+            null
+        }
+
         else -> null
     }
 
@@ -467,6 +481,97 @@ object SettingsMapper {
     }
 
     /* ---------------- 提醒 ---------------- */
+
+    /**
+     * 后台定时刷新：教务、校园卡各一套开关 + 间隔。
+     *
+     * **这一组曾经整组不存在。** `AutoRefreshScheduler` 一直在跑一个 60 秒循环，
+     * 但拨开它的唯一入口是旧 Web 界面的 `WebBridge`，Web 界面删除后没人补，
+     * 于是到期判定里的 `enabled` 恒为假，刷新从来没跑过
+     * （见 `docs/DEFECTS.md` D1）。所以这里的重点不是「加两个开关」，
+     * 而是**让这条链有第二个、也是唯一的消费方**。
+     *
+     * 与「提醒」组分开：这组不发通知、不要任何系统权限，只是静默地把数据更新。
+     * 混进提醒组会让「还差通知权限」那句话变成假话。
+     *
+     * 默认关着 —— 这与刚撤掉的「自动重登开关」不是同一条判据：
+     * 自动重登的判据是「本机有没有凭证」（用户不需要学）；
+     * 定时刷新的代价是真实的（后台请求、耗电、可能撞上教务风控），
+     * **这个代价必须由用户知情地选择**，所以它就该是一个显式的开关。
+     */
+    private fun refreshSection(
+        refresh: RefreshUiState,
+        actions: SettingsActions,
+    ): SettingsSectionUi {
+        val rows = buildList {
+            add(
+                SettingsRowUi.Toggle(
+                    key = "refresh-edu",
+                    title = "教务数据",
+                    subtitle = "课表、考试、成绩",
+                    checked = refresh.eduOn,
+                    onChange = actions::setEduRefreshOn,
+                ),
+            )
+            // 间隔只在开着的时候出现：关着时给一个能改的间隔，会让人以为改完就生效了
+            if (refresh.eduOn) {
+                add(
+                    SettingsRowUi.Choice(
+                        key = "refresh-edu-interval",
+                        title = "教务刷新间隔",
+                        value = RefreshUiState.label(refresh.eduMinutes),
+                        options = RefreshUiState.INTERVALS.map { minutes ->
+                            SettingsRowUi.Choice.Option(
+                                label = RefreshUiState.label(minutes),
+                                selected = minutes == refresh.eduMinutes,
+                                onSelect = { actions.setEduRefreshMinutes(minutes) },
+                            )
+                        },
+                    ),
+                )
+            }
+            add(
+                SettingsRowUi.Toggle(
+                    key = "refresh-card",
+                    title = "校园卡余额",
+                    subtitle = "余额与寝室电费",
+                    checked = refresh.cardOn,
+                    onChange = actions::setCardRefreshOn,
+                ),
+            )
+            if (refresh.cardOn) {
+                add(
+                    SettingsRowUi.Choice(
+                        key = "refresh-card-interval",
+                        title = "校园卡刷新间隔",
+                        value = RefreshUiState.label(refresh.cardMinutes),
+                        options = RefreshUiState.INTERVALS.map { minutes ->
+                            SettingsRowUi.Choice.Option(
+                                label = RefreshUiState.label(minutes),
+                                selected = minutes == refresh.cardMinutes,
+                                onSelect = { actions.setCardRefreshMinutes(minutes) },
+                            )
+                        },
+                    ),
+                )
+            }
+        }
+        return SettingsSectionUi(
+            key = "refresh",
+            header = "自动刷新",
+            rows = rows,
+            footer = refreshFooter(refresh),
+        )
+    }
+
+    private fun refreshFooter(refresh: RefreshUiState): String = when {
+        !refresh.eduOn && !refresh.cardOn ->
+            "打开后不用手动下拉，数据会自己更新。"
+        // 别把「只在应用运行时」藏起来：这是它和「后台保活」最大的差别，
+        // 用户很容易以为开了就能关屏一直刷
+        else ->
+            "只在应用运行时生效。手动下拉刷新不受影响。"
+    }
 
     private fun notifySection(
         notify: NotifyUiState,

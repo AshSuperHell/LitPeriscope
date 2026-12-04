@@ -143,6 +143,7 @@ fun SettingsScreen(
             account = state.account,
             appearance = state.appearance,
             notify = state.notify,
+            refresh = state.refresh,
             dav = state.dav,
             update = state.update,
             versionName = state.versionName,
@@ -625,6 +626,7 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "nav-account" -> LitIcons.Account
     "nav-appearance" -> LitIcons.Appearance
     "nav-notify" -> LitIcons.Bell
+    "nav-refresh" -> LitIcons.Refresh
     "nav-dav" -> LitIcons.Cloud
     "nav-about" -> LitIcons.Info
     "account-who" -> LitIcons.Account
@@ -649,6 +651,12 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "notify-checkin" -> LitIcons.Moon
     "notify-keepalive" -> LitIcons.Heartbeat
     "notify-probe" -> LitIcons.Refresh
+    // 自动刷新：教务用学校图标，校园卡用卡图标 —— 与账户组同一套语义，
+    // 免得「教务」在两处是两个形状
+    "refresh-edu" -> LitIcons.School
+    "refresh-edu-interval" -> LitIcons.Clock
+    "refresh-card" -> LitIcons.Card
+    "refresh-card-interval" -> LitIcons.Clock
     "dav-config" -> LitIcons.Cloud
     "dav-test" -> LitIcons.Link
     // 「自动」两条用方向箭头，手动两条用云+箭头，取回那对不跟上上传撞形状。
@@ -691,6 +699,10 @@ private object PreviewActions : SettingsActions {
     override fun setKeepAlive(on: Boolean) = Unit
     override fun runProbeNow() = Unit
     override fun refreshNotifyHealth() = Unit
+    override fun setEduRefreshOn(on: Boolean) = Unit
+    override fun setEduRefreshMinutes(minutes: Int) = Unit
+    override fun setCardRefreshOn(on: Boolean) = Unit
+    override fun setCardRefreshMinutes(minutes: Int) = Unit
     override fun setDavPreset(preset: DavPreset) = Unit
     override fun setDavServer(value: String) = Unit
     override fun setDavDirectory(value: String) = Unit

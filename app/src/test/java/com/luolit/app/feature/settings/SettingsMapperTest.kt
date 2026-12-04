@@ -6,6 +6,7 @@ import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
+import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
 import com.luolit.app.model.UpdateUiState
 import com.luolit.app.core.data.support.UpdateInfo
@@ -37,6 +38,10 @@ class SettingsMapperTest {
         override fun setKeepAlive(on: Boolean) = Unit
         override fun runProbeNow() = Unit
         override fun refreshNotifyHealth() = Unit
+        override fun setEduRefreshOn(on: Boolean) = Unit
+        override fun setEduRefreshMinutes(minutes: Int) = Unit
+        override fun setCardRefreshOn(on: Boolean) = Unit
+        override fun setCardRefreshMinutes(minutes: Int) = Unit
         override fun setDavPreset(preset: DavPreset) = Unit
         override fun openDavEditor() = Unit
         override fun setDavServer(value: String) = Unit
@@ -70,6 +75,7 @@ class SettingsMapperTest {
         account: SettingsUiState.AccountUi = SettingsUiState.AccountUi(),
         appearance: AppearanceUiState = AppearanceUiState(),
         notify: NotifyUiState = NotifyUiState(),
+        refresh: RefreshUiState = RefreshUiState(),
         dav: DavUiState = DavUiState(),
         update: UpdateUiState = UpdateUiState.Idle,
         versionName: String = "1.1.1",
@@ -78,6 +84,7 @@ class SettingsMapperTest {
         account = account,
         appearance = appearance,
         notify = notify,
+        refresh = refresh,
         dav = dav,
         update = update,
         versionName = versionName,
@@ -416,16 +423,76 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `分组顺序是账户自动登录外观提醒网盘关于退出`() {
+    fun `分组顺序是账户自动登录外观自动刷新提醒网盘关于退出`() {
         val keys = sections(
             account = SettingsUiState.AccountUi(eduLoggedIn = true),
         ).map { it.key }
         // 自动登录单独一组、紧跟账户：混在账户组里时，两套账号的登录状态会被
         // 六行凭证配置隔开，「余额是旧的」这件事扫一眼看不出来（真机实测）
+        //
+        // 「自动刷新」单独一组、紧跟在提醒旁边，但**不能并进提醒**：
+        // 那一组的 footer 讲「还差通知权限」，而定时刷新不要任何权限。
         assertEquals(
-            listOf("account", "auto-login", "appearance", "notify", "dav", "about", "signout"),
+            listOf("account", "auto-login", "appearance", "refresh", "notify", "dav", "about", "signout"),
             keys,
         )
+    }
+
+    /* ---------------- 自动刷新 ---------------- */
+
+    @Test
+    fun `自动刷新默认两个都关`() {
+        // 这是「有没有消费方」那条判据的反面：定时刷新有真实代价（后台请求、
+        // 耗电、可能撞教务风控），代价必须由用户知情地选择，所以默认关、
+        // 且必须有一个可见的开关 —— 不能像自动重登那样只看「有没有凭证」。
+        val state = RefreshUiState()
+        assertFalse(state.eduOn)
+        assertFalse(state.cardOn)
+        val keys = sections().flatMap { it.rows }.map { it.key }
+        assertTrue("关闭状态下也要能看到开关", keys.contains("refresh-edu"))
+        assertTrue("关闭状态下也要能看到开关", keys.contains("refresh-card"))
+    }
+
+    @Test
+    fun `没打开的科目不显示间隔选项`() {
+        // 关着却给一个能改的间隔，会让人以为改完就生效了
+        val off = sections().flatMap { it.rows }.map { it.key }
+        assertFalse(off.contains("refresh-edu-interval"))
+        assertFalse(off.contains("refresh-card-interval"))
+
+        val on = sections(refresh = RefreshUiState(eduOn = true, cardOn = true))
+            .flatMap { it.rows }
+            .map { it.key }
+        assertTrue(on.contains("refresh-edu-interval"))
+        assertTrue(on.contains("refresh-card-interval"))
+    }
+
+    @Test
+    fun `自动刷新的 footer 要说清它只在应用运行时生效`() {
+        // 最容易误解的一条：用户会拿它当「后台保活」，以为关屏也一直刷。
+        // 打开之后必须显式说清差别，而不是等用户发现数字没变。
+        val on = sections(refresh = RefreshUiState(eduOn = true))
+        val footer = on.first { it.key == "refresh" }.footer
+        assertNotNull(footer)
+        assertTrue("要说清只在应用运行时生效，实际是 $footer", footer!!.contains("应用运行时"))
+    }
+
+    @Test
+    fun `自动刷新的间隔都是可读的中文`() {
+        // 60 分钟写成「60 分钟」也能懂，但列表里一堆分钟数不如「1 小时」
+        assertEquals("30 分钟", RefreshUiState.label(30))
+        assertEquals("1 小时", RefreshUiState.label(60))
+        assertEquals("6 小时", RefreshUiState.label(360))
+    }
+
+    @Test
+    fun `首页摘要能一眼看出自动刷新开没开`() {
+        val state = SettingsUiState(
+            refresh = RefreshUiState(eduOn = true, cardOn = true),
+            versionName = "1.1.1",
+        )
+        val row = home(state).first { it.key == "nav-refresh" }
+        assertEquals("教务与校园卡都开着", (row as SettingsRowUi.Action).value)
     }
 
     /* ---------------- 二级菜单 ---------------- */
@@ -435,10 +502,12 @@ class SettingsMapperTest {
     ) = SettingsMapper.homeSections(state, NOW, onOpenPage = {}).flatMap { it.rows }
 
     @Test
-    fun `首页只列五个分组入口，退出不在其中`() {
+    fun `首页只列分组入口，退出不在其中`() {
         val keys = home().map { it.key }
+        // 「自动刷新」插在提醒之后：它和提醒都属于「让数据自己更新」，
+        // 但代价不同（一个要通知权限，一个只在应用运行时跑）。
         assertEquals(
-            listOf("nav-account", "nav-appearance", "nav-notify", "nav-dav", "nav-about"),
+            listOf("nav-account", "nav-appearance", "nav-notify", "nav-refresh", "nav-dav", "nav-about"),
             keys,
         )
         // 退出是破坏性操作，塞在首页入口列表里容易被误点；它在账户页最底下
