@@ -15,7 +15,7 @@
 
 ```text
 :app
- ├── :core:designsystem       Mochi 主题与图标桥接
+ ├── :core:designsystem       Mochi 主题 + Ionicons 图标语义层
  ├── :core:model              课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
  ├── :core:data               Repository 端口、快照文件存储与统计重算
  ├── model/                   外观偏好等纯状态模型
@@ -111,15 +111,17 @@ adb shell am start -n com.luolit.lite/com.luolit.app.debug.NativeUiActivity
 
 模块：`:core:designsystem`
 
-界面完全基于 [mochi-compose](https://github.com/feice11/mochi-compose)（`io.github.feice11:mochi-compose`），
-不依赖 `androidx.compose.material3`。本模块只做两件事：把 Mochi 主题接到应用的深浅色偏好上，以及给 Mochi 的
-图标槽位提供 Material `ImageVector` 渲染。
+界面完全基于 [mochi-compose](https://github.com/feice11/mochi-compose)（`io.github.feice11:mochi-compose`）
+和它自带的图标库 [mochi-icons](https://github.com/feice11/mochi-compose)（`io.github.feice11:mochi-icons`，Ionicons 8.1），
+既不依赖 `androidx.compose.material3`，也不依赖 `androidx.compose.material:material-icons-*`。
+本模块做两件事：把 Mochi 主题接到应用的深浅色偏好上，以及把图标收成一套语义名。
 
 ```text
 theme/
- └── Theme.kt       LitTheme → MochiTheme(ThemeController)
-component/
- └── LitIcon.kt     Material ImageVector → MochiIcon
+ └── Theme.kt        LitTheme → MochiTheme(ThemeController)
+icon/
+ ├── LitIcons.kt     图标名常量 + LitIcon + ProvideLitIcons（Mochi 内部符号也走 Ionicons）
+ └── LitIconTile.kt  列表行首的 28×28 图标块
 ```
 
 规则：
@@ -130,9 +132,13 @@ component/
 - 组件优先用 Mochi 现成的：`MochiTabScaffold`（浮动标签栏）、`MochiLargeTitleScaffold` / `MochiLazyLargeTitleScaffold`
   （大标题 + 搜索栏 + 下拉刷新）、`MochiListSection` / `MochiListRow`、`MochiChipGroup`、`MochiButton`、
   `MochiEmptyState`、`MochiActivityIndicator`。不重复造导航、刷新、空态。
-- 只有图标还需要 Material 资源，统一走 `LitIcon`，不要直接用 `Icon()`（那是 material3 的 API）。
+- 图标一律走 `LitIcon(LitIcons.Xxx)`，页面里不写图标名字符串。选中态传 `filled = true`（实心），未选中是描边；
+  列表行首的彩色方块用 `LitIconTile` 配 `MochiListLeadingStyle.Tile`。
+- `ProvideLitIcons` 在 `MainActivity` 的根部装一次，Mochi 组件内部的放大镜、›、返回箭头也跟着换成 Ionicons。
+- 图标名写错在 release 包里是静默不显示，`app/src/test/.../icon/LitIconsTest.kt` 对着图标库真实目录逐个核对。
 - 下拉刷新要等真实请求结束：`onRefresh` 里 `onRefresh()` 后用 `snapshotFlow` 等 `isRefreshing` 落下，
   Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
+- 写新页面前先翻 mochi 的示例应用（`example/` 模块）：分组列表、图标块、空态、搜索怎么组合它都演示过。
 
 ## 6. 下一步结构重构
 

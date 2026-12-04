@@ -7,12 +7,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.School
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -22,7 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.luolit.app.core.designsystem.component.LitIcon
+import com.luolit.app.core.designsystem.icon.LitIcon
+import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -76,13 +73,7 @@ fun GradesScreen(
             MochiEmptyState(
                 title = "登录教务账号后查看成绩",
                 message = "登录后可同步课程、学分、绩点与每学期成绩。",
-                icon = {
-                    LitIcon(
-                        imageVector = Icons.Default.School,
-                        contentDescription = null,
-                        modifier = Modifier.size(52.dp),
-                    )
-                },
+                icon = { LitIcon(LitIcons.School, size = 44.dp) },
                 action = {
                     MochiButton(onClick = onLogin) {
                         Text("去登录")
@@ -123,11 +114,7 @@ private fun GradesContent(
                 enabled = !state.isRefreshing,
                 contentKey = "grades-refresh",
             ) {
-                LitIcon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "刷新成绩",
-                    modifier = Modifier.size(22.dp),
-                )
+                LitIcon(LitIcons.Refresh, contentDescription = "刷新成绩")
             }
         },
         searchBar = {
@@ -173,13 +160,7 @@ private fun LazyListScope.gradesItems(
                 MochiListRow(
                     title = "未登录，正在浏览缓存",
                     subtitle = "登录后可刷新最新成绩",
-                    leading = {
-                        LitIcon(
-                            imageVector = Icons.Default.School,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    },
+                    leading = { LitIcon(LitIcons.Cache) },
                     trailing = {
                         MochiButton(
                             onClick = onLogin,
@@ -201,13 +182,7 @@ private fun LazyListScope.gradesItems(
                 MochiListRow(
                     title = "刷新失败",
                     subtitle = error,
-                    leading = {
-                        LitIcon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    },
+                    leading = { LitIcon(LitIcons.Warning) },
                     trailing = {
                         MochiButton(
                             onClick = onRefresh,
@@ -259,13 +234,7 @@ private fun LazyListScope.gradesItems(
                     state.selectedTerm.isNotBlank() -> "切换学期或刷新后再看看。"
                     else -> "刷新后会显示已同步的成绩。"
                 },
-                icon = {
-                    LitIcon(
-                        imageVector = Icons.Default.School,
-                        contentDescription = null,
-                        modifier = Modifier.size(52.dp),
-                    )
-                },
+                icon = { LitIcon(LitIcons.School, size = 44.dp) },
             )
         }
     }
