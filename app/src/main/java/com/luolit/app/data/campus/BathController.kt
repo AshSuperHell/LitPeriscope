@@ -1,97 +1,80 @@
-package com.luolit.app.ui
+package com.luolit.app.data.campus
 
 import com.luolit.app.core.data.campus.BathService
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.data.AppEvents
 import com.luolit.app.data.CasSso
+import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
-import com.luolit.app.data.campus.CardController
+import com.luolit.app.model.BathUiState
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 澡堂用水码（`ecard.lit.edu.cn/bathroom`）状态管理器。
+ * 澡堂用水码（`ecard.lit.edu.cn/bathroom`）：浴室列表、预约、退订、空位查询。
+ *
+ * 从 `ui/BathController` 搬过来时改了三件事：
+ *  - 状态从「整份 `UiState` 的一个字段」变成自己的 `StateFlow<BathUiState>`，
+ *    不再需要 `it.copy(bath = it.bath.copy(...))` 这种两层拷贝；
+ *  - 成功提示原本写进全局 `UiState.toast`（靠界面消费后清零），改成 [AppEvents] 的
+ *    一次性事件；
+ *  - 账号代际从 `TaskViewModel` 的私有字段改成容器里的 [SessionGate]。
+ *
+ * 它**不是**校园卡的一部分，虽然共用同一份会话：校园卡读余额，澡堂读写预约，
+ * 失效时都靠 [CardController.fetchOrRenew] 静默续签。所以放在同一个包里、
+ * 但状态与续签逻辑各管各的。
  */
-internal class BathController(
+class BathController(
     private val store: Store,
+    private val events: AppEvents,
+    private val gate: SessionGate,
     private val scope: CoroutineScope,
-    private val state: MutableStateFlow<UiState>,
-    private val sessionGen: () -> Int,
     private val card: CardController,
 ) {
 
-    fun initialUi(): BathUi {
-        val today = LocalDate.now().toString()
-        val cachedOrder = if (
-            store.bathActiveDate == today &&
-            store.bathActiveCode.isNotBlank()
-        ) {
-            val slotParts = store.bathActiveSlot.split('-')
-            val begin = slotParts.getOrNull(0)?.trim().orEmpty()
-            val end = slotParts.getOrNull(1)?.trim().orEmpty()
-            BathService.ActiveOrder(
-                orderNo = store.bathActiveOrderNo,
-                bathroomCode = store.bathActiveRoomCode,
-                bathroomName = store.bathActiveRoom,
-                orderDate = today,
-                beginTime = begin,
-                endTime = end,
-                verificationCode = store.bathActiveCode,
-                verificationType = "六位预约码",
-            )
-        } else {
-            null
-        }
-        return BathUi(
-            bound = store.session.cardBound,
-            defaultCode = store.bathDefaultCode,
-            selectedCode = store.bathDefaultCode,
-            activeOrder = cachedOrder,
-            at = store.bathLastAt,
-        )
+    private val _ui = MutableStateFlow(read(store))
+    val ui: StateFlow<BathUiState> = _ui.asStateFlow()
+
+    /** 退出登录 / 解绑时把这一块清回初始值。 */
+    fun reset() {
+        _ui.value = read(store)
     }
 
     fun refresh() {
-        val cur = state.value.bath
+        val cur = _ui.value
         if (cur.busy || cur.ordering || cur.revoking) return
-        val gen = sessionGen()
-        state.update {
-            it.copy(
-                bath = it.bath.copy(
-                    busy = true,
-                    error = null,
-                    message = null,
-                    messageErr = false,
-                ),
-            )
+        val gen = gate.current()
+        _ui.update {
+            it.copy(busy = true, error = null, message = null, messageErr = false)
         }
         scope.launch {
             try {
                 val overview = withBathSession { cookie, openId ->
                     BathService.fetchOverview(cookie, openId)
                 }
-                if (gen != sessionGen()) return@launch
+                if (gen != gate.current()) return@launch
                 applyOverview(overview, gen = gen)
             } catch (e: Exception) {
-                if (gen != sessionGen()) return@launch
+                if (gen != gate.current()) return@launch
                 val auth = (e as? ApiException)?.auth == true
                 if (auth) {
                     withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                 }
                 AuthLog.record("BathMgr", "refresh failed auth=$auth msg=${e.message}")
-                state.update {
+                _ui.update {
                     it.copy(
-                        bath = it.bath.copy(
-                            bound = !auth && store.session.cardBound,
-                            busy = false,
-                            error = e.message ?: "读取浴室预约信息失败",
-                        ),
+                        bound = !auth && store.session.cardBound,
+                        busy = false,
+                        error = e.message ?: "读取浴室预约信息失败",
                     )
                 }
             }
@@ -101,83 +84,74 @@ internal class BathController(
     fun setDefaultBathroom(code: String) {
         val clean = code.trim()
         if (clean.isBlank()) return
-        val rooms = state.value.bath.bathrooms
+        val rooms = _ui.value.bathrooms
         val room = rooms.firstOrNull { it.code == clean }
         val slot = room?.slots?.firstOrNull().orEmpty()
         scope.launch(Dispatchers.IO) {
             store.bathDefaultCode = clean
             store.bathLastCode = clean
         }
-        state.update {
+        _ui.update {
             it.copy(
-                bath = it.bath.copy(
-                    defaultCode = clean,
-                    selectedCode = clean,
-                    selectedSlot = slot,
-                    freeTerminals = null,
-                    message = null,
-                    messageErr = false,
-                ),
+                defaultCode = clean,
+                selectedCode = clean,
+                selectedSlot = slot,
+                freeTerminals = null,
+                message = null,
+                messageErr = false,
             )
         }
         if (slot.contains("-")) {
-            fetchFreeTerminalsFor(clean, slot, sessionGen())
+            fetchFreeTerminalsFor(clean, slot, gate.current())
         }
     }
 
     fun selectBathroom(code: String) {
-        val rooms = state.value.bath.bathrooms
-        val room = rooms.firstOrNull { it.code == code } ?: return
+        val room = _ui.value.bathrooms.firstOrNull { it.code == code } ?: return
         val slot = room.slots.firstOrNull().orEmpty()
         scope.launch(Dispatchers.IO) { store.bathLastCode = code }
-        state.update {
+        _ui.update {
             it.copy(
-                bath = it.bath.copy(
-                    selectedCode = code,
-                    selectedSlot = slot,
-                    freeTerminals = null,
-                    message = null,
-                    messageErr = false,
-                ),
+                selectedCode = code,
+                selectedSlot = slot,
+                freeTerminals = null,
+                message = null,
+                messageErr = false,
             )
         }
         if (slot.contains("-")) {
-            fetchFreeTerminalsFor(code, slot, sessionGen())
+            fetchFreeTerminalsFor(code, slot, gate.current())
         }
     }
 
     fun selectSlot(slot: String) {
-        val code = state.value.bath.selectedCode
+        val code = _ui.value.selectedCode
         if (code.isBlank()) return
-        state.update {
+        _ui.update {
             it.copy(
-                bath = it.bath.copy(
-                    selectedSlot = slot,
-                    freeTerminals = null,
-                    message = null,
-                    messageErr = false,
-                ),
+                selectedSlot = slot,
+                freeTerminals = null,
+                message = null,
+                messageErr = false,
             )
         }
         if (slot.contains("-")) {
-            fetchFreeTerminalsFor(code, slot, sessionGen())
+            fetchFreeTerminalsFor(code, slot, gate.current())
         }
     }
 
     fun order(codeInput: String, slotInput: String) {
-        val cur = state.value.bath
+        val cur = _ui.value
         if (cur.ordering || cur.revoking || cur.busy) return
         val code = codeInput.trim().ifBlank { cur.selectedCode.ifBlank { cur.defaultCode } }
         val room = cur.bathrooms.firstOrNull { it.code == code }
         val slot = slotInput.trim().ifBlank { cur.selectedSlot.ifBlank { room?.slots?.firstOrNull().orEmpty() } }
         val parts = slot.split('-')
         if (code.isBlank() || parts.size != 2) {
-            state.update {
+            _ui.update {
                 it.copy(
-                    bath = it.bath.copy(
-                        message = if (code.isBlank()) "请先选择默认浴室" else "当前不在该浴室开放时间内",
-                        messageErr = true,
-                    ),
+                    message = if (code.isBlank()) "请先选择默认浴室" else "当前不在该浴室开放时间内",
+                    messageErr = true,
                 )
             }
             return
@@ -185,16 +159,9 @@ internal class BathController(
         val beginTime = parts[0].trim()
         val endTime = parts[1].trim()
         val today = LocalDate.now().toString()
-        val gen = sessionGen()
-        state.update {
-            it.copy(
-                bath = it.bath.copy(
-                    ordering = true,
-                    error = null,
-                    message = null,
-                    messageErr = false,
-                ),
-            )
+        val gen = gate.current()
+        _ui.update {
+            it.copy(ordering = true, error = null, message = null, messageErr = false)
         }
         scope.launch {
             try {
@@ -208,16 +175,10 @@ internal class BathController(
                         endTime = endTime,
                     )
                 }
-                if (gen != sessionGen()) return@launch
+                if (gen != gate.current()) return@launch
                 if (!res.ok) {
-                    state.update {
-                        it.copy(
-                            bath = it.bath.copy(
-                                ordering = false,
-                                message = res.message,
-                                messageErr = true,
-                            ),
-                        )
+                    _ui.update {
+                        it.copy(ordering = false, message = res.message, messageErr = true)
                     }
                     return@launch
                 }
@@ -228,7 +189,7 @@ internal class BathController(
                 val overview = withBathSession { cookie, openId ->
                     BathService.fetchOverview(cookie, openId)
                 }
-                if (gen != sessionGen()) return@launch
+                if (gen != gate.current()) return@launch
                 val tip = if (res.verificationCode.isNotBlank()) {
                     "预约成功 · 用水码 ${res.verificationCode}"
                 } else {
@@ -236,17 +197,15 @@ internal class BathController(
                 }
                 applyOverview(overview, gen = gen, message = tip, messageErr = false, toast = tip)
             } catch (e: Exception) {
-                if (gen != sessionGen()) return@launch
+                if (gen != gate.current()) return@launch
                 val auth = (e as? ApiException)?.auth == true
                 if (auth) withContext(Dispatchers.IO) { store.session.cardCookie = "" }
-                state.update {
+                _ui.update {
                     it.copy(
-                        bath = it.bath.copy(
-                            bound = !auth && store.session.cardBound,
-                            ordering = false,
-                            message = e.message ?: "预约失败",
-                            messageErr = true,
-                        ),
+                        bound = !auth && store.session.cardBound,
+                        ordering = false,
+                        message = e.message ?: "预约失败",
+                        messageErr = true,
                     )
                 }
             }
@@ -254,54 +213,32 @@ internal class BathController(
     }
 
     fun revoke(orderNoInput: String) {
-        val cur = state.value.bath
+        val cur = _ui.value
         if (cur.revoking || cur.ordering || cur.busy) return
         val orderNo = orderNoInput.trim().ifBlank { cur.activeOrder?.orderNo.orEmpty() }
         if (orderNo.isBlank()) {
-            state.update {
-                it.copy(
-                    bath = it.bath.copy(
-                        message = "未找到订单号，请先刷新预约状态",
-                        messageErr = true,
-                    ),
-                )
-            }
+            _ui.update { it.copy(message = "未找到订单号，请先刷新预约状态", messageErr = true) }
             return
         }
-        val gen = sessionGen()
-        state.update {
-            it.copy(
-                bath = it.bath.copy(
-                    revoking = true,
-                    error = null,
-                    message = null,
-                    messageErr = false,
-                ),
-            )
+        val gen = gate.current()
+        _ui.update {
+            it.copy(revoking = true, error = null, message = null, messageErr = false)
         }
         scope.launch {
             try {
                 val (ok, msg) = withBathSession { cookie, openId ->
                     BathService.revokeOrder(cookie, openId, orderNo)
                 }
-                if (gen != sessionGen()) return@launch
+                if (gen != gate.current()) return@launch
                 if (!ok) {
-                    state.update {
-                        it.copy(
-                            bath = it.bath.copy(
-                                revoking = false,
-                                message = msg,
-                                messageErr = true,
-                            ),
-                        )
-                    }
+                    _ui.update { it.copy(revoking = false, message = msg, messageErr = true) }
                     return@launch
                 }
                 withContext(Dispatchers.IO) { clearActiveOrderCache() }
                 val overview = withBathSession { cookie, openId ->
                     BathService.fetchOverview(cookie, openId)
                 }
-                if (gen != sessionGen()) return@launch
+                if (gen != gate.current()) return@launch
                 applyOverview(
                     overview,
                     gen = gen,
@@ -310,23 +247,27 @@ internal class BathController(
                     toast = "已取消浴室预约",
                 )
             } catch (e: Exception) {
-                if (gen != sessionGen()) return@launch
+                if (gen != gate.current()) return@launch
                 val auth = (e as? ApiException)?.auth == true
                 if (auth) withContext(Dispatchers.IO) { store.session.cardCookie = "" }
-                state.update {
+                _ui.update {
                     it.copy(
-                        bath = it.bath.copy(
-                            bound = !auth && store.session.cardBound,
-                            revoking = false,
-                            message = e.message ?: "取消预约失败",
-                            messageErr = true,
-                        ),
+                        bound = !auth && store.session.cardBound,
+                        revoking = false,
+                        message = e.message ?: "取消预约失败",
+                        messageErr = true,
                     )
                 }
             }
         }
     }
 
+    /**
+     * 把一次 [BathService.BathOverview] 落到状态与磁盘上。
+     *
+     * 选中项的三段兜底（当前选中 → 落盘默认 → 当前订单所在 → 空）是刻意的：
+     * 刷新后浴室列表可能少了某一间，直接沿用旧 code 会让界面选中一个不存在的项。
+     */
     private suspend fun applyOverview(
         overview: BathService.BathOverview,
         gen: Int,
@@ -340,7 +281,7 @@ internal class BathController(
         val defaultCode = store.bathDefaultCode
             .takeIf { c -> c.isNotBlank() && rooms.any { it.code == c } }
             .orEmpty()
-        val currentSelected = state.value.bath.selectedCode
+        val currentSelected = _ui.value.selectedCode
         val nextSelected = when {
             rooms.any { it.code == currentSelected } -> currentSelected
             defaultCode.isNotBlank() -> defaultCode
@@ -348,7 +289,7 @@ internal class BathController(
             else -> ""
         }
         val selectedRoom = rooms.firstOrNull { it.code == nextSelected }
-        val prevSlot = state.value.bath.selectedSlot
+        val prevSlot = _ui.value.selectedSlot
         val nextSlot = when {
             selectedRoom == null -> ""
             prevSlot.isNotBlank() && selectedRoom.slots.contains(prevSlot) -> prevSlot
@@ -370,28 +311,26 @@ internal class BathController(
             }
         }
 
-        state.update {
+        _ui.update {
             it.copy(
-                bath = it.bath.copy(
-                    bound = true,
-                    busy = false,
-                    ordering = false,
-                    revoking = false,
-                    loaded = true,
-                    defaultCode = defaultCode,
-                    selectedCode = nextSelected,
-                    selectedSlot = nextSlot,
-                    bathrooms = rooms,
-                    activeOrder = active,
-                    history = overview.history,
-                    at = now,
-                    message = message,
-                    messageErr = messageErr,
-                    error = null,
-                ),
-                toast = toast ?: it.toast,
+                bound = true,
+                busy = false,
+                ordering = false,
+                revoking = false,
+                loaded = true,
+                defaultCode = defaultCode,
+                selectedCode = nextSelected,
+                selectedSlot = nextSlot,
+                bathrooms = rooms,
+                activeOrder = active,
+                history = overview.history,
+                at = now,
+                message = message,
+                messageErr = messageErr,
+                error = null,
             )
         }
+        toast?.let { events.toast(it) }
 
         if (nextSelected.isNotBlank() && nextSlot.contains("-")) {
             fetchFreeTerminalsFor(nextSelected, nextSlot, gen)
@@ -403,29 +342,32 @@ internal class BathController(
         if (parts.size != 2) return
         val begin = parts[0].trim()
         val end = parts[1].trim()
-        state.update { it.copy(bath = it.bath.copy(terminalsBusy = true)) }
+        _ui.update { it.copy(terminalsBusy = true) }
         scope.launch {
             val count = runCatching {
                 withBathSession { cookie, openId ->
                     BathService.fetchFreeTerminals(cookie, openId, code, begin, end)
                 }
             }.getOrNull()
-            if (gen != sessionGen()) return@launch
-            state.update {
-                if (it.bath.selectedCode == code && it.bath.selectedSlot == slot) {
-                    it.copy(
-                        bath = it.bath.copy(
-                            terminalsBusy = false,
-                            freeTerminals = count ?: it.bath.freeTerminals,
-                        ),
-                    )
+            if (gen != gate.current()) return@launch
+            _ui.update {
+                if (it.selectedCode == code && it.selectedSlot == slot) {
+                    it.copy(terminalsBusy = false, freeTerminals = count ?: it.freeTerminals)
                 } else {
-                    it.copy(bath = it.bath.copy(terminalsBusy = false))
+                    // 回包时用户已经切走了：只把转圈停掉，别把旧浴室的空位数写到新选中项上
+                    it.copy(terminalsBusy = false)
                 }
             }
         }
     }
 
+    /**
+     * 拿到一份「能查澡堂」的会话：cookie + 澡堂专属 openId。
+     *
+     * openId 只有校园卡的换票接口会返回，所以哪怕 cookie 看起来还在，只要 openId 是空的
+     * 也得走一次 [CardController.fetchOrRenew]。请求中途被判失效时再续一次——续签本身
+     * 带锁，重复调用不会开出第二个 WebView。
+     */
     private suspend fun <T> withBathSession(block: (cookie: String, openId: String) -> T): T {
         var cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
         var openId = withContext(Dispatchers.IO) { store.cardWaterOpenId }
@@ -452,5 +394,45 @@ internal class BathController(
         store.bathActiveSlot = ""
         store.bathActiveDate = ""
         store.bathActiveOrderNo = ""
+    }
+
+    companion object {
+
+        /**
+         * 从磁盘读一份界面状态。
+         *
+         * 缓存里的当前订单**只有当天算数**：浴室预约是按日期下的，昨天的用水码今天刷不出来，
+         * 显示在首页上只会让用户拿着一个过期数字去澡堂。
+         */
+        fun read(store: Store): BathUiState {
+            val today = LocalDate.now().toString()
+            val cachedOrder = if (
+                store.bathActiveDate == today &&
+                store.bathActiveCode.isNotBlank()
+            ) {
+                val slotParts = store.bathActiveSlot.split('-')
+                val begin = slotParts.getOrNull(0)?.trim().orEmpty()
+                val end = slotParts.getOrNull(1)?.trim().orEmpty()
+                BathService.ActiveOrder(
+                    orderNo = store.bathActiveOrderNo,
+                    bathroomCode = store.bathActiveRoomCode,
+                    bathroomName = store.bathActiveRoom,
+                    orderDate = today,
+                    beginTime = begin,
+                    endTime = end,
+                    verificationCode = store.bathActiveCode,
+                    verificationType = "六位预约码",
+                )
+            } else {
+                null
+            }
+            return BathUiState(
+                bound = store.session.cardBound,
+                defaultCode = store.bathDefaultCode,
+                selectedCode = store.bathDefaultCode,
+                activeOrder = cachedOrder,
+                at = store.bathLastAt,
+            )
+        }
     }
 }

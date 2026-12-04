@@ -238,8 +238,6 @@ data class UiState(
     val eduAuto: AutoLoginUiState = AutoLoginUiState(),
     /** 提醒与统一身份后台保活探针状态。 */
     val notify: NotifyUi = NotifyUi(),
-    /** 澡堂用水码状态。 */
-    val bath: BathUi = BathUi(),
     /**
      * WebDAV 同步（默认坚果云）。
      *
@@ -300,29 +298,6 @@ data class NotifyUi(
     val keepAliveScheduled: Boolean = false,
     val watchdogScheduled: Boolean = false,
     val probeBusy: Boolean = false,
-)
-
-/**
- * 澡堂用水码（`ecard.lit.edu.cn/bathroom`）界面状态。
- */
-data class BathUi(
-    val bound: Boolean = false,
-    val busy: Boolean = false,
-    val ordering: Boolean = false,
-    val revoking: Boolean = false,
-    val terminalsBusy: Boolean = false,
-    val loaded: Boolean = false,
-    val defaultCode: String = "",
-    val selectedCode: String = "",
-    val selectedSlot: String = "",
-    val freeTerminals: Int? = null,
-    val bathrooms: List<com.luolit.app.core.data.campus.BathService.Bathroom> = emptyList(),
-    val activeOrder: com.luolit.app.core.data.campus.BathService.ActiveOrder? = null,
-    val history: List<com.luolit.app.core.data.campus.BathService.HistoryOrder> = emptyList(),
-    val at: Long = 0L,
-    val message: String? = null,
-    val messageErr: Boolean = false,
-    val error: String? = null,
 )
 
 /**
@@ -459,14 +434,6 @@ open class TaskViewModel(
         onExamsChanged = { container.exams.reload() },
     )
 
-    private val bathManager = BathController(
-        store = store,
-        scope = viewModelScope,
-        state = _state,
-        sessionGen = gate::current,
-        card = container.card,
-    )
-
     private val eduAuthManager = EduAuthController(
         store = store,
         scope = viewModelScope,
@@ -494,7 +461,6 @@ open class TaskViewModel(
         // 被隐藏的页面不能当启动页：上次若把「概览」藏了，这里落到第一个可见页
         val nav = _state.value.nav
         if (!nav.isVisible(_route.value)) nav.visible.firstOrNull()?.let { _route.value = it }
-        _state.update { it.copy(bath = bathManager.initialUi()) }
         container.exams.onChanged = ::onExamDataChanged
         // WebDAV 还在这个类里，先把它接给容器；搬走后由 WebDavSyncController 直接注入
         container.onUploadRequested = ::uploadIfConfigured
@@ -687,12 +653,12 @@ open class TaskViewModel(
     open fun disableSsoAuto() = container.sso.clearCredentials()
 
     /**
-     * 解绑：容器负责校园卡 / 电费 / 统一身份 / 查寝，这里补上还挂在 [UiState] 上的
-     * 澡堂状态与「卡片自动刷新」开关 —— 它们会随 M2 剩下的两块一起搬走。
+     * 解绑：容器负责校园卡 / 电费 / 澡堂 / 统一身份 / 查寝，这里补上还挂在 [UiState] 上的
+     * 「卡片自动刷新」开关 —— 它会随设置页一起搬走。
      */
     open fun unbindCard() {
         container.campus.unbind()
-        _state.update { it.copy(bath = BathUi(), cardRefresh = it.cardRefresh.copy(enabled = false)) }
+        _state.update { it.copy(cardRefresh = it.cardRefresh.copy(enabled = false)) }
     }
 
     open fun consumeCardBindRequest() = container.card.consumeBindRequest()
@@ -722,20 +688,6 @@ open class TaskViewModel(
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         _state.update { it.copy(notify = readNotifyUi(probeBusy = it.notify.probeBusy)) }
     }
-
-    /* ---------------- 澡堂用水码 ---------------- */
-
-    open fun refreshBath() = bathManager.refresh()
-
-    open fun setBathDefaultRoom(code: String) = bathManager.setDefaultBathroom(code)
-
-    open fun selectBathRoom(code: String) = bathManager.selectBathroom(code)
-
-    open fun selectBathSlot(slot: String) = bathManager.selectSlot(slot)
-
-    open fun orderBath(code: String, slot: String) = bathManager.order(code, slot)
-
-    open fun revokeBath(orderNo: String) = bathManager.revoke(orderNo)
 
     open fun setCheckinReminder(on: Boolean) {
         store.preference.checkinReminderOn = on
@@ -1211,9 +1163,10 @@ open class TaskViewModel(
         WebSession.clear()
         // 正在飞的刷新结果一律作废（见 [SessionGate]）
         gate.bump()
-        // 校园卡 / 电费 / 统一身份三块有自己的 StateFlow，得单独清
+        // 校园卡 / 电费 / 澡堂 / 统一身份四块有自己的 StateFlow，得单独清
         container.card.reset()
         container.power.reset()
+        container.bath.reset()
         container.sso.reset()
         _state.update {
             val hasCache = it.snapshot != null
@@ -1222,7 +1175,6 @@ open class TaskViewModel(
                 phase = if (hasCache) Phase.Ready else Phase.NeedLogin,
                 readOnly = hasCache,
                 everExpired = false,
-                bath = BathUi(),
                 eduAuto = AutoLoginUiState(),
                 eduRefresh = it.eduRefresh.copy(enabled = false),
                 cardRefresh = it.cardRefresh.copy(enabled = false),
@@ -1260,6 +1212,12 @@ open class TaskViewModel(
         store.clearDav()
         container.checkin.reset()
         container.exams.reload()
+        // 这几块的状态在自己手里，`store.clearAll()` 只清磁盘，不清内存里的 StateFlow；
+        // 不重置的话「完全退出」之后旧余额还挂在进程里
+        container.card.reset()
+        container.power.reset()
+        container.bath.reset()
+        container.sso.reset()
         // 连 WebView 的会话一起清：完全退出之后点「登录」必须重新输密码
         WebSession.clear()
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }

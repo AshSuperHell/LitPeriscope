@@ -153,7 +153,7 @@
 | 电费 | 完成 | `data/campus/PowerController`：读数、用量预测、充值（换票路径与卡不同，故独立） |
 | 统一身份凭证 | 完成 | `data/campus/SsoController`：Keystore 凭证与自动重登开关 |
 | 跨域协调 | 完成 | `data/campus/CampusCoordinator`：绑定回调、模拟掉线、重登诊断、解绑 |
-| 澡堂（`BathController` 455 行） | 待办 | 依赖校园卡会话续签，排在校园卡之后 |
+| 澡堂（`BathController` 455 行） | 完成 | `data/campus/BathController` + `model/BathUiState`：浴室列表、预约、退订、空位；续签复用 `CardController.fetchOrRenew` |
 | WebDAV（`WebDavSyncController` 330 行） | 待办 | 与设置页一起搬 |
 | 设置（外观偏好 + 通知 + 更新检查） | 待办 | 顺带删 `UiStyle.Neo` / `SeedPreset` |
 | 教务数据（快照刷新 + 登录/退出 + phase） | 待办 | 最后搬，其余块都依赖它 |
