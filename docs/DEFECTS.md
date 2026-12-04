@@ -3,6 +3,9 @@
 > 更新于 2026-12-05。这份文档只记**现在不对的东西**，不记「以后想做什么」——
 > 那部分在 `ROADMAP.md`。两者分开的理由：路线图是推进计划，缺陷是会过期的事实，
 > 混在一起会让路线图变成长病历，读到第三十条已经不知道哪些还成立。
+>
+> **2026-12-05 这一轮把 P0 / P1 / P2 全部清完**：D1–D6、D8、D9 已修复，
+> D7 见文末（tag 已对齐），D10 是本机环境、随 D3 一起处理了。
 
 **已修复的条目整段保留、标题加 `~~删除线~~`，并在开头写清「怎么修的」。**
 删掉整段的话，下一个人会重新怀疑一遍同一件事，等于白查。
@@ -124,7 +127,24 @@ store.preference.autoCardRefreshOn = false
 
 ---
 
-### D2 · 概览卡片的排序与显隐没有编辑入口
+### ~~D2 · 概览卡片的排序与显隐没有编辑入口~~ **已修复 2026-12-05**
+
+**怎么修的**
+
+设置页新增「概览卡片」分组页（`SettingsPage.Overview`，紧跟「外观」——两者都是
+「首页长什么样」）。每张卡一行，三样东西挤在一行里：上移、下移、显隐开关。
+
+- 新行类型 `SettingsRowUi.Sortable`：`canHide` / `canUp` / `canDown` 全由 mapper
+  算好，页面只画。用 `MochiListRow` 的 `trailing` 槽自己拼（两个 32dp 圆形箭头按钮
+  + `MochiSwitch`），**不用 `value`** —— 那个在有副标题时会挤进标题行。
+- 最后一张可见的卡：开关 `enabled = canHide`（不要写成 `canHide || visible`，
+  那个表达式恒为 true，等于没限制），副标题写「最后一张，不能隐藏」。
+- 隐藏的卡**留在列表里、保留原位置**，只是开关关着。
+- 写入口：`SettingsViewModel` 拿 `StateFlow<OverviewLayout>` + `OverviewLayoutWriter`，
+  后者由 `TaskViewModel` 实现（三个方法名与原来一模一样，只是改成 `override`）。
+  改完概览页立刻重组，因为吃的是同一条流。
+
+**原始诊断**
 
 **现象**
 `OverviewLayout`（`app/.../feature/overview/OverviewLayout.kt`）模型是完整的：
@@ -224,7 +244,22 @@ StateFlowValueCalledInComposition   MainActivity.kt:107
 
 ## P1
 
-### D4 · 校园卡「解绑」没有界面入口
+### ~~D4 · 校园卡「解绑」没有界面入口~~ **已修复 2026-12-05**
+
+**怎么修的**
+
+账户组在「统一身份」下面加一行「解绑校园卡」，只在 `cardLoggedIn || cardExpired`
+时出现（从没绑过的人不需要这一行）。`destructive = true`，标题用警示色；
+点它先弹 `MochiConfirmationDialog`，文案写明「会清掉余额、寝室电费、澡堂用水码
+与统一身份凭证，课表成绩网盘不受影响」—— 它比「清除统一身份凭证」重，必须说清。
+
+动作由设置页直接调 `container.campus.unbind()` + `container.refresh.refresh()`
+（后者让「自动刷新」那两行跟着变，`unbind()` 已经把 `autoCardRefreshOn` 写成 false）。
+`TaskViewModel.unbindCard()` 那个零调用的包装一并删除。
+
+**顺带**：上一轮在 `unbind()` 里加的「清熔断标记」现在真的会执行了。
+
+**原始诊断**
 
 **现象**
 
@@ -256,7 +291,25 @@ TaskViewModel.kt:327:      open fun unbindCard() { ... }  ← 包装，零调用
 
 ---
 
-### D5 · SSO 自动重登的诊断入口全部悬空
+### ~~D5 · SSO 自动重登的诊断入口全部悬空~~ **已修复 2026-12-05**
+
+**怎么修的**
+
+自动登录组在「统一身份凭证」下面加一行「立即重试自动登录」，**只在
+`sso.enabled && blockedReason` 非空时出现** —— 平时不打扰，熔断了才给出口。
+
+- 新增 `CampusCoordinator.retryAutoLogin()`：只清 `ssoAutoBlockedReason` 与
+  `ssoAutoLastFailAt`，**不动现有会话**。与已删除的 `testAutoLogin` 的差别就在这里：
+  那个会先清 TGC 与子站会话（诊断用），而用户只是被动态码挡过一次时，
+  清会话等于把还能用的余额也踢掉。
+- `force = true` 是有意的：熔断之后 TGC 通常已不可用，不强制就会走
+  「复用现有会话」那条捷径，返回成功却什么也没做。
+- 结果（成功摘要 / 失败原因）以 `Info` 行贴在下面，不只弹个 toast 就没了。
+- `simulateOffline` / `testAutoLogin` / `disableSsoAuto` 三个转发**删除**，
+  连同它们专用的 `CardController.markOffline` / `prepareProbe`、
+  `PowerController.markOffline` / `prepareProbe` —— 全部零调用。
+
+**原始诊断**
 
 **现象**
 
@@ -291,7 +344,27 @@ TaskViewModel.kt:343:  open fun disableSsoAuto() = container.sso.clearCredential
 
 ---
 
-### D6 · `TaskViewModel` 里 18 个零调用方法（**多数不是死代码，是没接线**）
+### ~~D6 · `TaskViewModel` 里 18 个零调用方法（**多数不是死代码，是没接线**）~~ **已修复 2026-12-05**
+
+**怎么修的**
+
+按四类分别处理，**没有整批删**：
+
+| 类 | 处理 |
+|---|---|
+| 能力缺失（`unbindCard` / `setOverviewSectionVisible` / `resetOverview` / `simulateSsoOffline` / `testSsoAutoLogin`） | 前三个接上界面（D2 / D4）；后两个**删掉**——它们会主动清掉还能用的会话，给用户点只会把人踢下线，真正的需求是「立即重试」（D5） |
+| 已被更好的路取代（充值、绑卡、支付回调 7 个） | 删。真实链路一直是 `AppEvent.OpenPay` 与 `container.card.ui.bindRequest` |
+| 纯冗余包装（DAV 11 个、`onCardCookie`、`dismissDavMessage`） | 删。设置页与 `MainActivity` 早就直连 |
+| 旧界面残留（`onWeek` / `jumpToWeekOfToday` / `onGradeQuery` / `onGradeTerm`） | 删。周次归 `ScheduleViewModel`，成绩归 `GradesViewModel` |
+
+`UiState.toast` / `gradeTerm` / `gradeQuery` 三个零消费方字段一并删除。
+`fullLogout` 里那句「已完全退出」原来写进 `toast` 字段（**没人读，等于静默丢失**），
+改成 `container.events.toast(...)`。
+
+`TaskViewModel` 从 459 行降到 377 行，函数从 41 个降到 19 个，**零调用归零**
+（脚本按「排除定义行 / 方法引用 / 注释」重跑过一遍，见提交信息）。
+
+**原始诊断**
 
 > 2026-12-05 更新：`setAutoRefresh` / `setAutoRefreshMinutes` 已随 D1 删除，
 > 下面的名单同步移除了这两项。其余未动。
@@ -352,7 +425,24 @@ toast 已由 `AppEvents` 通道取代（`MainActivity:232` 消费 `AppEvent.Toas
 发版前把 tag 打到 `v2.1.0`，或把 `versionName` 降回 `2.0.1`（取决于
 2.1.0 是否真的是一次功能更新 —— 从 `33489a4` 这一串看，是）。
 
-### D8 · 诊断页未做
+### ~~D8 · 诊断页未做~~ **已修复 2026-12-05**
+
+**怎么修的**
+
+设置页新增「诊断」分组页（`SettingsPage.Diagnostic`，垫底 —— 日常用不到，出问题时才找）：
+
+- 状态四行：版本、教务会话、统一身份会话、本机凭证（**只说「有没有」，不出现学号**
+  —— 这一页很可能被截图发给别人）。
+- 日志三行：「查看最近记录」（sheet 里等宽字体显示最近 200 行、新的在上）、
+  「复制全部日志」（整份进剪贴板 + toast）、「清空日志」（`destructive`，
+  文案写明「只删记录，不动任何数据」）。
+- `DiagnosticController`（`data/settings/`）负责读文件、复制、清空；
+  `DiagnosticUiState` 只放界面画得出来的东西 —— `feature` 层不许碰磁盘。
+
+日志本身已经由 `AuthLog` 脱敏（不写密码、不写 cookie 值、学号打码），
+所以「整份复制」是安全的：用户把那段文字发给开发者，比让他去装 adb 现实得多。
+
+**原始记录**
 
 `AuthLog.readAll()`（`core/data/.../jw/AuthLog.kt:59`）全仓只有测试在读
 （`PowerAlertAndKeepAliveTest.kt:111`）。线上问题只能靠
@@ -361,7 +451,14 @@ toast 已由 `AppEvents` 通道取代（`MainActivity:232` 消费 `AppEvent.Toas
 `ROADMAP.md` M7 表格里标着「**未做**」，这条与文档一致，不算文档失真 ——
 记在这里只是为了说明「`AuthLog` 写得很勤，但用户看不到」。
 
-### D9 · `AutoRefreshScheduler` 的注释在说谎
+### ~~D9 · `AutoRefreshScheduler` 的注释在说谎~~ **已修复 2026-12-05（随 D1 一起）**
+
+**怎么修的**：`canAutoLoginEdu` 的注释现在写的是「要和
+`EduAuthController.canAutoLogin()` 保持一致，散在两处各写一份迟早只在一处生效」，
+不再提一个不存在的开关。`setEnabled` / `setMinutes` 的 `target: String` 分派
+随 D1 整段删除 —— 调度器现在每轮直接读偏好，没有任何字符串分派。
+
+**原始记录**
 
 ```kotlin
 // AutoRefreshScheduler.kt:22-27

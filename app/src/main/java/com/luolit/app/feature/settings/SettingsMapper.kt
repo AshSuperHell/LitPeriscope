@@ -1,7 +1,9 @@
 package com.luolit.app.feature.settings
 
+import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.DavUiState
+import com.luolit.app.model.DiagnosticUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
@@ -46,14 +48,18 @@ object SettingsMapper {
         nowMillis: Long,
         actions: SettingsActions,
         refresh: RefreshUiState = RefreshUiState(),
+        overview: OverviewLayout = OverviewLayout.Default,
+        diagnostic: DiagnosticUiState = DiagnosticUiState(),
     ): List<SettingsSectionUi> = listOfNotNull(
         accountSection(account, nowMillis, actions),
         autoLoginSection(account, actions),
         appearanceSection(appearance, actions),
+        overviewSection(overview, actions),
         refreshSection(refresh, actions),
         notifySection(notify, actions),
         davSection(dav, actions),
         aboutSection(update, versionName, actions),
+        diagnosticSection(diagnostic, actions),
         signOutSection(account, actions),
     )
 
@@ -169,10 +175,12 @@ object SettingsMapper {
         )
 
         SettingsPage.Appearance -> listOf(appearanceSection(state.appearance, actions))
+        SettingsPage.Overview -> listOf(overviewSection(state.overview, actions))
         SettingsPage.Notify -> listOf(notifySection(state.notify, actions))
         SettingsPage.Refresh -> listOf(refreshSection(state.refresh, actions))
         SettingsPage.Dav -> listOf(davSection(state.dav, actions))
         SettingsPage.About -> listOf(aboutSection(state.update, state.versionName, actions))
+        SettingsPage.Diagnostic -> listOf(diagnosticSection(state.diagnostic, actions))
     }
 
     /** 首页入口的右侧值：一眼看出这一组是否正常。 */
@@ -185,6 +193,9 @@ object SettingsMapper {
         }
 
         SettingsPage.Appearance -> state.appearance.themeMode.label
+
+        SettingsPage.Overview ->
+            if (state.overview == OverviewLayout.Default) "默认" else "${state.overview.visible.size} 张在显示"
         SettingsPage.Notify -> {
             val on = listOf(
                 state.notify.classReminderOn,
@@ -199,6 +210,7 @@ object SettingsMapper {
 
         SettingsPage.Dav -> if (state.dav.configured) state.dav.user.ifBlank { "已配置" } else "未配置"
         SettingsPage.About -> state.versionName.ifBlank { null }
+        SettingsPage.Diagnostic -> state.diagnostic.summary
     }
 
     /** 首页入口的副标题：只在**需要用户动手**时才写，平时留空保持清爽。 */
@@ -280,6 +292,22 @@ object SettingsMapper {
                         key = "account-last-sync",
                         title = "上次读到数据",
                         value = syncTimeLabel(at, nowMillis),
+                    ),
+                )
+            }
+            // 解绑只在「绑过」或「绑过但失效」时出现：从没绑过的人不需要这一行。
+            //
+            // 它一直不存在 —— `CampusCoordinator.unbind()` 写好了、能跑，零调用。
+            // 于是用户绑过一次之后唯一的出路是「完全退出」，那会把网盘配置与提醒一起清掉，
+            // 代价远大于「我只是不想再用校园卡了」（见 `docs/DEFECTS.md` D4）。
+            if (account.cardLoggedIn || account.cardExpired) {
+                add(
+                    SettingsRowUi.Action(
+                        key = "account-card-unbind",
+                        title = "解绑校园卡",
+                        subtitle = "清掉余额、电费与统一身份凭证",
+                        destructive = true,
+                        onClick = actions::unbindCard,
                     ),
                 )
             }
@@ -384,6 +412,24 @@ object SettingsMapper {
             account.sso.error?.takeIf { it.isNotBlank() }?.let { message ->
                 add(SettingsRowUi.Info(key = "account-sso-error", title = message))
             }
+            // 被动态码挡住时给一个「再试一次」。
+            //
+            // 熔断是永久的（`canAttempt` 看到 blockedReason 非空就返回 false），
+            // 而界面上原来只有一句「需手动登一次」，没有任何按钮能替他做这件事。
+            // 用户只能等下次自己撞上，或者重新存一遍凭证 —— 后者要求他记得密码。
+            if (account.sso.enabled && account.sso.blockedReason.isNotBlank()) {
+                add(
+                    SettingsRowUi.Action(
+                        key = "account-sso-retry",
+                        title = if (account.sso.testBusy) "正在重试…" else "立即重试自动登录",
+                        subtitle = "重新过一遍滑块，成了就恢复",
+                        onClick = actions::retrySsoAutoLogin,
+                    ),
+                )
+            }
+            account.sso.testMessage?.takeIf { it.isNotBlank() }?.let { message ->
+                add(SettingsRowUi.Info(key = "account-sso-test", title = message))
+            }
         }
         return SettingsSectionUi(
             key = "auto-login",
@@ -477,6 +523,140 @@ object SettingsMapper {
             header = "外观",
             rows = rows,
             footer = "改完立刻生效，桌面小组件也会跟着换。",
+        )
+    }
+
+    /* ---------------- 概览卡片 ---------------- */
+
+    /**
+     * 概览卡片的顺序与显隐。
+     *
+     * 模型（`moved` / `withVisible` / `canHide` / 持久化）早在概览页上线时就写好了，
+     * 但三个写方法一直零调用 —— 用户能看见卡片，却调不了顺序、关不掉「寝室电费」
+     * 这种自己用不上的卡（见 `docs/DEFECTS.md` D2）。这一组就是那三个方法的消费方。
+     *
+     * 每张卡一行，三件事挤在一行里：上移、下移、显隐。隐藏的卡**不消失**，
+     * 仍在列表里、仍在原位置 —— 只是开关关着。否则「关掉之后想再打开」就要
+     * 翻遍整个列表找它。
+     */
+    private fun overviewSection(
+        layout: OverviewLayout,
+        actions: SettingsActions,
+    ): SettingsSectionUi {
+        val rows = layout.order.mapIndexed { index, section ->
+            val visible = layout.isVisible(section)
+            SettingsRowUi.Sortable(
+                key = "overview-${section.name.lowercase()}",
+                title = section.label,
+                // 只有「关不掉」那一种情况需要解释；其余留空，行高才整齐
+                subtitle = if (visible && !layout.canHide(section)) "最后一张，不能隐藏" else null,
+                visible = visible,
+                canHide = layout.canHide(section),
+                canUp = index > 0,
+                canDown = index < layout.order.lastIndex,
+                onToggle = { actions.setOverviewSectionVisible(section, it) },
+                onMove = { up -> actions.moveOverviewSection(section, up) },
+            )
+        }
+        val hidden = layout.order.count { !layout.isVisible(it) }
+        return SettingsSectionUi(
+            key = "overview",
+            header = "概览卡片",
+            rows = rows + SettingsRowUi.Action(
+                key = "overview-reset",
+                title = "恢复默认顺序",
+                subtitle = if (hidden > 0) "顺带把藏起来的 $hidden 张放出来" else null,
+                onClick = actions::resetOverview,
+            ),
+            footer = "隐藏的卡片保留原来的位置，重新打开还在原处。至少留一张，最后一张不能关。",
+        )
+    }
+
+    /* ---------------- 诊断 ---------------- */
+
+    /**
+     * 诊断：本机会话 / 凭证状态 + 日志。
+     *
+     * 这一页之前**不存在**，而 `AuthLog` 一直在写（登录、CAS 换票、滑块、探针、
+     * 解绑都有记录），全仓却只有测试读过它 —— 用户想知道「为什么又掉线了」
+     * 只能靠 adb（见 `docs/DEFECTS.md` D8）。
+     *
+     * 日志本身已经脱敏（不写密码、不写 cookie 值、学号打码），所以「整份复制」
+     * 是安全的：用户把那段文字发给开发者，比让他去装 adb 现实得多。
+     */
+    private fun diagnosticSection(
+        diagnostic: DiagnosticUiState,
+        actions: SettingsActions,
+    ): SettingsSectionUi {
+        val rows = buildList {
+            add(
+                SettingsRowUi.Info(
+                    key = "diag-version",
+                    title = "版本",
+                    value = diagnostic.versionName.ifBlank { "未知" },
+                ),
+            )
+            add(
+                SettingsRowUi.Info(
+                    key = "diag-edu",
+                    title = "教务会话",
+                    value = if (diagnostic.eduSession) "已连接" else "未连接",
+                ),
+            )
+            add(
+                SettingsRowUi.Info(
+                    key = "diag-sso",
+                    title = "统一身份会话",
+                    value = if (diagnostic.ssoSession) "已连接" else "未连接",
+                ),
+            )
+            add(
+                SettingsRowUi.Info(
+                    key = "diag-creds",
+                    title = "本机凭证",
+                    // 只说「有没有」，不出现学号 —— 这一页很可能被截图发给别人
+                    value = when {
+                        diagnostic.eduCredential && diagnostic.ssoCredential -> "两个都存了"
+                        diagnostic.eduCredential -> "只存了教务"
+                        diagnostic.ssoCredential -> "只存了统一身份"
+                        else -> "都没存"
+                    },
+                ),
+            )
+            add(
+                SettingsRowUi.Action(
+                    key = "diag-view",
+                    title = "查看最近记录",
+                    subtitle = if (diagnostic.logLines == 0) "还没有记录" else null,
+                    value = if (diagnostic.logLines == 0) null else "${diagnostic.logLines} 行",
+                    onClick = actions::openDiagnosticLog,
+                ),
+            )
+            add(
+                SettingsRowUi.Action(
+                    key = "diag-copy",
+                    title = "复制全部日志",
+                    subtitle = "发给开发者时用这个",
+                    onClick = actions::copyDiagnosticLog,
+                ),
+            )
+            if (diagnostic.logLines > 0) {
+                add(
+                    SettingsRowUi.Action(
+                        key = "diag-clear",
+                        title = "清空日志",
+                        subtitle = "只删记录，不动任何数据",
+                        destructive = true,
+                        onClick = actions::clearDiagnosticLog,
+                    ),
+                )
+            }
+        }
+        return SettingsSectionUi(
+            key = "diagnostic",
+            header = "诊断",
+            rows = rows,
+            footer = "日志不含密码与 Cookie 内容，只记域名、状态码与耗时。清空不影响课表、成绩与登录状态。",
         )
     }
 
@@ -800,6 +980,7 @@ object SettingsMapper {
                     key = "signout-all",
                     title = "完全退出",
                     subtitle = "同时清空本地数据与网盘配置，回到刚装好的样子",
+                    destructive = true,
                     onClick = actions::fullLogout,
                 ),
             )

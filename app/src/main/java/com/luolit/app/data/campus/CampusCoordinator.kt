@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  *
  * 存在的理由：有些动作天生跨域，硬塞进任何一个 Controller 都会让它反过来依赖另外两个。
  *  - 绑定页回来：一张卡和一间寝室电表是同一个 CAS 会话换出来的，必须一起刷；
- *  - 「模拟掉线」「重登测试」：诊断功能，要同时清两边的会话、同时贴两边的结果；
+ *  - 「立即重试自动登录」：重登成功要同时更新卡与电费的显示，失败要同时贴原因；
  *  - 解绑：四块数据一起清。
  *
  * 判断标准很简单：**只影响一个域的动作放各自的 Controller，影响两个以上的放这里。**
@@ -47,53 +47,38 @@ class CampusCoordinator(
     }
 
     /** 仅清掉当前登录态（TGC 与子站 JSESSIONID），保留账号密码，方便反复测掉线恢复。 */
-    fun simulateOffline() {
-        AuthLog.record("CasTest", "simulate offline (clear cookies, keep Sso creds)")
-        card.markOffline("已模拟掉线（保留自动重登凭证）")
-        power.markOffline("已模拟掉线")
-        testJob?.cancel()
-        store.session.cardCookie = ""
-        store.session.zhydCookie = ""
-        store.preference.ssoAutoBlockedReason = ""
-        store.preference.ssoAutoLastFailAt = 0L
-        WebSession.clear()
-        sso.setTestState(
-            busy = false,
-            ok = null,
-            message = "已清空 TGC 与子站会话（账号密码已保留），可下拉刷新或直接点「模拟掉线并测试重登」",
-        )
-        events.toast("已模拟掉线（保留账号密码）")
-    }
+    /*
+     * `simulateOffline()` / `testAutoLogin()` 已于 2026-12-05 删除。
+     *
+     * 它们从写出来就没有消费方：唯一的转发在 `TaskViewModel` 上，零调用。
+     * 而它们也不该有消费方 —— 两个都会主动清掉还能用的会话，给用户点等于把他踢下线；
+     * 真正的用户需求是「被动态码挡住之后，让我再试一次」，那是 [retryAutoLogin]。
+     * 需要重新制造掉线时，把本机凭证清掉再存一次即可，不必留一条专门的后门。
+     */
 
-    /** 清空现有会话后立即执行一次完整自动过滑块重登，并校验校园卡与电费接口。 */
-    fun testAutoLogin() {
+    /**
+     * 用户点「立即重试自动登录」：只清熔断标记，**不动现有会话**。
+     *
+     * 与已删除的 `testAutoLogin` 的区别就在这一点：那个会先清掉 TGC 与子站会话
+     * （诊断用），而用户只是被动态码挡过一次时，清会话等于把还能用的余额也踢掉。
+     *
+     * `force = true` 是有意的：熔断之后 TGC 通常已经不可用，不强制就会走
+     * 「复用现有会话」那条捷径，返回成功却什么也没做。
+     */
+    fun retryAutoLogin() {
         if (sso.ui.value.testBusy) return
         if (!store.session.secrets.has(SecretStore.Scope.Sso)) {
-            sso.setTestState(
-                busy = false,
-                ok = false,
-                message = "请先在上方保存统一身份账号密码",
-                error = "请先在上方保存统一身份账号密码",
-            )
             events.toast("请先保存统一身份账号密码")
             return
         }
-        val gen = gate.current()
-        val t0 = System.currentTimeMillis()
-        AuthLog.record("CasTest", "start clear-and-relogin")
-        card.prepareProbe()
-        power.prepareProbe()
-        store.session.cardCookie = ""
-        store.session.zhydCookie = ""
         store.preference.ssoAutoBlockedReason = ""
         store.preference.ssoAutoLastFailAt = 0L
-        WebSession.clear()
-        sso.setTestState(
-            busy = true,
-            ok = null,
-            message = "已清空当前会话，正在自动过滑块重登…",
-            error = null,
-        )
+        sso.reload()
+        val gen = gate.current()
+        val t0 = System.currentTimeMillis()
+        AuthLog.record("CasTest", "manual retry auto login")
+        sso.setTestState(busy = true, ok = null, message = "正在重新登录…", error = null)
+        testJob?.cancel()
         testJob = scope.launch {
             val res = CasAutoAuth.tryAutoLoginIfEnabled(
                 context = store.appContext,

@@ -307,43 +307,16 @@ class CardController(
         )
     }
 
-    /* ---------------- 诊断（由 CampusCoordinator 驱动） ---------------- */
+    /* ---------------- 自动重登的结果（由 CampusCoordinator 驱动） ---------------- */
 
-    /** 模拟掉线：会话已被协调器清掉，这里只把界面切成「失效但凭证还在」。 */
-    fun markOffline(message: String) {
-        rechargeJob?.cancel()
-        _ui.update {
-            it.copy(
-                bound = false,
-                canRecharge = false,
-                recharging = false,
-                rechargeError = null,
-                payRequest = 0L,
-                payUrl = "",
-                busy = false,
-                error = message,
-            )
-        }
-    }
+    /*
+     * `markOffline()` / `prepareProbe()` 已删除：它们只服务于那两个被删掉的
+     * 诊断动作（模拟掉线、清空会话后重登），而那两个动作本身零调用。
+     * 现在只有一条路径会碰这里 —— 用户点「立即重试自动登录」，
+     * 它不改界面中间态，只在结果回来时贴一次 [applyProbeResult]。
+     */
 
-    /** 重登测试开始：清掉界面上的会话痕迹，等结果回来再贴。 */
-    fun prepareProbe() {
-        rechargeJob?.cancel()
-        _ui.update {
-            it.copy(
-                bound = false,
-                canRecharge = false,
-                recharging = false,
-                rechargeError = null,
-                payRequest = 0L,
-                payUrl = "",
-                busy = true,
-                error = null,
-            )
-        }
-    }
-
-    /** 重登测试结束：把验卡结果贴到界面上。 */
+    /** 重登结束：把验卡结果贴到界面上。 */
     fun applyProbeResult(ok: Boolean, error: String?) {
         reload()
         _ui.update { it.copy(bound = ok, canRecharge = ok && canRecharge(store), busy = false, error = error) }

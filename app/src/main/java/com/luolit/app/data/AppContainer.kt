@@ -12,6 +12,7 @@ import com.luolit.app.data.edu.EduAuthController
 import com.luolit.app.data.edu.EduController
 import com.luolit.app.data.exams.ExamController
 import com.luolit.app.data.settings.AppearanceController
+import com.luolit.app.data.settings.DiagnosticController
 import com.luolit.app.data.settings.NotifyController
 import com.luolit.app.data.settings.RefreshController
 import com.luolit.app.data.settings.UpdateController
@@ -93,6 +94,15 @@ class AppContainer(val store: Store) {
      * 所以两边不需要互相通知。
      */
     val refresh: RefreshController by lazy { RefreshController(store, events) }
+
+    /**
+     * 诊断：读 `AuthLog`、看本机会话与凭证状态。
+     *
+     * 它**不改任何业务状态**，只把已经在写的东西摊给用户看 ——
+     * 在此之前 `AuthLog` 只有测试在读，线上问题只能靠 adb 掏日志
+     * （见 `docs/DEFECTS.md` D8）。
+     */
+    val diagnostic: DiagnosticController by lazy { DiagnosticController(store, events, appScope) }
 
     /** 教务自动登录（图片验证码 OCR）：只管拿到会话，阶段流转交给 [edu]。 */
     val eduAuth: EduAuthController by lazy { EduAuthController(store, events, gate, appScope) }

@@ -297,43 +297,14 @@ class PowerController(
         return devices
     }
 
-    /* ---------------- 诊断（由 CampusCoordinator 驱动） ---------------- */
+    /* ---------------- 自动重登的结果（由 CampusCoordinator 驱动） ---------------- */
 
-    /** 模拟掉线：会话已被协调器清掉，这里只把界面切成「失效但数据还在」。 */
-    fun markOffline(message: String) {
-        fetchJob?.cancel()
-        rechargeJob?.cancel()
-        _ui.update {
-            it.copy(
-                busy = false,
-                error = message,
-                canRecharge = false,
-                recharging = false,
-                rechargeError = null,
-                payRequest = 0L,
-                payUrl = "",
-            )
-        }
-    }
+    /*
+     * `markOffline()` / `prepareProbe()` 已删除，理由同 `CardController`：
+     * 它们只服务于被删掉的两个诊断动作，而那两个动作零调用。
+     */
 
-    /** 重登测试开始：清掉界面上的会话痕迹，等结果回来再贴。 */
-    fun prepareProbe() {
-        fetchJob?.cancel()
-        rechargeJob?.cancel()
-        _ui.update {
-            it.copy(
-                busy = true,
-                error = null,
-                canRecharge = false,
-                recharging = false,
-                rechargeError = null,
-                payRequest = 0L,
-                payUrl = "",
-            )
-        }
-    }
-
-    /** 重登测试结束：把拉取结果贴到界面上。 */
+    /** 重登结束：把拉取结果贴到界面上。 */
     fun applyProbeResult(error: String?) {
         reload()
         _ui.update { it.copy(busy = false, error = error) }

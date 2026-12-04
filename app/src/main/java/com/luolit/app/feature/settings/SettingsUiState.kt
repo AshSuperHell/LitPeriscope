@@ -1,9 +1,12 @@
 package com.luolit.app.feature.settings
 
+import com.luolit.app.feature.overview.OverviewLayout
+import com.luolit.app.feature.overview.OverviewSection
 import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.AutoLoginUiState
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
+import com.luolit.app.model.DiagnosticUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
@@ -26,6 +29,14 @@ import com.luolit.app.model.UpdateUiState
 data class SettingsUiState(
     val account: AccountUi = AccountUi(),
     val appearance: AppearanceUiState = AppearanceUiState(),
+    /**
+     * 概览页卡片的顺序与显隐。
+     *
+     * 它**不是**设置页自己的状态：真正的持有者是外壳 `TaskViewModel`
+     * （概览页直接读那条流，改完立刻生效）。这里只是把它带进来让
+     * `SettingsMapper` 能画出编排页 —— 写回走 [OverviewLayoutWriter]。
+     */
+    val overview: OverviewLayout = OverviewLayout.Default,
     val notify: NotifyUiState = NotifyUiState(),
     /**
      * 后台定时刷新的开关与间隔。
@@ -37,6 +48,14 @@ data class SettingsUiState(
     val refresh: RefreshUiState = RefreshUiState(),
     val dav: DavUiState = DavUiState(),
     val update: UpdateUiState = UpdateUiState.Idle,
+    /**
+     * 诊断：本机会话、凭证与 `AuthLog` 尾巴。
+     *
+     * 它单独一组、不进「关于」：关于讲的是「这是什么版本」，
+     * 诊断讲的是「它现在为什么不对」—— 后者是出问题时才会翻的一页，
+     * 混进关于里会让日常用户撞见一堆看不懂的日志。
+     */
+    val diagnostic: DiagnosticUiState = DiagnosticUiState(),
     /** 本机版本号，来自 `PackageManager`，由 ViewModel 查一次带进来。 */
     val versionName: String = "",
 ) {
@@ -101,11 +120,22 @@ data class SettingsUiState(
 enum class SettingsPage(val key: String, val label: String) {
     Account("account", "账户"),
     Appearance("appearance", "外观"),
+    /**
+     * 概览卡片的顺序与显隐。
+     *
+     * 紧跟「外观」：两者都是「首页长什么样」，只是前者管配色、这里管内容。
+     * 这一页曾经**不存在**，而 `OverviewLayout` 的模型（`moved` / `withVisible` /
+     * `canHide`）与持久化早就写好了 —— 三个写方法零调用，用户只能手改 shared_prefs
+     * （见 `docs/DEFECTS.md` D2）。
+     */
+    Overview("overview", "概览卡片"),
     Notify("notify", "提醒"),
     /** 后台定时刷新。放在「提醒」旁边：两者都是「让数据自己更新」，但代价不同。 */
     Refresh("refresh", "自动刷新"),
     Dav("dav", "网盘同步"),
     About("about", "关于"),
+    /** 诊断：放在最后，日常用不到，出问题时才找。 */
+    Diagnostic("diagnostic", "诊断"),
     ;
 
     companion object {
@@ -141,7 +171,31 @@ sealed interface SettingsRowUi {
         override val title: String,
         override val subtitle: String? = null,
         val value: String? = null,
+        /** 破坏性操作（解绑、退出）：标题用警示色，别和日常开关长得一样。 */
+        val destructive: Boolean = false,
         val onClick: () -> Unit,
+    ) : SettingsRowUi
+
+    /**
+     * 可调顺序的一行：显隐开关 + 上移 / 下移。
+     *
+     * 为什么单独一种行而不是「两个 Action 行夹一个 Toggle」：八张卡会变成二十四行，
+     * 而这一页的核心操作恰恰是「一眼看全、顺手挪」。三样东西挤在一行里，
+     * 用 `MochiListRow` 的 `trailing` 槽自己拼 —— 不用 `value`，那个在
+     * 有副标题时会挤进标题行（见 MEMORY 里记的坑）。
+     */
+    data class Sortable(
+        override val key: String,
+        override val title: String,
+        override val subtitle: String? = null,
+        val visible: Boolean,
+        /** 最后一张可见的卡不能藏，界面要说明，不能只是「点了不动」。 */
+        val canHide: Boolean,
+        val canUp: Boolean,
+        val canDown: Boolean,
+        val onToggle: (Boolean) -> Unit,
+        /** true = 上移，false = 下移。 */
+        val onMove: (Boolean) -> Unit,
     ) : SettingsRowUi
 
     /** 展开选一项。[options] 是「标签 → 是否选中」，选中即生效，没有确认按钮。 */
@@ -204,6 +258,17 @@ interface SettingsActions {
     fun setCardRefreshOn(on: Boolean)
     fun setCardRefreshMinutes(minutes: Int)
     fun setDavPreset(preset: DavPreset)
+
+    /* 概览卡片编排：顺序 + 显隐，改完立刻落到概览页 */
+    fun moveOverviewSection(section: OverviewSection, up: Boolean)
+    fun setOverviewSectionVisible(section: OverviewSection, visible: Boolean)
+    fun resetOverview()
+
+    /* 诊断：日志只读，唯一的写操作是清空 */
+    fun openDiagnosticLog()
+    fun copyDiagnosticLog()
+    fun clearDiagnosticLog()
+    fun refreshDiagnostics()
 
     /** 打开网盘配置表（服务器/账号/密码那几个字段在 sheet 里编辑）。 */
     fun openDavEditor()
@@ -270,6 +335,38 @@ interface SettingsActions {
 
     /** 清除本机存的教务账号密码。 */
     fun clearEduCredentials()
+
+    /**
+     * 解绑校园卡：清掉卡、电费、澡堂、查寝与统一身份凭证。
+     *
+     * 页面负责二次确认（[SettingsRowUi.Action.destructive] 那一行），
+     * 这里只负责真的做。它比「清除统一身份凭证」重得多：那个只清密码，
+     * 余额与房号还在盘上；这个把数字一起抹掉。
+     */
+    fun unbindCard()
+
+    /**
+     * 清掉熔断标记，立刻再试一次统一身份自动登录。
+     *
+     * 存在的理由：被企业微信动态码挡住之后 `canAttempt` 会永久返回 false，
+     * 而界面上原来**没有任何按钮**能让它再试一次 —— 用户只能等下次自己撞上，
+     * 或者去重新存一遍凭证（那要求他记得密码）。
+     */
+    fun retrySsoAutoLogin()
+
     fun logout()
     fun fullLogout()
+}
+
+/**
+ * 概览卡片排布的写入口。
+ *
+ * 状态真正的持有者是外壳 `TaskViewModel`（概览页直接读它那条流），
+ * 而 `SettingsViewModel` 拿不到它 —— 所以这里留一个最小接口由外面注进来。
+ * 三个方法名与 `TaskViewModel` 上的完全一致，那边直接 `: OverviewLayoutWriter`。
+ */
+interface OverviewLayoutWriter {
+    fun moveOverviewSection(section: OverviewSection, up: Boolean)
+    fun setOverviewSectionVisible(section: OverviewSection, visible: Boolean)
+    fun resetOverview()
 }
