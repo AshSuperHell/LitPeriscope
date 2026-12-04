@@ -267,6 +267,58 @@ object SettingsMapper {
                     ),
                 )
             }
+
+            // 统一身份的本地凭证与自动重登。
+            //
+            // 这两行为什么必须存在：保活探针每 15 分钟换一次子站会话，能一直续住
+            // 「2 小时闲置」那道窗口，但 `TGC` 还有 **8 小时绝对上限**，换票延长不了它。
+            // 隔天打开、或者上午登完下午再用，`TGC` 必然已废 —— 此时 `CasAutoAuth`
+            // 才是唯一的出路，而它的前提是「本机存过账号密码」。
+            //
+            // 之前这两行不存在，于是底层那 1285 行（自动重登 + 滑块求解）永远不执行，
+            // 界面上却看不出缺了什么，只是隔天必定要手动重登一次。
+            add(
+                SettingsRowUi.Action(
+                    key = "account-sso-save",
+                    title = if (account.sso.enabled) "统一身份凭证" else "保存统一身份凭证",
+                    subtitle = when {
+                        account.sso.enabled && account.sso.autoLogin ->
+                            "已开启自动重登，TGC 到期后自动过滑块，遇企业微信动态码会停手"
+                        account.sso.enabled -> "已存本机（加密），可开启掉线自动重登"
+                        else -> "保存后隔天打开不必重新输密码"
+                    },
+                    value = if (account.sso.enabled) "已保存" else "未保存",
+                    onClick = actions::openSsoCredentialEditor,
+                ),
+            )
+            add(
+                SettingsRowUi.Toggle(
+                    key = "account-sso-auto",
+                    title = "掉线自动重登",
+                    subtitle = when {
+                        !account.sso.enabled -> "先保存凭证才能开启"
+                        account.sso.blockedReason.isNotBlank() -> "上次被挡：${account.sso.blockedReason}"
+                        else -> "只在会话失效时重登，平时不动"
+                    },
+                    checked = account.sso.autoLogin,
+                    // 没凭证时不给拨：拨了 `SsoController` 会弹「请先保存」，那等于
+                    // 在必然失败的位置放一个能点的开关。置灰比弹错好。
+                    onChange = if (account.sso.enabled) actions::setSsoAutoLogin else null,
+                ),
+            )
+            if (account.sso.enabled) {
+                add(
+                    SettingsRowUi.Action(
+                        key = "account-sso-clear",
+                        title = "清除统一身份凭证",
+                        subtitle = "连带关闭自动重登；已登录的会话不受影响",
+                        onClick = actions::clearSsoCredentials,
+                    ),
+                )
+            }
+            account.sso.error?.takeIf { it.isNotBlank() }?.let { message ->
+                add(SettingsRowUi.Info(key = "account-sso-error", title = message))
+            }
             add(
                 SettingsRowUi.Action(
                     key = "account-login",

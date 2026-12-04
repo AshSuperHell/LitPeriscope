@@ -1,6 +1,7 @@
 package com.luolit.app.feature.settings
 
 import com.luolit.app.model.AppearanceUiState
+import com.luolit.app.model.AutoLoginUiState
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.NameMode
@@ -49,6 +50,18 @@ data class SettingsUiState(
         val cardExpired: Boolean = false,
         val readOnly: Boolean = false,
         val lastSyncAt: Long = 0L,
+        /**
+         * 统一身份的本地凭证与自动重登开关。
+         *
+         * 这一段 2026-12-04 之前**在界面上完全不存在**：`SsoController.save` 与
+         * `setAutoLogin` 写好了却零调用，于是 `ssoAutoLoginOn` 在生产代码里只被写成
+         * `false`，`CasAutoAuth` 每次都在第一行返回 `Skipped("disabled")` ——
+         * 连同 269 行滑块求解器一起，约 1285 行永远不执行。
+         *
+         * 它补的正是保活覆盖不到的那一档：`TGC` 有 8 小时绝对上限，探针换票延长不了，
+         * 隔天打开必定失效，那时只有重新输密码。
+         */
+        val sso: AutoLoginUiState = AutoLoginUiState(),
     ) {
         /** 有任意一个账户是活的。都没有才值得在账户组顶上劝一句「去登录」。 */
         val anyLoggedIn: Boolean get() = eduLoggedIn || cardLoggedIn
@@ -191,6 +204,25 @@ interface SettingsActions {
      * 余额卡会不会刷新，取决于这个单独的绑定动作。
      */
     fun bindCard()
+
+    /**
+     * 打开「保存统一身份凭证」的输入 sheet。
+     *
+     * 与 [bindCard] 是**互补的两条路**，不是替代关系：
+     *  - [bindCard] 让人在 WebView 里手动登一次，拿到 `TGC`。这是唯一能拿到初始会话的方式；
+     *  - 这一条把账号密码存进 Keystore，供 `CasAutoAuth` 在 `TGC` 八小时到期后自己重登。
+     *
+     * 只让人手动登、不存密码的话，隔天打开必然是「登录已失效」，而用户会以为
+     * 这应用就得天天重登 —— 那正是保活做了这么多却仍然不够的地方。
+     */
+    fun openSsoCredentialEditor()
+    fun saveSsoCredentials(account: String, password: String)
+
+    /** 自动重登开关。开启前必须有凭证，`SsoController` 会拦一次并提示。 */
+    fun setSsoAutoLogin(on: Boolean)
+
+    /** 清除本机存的统一身份账号密码（连带关掉自动重登）。 */
+    fun clearSsoCredentials()
     fun logout()
     fun fullLogout()
 }

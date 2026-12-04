@@ -2,6 +2,7 @@ package com.luolit.app.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 设置页：账户、外观、提醒、网盘同步、关于、退出。
@@ -167,6 +169,7 @@ private fun SettingsScaffold(
 ) {
     var nicknameEdit by remember { mutableStateOf<String?>(null) }
     var davEdit by remember { mutableStateOf(false) }
+    var ssoEdit by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmFullLogout by remember { mutableStateOf(false) }
 
@@ -177,6 +180,7 @@ private fun SettingsScaffold(
             delegate = actions,
             openNickname = { nicknameEdit = it },
             openDav = { davEdit = true },
+            openSso = { ssoEdit = true },
             askLogout = { confirmLogout = true },
             askFullLogout = { confirmFullLogout = true },
         )
@@ -301,6 +305,66 @@ private fun SettingsScaffold(
         }
     }
 
+    /* ---------------- 统一身份凭证 ---------------- */
+    // 为什么这两格要存在：保活能续住「TGC 2 小时闲置」那道窗，但 `TGC` 有
+    // **8 小时绝对上限**，换票延长不了。隔天打开必然失效，那时只有重新输密码。
+    // 存了凭证，`CasAutoAuth` 才能自己填表过滑块把它捞回来。
+    if (ssoEdit) {
+        val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
+        LaunchedEffect(ssoEdit) { sheetState.show() }
+        // 账号密码只在这次 sheet 里，关掉即弃。密码永远不回显 ——
+        // 「有没有存过」看上面那行的 value，「明文不出现在屏幕上」是另一件事。
+        var account by remember { mutableStateOf("") }
+        var password by remember { mutableStateOf("") }
+        MochiSheet(state = sheetState, onDismiss = { ssoEdit = false }) {
+            MochiSheetHeader(
+                title = "统一身份凭证",
+                actions = {
+                    MochiButton(
+                        onClick = {
+                            actions.saveSsoCredentials(account, password)
+                            ssoEdit = false
+                        },
+                        style = MochiButtonStyle.Text,
+                        minHeight = 36.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        enabled = account.isNotBlank() && password.isNotBlank(),
+                    ) {
+                        Text("保存")
+                    }
+                },
+            )
+            MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                MochiListSection(
+                    footer = "存在本机，用 Android Keystore 加密，不上传、不同步到网盘。" +
+                        "只在会话失效时用它重登；遇到企业微信动态码会自动停手，等你手动登。",
+                ) {
+                    MochiListTextFieldRow(
+                        value = account,
+                        onValueChange = { account = it },
+                        label = "学号",
+                        placeholder = "统一身份认证的账号",
+                    )
+                    MochiListTextFieldRow(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = "密码",
+                        placeholder = "统一身份认证的密码",
+                        secure = true,
+                    )
+                }
+                // 保存成功不会自动关窗之外再提示（`SsoController` 自己会 toast），
+                // 失败信息由 account.sso.error 走列表里那一行
+                Text(
+                    text = "保存后请到上一页把「掉线自动重登」打开。",
+                    style = MochiTheme.textStyles.footnote,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        }
+    }
+
     /* ---------------- 退出确认 ---------------- */
     // 「退出登录」只退账号、保留缓存，破坏性比「完全退出」小得多，但仍然确认一次：
     // 凭证会被清掉，要重新输密码，是不可撤销的。
@@ -374,6 +438,7 @@ private class PageActions(
     private val delegate: SettingsActions,
     private val openNickname: (String) -> Unit,
     private val openDav: () -> Unit,
+    private val openSso: () -> Unit,
     private val askLogout: () -> Unit,
     private val askFullLogout: () -> Unit,
 ) : SettingsActions by delegate {
@@ -381,6 +446,8 @@ private class PageActions(
     override fun editNickname(current: String) = openNickname(current)
 
     override fun openDavEditor() = openDav()
+
+    override fun openSsoCredentialEditor() = openSso()
 
     // 退出必须确认：直接转给 delegate 会一点就退，用户没机会后悔
     override fun logout() = askLogout()
@@ -542,6 +609,10 @@ private object PreviewActions : SettingsActions {
     override fun dismissUpdate() = Unit
     override fun requestLogin() = Unit
     override fun bindCard() = Unit
+    override fun openSsoCredentialEditor() = Unit
+    override fun saveSsoCredentials(account: String, password: String) = Unit
+    override fun setSsoAutoLogin(on: Boolean) = Unit
+    override fun clearSsoCredentials() = Unit
     override fun logout() = Unit
     override fun fullLogout() = Unit
 }

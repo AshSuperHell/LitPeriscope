@@ -48,14 +48,21 @@ class SettingsViewModel(
     private val onFullLogout: () -> Unit,
 ) : ViewModel() {
 
+    // `combine` 的重载最多 5 条流，而这里有六路（外观 / 提醒 / 网盘 / 更新 /
+    // 教务+校园卡 / 统一身份凭证）。后两路都是「账户」这一组的，先并成一对，
+    // 免得为了多一条流去用 vararg 版本 —— 那个版本会丢类型。
     private val merged = combine(
         container.appearance.ui,
         container.notify.ui,
         container.dav.ui,
         container.update.ui,
-        combine(container.edu.ui, container.card.ui) { edu, card -> edu to card },
-    ) { appearance, notify, dav, update, eduCard ->
-        val (edu, card) = eduCard
+        combine(
+            container.edu.ui,
+            container.card.ui,
+            container.sso.ui,
+        ) { edu, card, sso -> Triple(edu, card, sso) },
+    ) { appearance, notify, dav, update, accounts ->
+        val (edu, card, sso) = accounts
         val snapshot = edu.snapshot
         SettingsUiState(
             account = SettingsUiState.AccountUi(
@@ -69,6 +76,7 @@ class SettingsViewModel(
                 cardExpired = !card.bound && card.hasBalance,
                 readOnly = edu.readOnly,
                 lastSyncAt = edu.lastSyncAt,
+                sso = sso,
             ),
             appearance = appearance,
             notify = notify,
@@ -123,6 +131,12 @@ class SettingsViewModel(
         /* 账户 */
         override fun requestLogin() = onRequestLogin()
         override fun bindCard() = onBindCard()
+        override fun openSsoCredentialEditor() = Unit // 页面自己开 sheet
+        override fun saveSsoCredentials(account: String, password: String) =
+            container.sso.save(account, password)
+
+        override fun setSsoAutoLogin(on: Boolean) = container.sso.setAutoLogin(on)
+        override fun clearSsoCredentials() = container.sso.clearCredentials()
         override fun logout() = onLogout()
         override fun fullLogout() = onFullLogout()
     }
