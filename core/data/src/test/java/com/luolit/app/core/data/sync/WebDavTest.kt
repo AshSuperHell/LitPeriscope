@@ -16,13 +16,17 @@ import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.sync.WebDav
 import com.luolit.app.core.data.sync.DavConfig
 import com.luolit.app.core.data.sync.DavResponse
-import com.luolit.app.core.data.sync.HttpDavTransport
 import com.luolit.app.core.data.sync.WebDavClient
 import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.core.data.sync.SyncPrefs
 import com.luolit.app.core.data.sync.SyncMerge
 import com.luolit.app.core.data.sync.DavTransport
+import com.luolit.app.core.data.sync.DavRequest
+import com.luolit.app.core.data.sync.OkHttpDavTransport
+import mockwebserver3.MockResponse
+import okhttp3.Headers.Companion.headersOf
+import mockwebserver3.MockWebServer
 
 /**
  * WebDAV 同步的协议层测试。
@@ -425,21 +429,46 @@ class SyncBundleTest {
     }
 
     @Test
-    fun `chunked 响应体解码支持多块与扩展头`() {
-        val wire = "5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\nX-Trailer: ok\r\n\r\n"
-        val body = HttpDavTransport.readBody(
-            wire.byteInputStream(Charsets.UTF_8),
-            mapOf("Transfer-Encoding" to "chunked"),
+    fun `OkHttp 传输层能发 PROPFIND 并读回 207`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse(
+                code = 207,
+                headers = headersOf("Content-Type", "application/xml"),
+                body = "<d:multistatus/>",
+            ),
         )
-        assertEquals("hello world", String(body, Charsets.UTF_8))
+        server.start()
+        try {
+            val response = OkHttpDavTransport.execute(
+                DavRequest(method = "PROPFIND", url = server.url("/dav/x.json").toString()),
+            )
+            assertEquals(207, response.code)
+            assertEquals("<d:multistatus/>", response.text())
+            val recorded = server.takeRequest()
+            assertEquals("PROPFIND", recorded.method)
+        } finally {
+            server.close()
+        }
     }
 
     @Test
-    fun `Content-Length 响应体按长度完整读取`() {
-        val body = HttpDavTransport.readBody(
-            "{\"ok\":true}extra".byteInputStream(Charsets.UTF_8),
-            mapOf("Content-Length" to "11"),
+    fun `OkHttp 传输层能把 chunked 响应拼成完整正文`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse.Builder()
+                .code(200)
+                .chunkedBody("hello world", 5)
+                .build(),
         )
-        assertEquals("{\"ok\":true}", String(body, Charsets.UTF_8))
+        server.start()
+        try {
+            val response = OkHttpDavTransport.execute(
+                DavRequest(method = "GET", url = server.url("/dav/x.json").toString()),
+            )
+            assertEquals("hello world", response.text())
+        } finally {
+            server.close()
+        }
     }
 }

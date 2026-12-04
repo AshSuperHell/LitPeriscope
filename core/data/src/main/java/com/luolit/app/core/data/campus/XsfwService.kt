@@ -1,9 +1,6 @@
 package com.luolit.app.core.data.campus
 
 import com.luolit.app.core.model.User
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.PI
@@ -19,6 +16,7 @@ import org.json.JSONObject
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.net.LitHttp
 
 /**
  * 智慧学工「智能查寝」服务（`xsfw.sec.lit.edu.cn`）。
@@ -284,49 +282,42 @@ object XsfwService {
         if (!hasSession(cookie)) {
             throw ApiException(true, "查寝未登录")
         }
-        val bodyBytes = ("data=" + URLEncoder.encode(jsonParams, "UTF-8")).toByteArray(Charsets.UTF_8)
-        var conn: HttpURLConnection? = null
+        // 服务端按 text/plain 分流，并且自己再解一次 URL 编码，所以手动拼 data=
+        val body = LitHttp.text("data=" + URLEncoder.encode(jsonParams, "UTF-8"), "text/plain;charset=UTF-8")
+        val request = LitHttp.request(
+            url = url,
+            method = "POST",
+            body = body,
+            headers = mapOf(
+                "User-Agent" to CardApi.UA,
+                "Accept" to "application/json, text/plain, */*",
+                "Origin" to BASE,
+                "Referer" to CHECKIN_PAGE_URL,
+                "Cookie" to cookie,
+            ),
+        )
         val t0 = System.currentTimeMillis()
-        try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                instanceFollowRedirects = false
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("User-Agent", CardApi.UA)
-                setRequestProperty("Content-Type", "text/plain;charset=UTF-8")
-                setRequestProperty("Accept", "application/json, text/plain, */*")
-                setRequestProperty("Origin", BASE)
-                setRequestProperty("Referer", CHECKIN_PAGE_URL)
-                setRequestProperty("Cookie", cookie)
-                setFixedLengthStreamingMode(bodyBytes.size)
-                outputStream.use { it.write(bodyBytes) }
-            }
-            val code = conn.responseCode
+        val response = LitHttp.blocking(request)
+        return response.use { resp ->
+            val code = resp.code
             val ms = System.currentTimeMillis() - t0
             if (code in 300..399 || code == 401 || code == 403) {
                 AuthLog.record(
                     "XsfwService",
-                    "post auth-err code=$code ms=$ms loc=${AuthLog.sanitizeUrl(conn.getHeaderField("Location"))} keys=${AuthLog.cookieKeys(cookie)}",
+                    "post auth-err code=$code ms=$ms loc=${AuthLog.sanitizeUrl(resp.header("Location"))} keys=${AuthLog.cookieKeys(cookie)}",
                 )
                 throw ApiException(true, "查寝登录已失效")
             }
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
             if (code !in 200..299) {
                 AuthLog.record("XsfwService", "post http-err code=$code ms=$ms")
                 throw ApiException(false, "查寝服务返回 HTTP $code")
             }
+            val text = resp.body.string()
             if (text.contains(CAS_HOST) || !text.trimStart().startsWith("{")) {
                 AuthLog.record("XsfwService", "post non-json code=$code ms=$ms keys=${AuthLog.cookieKeys(cookie)}")
                 throw ApiException(true, "查寝登录已失效")
             }
-            return text
-        } catch (e: IOException) {
-            throw ApiException(false, "网络请求失败：${e.message ?: "连接中断"}")
-        } finally {
-            conn?.disconnect()
+            text
         }
     }
 

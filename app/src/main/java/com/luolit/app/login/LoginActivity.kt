@@ -28,11 +28,10 @@ import androidx.activity.OnBackPressedCallback
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.jw.JwAuth
 import com.luolit.app.core.data.net.LitApi
+import com.luolit.app.core.data.net.LitHttp
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.core.model.User
 import com.luolit.app.data.CaptchaOcr
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
 import org.json.JSONObject
@@ -366,28 +365,21 @@ class LoginActivity : ComponentActivity() {
     }
 
     private fun fetchCaptcha(): String? {
-        var conn: HttpURLConnection? = null
         return try {
-            val url = URL(LitApi.BASE + "/yzm?d=" + System.currentTimeMillis())
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                instanceFollowRedirects = false
-                setRequestProperty("User-Agent", LitApi.UA)
-                setRequestProperty("Referer", LitApi.BASE + "/")
-                CookieManager.getInstance().getCookie(LitApi.BASE)?.let {
-                    setRequestProperty("Cookie", it)
-                }
+            val headers = buildMap {
+                put("User-Agent", LitApi.UA)
+                put("Referer", LitApi.BASE + "/")
+                CookieManager.getInstance().getCookie(LitApi.BASE)?.let { put("Cookie", it) }
             }
-            if (conn.responseCode !in 200..299) return null
-            val bytes = conn.inputStream.use { it.readBytes() }
+            val bytes = LitHttp.bytesOrNull(
+                url = LitApi.BASE + "/yzm?d=" + System.currentTimeMillis(),
+                headers = headers,
+            ) ?: return null
             if (bytes.size < 100) return null
             CaptchaOcr.recognize(applicationContext, bytes)?.trim()
         } catch (e: Exception) {
             Log.w(TAG, "取验证码失败：${e.message}")
             null
-        } finally {
-            conn?.disconnect()
         }
     }
 

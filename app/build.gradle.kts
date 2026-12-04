@@ -31,7 +31,7 @@ android {
         // 也不需要为老用户做数据迁移——旧包保持原样，新包是全新安装。
         applicationId = "com.luolit.lite"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         // 版本号只在 gradle.properties 里定义一次，发布 tag 必须与之相同
         versionCode = providers.gradleProperty("luolit.versionCode").getOrElse("10101").toInt()
         versionName = providers.gradleProperty("luolit.versionName").getOrElse("1.1.1")
@@ -98,8 +98,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {
@@ -141,7 +141,7 @@ android {
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
+        jvmTarget.set(JvmTarget.JVM_21)
     }
 }
 

@@ -1,15 +1,21 @@
 package com.luolit.app.core.data.jw
 
-import com.luolit.app.core.model.User
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import javax.crypto.Cipher
-import javax.crypto.spec.SecretKeySpec
-import org.json.JSONObject
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitApi
+import com.luolit.app.core.data.net.LitHttp
+import javax.crypto.Cipher
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
 
 /**
  * 教务自有登录口（`POST /new/login`）的纯接口登录。
@@ -38,6 +44,8 @@ object JwAuth {
     private const val MAX_REFETCH = 3
     private const val MAX_SUBMITS = 2
 
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
     data class Session(val cookie: String)
 
     /**
@@ -45,16 +53,17 @@ object JwAuth {
      *
      * @throws ApiException 账号密码错、验证码识别不出来、网络失败。失败不会留下半个会话。
      */
-    fun login(
+    suspend fun login(
         account: String,
         password: String,
         solver: CaptchaSolver? = null,
         log: (String) -> Unit = {},
     ): Session {
-        val jar = CookieJar()
+        val jar = Jar()
+        val client = LitHttp.newClient { cookieJar(jar) }
 
         log("① 打开教务登录页")
-        val page = request("$BASE/", "GET", jar, null, null)
+        val page = callGet(client, "$BASE/", referer = "$BASE/")
         if (page.code !in 200..299) {
             throw ApiException(false, "教务登录页返回 HTTP ${page.code}")
         }
@@ -68,34 +77,30 @@ object JwAuth {
             while (code == null || code.length != 4) {
                 if (refetches >= MAX_REFETCH) throw ApiException(false, lastError)
                 refetches++
-                code = fetchCode(jar, solver)
+                code = fetchCode(client, solver)
                 if (code != null && code.length != 4) log("识别结果 '$code' 不是 4 位，换一张")
             }
 
             submits++
             log("③ 识别结果 '$code'，提交第 $submits 次")
-            val body = buildString {
-                append("account=").append(encode(account))
-                append("&pwd=").append(encryptPassword(password, code))
-                append("&verifycode=").append(encode(code))
-            }
-            val response = request(
-                "$BASE/new/login",
-                "POST",
-                jar,
-                body.toByteArray(Charsets.UTF_8),
-                "$BASE/",
+            val body = LitHttp.form(
+                linkedMapOf(
+                    "account" to account,
+                    "pwd" to encryptPassword(password, code),
+                    "verifycode" to code,
+                ),
             )
+            val response = callPost(client, "$BASE/new/login", body, referer = "$BASE/")
             if (response.code !in 200..299) {
                 throw ApiException(false, "登录接口返回 HTTP ${response.code}")
             }
 
-            val json = runCatching {
-                JSONObject(String(response.body, Charsets.UTF_8))
+            val payload = runCatching {
+                json.parseToJsonElement(response.text()).jsonObject
             }.getOrNull() ?: throw ApiException(false, "登录接口返回了看不懂的内容")
 
-            val result = json.optInt("code", -1)
-            val message = json.optString("message").trim()
+            val result = payload["code"]?.jsonPrimitive?.intOrNull ?: -1
+            val message = payload["message"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             if (result >= 0) {
                 val cookie = jar.header()
                 if (!cookie.contains("JSESSIONID")) {
@@ -116,8 +121,8 @@ object JwAuth {
         throw ApiException(false, lastError)
     }
 
-    private fun fetchCode(jar: CookieJar, solver: CaptchaSolver?): String? {
-        val response = request("$BASE/yzm?d=${System.currentTimeMillis()}", "GET", jar, null, "$BASE/")
+    private suspend fun fetchCode(client: OkHttpClient, solver: CaptchaSolver?): String? {
+        val response = callGet(client, "$BASE/yzm?d=${System.currentTimeMillis()}", referer = "$BASE/")
         if (response.code !in 200..299 || response.body.size < 100) return null
         return solver?.solve(response.body)?.trim()
     }
@@ -138,67 +143,46 @@ object JwAuth {
         }
     }
 
-    private class Response(val code: Int, val body: ByteArray)
-
-    private fun request(
-        url: String,
-        method: String,
-        jar: CookieJar,
-        body: ByteArray?,
-        referer: String?,
-    ): Response {
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                instanceFollowRedirects = false
-                requestMethod = method
-                setRequestProperty("User-Agent", UA)
-                setRequestProperty("Accept", "application/json, text/javascript, */*; q=0.01")
-                if (referer != null) setRequestProperty("Referer", referer)
-                val cookie = jar.header()
-                if (cookie.isNotEmpty()) setRequestProperty("Cookie", cookie)
-                if (body != null) {
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                    setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                    setFixedLengthStreamingMode(body.size)
-                    outputStream.use { it.write(body) }
-                }
-            }
-            jar.absorb(conn)
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            return Response(code, stream?.use { it.readBytes() } ?: ByteArray(0))
-        } catch (e: ApiException) {
-            throw e
-        } catch (e: IOException) {
-            throw ApiException(false, "网络请求失败：${e.message ?: "连接中断"}")
-        } finally {
-            conn?.disconnect()
-        }
+    private class Body(val code: Int, val body: ByteArray) {
+        fun text(): String = body.toString(Charsets.UTF_8)
     }
 
-    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+    private suspend fun callGet(client: OkHttpClient, url: String, referer: String?): Body =
+        exchange(client, LitHttp.request(url, "GET", null, headers(referer)))
 
-    /** 只打 lljw 一个域，按 cookie 名覆盖即可。 */
-    private class CookieJar {
-        private val cookies = mutableMapOf<String, String>()
+    private suspend fun callPost(
+        client: OkHttpClient,
+        url: String,
+        body: RequestBody,
+        referer: String?,
+    ): Body = exchange(client, LitHttp.request(url, "POST", body, headers(referer)))
 
-        fun absorb(conn: HttpURLConnection) {
-            val values = conn.headerFields
-                .filterKeys { it?.equals("Set-Cookie", ignoreCase = true) == true }
-                .values
-                .flatten()
-            for (raw in values) {
-                val first = raw.substringBefore(';')
-                val name = first.substringBefore('=', "").trim()
-                if (name.isEmpty()) continue
-                cookies[name] = first.substringAfter('=', "").trim()
-            }
+    private suspend fun exchange(client: OkHttpClient, request: Request): Body =
+        LitHttp.execute(client, request).use { response ->
+            Body(response.code, response.body.bytes())
         }
 
-        fun header(): String = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    private fun headers(referer: String?): Map<String, String> = buildMap {
+        put("User-Agent", UA)
+        put("Accept", "application/json, text/javascript, */*; q=0.01")
+        if (referer != null) put("Referer", referer)
+    }
+
+    /**
+     * 只打 `lljw` 一个域，按 cookie 名覆盖即可。
+     *
+     * 交给 OkHttp 的 [CookieJar] 之后，`Set-Cookie` 的 Path / 过期时间 / 多值都由它解析，
+     * 不用再自己 `substringBefore(';')`。
+     */
+    private class Jar : CookieJar {
+        private val store = LinkedHashMap<String, Cookie>()
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> = store.values.toList()
+
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            cookies.forEach { store[it.name] = it }
+        }
+
+        fun header(): String = store.values.joinToString("; ") { "${it.name}=${it.value}" }
     }
 }

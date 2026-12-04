@@ -1,9 +1,6 @@
 package com.luolit.app.core.data.campus
 
 import com.luolit.app.core.model.User
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -14,6 +11,7 @@ import org.json.JSONObject
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.net.LitHttp
 
 /**
  * 新开普一卡通「浴室预约 / 六位用水码」服务（`ecard.lit.edu.cn/bathroom`）。
@@ -441,40 +439,40 @@ object BathService {
         }
         val encodedOpenId = URLEncoder.encode(waterOpenId, "UTF-8")
         val targetUrl = if (apiUrl.contains("?")) "$apiUrl&openid=$encodedOpenId" else "$apiUrl?openid=$encodedOpenId"
-        val bodyBytes = body.toString().toByteArray(Charsets.UTF_8)
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                instanceFollowRedirects = false
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("User-Agent", CardApi.UA)
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "application/json, text/plain, */*")
-                setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                setRequestProperty("Origin", CardApi.BASE)
-                setRequestProperty("Referer", "${CardApi.BASE}/waterpage/bathroomOrderPage?openid=$encodedOpenId&usertype=1")
-                setRequestProperty("Cookie", cookie)
-                setFixedLengthStreamingMode(bodyBytes.size)
-                outputStream.use { it.write(bodyBytes) }
-            }
-            val code = conn.responseCode
-            val noAuth = conn.getHeaderField("Noauthentication").equals("true", ignoreCase = true)
+        val request = LitHttp.request(
+            url = targetUrl,
+            method = "POST",
+            body = LitHttp.json(body.toString()),
+            headers = mapOf(
+                "User-Agent" to CardApi.UA,
+                "Accept" to "application/json, text/plain, */*",
+                "X-Requested-With" to "XMLHttpRequest",
+                "Origin" to CardApi.BASE,
+                "Referer" to "${CardApi.BASE}/waterpage/bathroomOrderPage?openid=$encodedOpenId&usertype=1",
+                "Cookie" to cookie,
+            ),
+        )
+        val response = try {
+            LitHttp.blocking(request)
+        } catch (e: ApiException) {
+            AuthLog.record("BathService", "post io-error=${e.message}")
+            throw e
+        }
+        return response.use { resp ->
+            val code = resp.code
+            val noAuth = resp.header("Noauthentication").equals("true", ignoreCase = true)
             if (code in 300..399 || code == 401 || code == 403 || noAuth) {
                 AuthLog.record(
                     "BathService",
-                    "post auth-err code=$code noauth=$noAuth loc=${AuthLog.sanitizeUrl(conn.getHeaderField("Location"))} keys=${AuthLog.cookieKeys(cookie)}",
+                    "post auth-err code=$code noauth=$noAuth loc=${AuthLog.sanitizeUrl(resp.header("Location"))} keys=${AuthLog.cookieKeys(cookie)}",
                 )
                 throw ApiException(true, "校园卡登录已失效，请重新登录")
             }
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
             if (code !in 200..299) {
                 AuthLog.record("BathService", "post http-err code=$code")
                 throw ApiException(false, "浴室预约服务返回 HTTP $code")
             }
+            val text = resp.body.string()
             if (text.contains(CardApi.CAS_HOST) || !text.trimStart().startsWith("{")) {
                 AuthLog.record("BathService", "post non-json code=$code keys=${AuthLog.cookieKeys(cookie)}")
                 throw ApiException(true, "校园卡登录已失效，请重新登录")
@@ -484,14 +482,7 @@ object BathService {
                 AuthLog.record("BathService", "post resource-restricted keys=${AuthLog.cookieKeys(cookie)}")
                 throw ApiException(true, "校园卡登录已失效，请重新登录")
             }
-            return text
-        } catch (e: ApiException) {
-            throw e
-        } catch (e: IOException) {
-            AuthLog.record("BathService", "post io-error=${e.javaClass.simpleName}:${e.message}")
-            throw ApiException(false, "网络请求失败：${e.message ?: "连接中断"}")
-        } finally {
-            conn?.disconnect()
+            text
         }
     }
 }

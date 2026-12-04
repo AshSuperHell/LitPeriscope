@@ -1,21 +1,13 @@
 package com.luolit.app.core.data.sync
 
 import com.luolit.app.core.model.User
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStream
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.net.URI
 import java.net.URL
 import java.util.Base64
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLPeerUnverifiedException
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.net.LitHttp
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * WebDAV 同步客户端（默认按坚果云的规矩来）。
@@ -29,10 +21,8 @@ import com.luolit.app.core.data.net.ApiException
  * | `GET` | 下载快照；404 = 云端还没有 |
  * | `PROPFIND` | 只看元数据（长度 / 修改时间），下载前比对用 |
  *
- * 两条实现上的取舍：
+ * 一条实现上的取舍：
  *
- *  - **不用 OkHttp / WebDAV 库**：只要四个动词、一个 `Authorization: Basic`，引入一个
- *    网络库换不来什么，反而多一份依赖和一份混淆规则。`HttpURLConnection` 就够。
  *  - **PROPFIND 的结果不可作为「有没有文件」的唯一依据**：个别服务端会返回 207 但正文
  *    为空，或者不认 `Depth: 0`。判断依据一律是「GET 拿到 200 且正文非空」。
  */
@@ -179,7 +169,7 @@ data class DavMeta(
 
 /** 网络层的最小抽象，单测里换成假的实现。 */
 fun interface DavTransport {
-    fun execute(request: DavRequest): DavResponse
+    suspend fun execute(request: DavRequest): DavResponse
 }
 
 /** 一次 HTTP 请求。 */
@@ -199,201 +189,52 @@ data class DavResponse(val code: Int, val headers: Map<String, String>, val body
 }
 
 /**
- * 真正的网络实现。
+ * 真正的网络实现：走 [LitHttp]（OkHttp）。
  *
- * 每个请求独立建连接（`HttpURLConnection` 自带连接池，这里不额外复用）：同步是按「次」
- * 计的，一次三四个请求，没有长连接的价值。
+ * 这一层以前是三百行手写 socket。原因写在旧注释里：`HttpURLConnection` 的方法白名单里
+ * 没有 MKCOL / PROPFIND，`java.net.http.HttpClient` 又要 API 30（本项目 minSdk 26），
+ * 于是自己拼请求行、自己解 chunked、自己校验证书主机名。
+ *
+ * OkHttp 允许任意方法名，这些代码全部不需要了；顺带拿到连接池、透明 gzip 与协程取消。
  */
-/**
- * 真正的网络实现。
- *
- * **必须用 `java.net.http.HttpClient`，不能用 `HttpURLConnection`。**
- * `HttpURLConnection` 的方法白名单只有 OPTIONS/GET/HEAD/POST/PUT/DELETE/TRACE/PATCH，
- * 设 `requestMethod = "MKCOL"` 会直接抛
- * `ProtocolException: Expected one of [...] but was MKCOL` —— 这是真机上
- * 「测试连接」一直失败的真正原因，与账号、密码、路径都无关。
- * `HttpClient` 允许任意方法名，WebDAV 的四个动词才能发出去。
- *
- * 超时与体积上限都在这里统一处理，免得每个调用点各写一遍。
- */
-/**
- * 真正的网络实现：**直连 socket 的最小 HTTP/1.1 客户端**。
- *
- * 为什么不用现成的：
- *
- *  - `HttpURLConnection` 的方法白名单里没有 MKCOL / PROPFIND，设上去直接抛
- *    `ProtocolException: Expected one of [...] but was MKCOL`。这是真机上「测试连接」
- *    一直失败的真正原因 —— 与账号、密码、路径都无关。可以靠反射塞 `setRequestMethod`
- *    绕过，但那依赖私有实现，换 ROM 就可能失效。
- *  - `java.net.http.HttpClient` 要求 **API 30**，本项目的 minSdk 是 26，直接崩在旧机上。
- *  - OkHttp 能发任意方法，但要新增一个不小的依赖，且本仓的构建是离线的。
- *
- * 同步一次只有三四个请求、每个都是「发一个短请求收一个小响应」，手写这一层也就百来行：
- * 拼请求行与头、按 Content-Length 或 Transfer-Encoding: chunked 读响应体、TLS 交给 `SSLSocket`
- * 并开启 HTTPS 主机名校验。
- */
-object HttpDavTransport : DavTransport {
+object OkHttpDavTransport : DavTransport {
 
-    private const val CONNECT_TIMEOUT_MS = 15_000
-    private const val READ_TIMEOUT_MS = 30_000
+    /** 这些方法必须带请求体（哪怕是空体），否则 OkHttp 直接拒绝。 */
+    private val BodyRequired = setOf("POST", "PUT", "PATCH", "PROPFIND", "PROPPATCH", "REPORT")
 
-    override fun execute(request: DavRequest): DavResponse {
-        val uri = try {
-            URI.create(request.url)
-        } catch (e: Exception) {
-            throw ApiException(false, "服务器地址不合法：${request.url}")
+    override suspend fun execute(request: DavRequest): DavResponse {
+        val body = when {
+            request.body.isNotEmpty() -> request.body.toRequestBody(null)
+            request.method.uppercase() in BodyRequired -> ByteArray(0).toRequestBody(null)
+            else -> null
         }
-        val https = uri.scheme.equals("https", ignoreCase = true)
-        val host = uri.host ?: throw ApiException(false, "服务器地址里没有主机名")
-        val port = if (uri.port > 0) uri.port else if (https) 443 else 80
-        val path = (uri.rawPath.orEmpty().ifEmpty { "/" }) + (uri.rawQuery?.let { "?$it" } ?: "")
-
-        var socket: Socket? = null
-        try {
-            val raw = Socket()
-            socket = raw
-            raw.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
-            raw.soTimeout = READ_TIMEOUT_MS
-            val ssl = if (https) {
-                (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                    .createSocket(raw, host, port, true)
-                    .also { s ->
-                        val sslSocket = s as SSLSocket
-                        sslSocket.sslParameters = sslSocket.sslParameters.apply {
-                            endpointIdentificationAlgorithm = "HTTPS"
-                        }
-                        sslSocket.startHandshake()
-                        if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, sslSocket.session)) {
-                            throw SSLPeerUnverifiedException("HTTPS 证书主机名与 $host 不匹配")
-                        }
+        val call = LitHttp.request(
+            url = request.url,
+            method = request.method,
+            body = body,
+            headers = request.headers + ("User-Agent" to "luolit-android"),
+        )
+        return LitHttp.execute(call).use { response ->
+            val declared = response.body.contentLength()
+            if (declared > WebDav.MAX_BYTES) throw tooLarge()
+            val bytes = response.body.bytes()
+            if (bytes.size > WebDav.MAX_BYTES) throw tooLarge()
+            DavResponse(
+                code = response.code,
+                headers = buildMap {
+                    for (i in 0 until response.headers.size) {
+                        put(response.headers.name(i), response.headers.value(i))
                     }
-            } else {
-                raw
-            }
-            ssl.soTimeout = READ_TIMEOUT_MS
-
-            val head = buildString {
-                append("${request.method} $path HTTP/1.1\r\n")
-                append("Host: $host\r\n")
-                append("User-Agent: luolit-android\r\n")
-                append("Connection: close\r\n")
-                // Content-Length 只由这里写一次：调用方再传一个就会发出重复头，
-                // nginx 对重复的 Content-Length 直接 400 Bad Request（真机踩过）。
-                // Host / Connection / Content-Length 同理，都不接受调用方覆盖。
-                request.headers.forEach { (k, v) ->
-                    if (k.equals("Content-Length", true) || k.equals("Host", true) || k.equals("Connection", true)) return@forEach
-                    append("$k: $v\r\n")
-                }
-                append("Content-Length: ${request.body.size}\r\n")
-                append("\r\n")
-            }
-            ssl.getOutputStream().run {
-                write(head.toByteArray(Charsets.ISO_8859_1))
-                write(request.body)
-                flush()
-            }
-
-            val input = ssl.getInputStream().buffered()
-            val statusLine = readLine(input) ?: throw ApiException(false, "服务器没有返回内容")
-            // "HTTP/1.1 207 Multi-Status"
-            val code = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
-                ?: throw ApiException(false, "无法解析响应：$statusLine")
-            val headers = LinkedHashMap<String, String>()
-            while (true) {
-                val line = readLine(input) ?: break
-                if (line.isEmpty()) break
-                val idx = line.indexOf(':')
-                if (idx > 0) headers[line.substring(0, idx).trim()] = line.substring(idx + 1).trim()
-            }
-            val body = readBody(input, headers)
-            return DavResponse(code, headers, body)
-        } catch (e: ApiException) {
-            throw e
-        } catch (e: IOException) {
-            throw ApiException(false, "网络请求失败：${e.message ?: "连接中断"}")
-        } catch (e: Exception) {
-            throw ApiException(false, "网络请求失败：${e.message ?: e.javaClass.simpleName}")
-        } finally {
-            runCatching { socket?.close() }
+                },
+                body = bytes,
+            )
         }
     }
 
-    internal fun readBody(input: InputStream, headers: Map<String, String>): ByteArray {
-        val transferEncoding = headers.entries
-            .firstOrNull { it.key.equals("Transfer-Encoding", ignoreCase = true) }
-            ?.value
-            ?.lowercase()
-            .orEmpty()
-        if ("chunked" in transferEncoding) {
-            return decodeChunked(input)
-        }
-        val length = headers.entries
-            .firstOrNull { it.key.equals("Content-Length", ignoreCase = true) }
-            ?.value?.toIntOrNull() ?: -1
-        return if (length > 0) {
-            if (length > WebDav.MAX_BYTES) {
-                throw ApiException(false, "云端文件超过 ${WebDav.MAX_BYTES / 1024 / 1024} MB，不像同步快照")
-            }
-            val buf = ByteArray(length)
-            var read = 0
-            while (read < length) {
-                val n = input.read(buf, read, length - read)
-                if (n < 0) break
-                read += n
-            }
-            if (read == length) buf else buf.copyOf(read)
-        } else {
-            ByteArray(0)
-        }
-    }
-
-    private fun decodeChunked(input: InputStream): ByteArray {
-        val out = ByteArrayOutputStream()
-        while (true) {
-            val sizeLine = readLine(input) ?: break
-            val hex = sizeLine.substringBefore(';').trim()
-            if (hex.isEmpty()) continue
-            val chunkSize = hex.toIntOrNull(16)
-                ?: throw ApiException(false, "无法解析 chunked 分块长度：$sizeLine")
-            if (chunkSize == 0) {
-                // 吞掉可选 trailer 行直至空行
-                while (true) {
-                    val trailer = readLine(input) ?: break
-                    if (trailer.isEmpty()) break
-                }
-                break
-            }
-            if (out.size() + chunkSize > WebDav.MAX_BYTES) {
-                throw ApiException(false, "云端文件超过 ${WebDav.MAX_BYTES / 1024 / 1024} MB，不像同步快照")
-            }
-            var remaining = chunkSize
-            val buf = ByteArray(minOf(chunkSize, 8192))
-            while (remaining > 0) {
-                val n = input.read(buf, 0, minOf(buf.size, remaining))
-                if (n < 0) throw ApiException(false, "chunked 响应体提前结束")
-                out.write(buf, 0, n)
-                remaining -= n
-            }
-            // 每块后面的 CRLF
-            readLine(input)
-        }
-        return out.toByteArray()
-    }
-
-    /** 读一行（以 CRLF 结尾），超长直接放弃，避免被畸形响应拖死。 */
-    private fun readLine(input: InputStream): String? {
-        val out = StringBuilder()
-        while (true) {
-            val b = input.read()
-            if (b < 0) return if (out.isEmpty()) null else out.toString()
-            if (b == '\n'.code) {
-                if (out.endsWith("\r")) out.setLength(out.length - 1)
-                return out.toString()
-            }
-            out.append(b.toChar())
-            if (out.length > 8192) return out.toString()
-        }
-    }
+    private fun tooLarge() = ApiException(
+        false,
+        "云端文件超过 ${WebDav.MAX_BYTES / 1024 / 1024} MB，不像同步快照",
+    )
 }
 
 /**
@@ -404,7 +245,7 @@ object HttpDavTransport : DavTransport {
  */
 class WebDavClient(
     private val config: DavConfig,
-    private val transport: DavTransport = HttpDavTransport,
+    private val transport: DavTransport = OkHttpDavTransport,
 ) {
 
     private val parsed: WebDav.ServerUrl =
@@ -423,16 +264,14 @@ class WebDavClient(
         url: String,
         body: ByteArray = ByteArray(0),
         extra: Map<String, String> = emptyMap(),
-    ): DavResponse = withContext(Dispatchers.IO) {
-        transport.execute(
-            DavRequest(
-                method = method,
-                url = url,
-                headers = mapOf("Authorization" to auth) + extra,
-                body = body,
-            ),
-        )
-    }
+    ): DavResponse = transport.execute(
+        DavRequest(
+            method = method,
+            url = url,
+            headers = mapOf("Authorization" to auth) + extra,
+            body = body,
+        ),
+    )
 
     /**
      * 统一的状态码判读。

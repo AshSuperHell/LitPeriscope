@@ -1,33 +1,26 @@
 package com.luolit.app.core.data.net
 
-import com.luolit.app.core.model.User
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import com.luolit.app.core.data.jw.AuthLog
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import com.luolit.app.core.data.jw.DataService
-import com.luolit.app.core.data.jw.AuthLog
+import okhttp3.RequestBody
 
 /**
  * 教务系统只读接口。
  *
- * 对应旧版本里的 LitApi.java，行为保持一致：只读、不写任何教务数据，
- * 登录态失效统一抛 ApiException(auth = true)。
+ * 只读、不写任何教务数据，登录态失效统一抛 `ApiException(auth = true)`。
+ *
+ * 网络细节全部交给 [LitHttp]：这里只负责「教务这套接口怎么读」——3xx 与带登录页痕迹的
+ * HTML 都算掉登录态，JSON 里的负 code 按 message 判断是不是账号问题。
  */
 class LitApi(
     private val cookie: String,
@@ -36,45 +29,38 @@ class LitApi(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    private fun connection(path: String, method: String): HttpURLConnection {
-        val conn = URL(baseUrl + path).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 25_000
-        conn.instanceFollowRedirects = false
-        conn.requestMethod = method
-        conn.setRequestProperty("User-Agent", UA)
-        conn.setRequestProperty("Cookie", cookie)
-        conn.setRequestProperty("Referer", "$baseUrl/new/welcome.page")
-        conn.setRequestProperty("X-Requested-With", "XMLHttpRequest")
-        conn.setRequestProperty("Accept", "application/json, text/javascript, */*; q=0.01")
-        return conn
+    private fun headers(): Map<String, String> = buildMap {
+        put("User-Agent", UA)
+        put("Cookie", cookie)
+        put("Referer", "$baseUrl/new/welcome.page")
+        put("X-Requested-With", "XMLHttpRequest")
+        put("Accept", "application/json, text/javascript, */*; q=0.01")
     }
 
-    private fun post(path: String, form: Map<String, String>): String {
-        val body = form.entries.joinToString("&") { (k, v) -> "${encode(k)}=${encode(v)}" }
-            .toByteArray(Charsets.UTF_8)
-        return exec(path, "POST", body)
-    }
+    private suspend fun post(path: String, form: Map<String, String>): String =
+        exec(path, "POST", LitHttp.form(form))
 
-    private fun get(path: String, query: String): String =
+    private suspend fun get(path: String, query: String): String =
         exec(if (query.isEmpty()) path else "$path?$query", "GET", null)
 
-    private fun exec(path: String, method: String, body: ByteArray?): String {
-        var conn: HttpURLConnection? = null
-        try {
-            conn = connection(path, method)
-            if (body != null) {
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                conn.outputStream.use { it.write(body) }
-            }
-            val code = conn.responseCode
+    private suspend fun exec(path: String, method: String, body: RequestBody?): String {
+        val request = LitHttp.request(url = baseUrl + path, method = method, body = body, headers = headers())
+        val response = try {
+            LitHttp.execute(request)
+        } catch (e: ApiException) {
+            AuthLog.record("LitApi", "$method $path failed=${e.message}")
+            throw e
+        }
+        return response.use { resp ->
+            val code = resp.code
             if (code in 300..399) {
-                AuthLog.record("LitApi", "$method $path code=$code loc=${AuthLog.sanitizeUrl(conn.getHeaderField("Location"))}")
+                AuthLog.record(
+                    "LitApi",
+                    "$method $path code=$code loc=${AuthLog.sanitizeUrl(resp.header("Location"))}",
+                )
                 throw ApiException(true, "登录态已失效，请重新登录")
             }
-            val stream = if (code >= 400) conn.errorStream else conn.inputStream
-            val text = stream?.readBytes()?.toString(Charsets.UTF_8) ?: ""
+            val text = resp.body.string()
             val head = text.trimStart()
             if (head.isEmpty()) {
                 AuthLog.record("LitApi", "$method $path empty body code=$code")
@@ -93,15 +79,7 @@ class LitApi(
                 AuthLog.record("LitApi", "$method $path httpError code=$code")
                 throw ApiException(false, "接口返回 HTTP $code")
             }
-            return text
-        } catch (e: ApiException) {
-            throw e
-        } catch (e: IOException) {
-            throw ApiException(false, "网络请求失败：${e.message ?: "连接中断"}")
-        } catch (e: Exception) {
-            throw ApiException(false, "网络请求失败：${e.message ?: e.javaClass.simpleName}")
-        } finally {
-            conn?.disconnect()
+            text
         }
     }
 
@@ -124,7 +102,7 @@ class LitApi(
     }
 
     /** 课表区间接口。 */
-    suspend fun calendar(start: LocalDate, end: LocalDate): List<JsonObject> = withContext(Dispatchers.IO) {
+    suspend fun calendar(start: LocalDate, end: LocalDate): List<JsonObject> {
         val form = linkedMapOf(
             "d1" to start.atStartOfDay().format(FMT),
             "d2" to end.atTime(23, 59, 59).format(FMT),
@@ -135,25 +113,25 @@ class LitApi(
             is JsonObject -> parsed["data"] as? JsonArray
             else -> null
         }
-        rows?.mapNotNull { it as? JsonObject } ?: emptyList()
+        return rows?.mapNotNull { it as? JsonObject } ?: emptyList()
     }
 
     /** 教学周 / 学期映射，key 是 yyyy-MM-dd。 */
-    suspend fun monthWeekMap(day: LocalDate): Map<String, JsonObject> = withContext(Dispatchers.IO) {
+    suspend fun monthWeekMap(day: LocalDate): Map<String, JsonObject> {
         val month = "%04d-%02d".format(day.year, day.monthValue)
         val parsed = parse(get("/new/curMonthXnxq", "month=$month"))
         val rows = when (parsed) {
             is JsonArray -> parsed
             is JsonObject -> parsed["data"] as? JsonArray
             else -> null
-        } ?: return@withContext emptyMap()
+        } ?: return emptyMap()
         val out = LinkedHashMap<String, JsonObject>()
         for (row in rows) {
             val obj = row as? JsonObject ?: continue
             val rq = obj["rq"]?.jsonPrimitive?.contentOrNull.orEmpty()
             if (rq.isNotEmpty()) out[rq] = obj
         }
-        out
+        return out
     }
 
     /**
@@ -162,7 +140,7 @@ class LitApi(
      * 通过 curMonthXnxq 逐月回溯统计出现过的学期，覆盖最近约 3 年。
      * 用于「考试」页按学期切换查看历史考试安排。
      */
-    suspend fun terms(months: Int = 36): List<String> = withContext(Dispatchers.IO) {
+    suspend fun terms(months: Int = 36): List<String> {
         val out = LinkedHashSet<String>()
         var month = LocalDate.now().withDayOfMonth(1)
         repeat(months) {
@@ -187,7 +165,7 @@ class LitApi(
             }
             month = month.minusMonths(1)
         }
-        out.sortedDescending()
+        return out.sortedDescending()
     }
 
     /**
@@ -197,7 +175,7 @@ class LitApi(
      * `lx:'ks'` = 考试任务，并渲染考试时间/考场/座位号/考试人数等字段。
      * 这里按学期区间拉取，筛出 ks 事件交给 DataService 转模型。
      */
-    suspend fun examEvents(start: LocalDate, end: LocalDate): List<JsonObject> = withContext(Dispatchers.IO) {
+    suspend fun examEvents(start: LocalDate, end: LocalDate): List<JsonObject> {
         val form = linkedMapOf(
             "d1" to start.atStartOfDay().format(FMT),
             "d2" to end.atTime(23, 59, 59).format(FMT),
@@ -208,12 +186,12 @@ class LitApi(
             is JsonObject -> parsed["data"] as? JsonArray
             else -> null
         }
-        (rows?.mapNotNull { it as? JsonObject } ?: emptyList())
+        return (rows?.mapNotNull { it as? JsonObject } ?: emptyList())
             .filter { str(it, "lx") == "ks" }
     }
 
     /** 历史成绩。 */
-    suspend fun grades(): List<JsonObject> = withContext(Dispatchers.IO) {
+    suspend fun grades(): List<JsonObject> {
         val form = linkedMapOf(
             "xnxqdm" to "",
             "source" to "kccjlist",
@@ -225,7 +203,7 @@ class LitApi(
         )
         val parsed = parse(post("/new/student/xskccj/kccjDatas", form))
         val rows = (parsed as? JsonObject)?.get("rows")
-        if (rows is JsonArray) rows.mapNotNull { it as? JsonObject } else emptyList()
+        return if (rows is JsonArray) rows.mapNotNull { it as? JsonObject } else emptyList()
     }
 
     /** 轻量探活：区分「登录失效」和「网络问题」。 */
@@ -244,8 +222,6 @@ class LitApi(
                 "Chrome/124.0.0.0 Safari/537.36"
 
         private val FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-
-        private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
         fun str(obj: JsonObject, key: String): String =
             (obj[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
