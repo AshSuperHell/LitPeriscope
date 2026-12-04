@@ -158,7 +158,8 @@
 | 澡堂（`BathController` 455 行） | 完成 | `data/campus/BathController` + `model/BathUiState`：浴室列表、预约、退订、空位；续签复用 `CardController.fetchOrRenew` |
 | WebDAV（`WebDavSyncController` 330 行） | 完成 | `data/dav/DavController` + `model/DavUiState`：配置、测试、上传、下载、导入、兜底。导入后的界面重读用 `onImported` / `onFallbackLoaded` 回调交给外壳（快照与登录阶段还在教务那块）；**暂不做独立 ViewModel**，等设置页搬过来由 `SettingsViewModel` 一起持有 |
 | 设置 · 外观与称呼 | 完成 | `data/settings/AppearanceController` + `model/AppearanceUiState`：深浅模式、字号、dock、动态取色、课表显示、触感、昵称。`MainActivity` 改为读 `AppearanceViewModel` 的主题；顺带删掉 `UiStyle`（Neo 无渲染实现）与 `SeedPreset`（无消费者） |
-| 设置 · 通知与更新检查 | 完成 | `data/settings/NotifyController` + `model/NotifyUiState`：课前/电费/查寝开关、保活探针与系统权限自检；探针换回会话后由容器回调重读校园卡与电费。`data/settings/UpdateController` + `model/UpdateUiState`：查 Gitee Releases 比版本。**暂不做 ViewModel**，等 M6 设置页由 `SettingsViewModel` 一起持有 |
+| 设置 · 通知与更新检查 | 完成 | `data/settings/NotifyController` + `model/NotifyUiState`：课前/电费/查寝开关、保活探针与系统权限自检；探针换回会话后由容器回调重读校园卡与电费。`data/settings/UpdateController` + `model/UpdateUiState`：查 Gitee Releases 比版本。ViewModel 为 `ui/settings/SettingsViewModel` |
+| 设置 · 页面本体（M6 第一轮） | 完成 | `feature/settings/` 三件套 + `ui/settings/SettingsViewModel`，账户/外观/提醒/网盘/关于/退出六组。七项无消费方的偏好**故意不放** |
 | 教务数据（快照刷新 + 登录/退出 + phase） | 完成 | `data/edu/EduController`（571 行）+ `model/EduUiState`：恢复、刷新、登录结果、退出收尾、周次、网盘导入收尾；`EduAuthController` 同搬并改持自己的 `AutoLoginUiState` 流。**`TaskViewModel` 降为外壳（546 行）**：只剩导航排布、路由、toast、`loginRequest`、定时刷新调度与 `logout` / `fullLogout` 这类跨块生命周期动作，等 M3-M6 各页 ViewModel 建立后删除 |
 
 
@@ -376,16 +377,35 @@
 
 **目标**：把散在旧界面的所有偏好收进来，并清掉最后一批旧模型。
 
-任务：
+#### 第一轮：能立刻生效的部分（已完成）
 
-- 分组：账户、外观、页面、概览、通知、WebDAV、诊断、关于。
-- **导航形态已定**：设置是 `MochiNavHost` 里的推入页（根页是标签栏），不再占标签位；
-  四个一级页面右上角都有 `LitSettingsButton` 指向它。M6 只往里填内容，不再动导航结构。
+`feature/settings/`（`SettingsUiState` + `SettingsMapper` + `SettingsScreen`）+ `ui/settings/SettingsViewModel`，
+全部接现成 controller，`feature` 层不 import `app.data`。六组：
+
+| 组 | 内容 |
+|---|---|
+| 账户 | 姓名·学号（只读）、教务账户、统一身份（**两个账户分开列**）、上次读到数据、重新登录 |
+| 外观 | 深浅模式（浅/深/跟随系统）、跟随壁纸取色、概览称呼、昵称（未设置时才出现） |
+| 提醒 | 课前提醒、低电费提醒、晚间查寝提醒、统一身份后台保活、立刻检查一次会话；底部按缺失的系统权限逐条说明 |
+| 网盘同步 | 服务器与账号、测试连接、自动上传、刷新失败时兜底、立即上传、从网盘取回 |
+| 关于 | 检查更新（读 `PackageManager` 版本号）、洛理Lite |
+| 退出 | 退出登录（留缓存）、完全退出（清空，二次确认写明不可撤销） |
+
+两个账户**必须分开列**：教务与统一身份各自独立过期，合成一句「已登录」会掩盖
+「余额是三天前的」——这是本项目踩过最多次的状态坑。
+
+**七项「假开关」先不放**：`dockStyle` / `scheduleViewMode` / `hideEmptyWeekend` / `scheduleDays` /
+`amoled` / `fontScale` / `haptics` 在新界面的消费点均为 0 处，拨了不生效。等有了消费方再加，
+`SettingsMapperTest` 里有一条测试守着它们不许出现。
+
+#### 第二轮：待做
+
+- 分组：页面、概览、诊断、帮助。
 - 外观改用 Mochi 的 `PaletteStyle` + 种子色预设，**删除 `model/AppearancePrefs.kt` 里的 `UiStyle`（含 `Neo`）与 `SeedPreset`**，这是旧界面最后的残留。
 - 字号三档（标准 / 大 / 特大）：用 Mochi 的 `textStyles` 整体缩放实现，不自建字体系统。
-- 页面顺序与显隐：`MochiListRow` + 拖拽排序。
+  **前提是先有消费方**：`fontScale` 现在没有任何页面在读。
+- 页面顺序与显隐：`MochiListRow` + 拖拽排序；需要 `NativeApp` 改读 `NavLayout`，并处理 `Route.Settings` 存废。
 - 触感开关：接 Mochi 的 `MochiHapticProfile`。
-- WebDAV：`MochiTextField` 表单 + 连接测试返回码说明。
 - 帮助文档：沿用现有「先缓存后网络」的拉取逻辑，`MochiSheet` 内渲染。
 
 **验收**：

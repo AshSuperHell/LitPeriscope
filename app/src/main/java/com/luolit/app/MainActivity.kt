@@ -31,6 +31,7 @@ import com.luolit.app.ui.native.NativeApp
 import com.luolit.app.ui.overview.OverviewViewModel
 import com.luolit.app.ui.schedule.ScheduleViewModel
 import com.luolit.app.ui.settings.AppearanceViewModel
+import com.luolit.app.ui.settings.SettingsViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -95,6 +96,17 @@ class MainActivity : ComponentActivity() {
             val overviewVm: OverviewViewModel =
                 viewModel(factory = OverviewViewModel.factory(container, overviewLayout))
             val overviewState by overviewVm.ui.collectAsState()
+            // 设置页：六条流合成一份状态。退出登录那两个动作还在外壳 TaskViewModel 里
+            // （要同时清所有块），这里注进去 —— 等 M8 拆外壳时再搬进 ViewModel。
+            val settingsVm: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.factory(
+                    container = container,
+                    onRequestLogin = vm::requestLogin,
+                    onLogout = vm::logout,
+                    onFullLogout = vm::fullLogout,
+                ),
+            )
+            val settingsState by settingsVm.ui.collectAsState()
             val loginLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult(),
             ) { result ->
@@ -135,6 +147,8 @@ class MainActivity : ComponentActivity() {
                         gradesState = gradesState,
                         examsState = examsState,
                         scheduleState = scheduleState,
+                        settingsState = settingsState,
+                        settingsActions = settingsVm.actions,
                         onOverviewRefresh = overviewVm::refresh,
                         onOverviewJumpToWeek = { index ->
                             // 概览的学期进度点某一周：先把课表切到那一周，再翻到课表页。

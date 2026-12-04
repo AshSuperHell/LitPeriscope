@@ -45,6 +45,32 @@ object LitIcons {
     const val Delete = "trash"
     const val ExamDay = "calendar-number"
 
+    // 设置页
+    const val Account = "person-circle"
+    const val Appearance = "color-palette"
+    const val Bell = "notifications"
+    /** 云本身（服务器、账号）。别拿它当「上传」用 —— 曾经 `Cloud` 和 `Upload` 都是 `cloud-upload`，网盘组四行看起来一个样。 */
+    const val Cloud = "cloud"
+    const val Info = "information-circle"
+    const val SignOut = "log-out"
+    const val Card = "card"
+    const val Login = "log-in"
+    const val Palette = "color-fill"
+    const val Contrast = "contrast"
+    const val Badge = "id-card"
+    const val Power = "flash"
+    const val Moon = "moon"
+    const val Heartbeat = "pulse"
+    const val Link = "link"
+    /** 手动收发：云 + 箭头。 */
+    const val Upload = "cloud-upload"
+    const val Download = "cloud-download"
+    /** 自动收发：只画方向箭头，跟上面那对手动图标区分开。 */
+    const val AutoUpload = "arrow-up-circle"
+    const val AutoDownload = "arrow-down-circle"
+    /** 应用更新：普通下载箭头（不是云端，别和网盘那几行混）。 */
+    const val Update = "download"
+
     // 课表页
     const val Today = "today"
     const val Clock = "time"

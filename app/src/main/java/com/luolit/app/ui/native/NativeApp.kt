@@ -17,12 +17,13 @@ import com.luolit.app.feature.overview.OverviewScreen
 import com.luolit.app.feature.overview.OverviewTarget
 import com.luolit.app.feature.overview.OverviewUiState
 import com.luolit.app.feature.schedule.ScheduleScreen
+import com.luolit.app.feature.settings.SettingsActions
+import com.luolit.app.feature.settings.SettingsScreen
+import com.luolit.app.feature.settings.SettingsUiState
 import com.luolit.app.feature.schedule.ScheduleUiState
 import com.luolit.app.ui.UiState
 import kotlinx.collections.immutable.toPersistentList
 import ui.feice.mochi.basic.MochiTabItem
-import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.navigation.MochiNavHost
 import ui.feice.mochi.navigation.MochiTabScaffold
 import ui.feice.mochi.navigation.rememberMochiNavigator
@@ -45,6 +46,8 @@ fun NativeApp(
     gradesState: GradesUiState,
     examsState: ExamsUiState,
     scheduleState: ScheduleUiState,
+    settingsState: SettingsUiState,
+    settingsActions: SettingsActions,
     onOverviewRefresh: () -> Unit,
     onOverviewJumpToWeek: (Int) -> Unit,
     onOverviewOpenTarget: (OverviewTarget) -> Unit,
@@ -125,7 +128,10 @@ fun NativeApp(
         predictiveBack = true,
     ) { route ->
         when (route) {
-            SettingsRoute -> SettingsScreen()
+            SettingsRoute -> SettingsScreen(
+                state = settingsState,
+                actions = settingsActions,
+            )
             else -> MochiTabScaffold(
                 items = items,
                 state = tabState,
@@ -170,15 +176,6 @@ fun NativeApp(
     }
 }
 
-private val SettingsFeatures = listOf(
-    PlannedFeature("person-circle", "账号与登录状态"),
-    PlannedFeature("cloud-upload", "WebDAV 备份"),
-    PlannedFeature("color-palette", "外观与字号"),
-    PlannedFeature("notifications", "通知与提醒"),
-    PlannedFeature("bug", "诊断日志"),
-    PlannedFeature("information-circle", "关于与开源许可"),
-)
-
 /** 标签图标 22dp：和 17sp 正文旁的符号框一样大（Mochi 的 iOS 尺寸） */
 private val TabIconSize = 22.dp
 
@@ -209,29 +206,5 @@ private enum class NativeDestination(
             "grades", "grade" -> Grades
             else -> null
         }
-    }
-}
-
-/**
- * 设置页（M6 之前仍是占位）。
- *
- * 是导航栈里的**推入页**，所以自己带返回按钮。返回按钮不接外部回调：
- * `MochiBackButton` 默认就退 `MochiNavigator` 的上一页，退不了再交给系统的
- * `OnBackPressedDispatcher`。这样页面自己不知道「我是被谁打开的」，
- * 从概览按钮进来、从通知进来、从桌面小组件进来，返回行为都一样。
- */
-@Composable
-fun SettingsScreen(modifier: Modifier = Modifier) {
-    MochiLazyCompactTitleScaffold(
-        title = "设置",
-        modifier = modifier,
-        navigationIcon = { MochiBackButton() },
-    ) {
-        // 复用占位内容但不复用它的脚手架：这里已经有带返回按钮的标题栏了，
-        // 再套一层会叠出两个「设置」。
-        migrationPlaceholderItems(
-            description = "账户、WebDAV、外观、通知、诊断与关于页面会分批接入。",
-            features = SettingsFeatures,
-        )
     }
 }
