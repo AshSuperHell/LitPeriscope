@@ -276,6 +276,16 @@
   所以实测值比色板原值偏红，是色彩空间转换而非代码问题）。六组全部吻合。
 - 无 FATAL / ANR / 小组件加载失败。
 
+**修补（2026-12-04 晚）：「跟随系统」下小组件不变深**
+
+用户报「开启暗色后小组件不变黑」。实测：显式选「深色」正常，只有 `跟随系统`
++ 系统深色时桌面卡片是白的。根因是小组件**自己**读
+`applicationContext.resources.configuration.uiMode` 判断系统深浅 —— 它在后台
+渲染路径上读到旧值。修法是把判断权交回界面：`AppearanceController` 每次确定深浅
+就写 `PreferenceStore.resolvedDark`，小组件只做一个 `== "dark"` 的判断。
+`resolvedDarkOrNull` 保留「界面还没写过」这一态，那种情况小组件才自己兜底。
+`ResolvedDarkTest` 守住写入格式与三种读取结果。
+
 ### M5 · 概览页
 
 **目标**：首页，六张卡片的编排与实时状态。
@@ -380,7 +390,13 @@
 #### 第一轮：能立刻生效的部分（已完成）
 
 `feature/settings/`（`SettingsUiState` + `SettingsMapper` + `SettingsScreen`）+ `ui/settings/SettingsViewModel`，
-全部接现成 controller，`feature` 层不 import `app.data`。六组：
+全部接现成 controller，`feature` 层不 import `app.data`。
+
+**二级菜单**：一级页（`SettingsHomeScreen`）只列五个分组入口，每组右侧带一句现状摘要
+（账户「已登录」+「统一身份未登录，余额与电费是旧数据」、外观「跟随系统」、提醒「开了 2 项」、
+网盘「未配置」、关于版本号）。点进去是 `SettingsPageScreen`，每个分组是导航栈里独立的一页
+（`setting/account` 这种路由），所以预测性返回、右滑手势、返回键对二级页一样有效。
+原先六组一屏平铺二十多行，找「改深浅」要滚两屏。
 
 | 组 | 内容 |
 |---|---|

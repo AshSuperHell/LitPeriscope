@@ -53,6 +53,100 @@ object SettingsMapper {
         signOutSection(account, actions),
     )
 
+    /**
+     * 二级菜单：首页只列分组入口。
+     *
+     * 每个入口的右侧值是该组**最能说明现状的那一句**（深浅模式当前选了什么、
+     * 统一身份还活着没有、网盘配好没有）。首页因此不只是导航，扫一眼就知道
+     * 有没有哪一项不对 —— 只有一个箭头的入口列表等于逼用户逐页点进去查。
+     *
+     * 退出不放进首页的分组列表：它是破坏性操作，放在「账户」页最底下
+     * （见 [sectionsFor]），跟「我是谁、怎么重登」放在一起才讲得通。
+     */
+    fun homeSections(
+        state: SettingsUiState,
+        nowMillis: Long,
+        onOpenPage: (SettingsPage) -> Unit,
+    ): List<SettingsSectionUi> {
+        val rows = SettingsPage.entries.map { page ->
+            SettingsRowUi.Action(
+                key = "nav-${page.key}",
+                title = page.label,
+                subtitle = pageSubtitle(page, state),
+                value = pageValue(page, state),
+                onClick = { onOpenPage(page) },
+            )
+        }
+        return listOf(
+            SettingsSectionUi(
+                key = "home",
+                header = null,
+                rows = rows,
+                footer = "洛理Lite ${state.versionName}".trim().takeIf { state.versionName.isNotBlank() },
+            ),
+        )
+    }
+
+    /**
+     * 某个分组页要显示的内容。
+     *
+     * 账户页把「退出」接在自己后面：两者讲的都是同一件事（这台机器上还登着谁、
+     * 怎么把登录状态收走）。其余分组各自一屏。
+     */
+    fun sectionsFor(
+        page: SettingsPage,
+        state: SettingsUiState,
+        nowMillis: Long,
+        actions: SettingsActions,
+    ): List<SettingsSectionUi> = when (page) {
+        SettingsPage.Account -> listOfNotNull(
+            accountSection(state.account, nowMillis, actions),
+            signOutSection(state.account, actions),
+        )
+
+        SettingsPage.Appearance -> listOf(appearanceSection(state.appearance, actions))
+        SettingsPage.Notify -> listOf(notifySection(state.notify, actions))
+        SettingsPage.Dav -> listOf(davSection(state.dav, actions))
+        SettingsPage.About -> listOf(aboutSection(state.update, state.versionName, actions))
+    }
+
+    /** 首页入口的右侧值：一眼看出这一组是否正常。 */
+    private fun pageValue(page: SettingsPage, state: SettingsUiState): String? = when (page) {
+        SettingsPage.Account -> when {
+            state.account.eduLoggedIn -> "已登录"
+            state.account.expired -> "登录已失效"
+            state.account.readOnly -> "只读浏览"
+            else -> "未登录"
+        }
+
+        SettingsPage.Appearance -> state.appearance.themeMode.label
+        SettingsPage.Notify -> {
+            val on = listOf(
+                state.notify.classReminderOn,
+                state.notify.powerLowAlertOn,
+                state.notify.checkinReminderOn,
+                state.notify.keepAliveOn,
+            ).count { it }
+            if (on == 0) "都关着" else "开了 $on 项"
+        }
+
+        SettingsPage.Dav -> if (state.dav.configured) state.dav.user.ifBlank { "已配置" } else "未配置"
+        SettingsPage.About -> state.versionName.ifBlank { null }
+    }
+
+    /** 首页入口的副标题：只在**需要用户动手**时才写，平时留空保持清爽。 */
+    private fun pageSubtitle(page: SettingsPage, state: SettingsUiState): String? = when (page) {
+        // 两个账户分开判：统一身份单独过期时，账户页顶上那句「已登录」是教务的
+        SettingsPage.Account -> when {
+            !state.account.cardLoggedIn && state.account.eduLoggedIn -> "统一身份未登录，余额与电费是旧数据"
+            state.account.expired -> "登录已失效，重新登录后才会更新"
+            else -> null
+        }
+
+        SettingsPage.Notify -> notifyHealthFooter(state.notify)
+        else -> null
+    }
+
     /* ---------------- 账户 ---------------- */
 
     private fun accountSection(

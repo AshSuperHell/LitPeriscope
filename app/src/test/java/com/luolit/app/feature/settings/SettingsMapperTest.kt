@@ -286,6 +286,131 @@ class SettingsMapperTest {
         assertEquals(listOf("account", "appearance", "notify", "dav", "about", "signout"), keys)
     }
 
+    /* ---------------- 二级菜单 ---------------- */
+
+    private fun home(
+        state: SettingsUiState = SettingsUiState(versionName = "1.1.1"),
+    ) = SettingsMapper.homeSections(state, NOW) {}.flatMap { it.rows }
+
+    @Test
+    fun `首页只列五个分组入口，退出不在其中`() {
+        val keys = home().map { it.key }
+        assertEquals(
+            listOf("nav-account", "nav-appearance", "nav-notify", "nav-dav", "nav-about"),
+            keys,
+        )
+        // 退出是破坏性操作，塞在首页入口列表里容易被误点；它在账户页最底下
+        assertTrue("退出不该出现在设置首页", keys.none { it.contains("signout") })
+    }
+
+    @Test
+    fun `账户页把退出接在账户后面`() {
+        val keys = SettingsMapper.sectionsFor(
+            page = SettingsPage.Account,
+            state = SettingsUiState(account = SettingsUiState.AccountUi(eduLoggedIn = true)),
+            nowMillis = NOW,
+            actions = noop,
+        ).map { it.key }
+        assertEquals("账户页要有账户组和退出组", listOf("account", "signout"), keys)
+    }
+
+    @Test
+    fun `每个分组页只出自己那一组`() {
+        val state = SettingsUiState(versionName = "1.1.1")
+        SettingsPage.entries.filter { it != SettingsPage.Account }.forEach { page ->
+            val sections = SettingsMapper.sectionsFor(page, state, NOW, noop)
+            assertEquals("${page.label} 页应当只有一组", 1, sections.size)
+            assertEquals("${page.label} 页的组 key 不对", page.key, sections.first().key)
+        }
+    }
+
+    @Test
+    fun `首页账户入口摘要是教务状态而不是合成一句已登录`() {
+        // 教务活着、统一身份死了：入口说「已登录」就会掩盖余额是旧的
+        val rows = home(
+            SettingsUiState(
+                account = SettingsUiState.AccountUi(eduLoggedIn = true, cardLoggedIn = false),
+                versionName = "1.1.1",
+            ),
+        )
+        val account = rows.first { it.key == "nav-account" }
+        assertEquals("已登录", (account as SettingsRowUi.Action).value)
+        assertNotNull(
+            "统一身份没登录时必须提醒，否则用户不知道余额是旧数据",
+            account.subtitle,
+        )
+    }
+
+    @Test
+    fun `首页外观入口显示当前深浅模式`() {
+        val rows = home(
+            SettingsUiState(
+                appearance = AppearanceUiState(themeMode = ThemeMode.Dark),
+                versionName = "1.1.1",
+            ),
+        )
+        assertEquals("深色", (rows.first { it.key == "nav-appearance" } as SettingsRowUi.Action).value)
+    }
+
+    @Test
+    fun `首页提醒入口数出开了几项`() {
+        val rows = home(
+            SettingsUiState(
+                notify = NotifyUiState(classReminderOn = true, powerLowAlertOn = true),
+                versionName = "1.1.1",
+            ),
+        )
+        assertEquals("开了 2 项", (rows.first { it.key == "nav-notify" } as SettingsRowUi.Action).value)
+    }
+
+    @Test
+    fun `首页提醒入口在全都关着时说都关着`() {
+        val rows = home(SettingsUiState(versionName = "1.1.1"))
+        assertEquals("都关着", (rows.first { it.key == "nav-notify" } as SettingsRowUi.Action).value)
+    }
+
+    @Test
+    fun `首页提醒入口把缺失的系统权限写在副标题`() {
+        val rows = home(
+            SettingsUiState(
+                notify = NotifyUiState(classReminderOn = true, notificationsAllowed = false),
+                versionName = "1.1.1",
+            ),
+        )
+        val notify = rows.first { it.key == "nav-notify" } as SettingsRowUi.Action
+        assertNotNull("开着提醒但没通知权限时，首页就该说出来", notify.subtitle)
+        assertTrue("要说清缺的是通知权限", notify.subtitle!!.contains("通知权限"))
+    }
+
+    @Test
+    fun `首页网盘入口未配置时说未配置`() {
+        val rows = home(SettingsUiState(versionName = "1.1.1"))
+        assertEquals("未配置", (rows.first { it.key == "nav-dav" } as SettingsRowUi.Action).value)
+    }
+
+    @Test
+    fun `点首页入口会把对应分组带出来`() {
+        var opened: SettingsPage? = null
+        val rows = SettingsMapper.homeSections(SettingsUiState(versionName = "1.1.1"), NOW) {
+            opened = it
+        }.flatMap { it.rows }
+        (rows.first { it.key == "nav-notify" } as SettingsRowUi.Action).onClick()
+        assertEquals(SettingsPage.Notify, opened)
+    }
+
+    @Test
+    fun `账户页和总览页说同一个教务状态`() {
+        val account = SettingsUiState.AccountUi(eduLoggedIn = false, expired = true)
+        val flat = sections(account = account).valuesOf("account-edu")
+        val paged = SettingsMapper.sectionsFor(
+            SettingsPage.Account,
+            SettingsUiState(account = account),
+            NOW,
+            noop,
+        ).flatMap { it.rows }.first { it.key == "account-edu" }
+        assertEquals("同一个状态两处说法必须一致", flat, (paged as SettingsRowUi.Info).value)
+    }
+
     private companion object {
         /** 固定时刻，避免用例随「今天」漂移。 */
         val NOW: Long = SettingsMapper.at(2026, 12, 4, 19, 0)

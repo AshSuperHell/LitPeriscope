@@ -45,6 +45,12 @@ import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 /**
  * 设置页：账户、外观、提醒、网盘同步、关于、退出。
  *
+ * ## 二级菜单
+ *
+ * 一级页（[SettingsHomeScreen]）只列五个分组入口，每组右侧带一句现状摘要；
+ * 点进去是 [SettingsPageScreen]。原先六组一屏平铺时，二十多行里找「改深浅」
+ * 要滚两屏，而设置页最常干的就是这一件事。
+ *
  * ## 分工
  *
  * 页面只负责**画**。哪些行该出现、显示什么值、副标题说什么，全在 [SettingsMapper]
@@ -57,12 +63,105 @@ import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
  * 列表行高 52dp，输入框要 60dp 以上。塞进列表会把整组的等高节奏打乱
  * （Mochi 的分组卡片是「一行一行等高」排的）。所以行只显示当前值，点开用 sheet 编辑。
  */
+
+/**
+ * 设置首页：只列分组入口。
+ *
+ * 一屏平铺六组、二十多行的话，最常见的两个操作（改深浅、重登）会被淹掉；
+ * 分组之后首页只有五行，每组右侧还带一句现状摘要，扫一眼就知道有没有不对的。
+ */
+@Composable
+fun SettingsHomeScreen(
+    state: SettingsUiState,
+    onOpenPage: (SettingsPage) -> Unit,
+    modifier: Modifier = Modifier,
+    nowMillis: Long = System.currentTimeMillis(),
+) {
+    val sections = remember(state, nowMillis, onOpenPage) {
+        SettingsMapper.homeSections(state, nowMillis, onOpenPage)
+    }
+    MochiLazyCompactTitleScaffold(
+        title = "设置",
+        modifier = modifier,
+        navigationIcon = { MochiBackButton() },
+    ) {
+        sectionsItems(sections)
+    }
+}
+
+/**
+ * 一个分组页：账户 / 外观 / 提醒 / 网盘 / 关于。
+ *
+ * 与首页共用 [SettingsRowView] 与 [SettingsMapper]，只是数据来源换成
+ * `SettingsMapper.sectionsFor`。编辑类动作（昵称、网盘配置、退出确认）在两边都要能弹，
+ * 所以这些 sheet 的宿主放在 [SettingsScaffold] 这一层，页面本身保持无状态。
+ */
+@Composable
+fun SettingsPageScreen(
+    page: SettingsPage,
+    state: SettingsUiState,
+    actions: SettingsActions,
+    modifier: Modifier = Modifier,
+    nowMillis: Long = System.currentTimeMillis(),
+) {
+    SettingsScaffold(
+        title = page.label,
+        state = state,
+        actions = actions,
+        modifier = modifier,
+        nowMillis = nowMillis,
+    ) { pageActions ->
+        SettingsMapper.sectionsFor(page, state, nowMillis, pageActions)
+    }
+}
+
+/**
+ * 设置页：账户、外观、提醒、网盘同步、关于、退出（一屏平铺版）。
+ *
+ * 保留给 `@Preview` 和「一次性看全」的场景；真正的一级入口是 [SettingsHomeScreen]
+ * 加 [SettingsPageScreen] 的二级结构。
+ */
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
     actions: SettingsActions,
     modifier: Modifier = Modifier,
     nowMillis: Long = System.currentTimeMillis(),
+) {
+    SettingsScaffold(
+        title = "设置",
+        state = state,
+        actions = actions,
+        modifier = modifier,
+        nowMillis = nowMillis,
+    ) { pageActions ->
+        SettingsMapper.sections(
+            account = state.account,
+            appearance = state.appearance,
+            notify = state.notify,
+            dav = state.dav,
+            update = state.update,
+            versionName = state.versionName,
+            nowMillis = nowMillis,
+            actions = pageActions,
+        )
+    }
+}
+
+/**
+ * 设置页的公共骨架：标题栏 + 分组列表 + 三个 sheet / 两个确认框。
+ *
+ * [buildSections] 拿到的是**已经截获了页面意图**的 `actions`：mapper 只会说
+ * 「要打开昵称编辑」，页面在这里把它翻成真正的 sheet。
+ */
+@Composable
+private fun SettingsScaffold(
+    title: String,
+    state: SettingsUiState,
+    actions: SettingsActions,
+    modifier: Modifier,
+    nowMillis: Long,
+    buildSections: (SettingsActions) -> List<SettingsSectionUi>,
 ) {
     var nicknameEdit by remember { mutableStateOf<String?>(null) }
     var davEdit by remember { mutableStateOf(false) }
@@ -81,31 +180,14 @@ fun SettingsScreen(
         )
     }
 
-    val sections = remember(state, nowMillis, pageActions) {
-        SettingsMapper.sections(
-            account = state.account,
-            appearance = state.appearance,
-            notify = state.notify,
-            dav = state.dav,
-            update = state.update,
-            versionName = state.versionName,
-            nowMillis = nowMillis,
-            actions = pageActions,
-        )
-    }
+    val sections = remember(state, nowMillis, pageActions) { buildSections(pageActions) }
 
     MochiLazyCompactTitleScaffold(
-        title = "设置",
+        title = title,
         modifier = modifier,
         navigationIcon = { MochiBackButton() },
     ) {
-        sections.forEach { section ->
-            item(key = "section-${section.key}") {
-                MochiListSection(header = section.header, footer = section.footer) {
-                    section.rows.forEach { row -> SettingsRowView(row) }
-                }
-            }
-        }
+        sectionsItems(sections)
     }
 
     /* ---------------- 昵称编辑 ---------------- */
@@ -265,6 +347,22 @@ fun SettingsScreen(
 }
 
 /**
+ * 把分组画成 `LazyListScope` 里的一串 item。
+ *
+ * 抽出来是因为**首页和五个分组页用的是同一套渲染**（`MochiLazyCompactTitleScaffold`
+ * 的正文是 `LazyListScope`，不是 `ColumnScope`，没法拿普通 Composable 复用）。
+ */
+private fun LazyListScope.sectionsItems(sections: List<SettingsSectionUi>) {
+    sections.forEach { section ->
+        item(key = "section-${section.key}") {
+            MochiListSection(header = section.header, footer = section.footer) {
+                section.rows.forEach { row -> SettingsRowView(row) }
+            }
+        }
+    }
+}
+
+/**
  * 把「打开页面自己的 sheet / 弹确认框」与「转发到 ViewModel」并在一起。
  *
  * mapper 是纯函数、不持有界面状态，但它需要表达「点这一行打开昵称编辑」。
@@ -361,6 +459,12 @@ private fun SettingsRowView(row: SettingsRowUi) {
  * 图标是**画法**，属于页面；mapper 只决定「有哪些行、说什么话」。
  */
 private fun SettingsRowUi.leadingIcon(): String = when (key) {
+    // 首页的分组入口：每个分组一个图标，别让五行都挂同一个「i」
+    "nav-account" -> LitIcons.Account
+    "nav-appearance" -> LitIcons.Appearance
+    "nav-notify" -> LitIcons.Bell
+    "nav-dav" -> LitIcons.Cloud
+    "nav-about" -> LitIcons.Info
     "account-who" -> LitIcons.Account
     "account-edu" -> LitIcons.School
     "account-card" -> LitIcons.Card
@@ -436,18 +540,42 @@ private object PreviewActions : SettingsActions {
     override fun fullLogout() = Unit
 }
 
-@Preview(name = "设置 · 浅色", showBackground = true, widthDp = 411, heightDp = 891)
+@Preview(name = "设置首页 · 浅色", showBackground = true, widthDp = 411, heightDp = 891)
 @Composable
-private fun SettingsScreenPreview() {
+private fun SettingsHomePreview() {
     LitTheme(darkTheme = false, dynamicColor = false) {
-        SettingsScreen(state = previewState, actions = PreviewActions)
+        SettingsHomeScreen(state = previewState, onOpenPage = {})
     }
 }
 
-@Preview(name = "设置 · 深色", showBackground = true, widthDp = 411, heightDp = 891)
+@Preview(name = "设置首页 · 深色", showBackground = true, widthDp = 411, heightDp = 891)
 @Composable
-private fun SettingsScreenDarkPreview() {
+private fun SettingsHomeDarkPreview() {
     LitTheme(darkTheme = true, dynamicColor = false) {
-        SettingsScreen(state = previewState, actions = PreviewActions)
+        SettingsHomeScreen(state = previewState, onOpenPage = {})
+    }
+}
+
+@Preview(name = "外观分组页", showBackground = true, widthDp = 411, heightDp = 891)
+@Composable
+private fun SettingsPagePreview() {
+    LitTheme(darkTheme = false, dynamicColor = false) {
+        SettingsPageScreen(
+            page = SettingsPage.Appearance,
+            state = previewState,
+            actions = PreviewActions,
+        )
+    }
+}
+
+@Preview(name = "账户分组页", showBackground = true, widthDp = 411, heightDp = 891)
+@Composable
+private fun SettingsAccountPagePreview() {
+    LitTheme(darkTheme = false, dynamicColor = false) {
+        SettingsPageScreen(
+            page = SettingsPage.Account,
+            state = previewState,
+            actions = PreviewActions,
+        )
     }
 }
