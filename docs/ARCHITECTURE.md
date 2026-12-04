@@ -10,6 +10,24 @@
 只读客户端：所有网络请求都是查询，不提交任何会改变教务数据的写操作（选课、评教、报名一律不碰）。
 登录态只保存在本机，不上传任何服务器；教务系统只有一个域名 `lljw.lit.edu.cn`。
 
+### 1.1 技术栈
+
+不追求「兼容老版本」——没有历史包袱，能用新的就用新的。版本号唯一来源是
+`gradle/libs.versions.toml`。
+
+| 层 | 选型 | 为什么 |
+|---|---|---|
+| 语言 / 构建 | Kotlin 2.5、AGP 9.5（内置 Kotlin 支持，不再单独挂 `kotlin-android`）、Gradle 9.9 | AGP 9 起 Kotlin 编译内建，少一个插件、少一层配置 |
+| 字节码 | Java 21（`VERSION_21` / `JVM_21`） | D8 全量 desugar，record / sealed / 模式匹配都能用 |
+| SDK | compileSdk 37.2、targetSdk 37、minSdk 26 | minSdk 26 是 `java.time` 与 Keystore AES-GCM 的下限 |
+| UI | Compose BOM 2026.12 + mochi-compose 0.3 + mochi-icons | 只维护一套 iOS 风格组件，Material 依赖已全部移除 |
+| 网络 | OkHttp 5.5（唯一出口 `LitHttp`） | 任意方法名（WebDAV 的 MKCOL/PROPFIND）、连接池、透明 gzip、协程取消 |
+| 序列化 | kotlinx-serialization（快照 / 同步包 / 教务 JSON 校验） | 编译期生成，无反射；`org.json` 只留在「结构不稳定的爬虫字段」上 |
+| 并发 | kotlinx-coroutines（`Semaphore` 限流 + `async` 并发） | 刷新是 N 个独立请求，串行纯属浪费 |
+| 安全 | Android Keystore AES-256/GCM | cookie 与密码不落明文；Keystore 不可用时降级明文而不是丢弃会话 |
+| 验证码 | ONNX Runtime 1.32（full 版） | int8 模型含 `ConvInteger`，mobile 版缺该算子 |
+| 测试 | JUnit4 + Robolectric 4.18 + MockWebServer 3 | 纯 JVM 跑，不依赖真机；网络层用 MockWebServer 断言方法名与响应体 |
+
 ## 2. 分层与包职责
 
 ```
@@ -37,7 +55,7 @@ com.luolit.app
 core/
 ├── model/          课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
 ├── data/
-│   ├── net/                LitApi（HTTP 封装 + 登录失效判定）、ApiException
+│   ├── net/                LitHttp（唯一 HTTP 出口，OkHttp 5）、LitApi（教务接口 + 登录失效判定）、ApiException
 │   ├── jw/                 DataService（一次刷新 = 一个 Snapshot）、JwAuth、手动考试、周次锚点、登录日志
 │   ├── card/               CardApi、充值
 │   ├── campus/             洗浴、电费、查寝、用电预测
@@ -577,22 +595,31 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 
 `MKCOL`（建目录，405 视为已存在）→ `PUT`（整份覆盖）→ `GET`（404 = 云端还没有）→ `PROPFIND`（只看长度与修改时间）。默认地址是坚果云 `https://dav.jianguoyun.com/dav/`，但字段全部可编辑，任何标准 WebDAV 网盘都能接。
 
-#### 传输层为什么要手写
+#### 传输层：一个 OkHttp 客户端到底
 
-**`HttpURLConnection` 发不出 `MKCOL` / `PROPFIND`**：它的方法白名单只有
-OPTIONS/GET/HEAD/POST/PUT/DELETE/TRACE/PATCH，设 `requestMethod = "MKCOL"` 直接抛
-`ProtocolException: Expected one of [...] but was MKCOL`。这是「坚果云登录失败」在真机上
-最初的真相 —— 与账号、密码、路径全都无关，但界面上显示成了一句「坚果云拒绝了这次请求」。
-`java.net.http.HttpClient` 能发任意方法，但它要求 **API 30**，本项目 minSdk 26，直接崩在旧机上。
+全应用只有一个 HTTP 出口 `LitHttp`（OkHttp 5）。教务、校园卡、一卡通、水电、查寝、WebDAV、
+更新检查、帮助文档全部走它，连接池与 HTTP/2 复用，gzip 透明解压。
 
-所以 `HttpDavTransport` 是一层**直连 socket 的最小 HTTP/1.1 客户端**（TLS 交给 `SSLSocket`）：
-拼请求行与头、按 `Content-Length` 读响应体，不到百行。两条教训写进了实现：
+历史上有两段弯路，都记在这里免得再走回去：
+
+- **`HttpURLConnection` 发不出 `MKCOL` / `PROPFIND`**。它的方法白名单只有
+  OPTIONS/GET/HEAD/POST/PUT/DELETE/TRACE/PATCH，设 `requestMethod = "MKCOL"` 直接抛
+  `ProtocolException: Expected one of [...] but was MKCOL`。这是「坚果云登录失败」在真机上
+  最初的真相 —— 与账号、密码、路径全都无关，但界面上显示成了一句「坚果云拒绝了这次请求」。
+- **`java.net.http.HttpClient` 要求 API 30**，本项目 minSdk 26，直接崩在旧机上。
+
+于是当时手写了一层直连 socket 的 HTTP/1.1 客户端：拼请求行、自己解 chunked、自己校验证书
+主机名，三百行。OkHttp 允许任意方法名，这些代码现在全部删掉了，只剩四十行的
+`OkHttpDavTransport`。
+
+两条从手写时代留下来的约束，仍然写在实现里：
 
 - **`Content-Length` 只由传输层写一次**。调用方再传一个会发出重复头，nginx 直接
   `400 Bad Request`（上传大快照时踩过，探活小文件没传这个头所以看不出问题）。
   `Host` / `Connection` 同理，不接受调用方覆盖。
-- **响应体解析按 `Content-Length`**，不做 chunked。坚果云的同步接口都是定长响应；
-  万一遇到 chunked 会按空正文处理，最坏是「云端还没有文件」然后由 PUT 重建，不会写坏数据。
+- **不自动跟随重定向**。教务用 302 表示「登录态失效」，跟过去只会拿到登录页 HTML，
+  再想分辨「过期」和「页面改版」就难了。只有更新检查与帮助文档这两个「拉公开内容」的
+  场景显式走 `LitHttp.redirecting`。
 
 #### 服务器地址里的 `/dav` 不是目录
 
@@ -742,6 +769,7 @@ Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 | 中 | 校园卡余额靠解析 HTML | 长期 | 学校改模板就得改解析；主取值点 `#cardbal` 是页面 JS 的钩子，比可见文字稳，但没有契约保证 |
 | 中 | 同步是整份覆盖 | M7 | WebDAV 那一侧只有「整份 PUT / 整份 GET」，两台设备同时改会互相盖掉后一次上传；冲突只靠下载后的确认框拦一道，不做合并 |
 | 中 | 无分页/增量 | M1 | 每次全量拉成绩与考试，学期变多后会更慢 |
+| 低 | ~~网络层各写各的~~ | 已解决 | 12 个文件各自拼 `HttpURLConnection`，WebDAV 还手写了三百行 socket 协议。现在统一为 `LitHttp`（OkHttp 5），净删 500 余行 |
 | 中 | BASE 与 UA 硬编码 | M6 | 换校区或接口改版要改代码，没有配置出口 |
 | 中 | 小组件另有一套渲染 | M7 | `widget/` 用 Java + RemoteViews，与 Compose 主题不同源，换肤不会跟随 |
 | 低 | 无仪器测试 | M8 | 只有单元测试，UI 回归靠手测；滑动切页、主题切换目前靠真机目测 |

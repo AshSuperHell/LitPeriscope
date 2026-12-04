@@ -1,8 +1,7 @@
 package com.luolit.app.core.data.support
 
+import com.luolit.app.core.data.net.LitHttp
 import com.luolit.app.core.model.User
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -167,17 +166,18 @@ object UpdateChecker {
 
 
     private fun get(url: String): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "Luo-lit-update-checker")
-            setRequestProperty("Referer", RELEASES_PAGE)
-        }
-        try {
-            val code = conn.responseCode
+        val request = LitHttp.request(
+            url = url,
+            method = "GET",
+            headers = mapOf(
+                "Accept" to "application/json",
+                "User-Agent" to "Luo-lit-update-checker",
+                "Referer" to RELEASES_PAGE,
+            ),
+        )
+        // Gitee 的 API 会 302 到新地址，这里必须跟随（其余接口一律不跟随）
+        return LitHttp.blocking(LitHttp.redirecting, request).use { response ->
+            val code = response.code
             if (code !in 200..299) {
                 // Gitee 对匿名 API 有频率限制，403/429 时给出可操作的提示，
                 // 而不是把 HTTP 码直接甩给用户
@@ -188,9 +188,7 @@ object UpdateChecker {
                 }
                 throw IllegalStateException(hint)
             }
-            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            conn.disconnect()
+            response.body.string()
         }
     }
 }

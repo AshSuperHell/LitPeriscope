@@ -1,11 +1,9 @@
 package com.luolit.app.core.data.card
 
 import com.luolit.app.core.model.User
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.net.LitHttp
 import com.luolit.app.core.data.net.LitApi
 
 /**
@@ -146,29 +144,34 @@ object CardApi {
 /**
  * 带 cookie 去要一次余额。
  *
- * 和 [LitApi] 一样用 [HttpURLConnection]：就一个 GET，不值得为它引入一套 HTTP 客户端。
- * 未登录时服务端给的是 302 到 CAS，所以**关掉自动跟随**，看到 3xx 直接判失效 ——
+ * 走统一的 [LitHttp]。未登录时服务端给的是 302 到 CAS，所以**不跟随重定向**，
+ * 看到 3xx 直接判失效 ——
  * 跟随过去会拿到登录页 HTML，再想分辨「过期」和「页面改版」就难了。
  */
 object CardService {
 
     fun fetch(cookie: String): CardApi.CardInfo {
         val t0 = System.currentTimeMillis()
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(CardApi.HOME).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                instanceFollowRedirects = false
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", CardApi.UA)
-                setRequestProperty("Cookie", cookie)
-                setRequestProperty("Accept", "text/html,application/xhtml+xml")
-            }
-            val code = conn.responseCode
+        val request = LitHttp.request(
+            url = CardApi.HOME,
+            method = "GET",
+            headers = mapOf(
+                "User-Agent" to CardApi.UA,
+                "Cookie" to cookie,
+                "Accept" to "text/html,application/xhtml+xml",
+            ),
+        )
+        val response = try {
+            LitHttp.blocking(request)
+        } catch (e: ApiException) {
+            AuthLog.record("CardService", "fetch io-error=${e.message}")
+            throw e
+        }
+        return response.use { resp ->
+            val code = resp.code
             val ms = System.currentTimeMillis() - t0
             if (code in 300..399) {
-                val loc = AuthLog.sanitizeUrl(conn.getHeaderField("Location"))
+                val loc = AuthLog.sanitizeUrl(resp.header("Location"))
                 AuthLog.record("CardService", "fetch code=$code ms=$ms loc=$loc keys=${AuthLog.cookieKeys(cookie)}")
                 throw ApiException(true, "校园卡登录已失效，请重新绑定")
             }
@@ -176,7 +179,7 @@ object CardService {
                 AuthLog.record("CardService", "fetch code=$code ms=$ms")
                 throw ApiException(false, "校园卡服务返回 HTTP $code")
             }
-            val html = conn.inputStream?.readBytes()?.toString(Charsets.UTF_8).orEmpty()
+            val html = resp.body.string()
             if (html.isBlank()) {
                 AuthLog.record("CardService", "fetch empty body code=$code ms=$ms")
                 throw ApiException(false, "校园卡服务返回空页面")
@@ -192,17 +195,7 @@ object CardService {
                 throw ApiException(false, "没从这个页面读到余额")
             }
             AuthLog.record("CardService", "fetch ok code=$code ms=$ms")
-            return parsed
-        } catch (e: ApiException) {
-            throw e
-        } catch (e: IOException) {
-            AuthLog.record("CardService", "fetch io-error=${e.javaClass.simpleName}:${e.message}")
-            throw ApiException(false, "网络请求失败：${e.message ?: "连接中断"}")
-        } catch (e: Exception) {
-            AuthLog.record("CardService", "fetch error=${e.javaClass.simpleName}:${e.message}")
-            throw ApiException(false, "网络请求失败：${e.message ?: e.javaClass.simpleName}")
-        } finally {
-            conn?.disconnect()
+            parsed
         }
     }
 }

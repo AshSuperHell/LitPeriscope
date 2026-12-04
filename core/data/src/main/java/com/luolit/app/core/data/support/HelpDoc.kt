@@ -3,11 +3,10 @@ package com.luolit.app.core.data.support
 import android.content.Context
 import com.luolit.app.core.model.User
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.luolit.app.core.data.net.LitApi
+import com.luolit.app.core.data.net.LitHttp
 
 /**
  * 帮助文档：**托管在 Gitee，应用只负责取回与渲染**。
@@ -65,22 +64,19 @@ object HelpDoc {
     }
 
     private fun download(): String {
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(REMOTE_URL).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12_000
-                readTimeout = 20_000
-                instanceFollowRedirects = true
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", LitApi.UA)
-                setRequestProperty("Accept", "text/plain, text/markdown, */*")
-            }
-            val code = conn.responseCode
+        val request = LitHttp.request(
+            url = REMOTE_URL,
+            method = "GET",
+            headers = mapOf(
+                "User-Agent" to LitApi.UA,
+                "Accept" to "text/plain, text/markdown, */*",
+            ),
+        )
+        return LitHttp.blocking(LitHttp.redirecting, request).use { response ->
+            val code = response.code
             if (code in 300..399) throw IllegalStateException("文档地址发生了跳转（HTTP $code），请稍后重试")
             if (code >= 400) throw IllegalStateException("拉取文档失败：HTTP $code")
-            return conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-        } finally {
-            conn?.disconnect()
+            response.body.string()
         }
     }
 }

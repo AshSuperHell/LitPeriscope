@@ -1,9 +1,6 @@
 package com.luolit.app.core.data.campus
 
 import com.luolit.app.core.model.User
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -13,6 +10,7 @@ import org.json.JSONException
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.net.LitHttp
 
 /**
  * 寝室电费（智慧用电，`zhyd.sec.lit.edu.cn`）。
@@ -295,25 +293,13 @@ object ZhydService {
     )
 
     private fun request(url: String, cookie: String): Response {
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                instanceFollowRedirects = false
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", UA)
-                setRequestProperty("Accept", "text/html,application/xhtml+xml")
-                if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
-            }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-            return Response(code, bytes, conn.getHeaderField("Location"))
-        } catch (e: IOException) {
-            throw ApiException(false, "网络请求失败：${e.message ?: "连接中断"}")
-        } finally {
-            conn?.disconnect()
+        val headers = buildMap {
+            put("User-Agent", UA)
+            put("Accept", "text/html,application/xhtml+xml")
+            if (cookie.isNotBlank()) put("Cookie", cookie)
+        }
+        return LitHttp.blocking(LitHttp.request(url, "GET", null, headers)).use { response ->
+            Response(response.code, response.body.bytes(), response.header("Location"))
         }
     }
 }

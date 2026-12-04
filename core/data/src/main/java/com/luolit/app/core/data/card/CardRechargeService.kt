@@ -2,7 +2,6 @@ package com.luolit.app.core.data.card
 
 import com.luolit.app.core.model.User
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -10,6 +9,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.net.LitHttp
 
 object CardRechargeService {
     const val MIN_AMOUNT = 10
@@ -123,43 +123,35 @@ object CardRechargeService {
 
         val startedAt = System.currentTimeMillis()
         val encodedOpenId = URLEncoder.encode(openId, "UTF-8")
-        val body = buildRequestBody(amount, openId, cardNo).toString().toByteArray(Charsets.UTF_8)
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL("$API_ABC_RECHARGE?openid=$encodedOpenId").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                instanceFollowRedirects = false
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("User-Agent", "${CardApi.UA} MicroMessenger/8.0.50")
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "application/json, text/plain, */*")
-                setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                setRequestProperty("Origin", CardApi.BASE)
-                setRequestProperty("Referer", "${CardApi.BASE}/cardpay/openCardPay?openid=$encodedOpenId&displayflag=1&id=10")
-                setRequestProperty("Cookie", cookie)
-                setFixedLengthStreamingMode(body.size)
-            }
-            conn.outputStream.use { it.write(body) }
-            val code = conn.responseCode
-            val noAuth = conn.getHeaderField("Noauthentication").equals("true", ignoreCase = true)
+        val request = LitHttp.request(
+            url = "$API_ABC_RECHARGE?openid=$encodedOpenId",
+            method = "POST",
+            body = LitHttp.json(buildRequestBody(amount, openId, cardNo).toString()),
+            headers = mapOf(
+                "User-Agent" to "${CardApi.UA} MicroMessenger/8.0.50",
+                "Accept" to "application/json, text/plain, */*",
+                "X-Requested-With" to "XMLHttpRequest",
+                "Origin" to CardApi.BASE,
+                "Referer" to "${CardApi.BASE}/cardpay/openCardPay?openid=$encodedOpenId&displayflag=1&id=10",
+                "Cookie" to cookie,
+            ),
+        )
+        val response = try {
+            LitHttp.blocking(request)
+        } catch (e: ApiException) {
+            AuthLog.record(TAG, "post failed auth=${e.auth}")
+            throw e
+        }
+        return response.use { resp ->
+            val code = resp.code
+            val noAuth = resp.header("Noauthentication").equals("true", ignoreCase = true)
             AuthLog.record(TAG, "post code=$code noauth=$noAuth ms=${System.currentTimeMillis() - startedAt}")
             if (code in 300..399 || code == 401 || code == 403 || noAuth) throw ApiException(true, AUTH_ERROR)
             if (code !in 200..299) throw ApiException(false, "校园卡充值服务返回 HTTP $code")
 
-            val rawJson = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-            val result = parseAbcResponse(rawJson)
+            val result = parseAbcResponse(resp.body.string())
             if (!result.ok) throw ApiException(false, result.message)
-            return result.webUrl
-        } catch (e: ApiException) {
-            AuthLog.record(TAG, "post failed auth=${e.auth}")
-            throw e
-        } catch (e: IOException) {
-            AuthLog.record(TAG, "post io-error=${e.javaClass.simpleName}")
-            throw ApiException(false, "网络请求失败，请稍后重试")
-        } finally {
-            conn?.disconnect()
+            result.webUrl
         }
     }
 }
