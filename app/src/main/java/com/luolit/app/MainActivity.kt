@@ -26,6 +26,7 @@ import com.luolit.app.model.Phase
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.exams.ExamViewModel
 import com.luolit.app.ui.native.NativeApp
+import com.luolit.app.ui.schedule.ScheduleViewModel
 import com.luolit.app.ui.settings.AppearanceViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,9 @@ class MainActivity : ComponentActivity() {
             // 考试页：教务考次 + 手动记录，由自己的 ViewModel 合成
             val examsVm: ExamViewModel = viewModel(factory = ExamViewModel.factory(container))
             val examsState by examsVm.ui.collectAsState()
+            // 课表页：只读教务快照，「看第几周」存在容器里，与概览/小组件共用
+            val scheduleVm: ScheduleViewModel = viewModel(factory = ScheduleViewModel.factory(container))
+            val scheduleState by scheduleVm.ui.collectAsState()
             val loginLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult(),
             ) { result ->
@@ -109,6 +113,7 @@ class MainActivity : ComponentActivity() {
                         state = state,
                         gradesState = gradesState,
                         examsState = examsState,
+                        scheduleState = scheduleState,
                         onGradeQuery = gradesVm::onQueryChange,
                         onGradeTerm = gradesVm::onTermSelected,
                         onGradeRefresh = gradesVm::refresh,
@@ -117,6 +122,9 @@ class MainActivity : ComponentActivity() {
                         onExamRefresh = examsVm::refresh,
                         onExamSave = examsVm::save,
                         onExamDelete = examsVm::delete,
+                        onScheduleWeek = scheduleVm::selectWeek,
+                        onScheduleBackToThisWeek = scheduleVm::backToThisWeek,
+                        onScheduleRefresh = scheduleVm::refresh,
                     )
                 }
             }
