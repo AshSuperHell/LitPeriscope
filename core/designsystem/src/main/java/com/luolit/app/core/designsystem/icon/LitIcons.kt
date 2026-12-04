@@ -44,6 +44,11 @@ object LitIcons {
     const val Delete = "trash"
     const val ExamDay = "calendar-number"
 
+    // 课表页
+    const val Today = "today"
+    const val Clock = "time"
+    const val Pin = "location"
+
     /**
      * Mochi 组件自己画的几个小符号（搜索框的放大镜、列表行的 ›、返回箭头、清除按钮、勾）
      * 请求的是 SF Symbols 的名字，这里翻成 Ionicons；不认识的返回 null，组件用自己的兜底画法。

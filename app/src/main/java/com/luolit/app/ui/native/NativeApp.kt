@@ -13,6 +13,8 @@ import com.luolit.app.feature.exams.ExamsScreen
 import com.luolit.app.feature.exams.ExamsUiState
 import com.luolit.app.feature.grades.GradesScreen
 import com.luolit.app.feature.grades.GradesUiState
+import com.luolit.app.feature.schedule.ScheduleScreen
+import com.luolit.app.feature.schedule.ScheduleUiState
 import com.luolit.app.ui.UiState
 import kotlinx.collections.immutable.toPersistentList
 import ui.feice.mochi.basic.MochiTabItem
@@ -25,6 +27,7 @@ fun NativeApp(
     state: UiState,
     gradesState: GradesUiState,
     examsState: ExamsUiState,
+    scheduleState: ScheduleUiState,
     onGradeQuery: (String) -> Unit,
     onGradeTerm: (String) -> Unit,
     onGradeRefresh: () -> Unit,
@@ -33,6 +36,9 @@ fun NativeApp(
     onExamRefresh: () -> Unit,
     onExamSave: (ExamDraft) -> Unit,
     onExamDelete: (String) -> Unit,
+    onScheduleWeek: (Int) -> Unit,
+    onScheduleBackToThisWeek: () -> Unit,
+    onScheduleRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val initial = NativeDestination.fromRoute(state.routeHint)?.ordinal ?: 0
@@ -79,10 +85,11 @@ fun NativeApp(
                 features = OverviewFeatures,
             )
 
-            NativeDestination.Schedule -> NativeMigrationPlaceholder(
-                title = "课表",
-                description = "将保留整周与单日视图、周次切换、课程详情和横屏适配。",
-                features = ScheduleFeatures,
+            NativeDestination.Schedule -> ScheduleScreen(
+                state = scheduleState,
+                onWeekSelected = onScheduleWeek,
+                onBackToThisWeek = onScheduleBackToThisWeek,
+                onRefresh = onScheduleRefresh,
             )
 
             NativeDestination.Exams -> ExamsScreen(
@@ -116,13 +123,6 @@ private val OverviewFeatures = listOf(
     PlannedFeature("flash", "宿舍电费"),
     PlannedFeature("water", "洗浴记录"),
     PlannedFeature("bed", "查寝情况"),
-)
-
-private val ScheduleFeatures = listOf(
-    PlannedFeature("today", "整周与单日视图"),
-    PlannedFeature("swap-horizontal", "周次切换"),
-    PlannedFeature("time", "课程时间与地点"),
-    PlannedFeature("grid", "横屏与平板布局"),
 )
 
 private val SettingsFeatures = listOf(
