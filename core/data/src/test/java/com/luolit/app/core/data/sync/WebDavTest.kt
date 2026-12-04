@@ -325,7 +325,7 @@ class SyncBundleTest {
         dataAt: Long = 1_000L,
         snapshot: Snapshot? = Snapshot(TimetableData(term = Term("202601", "x"))),
         manual: List<Exam> = emptyList(),
-        prefs: SyncPrefs = SyncPrefs(themeMode = "Dark", navOrder = "Week,Overview"),
+        prefs: SyncPrefs = SyncPrefs(themeMode = "Dark", overviewOrder = "Semester,Timeline"),
         card: SyncCard? = SyncCard(balance = "10.62", name = "李小明"),
     ) = SyncBundle(at = 2_000L, from = "Pad", dataAt = dataAt, snapshot = snapshot, manualExams = manual, prefs = prefs, card = card)
 
@@ -393,7 +393,7 @@ class SyncBundleTest {
 
     @Test
     fun `偏好与本机不同才算覆盖`() {
-        val prefs = SyncPrefs(themeMode = "Dark", navOrder = "Week,Overview")
+        val prefs = SyncPrefs(themeMode = "Dark", overviewOrder = "Semester,Timeline")
         val same = SyncMerge.plan(bundle(), 0L, false, prefs)
         assertFalse("一模一样时不该弹确认", same.overwritesPrefs)
 

@@ -62,7 +62,7 @@ com.luolit.app
 │       ├── CampusCoordinator.kt      跨域动作：绑定回调、模拟掉线、重登诊断、解绑
 │       ├── BathController.kt         澡堂：浴室列表、选时段、下单、退订
 │       └── SsoRenew.kt               自动重登结果 → 异常的统一映射
-├── model/          与 UI 无关的纯状态模型（AppearancePrefs / *UiState / DockStyle）
+├── model/          与 UI 无关的纯状态模型（AppearancePrefs / *UiState）
 ├── feature/        原生功能垂直切片，一页一个目录，**不许 import app.data**
 │   │               （见 FeatureBoundaryTest）
 │   ├── overview/          OverviewScreen / Mapper / UiState + OverviewLogic / TimelineTouch / NextClassHint
@@ -76,8 +76,7 @@ com.luolit.app
 │   ├── native/            Mochi 导航壳（NativeApp：MochiTabScaffold + MochiNavHost）
 │   ├── overview/ schedule/ exams/ checkin/ bath/ settings/
 │   │                      各页 ViewModel：只转发 Controller 的状态与意图
-│   ├── TaskViewModel.kt   过渡期的全局状态源，正按领域逐块搬走（M2）
-│   ├── NavLayout.kt       导航排布（顺序 + 显隐）的模型与容错解析
+│   ├── TaskViewModel.kt   跨页共享的界面状态与生命周期动作（M2 拆完后的残余）
 │   └── AutoRefreshScheduler.kt  定时刷新
 ├── widget/         桌面小组件（Glance + Compose，与主界面同一套设计语言）
 └── login/          内置 WebView 登录（刻意不用 Compose）
@@ -90,7 +89,7 @@ core/
 │   ├── card/               CardApi、充值
 │   ├── campus/             洗浴、电费、查寝、用电预测
 │   ├── sync/               WebDav 客户端、同步包与冲突判定
-│   ├── support/            更新检查、帮助文档
+│   ├── support/            更新检查
 │   ├── pref/               PreferenceStore：主题、排布、提醒开关、WebDAV 配置
 │   ├── session/            SessionStore：各类 cookie（Keystore 加密）、账号信息
 │   ├── security/           SyncSecret（Keystore AES-GCM）、SecretStore（自动登录凭证）
@@ -188,37 +187,29 @@ NativeApp
 各 Controller 初始是空状态。路由分支里要 `LaunchedEffect(Unit) { refresh() }`，
 不然进去看到一片空白 —— 页面「做完了但进去是空的」通常就是漏了这一句。
 
-### 2.1.1 页面排布（模型已就位，界面未接）
+### 2.1.1 页面排布：这一层已经删了
 
-`NavLayout` 与 `OverviewLayout` 是两个孪生模型：前者管「有哪些页、什么顺序」，后者管
-「首页先看哪张卡」。两者都是 `order` + `hidden`、**存名字不存下标**、隐藏保留坑位、
-新增补末尾、解析时丢脏名字。
+`NavLayout` 曾经与 `OverviewLayout` 是一对孪生模型：前者管「有哪些页、什么顺序」，后者管
+「首页先看哪张卡」。两者都是 `order` + `hidden`、存名字不存下标、隐藏保留坑位。
 
-```
-NavLayout(order = 全部页面的顺序, hidden = 藏起来的页面)
-        │
-        └─ visible = order - hidden ──► pageOf(route) / routeAt(page)
+**`NavLayout` 于 2026-12-04 整套删除**，原因不是「编辑入口还没做」，而是**界面层从来没读过它**：
 
-OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
-        │
-        └─ visible ──► OverviewScreen 的 LazyColumn 按序逐张渲染（item key = 区块名）
-```
+- 标签选中项由 `MochiTabScaffold` 自己的 state 管；
+- 二级页由 `MochiNavHost` 的字符串路由（`"settings"` / `"bath"` / …）推送；
+- `NativeApp` 从头到尾没读过 `nav.visible`。
 
-**现状**：`OverviewLayout` 有界面消费方（概览页真的按它渲染，卡片顺序与显隐都生效），
-`NavLayout` **没有** —— `moveRoute` / `setRouteVisible` 零调用方，设置页里也没有那组开关。
-偏好照常读写、照常进同步包，但用户目前改不了，`NativeApp` 也不读 `nav.visible`。
+也就是说，`Route` 枚举 + `moveRoute` / `setRouteVisible` / `setRoute` / `resetNav` +
+`navOrder` / `navHidden` 两个偏好键 + `NavLayoutTest` 加起来约 200 行，是一条**完整的死链**。
+模型有单测不代表链路通着 —— 这次就是被这一点骗过的。
 
-这是**已知的未接线项，不是「已经能用」**。按「没有消费方的偏好不许做成开关」那条约定，
-`NavLayout` 的编辑入口要么接上界面、要么把 `moveRoute` / `setRouteVisible` 一起删掉。
-不要因为模型有单测就以为这条链路通着。
+顺带删掉的还有 `Route.Week` 分支里那句 `if (weekIndex == 0) jumpToToday()`。核对过：
+`jumpToToday` 仍被 `ScheduleViewModel.backToThisWeek()` 与 `TaskViewModel.jumpToWeekOfToday()`
+使用，不会成为孤儿方法。
 
-两条不变量仍然成立（`NavLayoutTest` 守着）：**设置页永远可见**（它是登录态坏了时唯一的
-自救入口）、**隐藏的页面保留坑位**（重新显示回原位置，不用再挪一遍）。
+### 2.1.2 概览卡片：首页也是一份排布（这一层是接通的）
 
-### 2.1.2 概览卡片：首页也是一份排布
-
-（这一层的模型与 `NavLayout` 同构，但**它是接通的**：概览页真的按 `OverviewLayout` 决定
-渲染哪些卡、按什么顺序。区别见上一节的「现状」。）
+`OverviewLayout` 与已删的 `NavLayout` 同构，但**它是接通的**：概览页真的按它决定
+渲染哪些卡、按什么顺序（`MainActivity` 把它传给 `OverviewScreen`）。区别就在这里。
 
 ```
 OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
@@ -236,8 +227,9 @@ OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
 - **`item(key = 区块名)`**：上移下移是同一张卡换位置，key 让 Compose 认得出是同一条内容，
   滚动位置与内部状态（比如「这一周」的网格）跟着走，而不是被当成新 item 重建。
 
-> 与 `NavLayout` 同样的遗留问题：卡片顺序与显隐的**编辑入口**目前也不在设置页。
-> `overviewOrder` / `overviewHidden` 的读取与渲染是通的，改动入口是缺失的另一半。
+> **遗留问题**：卡片顺序与显隐的**编辑入口**目前不在设置页。`overviewOrder` /
+> `overviewHidden` 的读取与渲染是通的，改动入口是缺失的另一半。这是设置页 M6 里
+> 唯一还欠接线的一项。
 
 ### 2.2 设备偏好：哪些跟着账号、哪些不跟
 
@@ -246,10 +238,10 @@ OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
 | 跟随账号（退出即清） | 设备偏好（退出保留） |
 |---|---|
 | `cookie` / `userName` / `userId` / `dataAt` | `themeMode` / `themeLight` / `themeDark` |
-| `snapshot.json`（快照文件） | `dockStyle` |
-| | `navOrder` / `navHidden`（页面顺序与显隐，见 2.1.2） |
-| | `overviewOrder` / `overviewHidden`（首页卡片排布，见 2.1.3） |
-| `manual-exams.json`（手动考试） | `haptics`（震动开关，见 4.3） |
+| `snapshot.json`（快照文件） | `dynamicColor`（是否跟随壁纸取色） |
+| | `overviewOrder` / `overviewHidden`（首页卡片排布，见 2.1.2） |
+| | `nameMode` / `nickname`（概览称呼） |
+| `manual-exams.json`（手动考试） | |
 | `cardCookie` / `cardBalance` / `cardNo` …（校园卡，见 3.9） | |
 
 校园卡那组单独一行是有意的：它**不是**教务登录态的一部分，两边各存各的，
@@ -260,10 +252,13 @@ OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
 只清前者的话，下次点「登录」WebView 会带着旧会话直接跳回内网，用户看到的是
 「退出没生效」。所以 `logout()` / `unbindCard()` / `fullLogout()` 都调 `WebSession.clear()`。
 
-`DockStyle`（经典 / 胶囊）走「读时回落」而不是「切时写状态」：存的值非法时由 `DockStyle.of`
-回落到经典，所以降级安装、手工改偏好都不会画出半个 dock。`navOrder` / `navHidden` 同理，
-`NavLayout.parse` 负责丢脏名字、补缺页、挡掉「隐藏设置页」。成绩页的学期选择同理，
+`OverviewLayout`（首页卡片顺序与显隐）走「读时回落」而不是「切时写状态」：存的名字认不出来时
+由解析逻辑丢掉、补缺页，所以降级安装、手工改偏好都不会出现半张卡。成绩页的学期选择同理，
 由 `activeGradeTerm` 在读取时校验，不落盘。
+
+（`DockStyle` 与 `NavLayout` 曾经也是这条规则的例子，两者已随「没有消费方的偏好」一起删除；
+`NavLayout.parse` 挡掉「隐藏设置页」的那两条不变量也随之消失 —— 现在标签栏固定四项，
+设置入口永远在。）
 
 偏好的**类型**也要容错。`prefs.getInt` / `getString` 在磁盘上的类型与声明不符时抛
 `ClassCastException`，而 `Store` 的读取发生在 `TaskViewModel` 构造里 —— 一抛就是启动即崩，
@@ -442,7 +437,7 @@ tone 1/2 展开后不再显示今天的时间轴：今天的课都结束了，�
   时手指一抖就翻页；而概览是 pager 的第一页，翻错要滑两次才回来。现在拖动只做预览
   （`第 N 周 · N 节` 跟着手指走），要继续往上推过 `ConfirmLift = 40dp` 才进入那一周，
   松手生效，推够的瞬间轻震一下。
-- **横向每过一格震一记（表针刻度）**：`dragIndex` 真的变化时调 `haptics.tick()`。
+- **横向每过一格震一记（表针刻度）**：`dragIndex` 真的变化时调 Mochi 的触感接口。
   条子一格才十几 dp，手指盖住时看不出选中哪条，这一下一下叠起来就是可数的定位；
   只在变化时震，同格内的指尖抖动不会连成嗡嗡声。
 - **提示只在按住时出现，且画在条子上方**（周次那一行右端）。常驻一句「长按拖动选周，上滑
@@ -586,7 +581,7 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 #### 传输层：一个 OkHttp 客户端到底
 
 全应用只有一个 HTTP 出口 `LitHttp`（OkHttp 5）。教务、校园卡、一卡通、水电、查寝、WebDAV、
-更新检查、帮助文档全部走它，连接池与 HTTP/2 复用，gzip 透明解压。
+更新检查走它，连接池与 HTTP/2 复用，gzip 透明解压。
 
 历史上有两段弯路，都记在这里免得再走回去：
 
@@ -606,7 +601,7 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
   `400 Bad Request`（上传大快照时踩过，探活小文件没传这个头所以看不出问题）。
   `Host` / `Connection` 同理，不接受调用方覆盖。
 - **不自动跟随重定向**。教务用 302 表示「登录态失效」，跟过去只会拿到登录页 HTML，
-  再想分辨「过期」和「页面改版」就难了。只有更新检查与帮助文档这两个「拉公开内容」的
+  再想分辨「过期」和「页面改版」就难了。只有更新检查这一个「拉公开内容」的
   场景显式走 `LitHttp.redirecting`。
 
 #### 服务器地址里的 `/dav` 不是目录
@@ -680,7 +675,7 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
   走 `MochiIonicon` 会回查 provider，绕回来就是无限递归。
 - 图标资源约 600KB 文本，`MainActivity` 启动时在后台 `MochiIonicons.preload`，第一次画图标不卡这一下。
 
-外观偏好由 `model/AppearancePrefs.kt` 的 `FontScale` 与 `ThemeMode` 持久化。
+外观偏好由 `model/AppearancePrefs.kt` 的 `NameMode` 与 `ThemeMode` 持久化；字号不再是可选项，跟系统走。
 `UiStyle`（含 `Neo`）与 `SeedPreset` 已在 M6 连同旧渲染实现一起删除 —— 它们没有消费方，
 留着只会让人以为还能切回旧外观。
 
@@ -727,7 +722,7 @@ Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 
 ### 4.3 触感
 
-触感偏好继续保存在 `UiState.haptics`。下拉刷新越过阈值的震动由 Mochi 自己发（`MochiHapticProfile.IosLike`），
+触感**没有应用内开关**（`haptics` 偏好已按「没有消费方」删除）。下拉刷新越过阈值的震动由 Mochi 自己发（`MochiHapticProfile.IosLike`），
 其余交互使用 Compose 原生触感反馈或系统 `View.performHapticFeedback`，并遵守系统总开关；不再引入旧的 `LocalHaptics` 体系。
 
 ## 5. 构建与工具链
@@ -800,9 +795,10 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
 | 低 | 无仪器测试 | M8 | 只有单元测试，UI 回归靠手测；滑动切页、主题切换目前靠真机目测 |
 | 低 | 错误文案直出 | 长期 | 接口原始 message 直接展示给用户 |
 | 低 | ~~死代码与死依赖~~ | 已解决 | 删掉零引用的 `CardPasswordVault`、`HelpDoc`、旧小组件背景 `drawable-v31/`、`values*-v31/colors_widget.xml`（里面还留着已删除的胶囊色，且会把设计色板整体换成动态系统色，与色条的品牌色混搭），以及从未使用过的 `ui-text-google-fonts` / `compose-animation` 依赖 |
-| 中 | 概览/课表纯逻辑 | 已解决 | `OverviewLogic` / `TimelineTouch` / `NextClassHint` 已随概览页搬进 `feature/overview/` 并被真实调用，不再是「只剩单测在引用」的孤儿。`navOrder` / `overviewOrder` 的编辑入口仍未接线，见 2.1.1 |
-| 中 | 触感偏好没有消费方 | M6 | `PreferenceStore.haptics` 读写正常、也进同步包，但界面没有任何地方读它（设置页那七项无消费方的开关**有意**没放）。按约定要么接上、要么删掉。<br>**字号已按同一条约定处理完毕**：`FontScale` 枚举、`fontScale` 偏好键、`SyncPrefs.fontScale` 字段一起删了，字号跟系统走 |
-| 中 | ~~状态层是一个 1773 行的类~~ | 已缓解 | `TaskViewModel` 已降到 538 行：教务在 `data/edu/EduController`，校园卡/电费/澡堂/查寝各有 Controller，外观/提醒/更新在 `data/settings/`。剩下的是「跨页共享的界面状态」与退出登录这类生命周期动作 |
+| 中 | 概览/课表纯逻辑 | 已解决 | `OverviewLogic` / `TimelineTouch` / `NextClassHint` 已随概览页搬进 `feature/overview/` 并被真实调用，不再是「只剩单测在引用」的孤儿。`overviewOrder` 的编辑入口仍未接线，见 2.1.2 |
+| 中 | ~~没有消费方的偏好~~ | 已解决 | 七项「读写正常、界面从来不读」的偏好（`fontScale` / `dockStyle` / `amoled` / `haptics` / `scheduleViewMode` / `scheduleDays` / `hideEmptyWeekend`）2026-12-04 一次清完：偏好键、访问器、控制器 setter、`AppearanceUiState` 字段、`SyncPrefs` 字段全部删除。<br>按「没有消费方的偏好不许做成开关」的约定处理，理由与验收写在 `docs/ROADMAP.md` 的 M6 |
+| 中 | ~~`NavLayout` 死系统~~ | 已解决 | `Route` 枚举 + `NavLayout` + `navOrder`/`navHidden` + `moveRoute`/`setRouteVisible`/`resetNav` 约 200 行，界面层零读取（标签由 Mochi state 管、二级页走字符串路由），2026-12-04 整套删除。见 2.1.1 |
+| 中 | ~~状态层是一个 1773 行的类~~ | 已缓解 | `TaskViewModel` 已降到 463 行：教务在 `data/edu/EduController`，校园卡/电费/澡堂/查寝各有 Controller，外观/提醒/更新在 `data/settings/`。剩下的是「跨页共享的界面状态」与退出登录这类生命周期动作 |
 
 ### 7.1 版本号规范（v1.1.0 起）
 
@@ -860,7 +856,7 @@ v1.0 线上就是这样：tag `1.0-20261107`，APK 内 `versionName=1.0-20261106
     澡堂要 `activeOrder != null`、查寝要 `bound && loaded`，可用户恰恰没订单、没绑定时才最需要进去。
     兜底入口放设置页分组里，`PushedPageEntryTest` 守着路由分支与 `refresh()` 调用。
   - 推入页的 `when` 分支必须 `LaunchedEffect(Unit) { refresh() }`，Controller 初始是空状态。
-  - 想让它出现在标签栏，还得确认 `NavLayout` 这条链是否已接线（见 2.1.1）。
+  - 想让它出现在标签栏，得改 `MochiTabScaffold` 的标签列表 —— 顺序固定、不可隐藏（见 2.1.1）。
 - **加数据字段**：先看 `LitApi` 原始 `JsonObject`，字段映射集中在 `DataService.toLesson/toExam`，模型加字段后 `Snapshot` 序列化会自动兼容旧快照（`ignoreUnknownKeys`）。
 - **加主题**：见第 4 节。
 - **换数据来源**（如同接口的另一个部署）：`LitApi.BASE` 与 `UA` 是唯一出口，抽成构造参数即可。

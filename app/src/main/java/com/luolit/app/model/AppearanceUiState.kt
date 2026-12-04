@@ -9,24 +9,23 @@ package com.luolit.app.model
  *
  * 这一块**不随账号变化**：退出登录、导入同步包之后仍然生效，因为它描述的是这台设备
  * 怎么显示，不是某个人的数据。
+ *
+ * ## 只剩四项，因为其余的都删了
+ *
+ * 曾经这里有 `fontScale` / `dockStyle` / `amoled` / `scheduleViewMode` / `scheduleDays` /
+ * `hideEmptyWeekend` / `haptics` 七个字段，它们的共同点是**界面从来不读**：
+ * 读写通、进同步包、但渲染层零命中。按「没有消费方的偏好不许做成开关」的约定
+ * 在 2026-12-04 一次清完。
+ *
+ * 留下的四项都真的在屏幕上生效：`dark`/`themeMode` 决定配色（`MainActivity` 传给
+ * `LitTheme`）、`dynamicColor` 决定是否走壁纸取色、`nameMode`/`nickname` 决定概览首行
+ * 怎么称呼用户。
  */
 data class AppearanceUiState(
     val dark: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.Light,
-    /** 竖屏 dock 的外观：经典通栏 / 悬浮胶囊。 */
-    val dockStyle: DockStyle = DockStyle.Classic,
     /** 是否跟随 Android 12+ 壁纸动态取色（Material You）。 */
     val dynamicColor: Boolean = true,
-    /** 纯黑 AMOLED 深色模式。 */
-    val amoled: Boolean = false,
-    /** 竖屏课表默认视图：week / day。 */
-    val scheduleViewMode: String = "week",
-    /** 整周网格无课周末自动收起。 */
-    val hideEmptyWeekend: Boolean = false,
-    /** 课表每周显示天数：5（周一至周五）或 7（含周末）。 */
-    val scheduleDays: Int = 5,
-    /** 触感反馈开关，默认开。关掉后所有点击、长按都不震。 */
-    val haptics: Boolean = true,
     val nameMode: NameMode = NameMode.Real,
     /** 昵称；空串时概览回落成「同学」。 */
     val nickname: String = "",
