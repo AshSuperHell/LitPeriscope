@@ -195,19 +195,10 @@ data class UiState(
     val overview: OverviewLayout = OverviewLayout.Default,
     val toast: String? = null,
     val weekIndex: Int = 0,
-    /** 「考试」页当前选中的学期代码，空串 = 全部学期。 */
-    val examTerm: String = "",
     /** 「成绩」页当前选中的学期键，空串 = 全部学期（默认）。 */
     val gradeTerm: String = "",
     val gradeQuery: String = "",
     val lastSyncAt: Long = 0L,
-    /**
-     * 手动添加的期末考试（专业课）。
-     *
-     * 教务只发布公共课考试，这份列表是补足它的；显示时与 [snapshot] 里的考次合并。
-     * 单独存、单独增删，刷新课表不会把它带走。
-     */
-    val manualExams: List<Exam> = emptyList(),
     /** 下拉刷新胶囊上的成功/提示/失败标记。 */
     val refreshMark: RefreshMark = RefreshMark.None,
     /** Warn 时显示给用户的原因（展开 3s、收起后黄三角再留 5s）。 */
@@ -508,7 +499,6 @@ open class TaskViewModel(
             nickname = store.preference.nickname,
             nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
-            manualExams = store.readManualExams(),
             card = CampusCardManager.readCard(store),
             power = CampusCardManager.readPower(store),
             eduAuto = EduAutoUi(enabled = store.session.secrets.has(SecretStore.Scope.Edu)),
@@ -561,6 +551,7 @@ open class TaskViewModel(
                 _state.value.nav.visible.firstOrNull()?.let { _route.value = it }
             }
         },
+        onExamsChanged = { container.exams.reload() },
     )
 
     private val cardManager = CampusCardManager(
@@ -607,6 +598,7 @@ open class TaskViewModel(
         val nav = _state.value.nav
         if (!nav.isVisible(_route.value)) nav.visible.firstOrNull()?.let { _route.value = it }
         _state.update { it.copy(bath = bathManager.initialUi()) }
+        container.exams.onChanged = ::onExamDataChanged
         restore()
         // 定时刷新只在进程活着时跑：没有 WorkManager，进程没了就停。
         // 重启后第一次检查会拿开关记录的时间和系统时间比较，补上错过的那次。
@@ -949,37 +941,10 @@ open class TaskViewModel(
     /** 「成绩」页切换学期；空串表示回到「全部学期」。 */
     open fun onGradeTerm(code: String) = _state.update { it.copy(gradeTerm = code) }
 
-    /** 「考试」页切换学期：code 为空串表示全部学期。 */
-    open fun onExamTerm(code: String) = _state.update { it.copy(examTerm = code) }
+    /* ---------------- 考试 ---------------- */
 
-    /**
-     * 新增或修改一条手动考试。id 为空视为新增。
-     *
-     * 直接落盘：这类记录是用户手敲的，丢一次就要重敲一遍，不能等「退出时统一保存」。
-     */
-    open fun saveManualExam(exam: Exam) {
-        // 手动考试只存本地，和登录态无关：只读浏览时也允许记
-        // 用「列表里有没有这个 id」判断新增/修改：id 可能在界面层就已经生成，
-        // 拿 exam.id 是否为空当判据会把新增说成「已保存修改」。
-        val isNew = _state.value.manualExams.none { it.id == exam.id }
-        val entry = exam.copy(id = exam.id.ifBlank { ManualExam.newId() }, manual = true)
-        val list = (_state.value.manualExams.filterNot { it.id == entry.id } + entry)
-            .sortedWith(compareBy({ it.date }, { it.startMinute }, { it.course }))
-        store.writeManualExams(list)
-        _state.update {
-            it.copy(manualExams = list, toast = if (isNew) "已添加考试" else "已保存修改")
-        }
-        // 考试也是同步包的一部分：改完立即按开关推一次，别等下一次刷新
-        uploadIfConfigured()
-    }
-
-    open fun deleteManualExam(id: String) {
-        if (id.isBlank()) return
-        val list = _state.value.manualExams.filterNot { it.id == id }
-        store.writeManualExams(list)
-        _state.update { it.copy(manualExams = list, toast = "已删除这场考试") }
-        uploadIfConfigured()
-    }
+    /** 手动考试改了要立刻按开关推一次同步包（别等下一次刷新）。 */
+    private fun onExamDataChanged() = uploadIfConfigured()
 
     /** 拉起登录页：只转一次计数，界面监听 [UiState.loginRequest] 去开登录页。 */
     open fun requestLogin() = _state.update { it.copy(loginRequest = it.loginRequest + 1) }
@@ -1324,6 +1289,7 @@ open class TaskViewModel(
         store.clearPower()
         store.clearCheckin()
         container.checkin.reset()
+        container.exams.reload()
         // 主动退出登录 = 不再自动登录：两套密码一起清，否则下次开屏又静默登回去了
         store.session.secrets.forgetAll()
         // 姓名/学号也是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
@@ -1385,6 +1351,7 @@ open class TaskViewModel(
         store.clearAll()
         store.clearDav()
         container.checkin.reset()
+        container.exams.reload()
         // 连 WebView 的会话一起清：完全退出之后点「登录」必须重新输密码
         WebSession.clear()
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }

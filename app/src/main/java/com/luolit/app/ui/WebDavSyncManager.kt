@@ -25,6 +25,8 @@ internal class WebDavSyncManager(
     private val onTouchPrefs: () -> Unit,
     private val onApplyRestoredPrefs: (UiState) -> UiState,
     private val onEnsureVisibleRoute: () -> Unit,
+    /** 导入/兜底把磁盘上的手动考试换掉了，通知 `ExamController` 重新读一次。 */
+    private val onExamsChanged: () -> Unit,
 ) {
 
     private sealed interface DavOutcome {
@@ -238,12 +240,12 @@ internal class WebDavSyncManager(
         val card = loadCard()
         val weekIndex = if (restored != null) TaskViewModel.weekIndexOfToday(restored) else state.value.weekIndex
 
+        onExamsChanged()
         state.update { current ->
             val wasBlocked = current.phase == Phase.NeedLogin || current.phase == Phase.DavSetup
             val withPrefs = onApplyRestoredPrefs(current)
             withPrefs.copy(
                 snapshot = restored,
-                manualExams = manual,
                 card = card,
                 weekIndex = weekIndex,
                 phase = if (wasBlocked && restored != null) Phase.Ready else current.phase,
@@ -302,11 +304,11 @@ internal class WebDavSyncManager(
                 }
                 val syncedAt = store.preference.davLastSyncAt
                 val restored = store.readSnapshot()
+                onExamsChanged()
                 state.update { current ->
                     val withPrefs = onApplyRestoredPrefs(current)
                     withPrefs.copy(
                         snapshot = restored ?: current.snapshot,
-                        manualExams = store.readManualExams(),
                         card = loadCard(),
                         weekIndex = if (restored != null) TaskViewModel.weekIndexOfToday(restored) else current.weekIndex,
                         lastSyncAt = store.dataAt,
