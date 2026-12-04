@@ -1,7 +1,6 @@
 package com.luolit.app.ui
 
 import android.content.Context
-import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.luolit.app.data.AppContainer
 import com.luolit.app.core.model.Snapshot
@@ -9,7 +8,8 @@ import com.luolit.app.core.model.Term
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
-import java.time.Duration
+import com.luolit.app.model.Phase
+import com.luolit.app.model.RefreshMark
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,7 +19,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -62,25 +61,26 @@ class SignedOutStateTest {
         return TaskViewModel(container)
     }
 
-    private fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
-
     @Test
     fun `主动退出后下拉刷新 说的是未登录而不是已失效`() {
         val vm = seeded()
         vm.logout()
-        assertTrue("退出后应进只读浏览", vm.state.value.readOnly)
-        assertFalse("主动退出不是失效", vm.state.value.everExpired)
+        assertTrue("退出后应进只读浏览", container.edu.ui.value.readOnly)
+        assertFalse("主动退出不是失效", container.edu.ui.value.everExpired)
 
-        vm.refresh()
-        idle(1_200)
+        container.edu.refresh()
+        // 教务块的协程跑在容器的 Default 调度器上（真实时间），Robolectric 的主循环
+        // 虚拟时钟推不动它，只能真等 —— 等过 800ms 的「可见转圈」延迟，
+        // 但远小于 4.8s 的标记收回，结论必须还挂着。
+        Thread.sleep(1_100)
 
-        assertTrue("刷新后仍然是只读", vm.state.value.readOnly)
-        assertFalse("主动退出不该亮黄三角", vm.state.value.refreshMark == RefreshMark.Warn)
+        assertTrue("刷新后仍然是只读", container.edu.ui.value.readOnly)
+        assertFalse("主动退出不该亮黄三角", container.edu.ui.value.refreshMark == RefreshMark.Warn)
         // **必须有话说**：旧实现退出后点刷新什么都不显示，用户不知道「为什么没更新」
-        assertEquals("未登录不是失效，用词不能含糊", "未登录", vm.state.value.refreshReason)
-        assertEquals("给人看的是中性提示，不是警告", RefreshMark.Notice, vm.state.value.refreshMark)
-        assertNotNull("本地缓存要留着", vm.state.value.snapshot)
-        assertFalse("退出后不该被算成失效", vm.state.value.everExpired)
+        assertEquals("未登录不是失效，用词不能含糊", "未登录", container.edu.ui.value.refreshReason)
+        assertEquals("给人看的是中性提示，不是警告", RefreshMark.Notice, container.edu.ui.value.refreshMark)
+        assertNotNull("本地缓存要留着", container.edu.ui.value.snapshot)
+        assertFalse("退出后不该被算成失效", container.edu.ui.value.everExpired)
     }
 
     @Test
@@ -111,7 +111,7 @@ class SignedOutStateTest {
         assertFalse("失效标记要清（主动退出不是故障）", store.session.sessionExpired)
         assertFalse("绑过标记也要清", store.session.cardEverBound)
         // 数据本身留着：退出后仍可浏览缓存
-        assertNotNull("缓存不该被带走", vm.state.value.snapshot)
+        assertNotNull("缓存不该被带走", container.edu.ui.value.snapshot)
     }
 
     @Test
@@ -120,10 +120,11 @@ class SignedOutStateTest {
         val vm = seeded()
         vm.logout()
 
-        val again = TaskViewModel(AppContainer(store))
-        assertEquals("有缓存就该进 Ready", Phase.Ready, again.state.value.phase)
-        assertTrue("并且是只读", again.state.value.readOnly)
-        assertFalse("文案不该说失效", again.state.value.everExpired)
-        assertNotNull("缓存必须还在", again.state.value.snapshot)
+        val againContainer = AppContainer(store)
+        TaskViewModel(againContainer)
+        assertEquals("有缓存就该进 Ready", Phase.Ready, againContainer.edu.ui.value.phase)
+        assertTrue("并且是只读", againContainer.edu.ui.value.readOnly)
+        assertFalse("文案不该说失效", againContainer.edu.ui.value.everExpired)
+        assertNotNull("缓存必须还在", againContainer.edu.ui.value.snapshot)
     }
 }

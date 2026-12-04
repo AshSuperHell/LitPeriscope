@@ -8,6 +8,8 @@ import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
+import com.luolit.app.model.RefreshMark
+import com.luolit.app.data.edu.EduController
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -22,7 +24,7 @@ import org.robolectric.annotation.Config
  * 两套账号（教务 / 智慧洛理一卡通）各自独立：**任一方刷成功就更新数据并上传 WebDAV**
  * （积极刷新），只有两个都失败才进警告 / 只读。
  *
- * 同时守住一个真实 bug：一卡通失效时，[TaskViewModel.refresh] 必须**当场**把
+ * 同时守住一个真实 bug：一卡通失效时，[EduController.refresh] 必须**当场**把
  * `card.bound=false` 落地，不能等用户进设置再点一次「刷新余额」才发现 ——
  * 旧代码用 `runCatching{...}.isSuccess` 把 ApiException 吞了，界面一直显示「已绑定」。
  */
@@ -44,15 +46,17 @@ class RefreshAccountKickTest {
         // 造现场：两个 cookie 都空 + 本地有缓存（= 登录过但都失效了）
         store.writeSnapshot(Snapshot(data = TimetableData(), user = User("李小明", "B24000001")))
         store.session.sessionExpired = true
-        val vm = TaskViewModel(AppContainer(store))
+        val container = AppContainer(store)
+        TaskViewModel(container)
+        val edu: EduController = container.edu
 
-        vm.refresh()
+        edu.refresh()
 
         // 绝不能是成功态
-        assertFalse("两个账户都拿不到数据，不该显示对号", vm.state.value.refreshMark == RefreshMark.Ok)
-        assertTrue("应该保持只读浏览", vm.state.value.readOnly)
+        assertFalse("两个账户都拿不到数据，不该显示对号", edu.ui.value.refreshMark == RefreshMark.Ok)
+        assertTrue("应该保持只读浏览", edu.ui.value.readOnly)
         // 点击当下先转圈（状态机入口）
-        assertTrue("点击后应先转圈", vm.state.value.refreshing)
+        assertTrue("点击后应先转圈", edu.ui.value.refreshing)
     }
 
     @Test

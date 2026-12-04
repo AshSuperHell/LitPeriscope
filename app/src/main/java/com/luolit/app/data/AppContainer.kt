@@ -8,6 +8,8 @@ import com.luolit.app.data.campus.PowerController
 import com.luolit.app.data.campus.SsoController
 import com.luolit.app.data.checkin.CheckinController
 import com.luolit.app.data.dav.DavController
+import com.luolit.app.data.edu.EduAuthController
+import com.luolit.app.data.edu.EduController
 import com.luolit.app.data.exams.ExamController
 import com.luolit.app.data.settings.AppearanceController
 import com.luolit.app.data.settings.NotifyController
@@ -81,6 +83,25 @@ class AppContainer(val store: Store) {
 
     /** 检查更新：与账号、教务、网盘都无关的独立一块。 */
     val update: UpdateController by lazy { UpdateController(appScope) }
+
+    /** 教务自动登录（图片验证码 OCR）：只管拿到会话，阶段流转交给 [edu]。 */
+    val eduAuth: EduAuthController by lazy { EduAuthController(store, events, gate, appScope) }
+
+    /**
+     * 教务数据：快照刷新、登录 / 退出后的阶段流转，是其余所有块的底座。
+     *
+     * 启动补刷要动到校园卡 / 电费 / 网盘，但那些块不归它管，所以在这里把回调接上；
+     * 自动登录成功后的阶段重置与补刷新同理 —— `EduAuthController` 只发信号。
+     */
+    val edu: EduController by lazy {
+        EduController(store, events, gate, appScope, card, power, dav, sso, notify, eduAuth).also {
+            it.onCardStale = { card.refresh() }
+            it.onPowerStale = { power.fetch() }
+            it.onDavAutoDownload = { dav.download() }
+            eduAuth.onLoginSucceeded = { it.onAutoLoginSucceeded() }
+            eduAuth.onRefreshRequested = { silent -> it.refresh(silent = silent) }
+        }
+    }
 
     val checkin: CheckinController by lazy {
         CheckinController(store, events, gate, appScope)

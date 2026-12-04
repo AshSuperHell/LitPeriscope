@@ -53,19 +53,21 @@ class WebDavFallbackImportTest {
     fun `兜底导入不弹确认框`() {
         // 造一个「云端比本机新」的现场，走「确认导入」路径，落盘后
         // pendingImport 必须被清空（不再有确认框挂着）
-        val vm = TaskViewModel(AppContainer(store))
+        val container = AppContainer(store)
+        val vm = TaskViewModel(container)
         vm.pendingImportForTest = bundleAt(9999L, "云端")
         vm.davConfirmImport()
 
         assertNull("落盘后不该再挂着待确认", vm.pendingImportForTest)
-        assertNotNull("数据要落盘", vm.state.value.snapshot)
+        assertNotNull("数据要落盘", container.edu.ui.value.snapshot)
     }
 
     @Test
     fun `手动下载需要确认`() {
         // 手动点「从云端下载」才该弹确认 —— 这里通过 pendingImportForTest
         // 模拟「已下载、待用户点头」的现场，验证它确实挂着待确认
-        val vm = TaskViewModel(AppContainer(store))
+        val container = AppContainer(store)
+        val vm = TaskViewModel(container)
         vm.pendingImportForTest = bundleAt(9999L, "云端")
         assertNotNull("手动下载要挂待确认", vm.pendingImportForTest)
 

@@ -1,4 +1,4 @@
-package com.luolit.app.ui
+package com.luolit.app.data.edu
 
 /**
  * 刷新指示器上那句结论。
@@ -12,7 +12,7 @@ package com.luolit.app.ui
  *  - 「刷新失败」= 网络故障（HTTP 500、超时），与登录无关，不该骗人去重新登录；
  *  - 「未登录」= 本机压根没有登录数据，不在这张表里，见 [TaskViewModel.refresh]。
  *
- * 各账户的判定口径见 [TaskViewModel.refresh]：「失败」= 这个账户本来该登录
+ * 各账户的判定口径见 [EduController.refresh]：「失败」= 这个账户本来该登录
  * （有 cookie 或失效过）。
  */
 internal fun refreshReasonLabel(

@@ -1,4 +1,4 @@
-package com.luolit.app.ui
+package com.luolit.app.data.edu
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

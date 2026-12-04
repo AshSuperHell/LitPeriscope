@@ -20,7 +20,7 @@ import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesViewModel
 import com.luolit.app.login.LoginActivity
-import com.luolit.app.ui.Phase
+import com.luolit.app.model.Phase
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.native.NativeApp
 import com.luolit.app.ui.settings.AppearanceViewModel
@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
             val systemDark = isSystemInDarkTheme()
             val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(container))
             val state by vm.state.collectAsState()
+            // 教务数据一条流：快照与登录阶段（M2 拆分后不再挂在 UiState 上）
+            val eduState by container.edu.ui.collectAsState()
             // 外观自己一条流：主题要读它，设置页以后也读它
             val appearanceVm: AppearanceViewModel = viewModel(factory = AppearanceViewModel.factory(container))
             val appearance by appearanceVm.ui.collectAsState()
@@ -72,8 +74,8 @@ class MainActivity : ComponentActivity() {
                 vm.onLoginResult(cookie)
             }
 
-            LaunchedEffect(state.snapshot, state.phase, state.readOnly) {
-                repository.reloadFromStore(isLoading = state.phase == Phase.Loading)
+            LaunchedEffect(eduState.snapshot, eduState.phase, eduState.readOnly) {
+                repository.reloadFromStore(isLoading = eduState.phase == Phase.Loading)
             }
             LaunchedEffect(loginRequest) {
                 if (loginRequest > 0L) {

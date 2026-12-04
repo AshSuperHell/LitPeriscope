@@ -7,6 +7,7 @@ import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
+import com.luolit.app.model.Phase
 import com.luolit.app.model.PowerUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,8 +74,8 @@ class LogoutScopeTest {
         assertTrue(store.preference.davUser.isNotBlank())
         assertTrue(store.preference.davServer.isNotBlank())
         // **不回初始登录页**
-        assertFalse("退出登录不该回初始页", vm.state.value.phase == Phase.NeedLogin)
-        assertTrue("退出后应进只读浏览", vm.state.value.readOnly)
+        assertFalse("退出登录不该回初始页", container.edu.ui.value.phase == Phase.NeedLogin)
+        assertTrue("退出后应进只读浏览", container.edu.ui.value.readOnly)
     }
 
     @Test
@@ -85,7 +86,7 @@ class LogoutScopeTest {
         assertTrue(store.session.cookie.isBlank())
         assertTrue(store.preference.davUser.isBlank())
         assertFalse(store.preference.davHasPassword)
-        assertEquals(Phase.NeedLogin, vm.state.value.phase)
+        assertEquals(Phase.NeedLogin, container.edu.ui.value.phase)
         assertEquals(null, store.readSnapshot())
     }
 
