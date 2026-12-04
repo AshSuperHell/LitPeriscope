@@ -823,6 +823,8 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "account-login" -> LitIcons.Login
     "appearance-theme" -> LitIcons.Contrast
     "appearance-dynamic" -> LitIcons.Palette
+    // 玻璃开关：用「闪」的图标表示视觉效果，和「取色」的调色板区分开
+    "appearance-glass" -> LitIcons.Sparkles
     "appearance-name" -> LitIcons.Badge
     "appearance-nickname" -> LitIcons.Edit
     // 概览卡片：每张卡给一个和自己语义对得上的图标，别八行一个样
@@ -887,6 +889,7 @@ private val previewState = SettingsUiState(
 private object PreviewActions : SettingsActions {
     override fun setThemeMode(mode: ThemeMode) = Unit
     override fun setDynamicColor(on: Boolean) = Unit
+    override fun setGlass(on: Boolean) = Unit
     override fun setNameMode(mode: NameMode) = Unit
     override fun editNickname(current: String) = Unit
     override fun setNickname(value: String) = Unit

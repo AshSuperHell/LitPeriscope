@@ -96,6 +96,18 @@ class AppearanceController(
         _ui.update { it.copy(dynamicColor = on) }
     }
 
+    /**
+     * 液态玻璃开关。
+     *
+     * 与 [setDynamicColor] 不同，这里**不调 [touchPrefs]**：玻璃是这台设备的显示偏好，
+     * 跟屏幕性能有关，换台设备多半是另一个答案。所以它不进同步包，
+     * 也就不该让云端那份设置的「修改时间」跟着动。
+     */
+    fun setGlass(on: Boolean) {
+        store.preference.glassEffect = on
+        _ui.update { it.copy(glass = on) }
+    }
+
     /** 概览称呼在「真实姓名 / 昵称」之间切换。 */
     fun setNameMode(mode: NameMode) {
         store.preference.nameMode = mode.name
@@ -154,6 +166,7 @@ class AppearanceController(
                 },
                 themeMode = mode,
                 dynamicColor = store.preference.dynamicColor,
+                glass = store.preference.glassEffect,
                 nameMode = NameMode.of(store.preference.nameMode),
                 nickname = store.preference.nickname,
             )

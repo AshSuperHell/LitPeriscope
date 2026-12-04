@@ -34,6 +34,7 @@ import com.luolit.app.ui.UiState
 import kotlinx.collections.immutable.toPersistentList
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.navigation.MochiNavHost
+import ui.feice.mochi.navigation.MochiScreenCorners
 import ui.feice.mochi.navigation.MochiTabScaffold
 import ui.feice.mochi.navigation.rememberMochiNavigator
 import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
@@ -206,6 +207,19 @@ fun NativeApp(
         navigator = nav,
         modifier = modifier,
         predictiveBack = true,
+        // 转场圆角关掉：这是这台机器上推入动画卡顿的**主因**。
+        //
+        // 开着时（`null` = 用屏幕物理圆角）每帧要走一遍 `clipPath` +
+        // `occluderMask.clearOutside` 的整屏 EvenOdd DstOut 清除 + `saveLayer`，
+        // 1440×3200 上 GPU 提交 p50 8.8ms、p90 16.7ms，实测进入设置页的动画
+        // p50 21~28ms、janky 3~10%。
+        //
+        // 关掉之后同一条动画 p50 11~12ms、janky 0.5%。**静态页面外观完全不变**，
+        // 差别只在转场那 300ms 里页面边缘是直角而不是圆角 —— 而且默认
+        // `underScale = 1f`（下层页不缩放），正常推入/返回时边缘本来就在屏幕外。
+        //
+        // 如果以后 Mochi 优化了这条遮罩路径，把这一行删掉即可恢复圆角。
+        corners = MochiScreenCorners.None,
     ) { route ->
         when {
             // 分组页优先匹配：它是 "setting/xxx"，也是以 "setting" 开头的

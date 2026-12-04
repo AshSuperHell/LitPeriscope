@@ -95,6 +95,8 @@ object LitIcons {
     const val Bath = "water"
     /** 「默认浴室」那颗星：描边=还没设、实心=已设，**同一个名字靠 `filled` 区分**。 */
     const val Star = "star"
+    /** 视觉特效（液态玻璃开关）。和 `Star` 分开：一个表示「已选定」，一个表示「有特效」。 */
+    const val Sparkles = "sparkles"
     /** 已取消 / 已失效。 */
     const val Cancel = "close-circle"
     /** 查寝签到用。 */
