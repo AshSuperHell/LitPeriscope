@@ -1,10 +1,10 @@
 # 架构说明
 
-> 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端，v2.1.0 原生迁移期）。
+> 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端，v2.1.0）。
 > 本文回答四个问题：代码怎么分层、依赖往哪边走、新功能该往哪加、现在欠了什么。
-> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除。当前主入口为 Kotlin + Compose + mochi-compose 原生导航壳；学校登录页仍保留 WebView。
-> 架构细节见 `docs/NATIVE_ARCHITECTURE.md`，阶段规划与验收标准见 `docs/ROADMAP.md`，
-> 命名规则（文件 / 类型后缀 / 函数动词表）见 `docs/NAMING.md`。
+> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除，七个页面全部原生。
+> 学校登录页仍保留 WebView。
+> 阶段规划与验收标准见 `docs/ROADMAP.md`，命名规则（文件 / 类型后缀 / 函数动词表）见 `docs/NAMING.md`。
 
 ## 1. 定位与边界
 
@@ -34,7 +34,7 @@
 ```
 com.luolit.app
 ├── LitApplication.kt  进程入口：创建唯一的 AppContainer（手写 DI，不引 Hilt）
-├── data/           还剩的 app 侧存储与平台能力
+├── data/           app 侧存储、业务编排与平台能力
 │   ├── AppContainer.kt     依赖容器：Store + 事件通道 + 账号代际 + 各 Controller
 │   ├── AppEvents.kt        一次性事件通道（提示 / 打开网页），与状态流分开
 │   ├── SessionGate.kt      账号代际，登录/退出 +1，在飞的刷新据此作废
@@ -43,27 +43,42 @@ com.luolit.app
 │   ├── CaptchaOcr.kt       验证码识别（ONNX + 模型 assets，属于平台能力，不进 core:data）
 │   ├── CasSso.kt / CasAutoAuth.kt / CasSliderSolver.kt   WebView 登录流程
 │   ├── XsfwWebSession.kt / ZhydWebSession.kt   统一身份换票后的 WebView 会话
+│   ├── DeviceLocation.kt
 │   ├── checkin/CheckinController.kt  智能查寝：状态、定位、签到（自有 StateFlow）
 │   ├── exams/ExamController.kt       手动考试：排序规则与落盘
-│   ├── campus/                       统一身份域，四件套
-│   │   ├── CardController.kt         校园卡：余额、静默续签、充值下单
-│   │   ├── PowerController.kt        电费：读数、用量预测、充值（换票路径与卡不同）
-│   │   ├── SsoController.kt          统一身份：Keystore 凭证与自动重登开关
-│   │   ├── CampusCoordinator.kt      跨域动作：绑定回调、模拟掉线、重登诊断、解绑
-│   │   └── SsoRenew.kt               自动重登结果 → 异常的统一映射
-│   └── DeviceLocation.kt
-├── model/          与 UI 无关的纯状态模型（FontScale / UiStyle / SeedPreset / *UiState）
-├── feature/        原生功能垂直切片（不许 import app.data，见 FeatureBoundaryTest）
-│   └── grades/             GradesUiState / mapper / GradesViewModel / 无状态 GradesScreen
-├── ui/             原生表现层与尚待拆分的业务编排
-│   ├── native/             Mochi 主导航壳与迁移占位页
-│   ├── checkin/            CheckinViewModel：只转发 Controller 的状态与意图
-│   ├── exams/              ExamViewModel：同上
-│   ├── TaskViewModel.kt    过渡期的全局状态源，正按领域逐块搬走（M2）
-│   ├── NavLayout.kt        导航排布（顺序 + 显隐）的模型与容错解析
-│   ├── OverviewLayout.kt   概览卡片排布（顺序 + 显隐）的模型与容错解析
-│   ├── OverviewLogic.kt    概览/课表的纯逻辑（无 Compose，可单测）
-│   └── *Controller.kt      洗浴、WebDAV 等业务编排（查寝、考试、校园卡已迁出）
+│   ├── dav/DavController.kt          WebDAV 同步的界面侧编排
+│   ├── edu/                         教务刷新与登录失效
+│   │   ├── EduController.kt          一次刷新 = 一个 Snapshot
+│   │   ├── EduAuthController.kt      教务自有登录口（自动登录）
+│   │   └── RefreshLabels.kt          刷新结果的措辞
+│   ├── settings/                    偏好、提醒、更新检查
+│   │   ├── AppearanceController.kt   深浅 / 字号 / dock / 动态取色 / 称呼
+│   │   ├── NotifyController.kt       提醒开关与本地通知
+│   │   └── UpdateController.kt       版本检查
+│   └── campus/                       统一身份域，五件套
+│       ├── CardController.kt         校园卡：余额、静默续签、充值下单
+│       ├── PowerController.kt        电费：读数、用量预测、充值（换票路径与卡不同）
+│       ├── SsoController.kt          统一身份：Keystore 凭证与自动重登开关
+│       ├── CampusCoordinator.kt      跨域动作：绑定回调、模拟掉线、重登诊断、解绑
+│       ├── BathController.kt         澡堂：浴室列表、选时段、下单、退订
+│       └── SsoRenew.kt               自动重登结果 → 异常的统一映射
+├── model/          与 UI 无关的纯状态模型（AppearancePrefs / *UiState / DockStyle）
+├── feature/        原生功能垂直切片，一页一个目录，**不许 import app.data**
+│   │               （见 FeatureBoundaryTest）
+│   ├── overview/          OverviewScreen / Mapper / UiState + OverviewLogic / TimelineTouch / NextClassHint
+│   ├── schedule/          ScheduleScreen / Mapper / UiState
+│   ├── exams/             ExamsScreen / Mapper / UiState
+│   ├── grades/            GradesScreen / Mapper / UiState / GradesViewModel
+│   ├── checkin/           CheckinScreen / Mapper / UiState
+│   ├── bath/              BathScreen / Mapper / UiState
+│   └── settings/          SettingsScreen / Mapper / UiState
+├── ui/             原生表现层的公共部分与 ViewModel
+│   ├── native/            Mochi 导航壳（NativeApp：MochiTabScaffold + MochiNavHost）
+│   ├── overview/ schedule/ exams/ checkin/ bath/ settings/
+│   │                      各页 ViewModel：只转发 Controller 的状态与意图
+│   ├── TaskViewModel.kt   过渡期的全局状态源，正按领域逐块搬走（M2）
+│   ├── NavLayout.kt       导航排布（顺序 + 显隐）的模型与容错解析
+│   └── AutoRefreshScheduler.kt  定时刷新
 ├── widget/         桌面小组件（Glance + Compose，与主界面同一套设计语言）
 └── login/          内置 WebView 登录（刻意不用 Compose）
 
@@ -84,6 +99,10 @@ core/
 │   └── GradesRepository.kt 成绩仓库端口
 └── designsystem/   Mochi 主题 + Ionicons 图标语义层（LitIcons / LitIcon / LitIconTile）
 ```
+
+> 增删目录时**顺手改这张图**。历史上 `ui/OverviewLogic.kt`、`ui/*Controller.kt`、
+> `ui/native/NativeMigrationPlaceholder.kt` 长期留在图里，而代码早已搬走或失去引用，
+> 结果是读文档的人去找一个不存在的文件。
 
 ### 2.1 三种存储的分界
 
@@ -118,134 +137,107 @@ Gradle 模块依赖方向是 **app → feature → core:data → core:model**，
 - **点击一律是 `actionStartActivity` 打开 App**：卡片与课程行都绑同一个启动意图（落到课表页），
   桌面上的直觉是「点哪儿都进 App」。Glance 的 action 由系统以本应用身份执行，接收器保持
   `exported=false` 即可 —— 不需要为某个桌面开后门。
-- 配色走 `values` / `values-night` 里的 `widget_*` 颜色资源，`ColorProvider(resId)` 自动按当前
-  uiMode 取值，深浅色不用各写一套常量。
+- **配色不跟系统走，跟应用偏好走**。颜色从 `LitPalette.toMochiColorScheme()` 与
+  `CoursePalette` 生成（`widget/WidgetColors.kt`），**没有 `values-night` 资源、也没有
+  独立的 `widget_*` 色号**。深浅读的是 `PreferenceStore.resolvedDark`（界面算好写盘的结果），
+  小组件自己不判断系统深浅 —— 它跑在后台渲染路径上，`configuration.uiMode` 读到的是旧值，
+  出过「跟随系统 + 系统深色时桌面卡片是白的」。
+- **Glance 的 `ColorProvider` 能吃 Compose `Color`**（`ColorProvider(color)` 重载），
+  这是小组件和主界面共用同一份配色的前提。
 
 这样做的收益是可测：`OverviewLogic`、`TermCode`、`WeekAnchor`、`UpdateChecker`、成绩 mapper 与 `GradesViewModel` 都能在 JVM 里直接断言，不需要 Robolectric 之外的重型依赖。
 
-### 2.1 导航：高亮看分页，翻页看入口
+### 2.1 导航：四个标签 + 推入式二级页
+
+导航不用自建的 `HorizontalPager` + dock，而是 Mochi 的两层结构：
 
 ```
-   手势滑动 ──► pagerState ─┬─ currentPage ───────────────► dock / 侧栏高亮（越半页即亮）
-                           │                              （胶囊的实心块按偏移量连续滑动）
-                           └─ settledPage ──► Route ──► 只在停稳后写一次镜像
-
-   点 dock / 侧栏 ──► PagerNav.launch ──► 当场开动画（不等重组）
-   页面内跳转 ─────► Route ──► PagerNav.run ──► 开动画
+NativeApp
+ ├─ MochiTabScaffold(items = 4 个标签, state = tabState)   ← 根页：概览 / 课表 / 考试 / 成绩
+ └─ MochiNavHost(startDestination = TabsRoute)             ← 其余页面由它推入
+      ├─ "settings"                 设置首页
+      ├─ "setting/<page>"           设置分组页（账户 / 外观 / 提醒 / 网盘 / 关于）
+      ├─ "bath"                     澡堂详情
+      └─ "checkin"                  查寝详情
 ```
 
-三条路径的节拍故意不同：
+**根页是标签、其余是推入**，不要反过来：设置首页不是标签（它不在四个主入口里），
+但它必须能从四个页面各自右上角的 `LitSettingsButton` 进去，所以它只能是推入页。
 
-| 入口 | 谁动分页 | 为什么 |
-|---|---|---|
-| 点 dock / 侧栏 | 点击当下直接开动画 | 只写路由、等副作用去翻页的话，要等一次重组 + 副作用调度。实测画面晚约两帧（50ms 级），主观上就是「点下去先愣一下」 |
-| 页面内跳转 | 路由变化后由收集器开动画 | 不在手指底下，多等一帧没有感知；保持「路由是唯一指令」的简单性 |
-| 手势滑动 | 用户手指，停稳后才写路由 | 手势期间写路由会每半页换一次 `UiState`，可见页面整块重组，滑到中途掉帧 |
+#### 为什么用 `MochiNavHost` 而不是自己叠 `Box` + `BackHandler`
 
-**高亮从不参与这三条**：它直接读 `pagerState.currentPage`（胶囊的实心块读
-`currentPage + currentPageOffsetFraction`，在绘制阶段读，只重绘不重组），所以翻页动画
-一开始它就跟着动。曾经为了让高亮「立刻跟随」而把路由写回提前到 `currentPage`，
-结果每越半页就换一次 `UiState`，滑动中途明显卡顿 —— 高亮与路由必须分开取。
+自建叠层只有「按下即返回」：没有预测性返回时那个跟手缩放的圆角配对动画。要用上它，**两件事
+必须同时成立**：
 
-`Route` **单独放在 `TaskViewModel.route`（独立 `StateFlow`），不进 `UiState`**：
-页面只依赖 `state`，翻页时 `state` 不变，五个页面就不会因父级读到新值而整体重组。
-代价是「高亮」与「路由」在滑动过程中会短暂不一致，这正好对应上面的分工。
+1. `MochiNavHost(predictiveBack = true)`；
+2. `AndroidManifest` 里 `android:enableOnBackInvokedCallback="true"`。
 
-`PagerNav` 的两条约束：
-- 它自己记着「正在动画到哪一页」（`animatingTo`），兼作 `programmatic` 标记：
-  翻页途中的停稳回调不算用户手势，路由侧的收集器也不会对同一目标重复开动画。
-- 跨页跳转**不瞬移**：一路滑到目标。曾经的做法是先 `scrollToPage` 跳到目标的前一页、
-  只滑最后一段——理由是「逐页掠过太晃眼」，代价是点击当场画面先闪到中间某一页
-  （概览点「设置」，第一帧变成「考试」），内容凭空跳位，比多看两页像卡顿得多。
-  时长按距离递增并压到 300ms 以内，缓动曲线起步即有速度、末段收住。
-  连点时后一次会抢占前一次动画（同一把滚动锁），被取消的那次只清掉自己的标记。
+第 2 条漏了不会报错、不会警告，只是功能静默不存在 —— 已经漏过一次。改返回手势前先查 manifest。
 
-**五页必须全部预组合**（`beyondViewportPageCount`）。分页只组合「当前页 ± N」这几页，
-超出的等滚到跟前才组合；那份组合工作若夹在动画中间，就是一个 300ms 级的长帧 ——
-画面正好定格在中间那一页上，用户看到的是「点了考试，界面先在课表停一下」
-（实测 `FrameMetrics`：单帧 382ms，其中 `DrawStart` 前的组合占 300ms+）。
+#### 路由归一化
 
-所以：进入分页后先只组合当前页与邻页（首屏不等五页），400ms 后把 `beyondViewportPageCount`
-提到页数，让剩下两页在用户还在看首屏时组合完；此后任何跳转都只剩滚动。
-五页全组合的代价是常驻内存略增、空闲时多一帧组合 —— 都不在交互路径上。
+外部通知、小组件、`EXTRA_ROUTE` 三个来源的写法不一致（`settings` / `setting` /
+`setting/account`）。`normalizeHint()` 把 `setting` / `settings` 统一成 `SettingsRoute`，
+**不归一的话旧的 `setting` 会被当成标签路由，静默跳不动**。
 
-其余约束：
-- 分页状态**不用 `rememberPagerState`**，而是 `remember { PagerState(...) }`。
-  前者把页码存进 savedState：进程被回收后页码单独恢复，路由却回到默认值，
-  于是 dock 高亮（读页码）与路由各说各话，点「概览」还会因为「路由本来就是概览」而不响应。
-- 只有 `Phase.Ready` 才挂分页；登录门、加载、错误态是整屏替换，不参与滑动。
-- dock 与横屏侧栏同样只在 `Phase.Ready` 渲染。非就绪态挂上去只是「能挪高亮、点不动」，
-  用户看到的是点了没反应；这些页面各自只有一个主操作（去登录 / 重试），整屏交代更清楚。
+`isInSettings()` 判断要写成「等于设置首页 **或** 以 `setting/` 开头」：只判前缀的话，
+停在分组页时会叠出两层设置页。
 
-### 2.1.1 胶囊为什么不能放进 `bottomBar`
+#### 推入页必须自带 `refresh()`
 
-`Scaffold.bottomBar` 会给底栏**预留位置**：内容在它上方截断，于是胶囊背后必然留下一条
-通栏底板 —— 一条通栏色块加上一颗悬浮胶囊，看起来就是个「方框」。所以：
+各 Controller 初始是空状态。路由分支里要 `LaunchedEffect(Unit) { refresh() }`，
+不然进去看到一片空白 —— 页面「做完了但进去是空的」通常就是漏了这一句。
 
-- **经典样式**仍走 `bottomBar`（它本来就是通栏底栏，占位是对的）；
-- **胶囊样式**改成 `Box` 里的浮层（`Alignment.BottomCenter`），内容一直画到屏幕底部，
-  胶囊浮在内容之上，背后只有它自己的圆角与阴影。
+### 2.1.1 页面排布（模型已就位，界面未接）
 
-代价是内容会钻到胶囊下面，末端内容永远滚不出来。解决办法是 `LocalDockSpace`：
-外壳把量到的胶囊高度（含底部留白）通过 `CompositionLocal` 递给页面，各页面的
-`LazyColumn` 把它加进 `contentPadding.bottom`。经典样式给 0，横屏同理。
-
-底部留白还有一处与实际设备相关的坑：手势导航下系统会在屏幕最底部画手势条，但这台机器
-（MIUI / HyperOS + edge-to-edge）`WindowInsets.navigationBars` 报 **0**。直接用会让胶囊
-贴到屏幕边缘、按钮落在手势区里，所以 `CapsuleDock` 取「inset 与 16dp 的较大者」。
-
-### 2.1.2 页面排布：页码不是枚举下标
-
-原来「第几页」就是 `Route.ordinal`：dock 按枚举顺序画，`HorizontalPager` 的页数取 `entries.size`。
-允许用户改顺序之后，这个等式立刻失效 —— 点击「考试」翻到第 2 页，而那页上画的可能是「成绩」。
-所以把「哪个位置是哪一页」抽成 `NavLayout`：
+`NavLayout` 与 `OverviewLayout` 是两个孪生模型：前者管「有哪些页、什么顺序」，后者管
+「首页先看哪张卡」。两者都是 `order` + `hidden`、**存名字不存下标**、隐藏保留坑位、
+新增补末尾、解析时丢脏名字。
 
 ```
 NavLayout(order = 全部页面的顺序, hidden = 藏起来的页面)
         │
-        └─ visible = order - hidden  ──►  dock / 侧栏 / 分页页数 / 页码换算 同一份来源
-                                          pageOf(route) / routeAt(page)
-```
+        └─ visible = order - hidden ──► pageOf(route) / routeAt(page)
 
-几条不变的规则，写在模型里而不是 UI 里：
-
-- **设置页永远可见**（`canHide`）。它是登录态坏了、页面被藏光时唯一的自救入口；给一个能关的开关，
-  迟早有人关掉然后找不到它。`withVisible` 与 `parse` 各挡一次，脏数据写了 `Settings` 也不生效。
-- **隐藏的页面保留坑位**：`order` 长度不变，重新显示时回到原位置，不用再挪一遍。
-- **新增页面自动补到末尾**：升级后 `Route` 多一项时，老用户的 `order` 里没有它，`parse` 会补上并默认可见。
-- **存名字不存下标**：偏好里是逗号分隔的 `Route.name`。下标会在任何一次枚举改动后错位，
-  而名字是对外语义，认不出的直接丢弃。
-
-排布变化会在两处同时动作：`UiState.nav` 一变，dock / 侧栏 / 分页页数一起换；同时外壳用
-`LaunchedEffect(routes)` 把 `pagerState` 重对齐到当前路由的那一页（`scrollToPage`，无动画）。
-不重对齐的话，画面会停在「位置没动、内容换人」的那一页上。
-
-`PagerState` 不重建：`pageCount` 是一个读 `rememberUpdatedState` 的 lambda，重建会丢掉滚动位置和
-正在跑的翻页动画。分页内容里用 `routes.getOrNull(page)` 兜底 —— 排布刚变、还没重对齐的那一帧
-可能读到越界页。
-
-### 2.1.3 概览卡片：首页也是一份排布
-
-导航排布管「有哪些页」，`OverviewLayout` 管「首页那张页上先看什么」。两者模型几乎一样
-（`order` + `hidden`、存名字、隐藏保留坑位、新增补末尾），但**分两份存**：变更频率与心理模型不同，
-而且「恢复默认」应该各管各的 —— 用户只想重置卡片顺序时，不该把页面排布一起改掉。
-
-```
-OverviewLayout(order = 六张卡的顺序, hidden = 关掉的卡)
+OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
         │
         └─ visible ──► OverviewScreen 的 LazyColumn 按序逐张渲染（item key = 区块名）
-                       设置 → 概览 把同一份 visible 画成「图标 + 名称 + 上移/下移 + 开关」
+```
+
+**现状**：`OverviewLayout` 有界面消费方（概览页真的按它渲染，卡片顺序与显隐都生效），
+`NavLayout` **没有** —— `moveRoute` / `setRouteVisible` 零调用方，设置页里也没有那组开关。
+偏好照常读写、照常进同步包，但用户目前改不了，`NativeApp` 也不读 `nav.visible`。
+
+这是**已知的未接线项，不是「已经能用」**。按「没有消费方的偏好不许做成开关」那条约定，
+`NavLayout` 的编辑入口要么接上界面、要么把 `moveRoute` / `setRouteVisible` 一起删掉。
+不要因为模型有单测就以为这条链路通着。
+
+两条不变量仍然成立（`NavLayoutTest` 守着）：**设置页永远可见**（它是登录态坏了时唯一的
+自救入口）、**隐藏的页面保留坑位**（重新显示回原位置，不用再挪一遍）。
+
+### 2.1.2 概览卡片：首页也是一份排布
+
+（这一层的模型与 `NavLayout` 同构，但**它是接通的**：概览页真的按 `OverviewLayout` 决定
+渲染哪些卡、按什么顺序。区别见上一节的「现状」。）
+
+```
+OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
+        │
+        └─ visible ──► OverviewScreen 的 LazyColumn 按序逐张渲染（item key = 区块名）
 ```
 
 - **最后一张不能关**（`canHide`）：首页整页空白会被当成加载失败，而不是「我自己关的」。
-  UI 上这一行的开关变成「固定」标，模型里 `withVisible` 也挡一次。
-- **考试倒计时与学期进度会因为没数据而整块不渲染**，即使开关是开的。所以脚注写的是
-  「没有数据时自动隐藏」，而不是让这两行显示成「已隐藏」——那是两件事，混在一起用户会以为设置没生效。
+  模型里 `withVisible` 挡一次。
+- **考试倒计时与学期进度会因为没数据而整块不渲染**，即使开关是开的。所以不要把这两行
+  显示成「已隐藏」——「没数据」和「用户关了」是两件事，混在一起用户会以为设置没生效。
 - **宽屏并排只在相邻时生效**：默认顺序里「这一周」和「学业」挨着，平板/横屏合成一行两列；
   用户把别的卡插到中间，它们就各占一行。判断写在渲染循环里（`sections.getOrNull(i + 1)`），
   不为这种组合再造一个「复合区块」。
 - **`item(key = 区块名)`**：上移下移是同一张卡换位置，key 让 Compose 认得出是同一条内容，
   滚动位置与内部状态（比如「这一周」的网格）跟着走，而不是被当成新 item 重建。
+
+> 与 `NavLayout` 同样的遗留问题：卡片顺序与显隐的**编辑入口**目前也不在设置页。
+> `overviewOrder` / `overviewHidden` 的读取与渲染是通的，改动入口是缺失的另一半。
 
 ### 2.2 设备偏好：哪些跟着账号、哪些不跟
 
@@ -307,22 +299,13 @@ StateFlow<UiState> → Compose 重绘
 
 ### 3.0 刷新入口与反馈
 
-**没有刷新按钮**：五个页面的刷新都走下拉刷新手势，挂在 `PageScaffold` 的内容区上
-（`PullRefreshBox` + 一条 `NestedScrollConnection`）。手势只在当前页已经滚到顶部时接管，
-不影响横向翻页与列表滚动；内容按拉动进度整体下移一个胶囊的高度，胶囊浮在其上方。
-
-`RefreshMark` 有四档，措辞与语义严格分开：
-
-| 状态 | 谁来设 | 胶囊 | 含义 |
-|---|---|---|---|
-| `None` | 收尾定时器 | 隐藏 | 无话可说 |
-| `Ok` | 任一账户刷新成功 | 对号 +「已更新」 | 成功 |
-| `Notice` | 本机没有任何登录数据 | 锁 +「未登录」 | **不是故障**，不报警、不兜底覆盖 |
-| `Warn` | cookie 被服务端判失效 / 网络失败 | 黄三角 + 结论 | 需要处理 |
+**没有刷新按钮**：各页刷新都走下拉刷新手势，由 Mochi 脚手架（`MochiLazyLargeTitleScaffold`
+的 `onRefresh`）提供。手势只在当前页已经滚到顶部时接管，不影响列表滚动。
 
 「未登录」与「登录已失效」必须分得开：前者是用户自己的选择（主动退出、从未登录、刚解绑），
 后者才是故障。旧实现把两者都写成「已失效」，退出登录后下拉会被告知「已失效」；
-后来矫枉过正，干脆一声不吭 —— 现在统一为「任何一次手动刷新都给一句原因」，只是语气不同。
+后来矫枉过正，干脆一声不吭 —— 现在统一为「任何一次手动刷新都给一句原因」，只是语气不同，
+措辞在 `data/edu/RefreshLabels.kt`。
 
 ### 3.1 成绩统计口径
 
@@ -697,7 +680,9 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
   走 `MochiIonicon` 会回查 provider，绕回来就是无限递归。
 - 图标资源约 600KB 文本，`MainActivity` 启动时在后台 `MochiIonicons.preload`，第一次画图标不卡这一下。
 
-外观偏好仍由 `model/AppearancePrefs.kt` 中的 `FontScale`、`UiStyle`、`SeedPreset` 持久化，保证旧版本升级后不会丢设置；其中 `UiStyle.Neo` 只用于读取历史值，不再有对应渲染实现，等设置页迁到 Mochi 后连枚举一起删除。
+外观偏好由 `model/AppearancePrefs.kt` 的 `FontScale` 与 `ThemeMode` 持久化。
+`UiStyle`（含 `Neo`）与 `SeedPreset` 已在 M6 连同旧渲染实现一起删除 —— 它们没有消费方，
+留着只会让人以为还能切回旧外观。
 
 ### 4.1 尺寸与留白
 
@@ -712,13 +697,26 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 | 场景 | 组件 |
 |---|---|
 | 底部导航 | `MochiTabScaffold` + `MochiTabItem`（浮动胶囊，滚动时收缩成当前项） |
+| 二级页容器 | `MochiNavHost`（预测性返回、右滑手势、返回键） |
 | 页面骨架 | `MochiLargeTitleScaffold` / `MochiLazyLargeTitleScaffold`（大标题、搜索栏、下拉刷新） |
+| 页面骨架（紧凑） | `MochiLazyCompactTitleScaffold`（设置分组页这类无大标题的） |
 | 列表 | `MochiListSection` / `MochiListRow` |
-| 筛选 | `MochiChipGroup` / `MochiChip` |
+| 筛选 | `MochiChipGroup` / `MochiChip` / `MochiDropdown` |
 | 按钮 | `MochiButton` / `MochiBarIconButton` |
 | 状态 | `MochiEmptyState` / `MochiActivityIndicator` |
+| 浮层 | `MochiSheet` / `MochiAlertDialog` |
 
-只有跨页面重复出现的语义组件才进入 `:core:designsystem`（目前只有 `LitIcon` 与 `LitIconTile`）。旧的 `Controls.kt`、`PullRefresh.kt`、
+**两种 content receiver 不能混用**：`MochiLargeTitleScaffold` 要 `ColumnScope`，
+`MochiLazyLargeTitleScaffold` / `MochiLazyCompactTitleScaffold` 要 `LazyListScope`。
+想在两种骨架间复用正文，只能把内容写成 `LazyListScope` 扩展（例子见设置页的
+`sectionsItems`），硬套会编译不过，绕过则会叠出两层标题栏。
+
+**胶囊/圆角默认值是按「一行字的中等按钮」定的**：往里塞多行内容、或与列表卡片并排时必须
+显式指定圆角（`MochiListSection` 是 26dp，`MochiDropdown` 默认 `buttonCornerRadius = 10000.dp`，
+`MochiListButton` 固定胶囊且没有参数可调），否则形状互相打架。
+
+只有跨页面重复出现的语义组件才进入 `:core:designsystem`（目前只有 `LitIcon` 与 `LitIconTile`，
+以及 `LitSettingsButton` 这类四处复用的入口按钮）。旧的 `Controls.kt`、`PullRefresh.kt`、
 `Widgets.kt`、`Haptics.kt` 等自绘组件已删除，避免同一功能出现两套实现。
 
 写页面前先翻 [mochi 的示例应用](https://github.com/feice11/mochi-compose/tree/main/example)：分组列表、图标块、
@@ -802,8 +800,9 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
 | 低 | 无仪器测试 | M8 | 只有单元测试，UI 回归靠手测；滑动切页、主题切换目前靠真机目测 |
 | 低 | 错误文案直出 | 长期 | 接口原始 message 直接展示给用户 |
 | 低 | ~~死代码与死依赖~~ | 已解决 | 删掉零引用的 `CardPasswordVault`、`HelpDoc`、旧小组件背景 `drawable-v31/`、`values*-v31/colors_widget.xml`（里面还留着已删除的胶囊色，且会把设计色板整体换成动态系统色，与色条的品牌色混搭），以及从未使用过的 `ui-text-google-fonts` / `compose-animation` 依赖 |
-| 中 | 概览/课表纯逻辑尚无消费者 | M4/M5 | `OverviewLogic.kt`（739 行）只剩自己的单测在引用，`DateLabels` / `NextClassHint` / `TimelineTouch` 同理。它是旧界面留下的**规格**，删了 M4/M5 要重写；暂留，等新页面落地时按需取用或整段替换 |
-| 中 | ~~状态层是一个 1773 行的类~~ | M2 | `TaskViewModel` 同时管外观、刷新、校园卡、澡堂、网盘、考试、路由。拆分进行中：`AppContainer` + `AppEvents` + `SessionGate` 已就位，查寝已迁成 `CheckinController` + `CheckinViewModel`；其余按「一次搬一块、每块单独提交」推进 |
+| 中 | 概览/课表纯逻辑 | 已解决 | `OverviewLogic` / `TimelineTouch` / `NextClassHint` 已随概览页搬进 `feature/overview/` 并被真实调用，不再是「只剩单测在引用」的孤儿。`navOrder` / `overviewOrder` 的编辑入口仍未接线，见 2.1.1 |
+| 中 | 字号 / 触感偏好没有消费方 | M6 | `PreferenceStore.fontScale` 读写正常、也进同步包，但 `LitTheme` 没有接收它（签名只有 `darkTheme` / `dynamicColor`），设置页也没有那一行。`haptics` 同理 —— 按「没有消费方的偏好不许做成开关」的约定，要么接上、要么删掉 |
+| 中 | ~~状态层是一个 1773 行的类~~ | 已缓解 | `TaskViewModel` 已降到 538 行：教务在 `data/edu/EduController`，校园卡/电费/澡堂/查寝各有 Controller，外观/提醒/更新在 `data/settings/`。剩下的是「跨页共享的界面状态」与退出登录这类生命周期动作 |
 
 ### 7.1 版本号规范（v1.1.0 起）
 
@@ -854,8 +853,32 @@ v1.0 线上就是这样：tag `1.0-20261107`，APK 内 `versionName=1.0-20261106
 
 ## 8. 扩展点
 
-- **加页面**：`Route` 枚举 + `ui/*Screen.kt` + `RoutePager` 的 `when(route)` + `DockBar.navIcons` 各加一行；数据从 `UiState` 取，不新增网络调用。`NavLayout.parse` 会把新页补到用户排布的末尾并默认可见，老设备不用迁移。**枚举顺序只是默认顺序**，实际顺序与显隐由用户在设置 → 页面里定。
+- **加页面**：三处各加一行 —— `NativeDestination`（若进标签栏）或 `NativeApp` 的 `when` 里加一条
+  推入路由；`feature/<name>/` 建 `Screen` / `Mapper` / `UiState` 三件套；`ui/<name>/` 建 ViewModel。
+  数据从 `UiState` 取，不新增网络调用。
+  - 若这个页面**不是**标签页、而是「某张卡或某个入口才进得去」，别忘了兜底入口：
+    澡堂要 `activeOrder != null`、查寝要 `bound && loaded`，可用户恰恰没订单、没绑定时才最需要进去。
+    兜底入口放设置页分组里，`PushedPageEntryTest` 守着路由分支与 `refresh()` 调用。
+  - 推入页的 `when` 分支必须 `LaunchedEffect(Unit) { refresh() }`，Controller 初始是空状态。
+  - 想让它出现在标签栏，还得确认 `NavLayout` 这条链是否已接线（见 2.1.1）。
 - **加数据字段**：先看 `LitApi` 原始 `JsonObject`，字段映射集中在 `DataService.toLesson/toExam`，模型加字段后 `Snapshot` 序列化会自动兼容旧快照（`ignoreUnknownKeys`）。
 - **加主题**：见第 4 节。
 - **换数据来源**（如同接口的另一个部署）：`LitApi.BASE` 与 `UA` 是唯一出口，抽成构造参数即可。
+- **加图标**：只在 `LitIcons` 里加一个常量，页面不写字符串。加完跑 `LitIconsTest` ——
+  它按**指向**去重，两个常量名指向同一个 Ionicons 名会红（出过：`Cloud` 与 `Upload` 都是
+  `"cloud-upload"`，设置页那组四行在真机上看起来一个样，而「名字存在性」测试全绿）。
+- **给小组件加字段**：界面先算好结果写进 prefs，小组件只读结果、不自己判断系统状态
+  （规则见 2.1 的小组件配色那几条）。写盘要在 `refresh()` 之前，顺序反了会「闪一下又被纠正」。
 - **多端复用**：学期/周次规则（`TermCode`、`WeekAnchor`）与命令行版 `lit-kb` 的 `terms.py` / `service.py` 是同一套规则的两次实现，改动时两边必须同步；契约用真实接口响应做夹具最稳。
+
+## 9. 页面「算迁完」的标准
+
+七个页面都走这一套验收，新页面照此对齐：
+
+1. UI 状态与 mapper 有纯单测（不碰 Android 框架）。
+2. 至少浅色、深色、大字号三个 `@Preview`。
+3. 真机验证返回键、旋转、下拉刷新、空态、登录失效态。
+4. 不保留旧 Web 或第二套原生入口。
+
+第 3 条不能拿模拟器顶替：Launcher 不响应合成触摸（小组件加不上），教务数据要真实账号，
+HyperOS 的后台限制与通知行为也只在真机上出现。模拟器能替的是崩溃、切页、深浅色、字号、横竖屏。
