@@ -1,6 +1,7 @@
 package com.luolit.app.feature.settings
 
 import com.luolit.app.model.AppearanceUiState
+import com.luolit.app.model.AutoLoginUiState
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.NameMode
@@ -55,6 +56,10 @@ class SettingsMapperTest {
         override fun dismissUpdate() = Unit
         override fun requestLogin() = Unit
         override fun bindCard() = Unit
+        override fun openSsoCredentialEditor() = Unit
+        override fun saveSsoCredentials(account: String, password: String) = Unit
+        override fun setSsoAutoLogin(on: Boolean) = Unit
+        override fun clearSsoCredentials() = Unit
         override fun logout() = Unit
         override fun fullLogout() = Unit
     }
@@ -122,6 +127,51 @@ class SettingsMapperTest {
         val rows = sections(account = SettingsUiState.AccountUi(eduLoggedIn = true))
         val login = rows.row("account-login") as SettingsRowUi.Action
         assertEquals("重新登录", login.title)
+    }
+
+    @Test
+    fun `没存统一身份凭证时开关不能拨`() {
+        val rows = sections(account = SettingsUiState.AccountUi(cardLoggedIn = true))
+        val toggle = rows.row("account-sso-auto") as SettingsRowUi.Toggle
+        // 拨了也只会弹「请先保存凭证」。必然失败的位置不该放一个能点的开关。
+        assertNull("没凭证时 onChange 必须为空", toggle.onChange)
+        assertEquals("关着", false, toggle.checked)
+        assertEquals("未保存", rows.valuesOf("account-sso-save"))
+        assertNull("没存过就没有可清的", rows.row("account-sso-clear"))
+    }
+
+    @Test
+    fun `存过凭证才能拨自动重登`() {
+        val rows = sections(
+            account = SettingsUiState.AccountUi(
+                cardLoggedIn = true,
+                sso = AutoLoginUiState(enabled = true, autoLogin = true),
+            ),
+        )
+        val toggle = rows.row("account-sso-auto") as SettingsRowUi.Toggle
+        assertNotNull("有凭证时开关要能拨", toggle.onChange)
+        assertTrue(toggle.checked)
+        assertEquals("已保存", rows.valuesOf("account-sso-save"))
+        assertNotNull("存过才给清除入口", rows.row("account-sso-clear"))
+    }
+
+    @Test
+    fun `被动态码挡住时开关副标题说出原因`() {
+        val rows = sections(
+            account = SettingsUiState.AccountUi(
+                sso = AutoLoginUiState(
+                    enabled = true,
+                    autoLogin = true,
+                    blockedReason = "统一身份触发企业微信动态验证码，请手动登录",
+                ),
+            ),
+        )
+        val toggle = rows.row("account-sso-auto") as SettingsRowUi.Toggle
+        // 「开着但没在起作用」是最容易骗到人的状态，必须说出来
+        assertTrue(
+            "副标题要带上被挡原因，实际是 ${toggle.subtitle}",
+            toggle.subtitle.orEmpty().contains("动态验证码"),
+        )
     }
 
     @Test

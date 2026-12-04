@@ -175,7 +175,7 @@ Controller，每页也各有 ViewModel。**没有按验收第一条删掉它**�
 | 手动考试 | 完成 | `data/exams/ExamController` + `ui/exams/ExamViewModel`（排序与落盘收在 Controller） |
 | 校园卡 | 完成 | `data/campus/CardController`：余额、静默续签、充值下单。**界面入口 2026-12-04 才接通**，见 M5 第五轮 |
 | 电费 | 完成 | `data/campus/PowerController`：读数、用量预测、充值（换票路径与卡不同，故独立）。界面入口同上 |
-| 统一身份凭证 | 完成 | `data/campus/SsoController`：Keystore 凭证与自动重登开关 |
+| 统一身份凭证 | 完成 | `data/campus/SsoController`：Keystore 凭证与自动重登开关。**界面上原来没有这两项**（2026-12-04 补），见 M6 第三轮 |
 | 跨域协调 | 完成 | `data/campus/CampusCoordinator`：绑定回调、模拟掉线、重登诊断、解绑 |
 | 澡堂（`BathController` 455 行） | 完成 | `data/campus/BathController` + `model/BathUiState`：浴室列表、预约、退订、空位；续签复用 `CardController.fetchOrRenew` |
 | WebDAV（`WebDavSyncController` 330 行） | 完成 | `data/dav/DavController` + `model/DavUiState`：配置、测试、上传、下载、导入、兜底。导入后的界面重读用 `onImported` / `onFallbackLoaded` 回调交给外壳（快照与登录阶段还在教务那块）；**暂不做独立 ViewModel**，等设置页搬过来由 `SettingsViewModel` 一起持有 |
@@ -586,6 +586,60 @@ ViewModel 转发一起删干净 —— 留着只会让下一个人以为「功�
 - 换主题后重启，设置保留。✅
 - 帮助文档：已按决定**去掉这个功能**，`docs/HELP.md` 与 README 里的相关条目一并删除。
   没做的功能不留在路线图里当待办。
+
+#### 第三轮：自动重登开关接上界面（2026-12-04 补）
+
+**先记一次判断失误，免得下次又照错的结论干活。**
+
+盘点技术债时我报过「`ssoAutoLoginOn` 在生产代码里只被写成 `false`，自动重登
+子系统（`CasAutoAuth` 746 行 + `CasSliderSolver` 269 行）永远不执行」。这句**错了一半**，
+错在只 grep 了 `SsoController.setAutoLogin` 与 `TaskViewModel.saveSsoAuto`，
+**没查 `LoginActivity` 里的 JS 桥**：
+
+```kotlin
+// LoginActivity:276 / :298 —— 登录页注入的脚本自己会存
+if (u && p && u.value && p.value) LuolitBridge.saveFormCredentials('sso', u.value, p.value);
+```
+
+登录页有一条「记住账号密码（仅加密存本机，不上传）」勾选框，**默认勾选**
+（`rememberEnabled = true`），`saveFormCredentials` 按 `scopeName` 分写到
+`Scope.Sso` / `Scope.Edu`。所以凭证在用户正常登录时就已经存下来了 ——
+真机 `shared_prefs/litkb-secret.xml` 里两条都在、都是密文，早于本次改动就存在。
+
+教训：**「某个 setter 零调用」不等于「这个能力不存在」**。同一个能力可能有第二条
+写入路径（这里是 WebView 的 JS 桥，不在 Kotlin 调用图里）。判断「有没有消费方」时
+要把 `@JavascriptInterface` 和反射这类跨语言入口一起算上。
+
+**那这一轮真正缺的是什么**：不是凭证保存（登录页有），也不是自动重登逻辑（写完了），
+而是**设置页没有任何地方能看见、能改这两件事** —— 存没存过、自动重登开没开，
+界面上一个字都没有。`UI_BRIEF.md` 第 90 行早就写了「自动重登开关 + 凭证保存」，
+但设置页只有三行只读状态。
+
+补的东西：
+
+| 行 | 类型 | 说明 |
+|---|---|---|
+| 统一身份凭证 | `Action` | 有凭证显示「已保存」，没有则「未保存」；点开弹层填学号密码 |
+| 掉线自动重登 | `Toggle` | **没凭证时置灰**（`onChange = null`）—— 拨了只会弹「请先保存」，必然失败的位置不该放能点的开关 |
+| 清除统一身份凭证 | `Action` | 只在有凭证时出现，连带关掉自动重登 |
+
+凭证弹层的两条约定：
+- 密码框 `secure = true`，**明文永不上屏**（截图带不走）；
+- 账号密码只存这次弹层（`remember`），关掉即弃，不进 `StateFlow` —— 与充值金额同一套理由。
+
+`combine` 有 5 条流的上限，加 `sso.ui` 后变成六路，把 `edu` / `card` / `sso`
+先并成 `Triple` 再进外层，不用 vararg 版本（那个会丢类型）。
+
+真机（`240705da`）验证：
+- 账户页出现「保存统一身份凭证 · 未保存」与置灰的「掉线自动重登」（副标题「先保存凭证才能开启」）；
+- 点开弹层 → 学号 / 密码两格 + 「存在本机，用 Android Keystore 加密，不上传、不同步到网盘」；
+- 保存后行变「已保存」、开关可拨、出现「清除统一身份凭证」；
+- 开关注入 `ssoAutoLoginOn` 双向可控：点一次写 `off`，再点写 `on`；
+- `litkb-secret.xml` 里 `credentials.sso` 为密文，`grep` 明文密码与学号均为 0 命中；
+- 手动探针（「立刻检查一次会话」）跑通：`source=manual card=ok zhyd=ok xsfw=ok tgc=true`。
+
+**测试**：`SettingsMapperTest` 新增 3 条 —— 没凭证时开关不能拨、有凭证才能拨且出现清除入口、
+被动态码挡住时副标题必须说出原因（「开着但没起作用」是最骗人的状态）。全量 666 项通过。
 
 ### M7 · 周边能力（大部分已完成，2026-12-04）
 
