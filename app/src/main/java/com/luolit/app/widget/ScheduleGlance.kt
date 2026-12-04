@@ -303,51 +303,58 @@ private fun LessonList(rows: List<WidgetRows.Row>, compact: Boolean = false) {
 private fun LessonRow(row: WidgetRows.Row, compact: Boolean) {
     val ongoing = row.state == WidgetRows.LessonState.ONGOING
     val ended = row.state == WidgetRows.LessonState.ENDED
-    Row(
+    // 间距必须由外层节点提供：Glance 的 padding 与 background 作用在同一节点上，
+    // 写在同一个 Row 里的话背景会把 padding 区域一起涂掉，两行就贴死了。
+    Column(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp)
-            .cornerRadius(10.dp)
-            .background(if (ongoing) OngoingBg else if (ended) EndedBg else RowBg)
-            .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 6.dp)
+            .padding(vertical = if (compact) 3.dp else 4.dp)
             // 课程行也必须可点：桌面上的直觉是「点哪儿都进 App」
             .clickable(openScheduleAction(LocalContext.current)),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 左侧色条：Glance 没有 border，用一个窄 Box 代替
-        Box(
+        Row(
             modifier = GlanceModifier
-                .width(3.dp)
-                .height(if (compact) 26.dp else 30.dp)
-                .cornerRadius(2.dp)
-                .background(toneColor(row.toneIndex)),
-        ) {}
-        Spacer(GlanceModifier.width(7.dp))
-        Column(modifier = GlanceModifier.defaultWeight()) {
-            Text(
-                text = row.title,
-                style = TextStyle(
-                    color = if (ongoing) TextOngoing else if (ended) TextEnded else TextPrimary,
-                    fontSize = if (compact) 11.sp else 13.sp,
-                    fontWeight = if (row.isNext) FontWeight.Bold else FontWeight.Normal,
-                ),
-                maxLines = 1,
-            )
-            val meta = if (compact) WidgetRows.compactMeta(row) else WidgetRows.wideMeta(row)
-            if (meta.isNotEmpty()) {
+                .fillMaxWidth()
+                .cornerRadius(if (compact) 8.dp else 10.dp)
+                .background(if (ongoing) OngoingBg else if (ended) EndedBg else RowBg)
+                .padding(horizontal = 8.dp, vertical = if (compact) 5.dp else 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 左侧色条：Glance 没有 border，用一个窄 Box 代替
+            Box(
+                modifier = GlanceModifier
+                    .width(3.dp)
+                    .height(if (compact) 26.dp else 30.dp)
+                    .cornerRadius(2.dp)
+                    .background(toneColor(row.toneIndex)),
+            ) {}
+            Spacer(GlanceModifier.width(7.dp))
+            Column(modifier = GlanceModifier.defaultWeight()) {
                 Text(
-                    text = meta,
-                    style = TextStyle(color = TextSecondary, fontSize = if (compact) 9.sp else 11.sp),
+                    text = row.title,
+                    style = TextStyle(
+                        color = if (ongoing) TextOngoing else if (ended) TextEnded else TextPrimary,
+                        fontSize = if (compact) 11.sp else 13.sp,
+                        fontWeight = if (row.isNext) FontWeight.Bold else FontWeight.Normal,
+                    ),
+                    maxLines = 1,
+                )
+                val meta = if (compact) WidgetRows.compactMeta(row) else WidgetRows.wideMeta(row)
+                if (meta.isNotEmpty()) {
+                    Text(
+                        text = meta,
+                        style = TextStyle(color = TextSecondary, fontSize = if (compact) 9.sp else 11.sp),
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (!compact && row.sectionLabel.isNotEmpty()) {
+                Text(
+                    text = row.sectionLabel,
+                    style = TextStyle(color = TextSecondary, fontSize = 10.sp, textAlign = TextAlign.End),
                     maxLines = 1,
                 )
             }
-        }
-        if (!compact && row.sectionLabel.isNotEmpty()) {
-            Text(
-                text = row.sectionLabel,
-                style = TextStyle(color = TextSecondary, fontSize = 10.sp, textAlign = TextAlign.End),
-                maxLines = 1,
-            )
         }
     }
 }
