@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 /**
  * WebDAV 同步管理器：配置维护、测试连接、手动上传/下载、导入确认与刷新失败兜底。
  */
-internal class WebDavSyncManager(
+internal class WebDavSyncController(
     private val store: Store,
     private val scope: CoroutineScope,
     private val state: MutableStateFlow<UiState>,

@@ -1,0 +1,26 @@
+root = true
+
+# 编辑器无关的基础格式约定。ktlint / IDE 都读这个文件，
+# 所以「格式」这件事不需要在文档里重复描述，也不靠人自觉。
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{kt,kts}]
+max_line_length = 120
+# Kotlin 官方风格：尾随逗号一律允许（多行参数列表时加上，diff 更干净）
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+ij_kotlin_imports_layout = *,java.**,javax.**,kotlin.**,^
+
+[*.{xml,json,yml,yaml,toml}]
+indent_size = 2
+
+[*.md]
+# Markdown 里行尾两个空格是硬换行，不能裁
+trim_trailing_whitespace = false

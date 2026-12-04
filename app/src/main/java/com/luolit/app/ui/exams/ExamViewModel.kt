@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.luolit.app.core.model.Exam
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.exams.ExamController
-import com.luolit.app.model.ExamsUi
+import com.luolit.app.model.ExamsUiState
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -17,7 +17,7 @@ class ExamViewModel(
     private val controller: ExamController,
 ) : ViewModel() {
 
-    val ui: StateFlow<ExamsUi> = controller.ui
+    val ui: StateFlow<ExamsUiState> = controller.ui
 
     fun selectTerm(code: String) = controller.selectTerm(code)
 

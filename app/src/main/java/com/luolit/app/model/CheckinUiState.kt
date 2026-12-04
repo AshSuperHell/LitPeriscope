@@ -9,7 +9,7 @@ package com.luolit.app.model
  * [openWebRequest] 这类「请打开某个页面」的计数器不在这里 —— 那是一次性事件，
  * 走 `AppEvents` 的通道，不再占用状态对象里的一个字段。
  */
-data class CheckinUi(
+data class CheckinUiState(
     val bound: Boolean = false,
     val busy: Boolean = false,
     val locating: Boolean = false,

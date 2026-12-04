@@ -4,7 +4,7 @@ import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.core.model.Exam
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.Store
-import com.luolit.app.model.ExamsUi
+import com.luolit.app.model.ExamsUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,9 +25,9 @@ class ExamController(
 ) {
 
     private val _ui = MutableStateFlow(
-        ExamsUi(manual = store.readManualExams()),
+        ExamsUiState(manual = store.readManualExams()),
     )
-    val ui: StateFlow<ExamsUi> = _ui.asStateFlow()
+    val ui: StateFlow<ExamsUiState> = _ui.asStateFlow()
 
     /**
      * 数据变更后的回调（当前由 `TaskViewModel` 接上网盘自动上传）。

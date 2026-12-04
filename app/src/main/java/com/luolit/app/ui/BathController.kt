@@ -17,12 +17,12 @@ import kotlinx.coroutines.withContext
 /**
  * 澡堂用水码（`ecard.lit.edu.cn/bathroom`）状态管理器。
  */
-internal class BathManager(
+internal class BathController(
     private val store: Store,
     private val scope: CoroutineScope,
     private val state: MutableStateFlow<UiState>,
     private val sessionGen: () -> Int,
-    private val cardManager: CampusCardManager,
+    private val cardManager: CampusCardController,
 ) {
 
     fun initialUi(): BathUi {

@@ -21,10 +21,10 @@
 |---|---|---|
 | `ui/TaskViewModel.kt` | 1773 | 一个 ViewModel 装五个页面的状态，任何页面改动都要碰它 |
 | `data/Store.kt` | 964 | 偏好、账号、登录态、快照读写混在一起 |
-| `ui/CampusCardManager.kt` | 959 | 校园卡业务逻辑留在 `ui` 包，但里面没有 UI |
+| `ui/CampusCardController.kt` | 959 | 校园卡业务逻辑留在 `ui` 包，但里面没有 UI |
 | `ui/OverviewLogic.kt` | 738 | 概览的取数与排版计算耦合 |
 | `data/WebDav.kt` | 594 | 同步逻辑，可独立 |
-| `ui/BathManager.kt` / `CheckinManager.kt` / `EduAuthManager.kt` | 455 / 420 / 173 | 业务逻辑错放在 `ui` 包 |
+| `ui/BathController.kt` / `CheckinController.kt` / `EduAuthController.kt` | 455 / 420 / 173 | 业务逻辑错放在 `ui` 包 |
 | `data/LitApi.kt` / `DataService.kt` | 257 / 336 | 网络与解析仍在 app，`:core:data` 只有持久化 |
 
 ## 二、目标形态
@@ -63,7 +63,9 @@
      SharedPreferences，迁移时改成 Keystore 加密，并在首次启动把已有明文值加密后删除原文。
    - `SnapshotStore`（已有，继续作为快照读写门面）
 3. 仓库端口补齐：`GradesRepository` 之外，补 `ExamsRepository`、`ScheduleRepository`、`CardRepository`、`BathRepository`。
-4. `ui` 包里的 `BathManager` / `CheckinManager` / `CampusCardManager` / `WebDavSyncManager` / `EduAuthManager` 全部迁出，改名为 `*Repository` 或 `*Service` 放进 `:core:data`。
+4. `ui` 包里的 `BathController` / `CampusCardController` / `WebDavSyncController` / `EduAuthController` 全部迁出。
+   命名已统一为 `*Controller`（2026-12-04，见 `docs/NAMING.md`）；下沉时按职责再分：纯网络与解析变 `*Service`
+   进 `:core:data`，持有状态的留在 `app/data`。
 5. **刷新请求收敛**（当前最影响体感的技术债）：冷启动是「逐月枚举 24 个学期 + 每学期一次 6 个月日历」，
    约 30+ 次串行请求。迁移 `DataService` 时一并改成：并发度受限的并行请求、按「当前学期优先」分级返回
    （先让首屏有数据，历史学期在后台补）、结果按学期落缓存，命中就不重复拉。
@@ -94,8 +96,8 @@
 
 未在 M1 做（已挪到 M2，理由见下）：
 
-- **`ui/*Manager` 迁出**：这五个类（`CampusCardManager` 959 行、`BathManager` 455、
-  `CheckinManager` 420、`WebDavSyncManager` 330、`EduAuthManager` 173）不是纯数据层，
+- **`ui/*Controller` 迁出**：剩下这四个类（`CampusCardController` 959 行、`BathController` 455、
+  `WebDavSyncController` 330、`EduAuthController` 173；`CheckinController` 已迁到 `app/data`）不是纯数据层，
   它们的职责是「拿着 `UiState` 编排状态」——和 `TaskViewModel` 拆分是同一件事。
   在 M1 硬搬只会把 `UiState` 一起拖进 `core:data`，M2 又要搬回来。
 - **仓库端口补齐**：`ExamsRepository` / `ScheduleRepository` 等端口的形状取决于 M2 拆分后的
@@ -119,12 +121,12 @@
    | `ExamViewModel` | `TaskViewModel` 考试部分 |
    | `GradesViewModel` | 已有，保持 |
    | `SettingsViewModel` | `TaskViewModel` 设置部分 |
-   | `CardViewModel` / `BathViewModel` / `CheckinViewModel` | 对应 Manager |
+   | `CardViewModel` / `BathViewModel` / `CheckinViewModel` | 对应 Controller |
 
 3. 每页状态用单一 `data class`（`OverviewUiState`、`ScheduleUiState`…），由 Mapper 从领域模型映射，**不在 Composable 里做业务判断**。
 4. 一次性事件（登录失效、刷新结果提示）走 `Channel` → `Flow`，不用 `StateFlow` 塞布尔位。
 5. **承接 M1 挪过来的两件事**：
-   - `ui/*Manager` 五件套随对应 ViewModel 一起迁进 `core:data`（或直接消失——它们的编排逻辑
+   - `ui/*Controller` 五件套随对应 ViewModel 一起迁进 `core:data`（或直接消失——它们的编排逻辑
      并进 ViewModel，只有真正的取数部分留成 Repository）。
    - 仓库端口按拆分后的实际需求定义：`ExamsRepository`、`ScheduleRepository`、`CardRepository`、
      `BathRepository`、`CheckinRepository`。先有调用方，再有端口，不猜。
@@ -147,9 +149,9 @@
 | 架构约束测试（feature 不许 import app.data） | 完成 | `app/src/test/.../FeatureBoundaryTest.kt` |
 | 查寝 | 完成 | `data/checkin/CheckinController` + `ui/checkin/CheckinViewModel` |
 | 手动考试 | 完成 | `data/exams/ExamController` + `ui/exams/ExamViewModel`（排序与落盘收在 Controller） |
-| 校园卡 + 电费（`CampusCardManager` 959 行，含 SSO 凭证） | 待办 | 计划拆成 Card / Power / SsoAuth 三块 |
-| 澡堂（`BathManager` 455 行） | 待办 | 依赖校园卡会话续签，排在校园卡之后 |
-| WebDAV（`WebDavSyncManager` 330 行） | 待办 | 与设置页一起搬 |
+| 校园卡 + 电费（`CampusCardController` 959 行，含 SSO 凭证） | 待办 | 计划拆成 Card / Power / SsoAuth 三块 |
+| 澡堂（`BathController` 455 行） | 待办 | 依赖校园卡会话续签，排在校园卡之后 |
+| WebDAV（`WebDavSyncController` 330 行） | 待办 | 与设置页一起搬 |
 | 设置（外观偏好 + 通知 + 更新检查） | 待办 | 顺带删 `UiStyle.Neo` / `SeedPreset` |
 | 教务数据（快照刷新 + 登录/退出 + phase） | 待办 | 最后搬，其余块都依赖它 |
 
@@ -216,7 +218,7 @@
 任务：
 
 - 分组：账户、外观、页面、概览、通知、WebDAV、诊断、关于。
-- 外观改用 Mochi 的 `PaletteStyle` + 种子色预设，**删除 `model/Appearance.kt` 里的 `UiStyle`（含 `Neo`）与 `SeedPreset`**，这是旧界面最后的残留。
+- 外观改用 Mochi 的 `PaletteStyle` + 种子色预设，**删除 `model/AppearancePrefs.kt` 里的 `UiStyle`（含 `Neo`）与 `SeedPreset`**，这是旧界面最后的残留。
 - 字号三档（标准 / 大 / 特大）：用 Mochi 的 `textStyles` 整体缩放实现，不自建字体系统。
 - 页面顺序与显隐：`MochiListRow` + 拖拽排序。
 - 触感开关：接 Mochi 的 `MochiHapticProfile`。

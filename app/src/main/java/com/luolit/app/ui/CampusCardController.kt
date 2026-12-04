@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
 /**
  * 统一身份域下的校园卡与寝室电费状态管理器。
  */
-internal class CampusCardManager(
+internal class CampusCardController(
     private val store: Store,
     private val scope: CoroutineScope,
     private val state: MutableStateFlow<UiState>,
