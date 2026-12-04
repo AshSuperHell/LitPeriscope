@@ -188,7 +188,9 @@ class CampusCoordinator(
         // 澡堂的用水码挂在校园卡会话上，磁盘字段已由 clearCard() 带走，内存里的也得清
         bath.reset()
         WebSession.clear()
-        store.preference.ssoAutoLoginOn = false
+        // 解绑时清掉熔断标记：下次重新存凭证不该还带着上一次「被动态码挡住」的记忆
+        store.preference.ssoAutoBlockedReason = ""
+        store.preference.ssoAutoLastFailAt = 0L
         scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
         store.preference.autoCardRefreshOn = false
         sso.reset()

@@ -175,7 +175,8 @@ Controller，每页也各有 ViewModel。**没有按验收第一条删掉它**�
 | 手动考试 | 完成 | `data/exams/ExamController` + `ui/exams/ExamViewModel`（排序与落盘收在 Controller） |
 | 校园卡 | 完成 | `data/campus/CardController`：余额、静默续签、充值下单。**界面入口 2026-12-04 才接通**，见 M5 第五轮 |
 | 电费 | 完成 | `data/campus/PowerController`：读数、用量预测、充值（换票路径与卡不同，故独立）。界面入口同上 |
-| 统一身份凭证 | 完成 | `data/campus/SsoController`：Keystore 凭证与自动重登开关。**界面上原来没有这两项**（2026-12-04 补），见 M6 第三轮 |
+| 统一身份凭证 | 完成 | `data/campus/SsoController`：Keystore 凭证。**界面上原来没有**（2026-12-04 补）。**自动重登开关 2026-12-05 撤掉**：判据改为「本机有没有凭证」，见 M6 第四轮 |
+| 教务凭证 | 完成 | `data/edu/EduAuthController`：`saveAndVerify`（存前先登一次验证密码）+ `autoLoginMissing` + `retryWithAuto`。界面与统一身份同一组（`auto-login`），2026-12-05 接通 |
 | 跨域协调 | 完成 | `data/campus/CampusCoordinator`：绑定回调、模拟掉线、重登诊断、解绑 |
 | 澡堂（`BathController` 455 行） | 完成 | `data/campus/BathController` + `model/BathUiState`：浴室列表、预约、退订、空位；续签复用 `CardController.fetchOrRenew` |
 | WebDAV（`WebDavSyncController` 330 行） | 完成 | `data/dav/DavController` + `model/DavUiState`：配置、测试、上传、下载、导入、兜底。导入后的界面重读用 `onImported` / `onFallbackLoaded` 回调交给外壳（快照与登录阶段还在教务那块）；**暂不做独立 ViewModel**，等设置页搬过来由 `SettingsViewModel` 一起持有 |
@@ -640,6 +641,79 @@ if (u && p && u.value && p.value) LuolitBridge.saveFormCredentials('sso', u.valu
 
 **测试**：`SettingsMapperTest` 新增 3 条 —— 没凭证时开关不能拨、有凭证才能拨且出现清除入口、
 被动态码挡住时副标题必须说出原因（「开着但没起作用」是最骗人的状态）。全量 666 项通过。
+
+#### 第四轮：教务凭证接上界面，然后**把开关整个撤掉**（2026-12-05）
+
+起因是一个追问：「教务账户会自动登录吗」。查下来答案有点尴尬。
+
+**教务一直会自动重登，而且关不掉。** 三个触发点（`EduController:133` 冷启动、
+`:198` 刷新前、`:383` 刷新时被服务端判掉）都是「存过凭证就重登」，判定写的是
+`secrets.has(Scope.Edu)` —— 没有开关。而它的保存/关闭方法（`EduAuthController.saveAuto`
+/ `saveLocalOnly` / `disableAuto`）**全仓零调用**，只到 `TaskViewModel` 就断了，
+`eduAuth.ui` 也没有任何订阅者。于是用户唯一的关法是回登录页取消那个默认勾选的
+「记住账号密码」，而没人会想到去那里找。
+
+这和第三轮统一身份的病因一模一样（同一个人的两套账号，连没做完的方式都对称）。
+
+**补的东西**（与统一身份同一组，`auto-login`）：
+
+| 行 | 说明 |
+|---|---|
+| 教务凭证 | `Action`，已保存 / 未保存；点开弹层填学号密码 |
+| 清除教务凭证 | 只在有凭证时出现 |
+
+教务与统一身份的实质差别，写进了 `EduAuthController.saveAndVerify`：**存之前先登一次**。
+教务是图片验证码，本地 OCR 能跑完，所以密码错了当场就报在弹层里；统一身份的 CAS
+只能存着等下次用。同理，两个凭证是**两张弹层、两个 `Scope`**，合成一张会让人以为
+填一次两个都存上了。
+
+**然后做了一件更彻底的事：把两个自动重登开关全部删掉。**
+
+原先的设计是「用户显式同意才自动重登」，做成一个默认 `off` 的开关。实际效果是：
+用户存了凭证、界面摆着开关、自动重登一次都不跑 —— 而「隔天必须重新输密码」这个洞
+只有用户自己撞上才看得见。**默认关着的开关等于没做这个开关**，还把用户真正在乎的
+那句话（「它到底会不会自己登回来」）藏进了一个需要学习的控件里。
+
+新判据只有一条：
+
+```kotlin
+// CasAutoAuth.canAttempt
+if (!store.session.secrets.has(SecretStore.Scope.Sso)) return false
+if (store.preference.ssoAutoBlockedReason.isNotBlank()) return false   // 熔断
+if (lastFail > 0 && now - lastFail < FAIL_COOLDOWN_MS) return false     // 冷却
+```
+
+**存密码这个动作本身就是同意。** `eduAutoLoginOn` / `ssoAutoLoginOn` 两个字段连同
+它们的 `KEY_*` 一起从 `PreferenceStore` 删掉了（只留在 `resetSessionScoped()` 的清理
+清单里，因为旧版本可能写过盘）。设置页那两行 `Toggle` 也没了，组里只剩「凭证 / 清除」
+两行 + 一句 footer 说明当前谁会自己登回来。
+
+**为什么动态码不做成弹窗让人填**（这一条被问过，明确记下来）：
+
+`CasAutoAuth` 有 5 个调用点在**后台**：`KeepAliveProbeJob` 三处（每 15 分钟）、
+`CheckinReminderReceiver`（晚间）、`PowerController` 的定时刷新。这些上下文里没有
+Activity，Android 12+ 又禁止后台启动 Activity（`BAL` 限制），所以那条路上根本没有
+「弹窗」这个能力。就算弹出去了，动态码来自企业微信、两分钟失效，半夜的框到用户早上
+看见时码早废了。
+
+所以现在的分工是：**后台撞到动态码就熔断停手并记下原因**（`ssoAutoBlockedReason`），
+设置页那一行副标题改成「被动态码挡住，需手动登一次」、footer 说明怎么恢复。
+「让用户填码」是前台的活，将来要做的话放在用户正看着屏幕的时候，而不是想办法塞进
+后台任务里。
+
+真机（`240705da`）验证：
+- 账户页两个组：「账户」（我是谁 + 两个账户活着吗 + 重新登录）、「自动登录」（四行凭证）；
+- `uiautomator dump` 里 `checkable="true"` **为 0** —— 整页已无开关控件；
+- footer 随状态变：两个都存了说「两个账户掉线时都会自己登回来，平时不打扰」；
+- 副标题全部单行，不再折行。
+
+**顺带修的一处**：两套凭证原先混在「账户」组里，把「教务还活着 / 统一身份已失效」
+这两行状态隔开了六行配置，扫一眼看不出余额是旧的。拆成独立的「自动登录」组之后，
+账户组只剩四行状态。
+
+**测试**：`SettingsMapperTest` 改写/新增 6 条（含一条「副标题不超过一行」的守卫，
+上限 14 字，只作用于 account / auto-login 两组 —— 别的组的说明性长句折行是有意的）；
+`CasSliderSolverTest` 新增「有凭证就能自动重登，不需要开关」。全量通过。
 
 ### M7 · 周边能力（大部分已完成，2026-12-04）
 

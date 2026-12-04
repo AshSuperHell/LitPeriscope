@@ -30,10 +30,22 @@ import org.json.JSONObject
  * 统一身份认证（CAS）掉线自动过滑块重登。
  *
  * 设计边界：
- *  - 仅在用户显式开启 [Store.ssoAutoLoginOn] 且本机已存有 [SecretStore.Scope.Sso] 凭证时触发；
+ *  - 触发条件是**本机存有 [SecretStore.Scope.Sso] 凭证**。没有开关 ——
+ *    存密码这个动作本身就是同意（见 [canAttempt]）；
  *  - 用无界面 WebView 填入账号密码并解算 TianAiCaptcha 滑块；
- *  - 一旦检测到页面进入企业微信动态验证码或账号密码错误，立即停手并写入 [Store.ssoAutoBlockedReason]，
- *    后续探活和刷新不再反复提交请求去轰炸动态验证码风控。
+ *  - 一旦检测到页面进入企业微信动态验证码或账号密码错误，立即停手并写入
+ *    [Store.ssoAutoBlockedReason]，后续探活和刷新不再反复提交请求去轰炸风控。
+ *
+ * ## 动态码为什么不弹窗让人填
+ *
+ * 这个对象**大量从后台被调用**：`KeepAliveProbeJob`（每 15 分钟）、
+ * `CheckinReminderReceiver`（晚间）、`PowerController` 的定时刷新 —— 全都跑在没有
+ * Activity 的上下文里。Android 12+ 禁止后台启动 Activity（`BAL` 限制），所以那条路
+ * 上根本没有「弹窗」这个能力；就算能，动态码来自企业微信、两分钟失效，半夜弹出的框
+ * 到用户早上看见时码早废了。
+ *
+ * 所以这里只做两件事：**能自己过就过，要人就在前台之前停手并记下原因**。
+ * 「让用户填码」是前台的活，由界面在用户正看着屏幕时提供。
  */
 internal object CasAutoAuth {
 
@@ -55,8 +67,17 @@ internal object CasAutoAuth {
         data class Skipped(val reason: String) : Result
     }
 
+    /**
+     * 现在能不能试着自动重登。
+     *
+     * **判据只有「有凭证」和「没被熔断」两件事，没有用户开关。**
+     *
+     * 曾经这里有 `ssoAutoLoginOn`，默认 `off`，理由是「要不要拿你的密码去自动登，
+     * 得你明确同意」。实际效果是：用户存了凭证、界面摆着开关，自动重登却一次都不跑，
+     * 而「隔天必须重新输密码」这个洞只有用户自己撞上才看得见。开关把「同意」和
+     * 「有能力」合成一个 bool，两个都表达不清 —— 存密码就是同意，撤掉。
+     */
     fun canAttempt(store: Store, now: Long = System.currentTimeMillis()): Boolean {
-        if (!store.preference.ssoAutoLoginOn) return false
         if (!store.session.secrets.has(SecretStore.Scope.Sso)) return false
         if (store.preference.ssoAutoBlockedReason.isNotBlank()) return false
         val lastFail = store.preference.ssoAutoLastFailAt
@@ -80,9 +101,8 @@ internal object CasAutoAuth {
         bypassCooldown: Boolean = false,
         force: Boolean = false,
     ): Result {
-        if (!force && !store.preference.ssoAutoLoginOn) return Result.Skipped("disabled")
+        if (!force && !store.session.secrets.has(SecretStore.Scope.Sso)) return Result.Skipped("no-creds")
         return autoMutex.withLock {
-            if (!force && !store.preference.ssoAutoLoginOn) return@withLock Result.Skipped("disabled")
             if (!force && store.preference.ssoAutoBlockedReason.isNotBlank()) {
                 val reason = store.preference.ssoAutoBlockedReason
                 AuthLog.record("CasAuto", "skip blocked=$reason")
