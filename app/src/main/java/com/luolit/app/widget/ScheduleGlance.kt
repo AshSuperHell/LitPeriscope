@@ -12,6 +12,7 @@ import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
@@ -38,6 +39,7 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.luolit.app.MainActivity
+import com.luolit.app.core.data.jw.AuthLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,17 +70,33 @@ class ScheduleGlanceWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(SmallSize, MediumSize, WideSize))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        // 读快照是文件 IO，放到后台线程；一次渲染要查今天和后面两天，所以只解析一遍 JSON
-        val model = withContext(Dispatchers.IO) {
-            val data = WidgetRows.load(context)
-            val today = viewOf(data, WidgetRows.TODAY)
-            val next = WidgetRows.upcomingLessonOffsets(data, 1, LOOKAHEAD).map { viewOf(data, it) }
-            WidgetModel(today, next)
+        // 读快照是文件 IO，放到后台线程；一次渲染要查今天和后面两天，所以只解析一遍 JSON。
+        //
+        // **这里任何一步抛异常都不能让它冒出去**：Glance 捕获之后只会把卡片留在
+        // `initialLayout`（一个转圈占位），而那块占位在桌面上看起来就是「一直刷新、
+        // 永远转不完」。以前 `WidgetRows.load` / `WidgetColors.of` 都没兜底，
+        // 一旦某一步在后台进程里失败，用户看到的就是一块空白卡片，没有任何线索。
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val data = WidgetRows.load(context)
+                val today = viewOf(data, WidgetRows.TODAY)
+                val next = WidgetRows.upcomingLessonOffsets(data, 1, LOOKAHEAD).map { viewOf(data, it) }
+                WidgetModel(today, next)
+            }.onFailure { recordFailure("读快照", it) }
         }
+        val model = loaded.getOrElse { emptyModel() }
+
         // 配色同样是一次 IO（读偏好），和上面一起放到后台
-        val colors = withContext(Dispatchers.IO) { WidgetColors.of(context) }
+        val colors = withContext(Dispatchers.IO) {
+            runCatching { WidgetColors.of(context) }
+                .onFailure { recordFailure("取配色", it) }
+                .getOrElse { WidgetColors.fallback() }
+        }
 
         provideContent {
+            // 一行「渲染过」是排查「卡片空白」的关键：有这行说明接收器跑了、内容是空的；
+            // 没有这行说明广播根本没进来（多半是应用被系统停用了）。两种修法完全不同。
+            AuthLog.record("Widget", "渲染 $id 今天${model.today.rows.size}行")
             val size = LocalSize.current
             when {
                 size.width < MediumSize.width -> CompactCard(model, colors)
@@ -87,6 +105,17 @@ class ScheduleGlanceWidget : GlanceAppWidget() {
             }
         }
     }
+}
+
+/** 渲染失败要留痕：诊断页能查到，比「桌面上是一块空白」强得多。 */
+private fun recordFailure(what: String, error: Throwable) {
+    AuthLog.record("Widget", "${what}失败：${error::class.java.simpleName}: ${error.message}")
+}
+
+/** 读不到数据时的空模型：画成「无课」，而不是让整张卡片停在加载占位上。 */
+private fun emptyModel(): WidgetModel {
+    val today = viewOf(JSONObject(), WidgetRows.TODAY)
+    return WidgetModel(today, emptyList())
 }
 
 class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -403,6 +432,10 @@ private fun EmptyHint(colors: WidgetColors) {
  *
  * Glance 的 `updateAll` 是 suspend，而调用点（写快照、清数据、冷启动）都是同步函数，
  * 这里用一个独立作用域把它丢到后台，调用方不需要感知协程。
+ *
+ * **失败要留痕。** 原来整个调用包在 `runCatching` 里，异常被吞掉 —— 桌面上表现为
+ * 一块永远转圈的空白卡片，而日志里一个字都没有。现在两种情况都记一行：
+ * 没有实例（多半是刚重装过、卡片被系统摘了）和调用失败。
  */
 object ScheduleWidgets {
 
@@ -410,6 +443,16 @@ object ScheduleWidgets {
 
     fun refresh(context: Context) {
         val app = context.applicationContext
-        scope.launch { runCatching { ScheduleGlanceWidget().updateAll(app) } }
+        scope.launch {
+            runCatching {
+                val ids = GlanceAppWidgetManager(app).getGlanceIds(ScheduleGlanceWidget::class.java)
+                if (ids.isEmpty()) {
+                    AuthLog.record("Widget", "跳过刷新：桌面上没有已添加的小组件")
+                    return@launch
+                }
+                ScheduleGlanceWidget().updateAll(app)
+                AuthLog.record("Widget", "已刷新 ${ids.size} 个实例 $ids")
+            }.onFailure { recordFailure("刷新", it) }
+        }
     }
 }

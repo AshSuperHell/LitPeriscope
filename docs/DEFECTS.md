@@ -604,6 +604,56 @@ Caused by: java.lang.RuntimeException: Failed to create an instance of androidx.
 
 ---
 
+### ~~D14 · release 包的桌面小组件永远停在加载占位~~ **已修复 2026-12-05**
+
+**现象**：卡片里没有课程，只有一个转圈的小点。用户描述为「一直在刷新」。
+
+**根因：R8 把 Glance 裁了。** `updateAll` 返回成功、没有任何异常、日志里连一条错误
+都没有，但 `provideGlance` **一次都没被调用** —— Glance 用反射装配会话与状态定义，
+R8 full mode 把那些类当死代码处理，于是整个渲染入口静默失效。
+
+**怎么定位的**（这一步比修法更值得记）：
+
+1. 先给 `provideContent` 加一行 `[Widget] 渲染 <id> 今天N行`，给刷新入口加
+   `[Widget] 已刷新 N 个实例 <ids>`。
+2. 装 debug：每次刷新后面都跟着 3 行 `渲染`（`SizeMode.Responsive` 三个尺寸各渲染一次）。
+3. 装 release：只有 `已刷新`，**一行 `渲染` 都没有**。
+   → 同一个 APK 源码，debug 能渲染、release 不能，只可能是 R8。
+
+**修法**：`app/proguard-rules.pro` 补 `-keep class androidx.glance.** { *; }`。
+装上 release 后立刻出现 3 行 `渲染`，桌面卡片完整显示课程名 / 时间 / 教室。
+
+**顺带修掉同一个坑的另一处**：日志里同时有
+
+```
+WM-InputMerger: InstantiationException: Class<OverwritingInputMerger> has no zero argument constructor
+```
+
+`OverwritingInputMerger` 也是反射创建的，构造器被 R8 删掉，带多个输入的任务
+（保活探针）整条跑不起来 —— 同样不崩溃、不提示。补
+`-keep class * extends androidx.work.InputMerger { <init>(); }`。
+
+**这是第三次踩同一个坑**（Room 的 `WorkDatabase_Impl`、WorkManager 的
+`OverwritingInputMerger`、Glance 整套）。共同点：**框架用反射按类名创建对象，
+Java 侧没有静态调用点，R8 就把构造器或整类当死代码删掉，而 debug 包不开 R8。**
+所以「`assembleRelease` 成功」从来不等于「release 包能用」，**必须装上跑一遍**。
+
+**另外两件不是代码问题的事，记下来免得下次又查一遍**：
+
+- **应用被系统停用**（`force-stop`，HyperOS 的「清理后台」会做）时，provider 收不到
+  广播，卡片同样停在 `initialLayout`。系统日志是
+  `AppWidgetServiceImpl: Package: com.luolit.lite has been forceStopp, but widgets not
+  updated to mask view`。**打开一次应用就恢复**，看 `[Widget] 渲染` 有没有出现即可区分。
+- 反复重装会让 launcher 里的实例换 id（`49 → 51 → 52 → 53 → 55`，同一个 launcher item
+  `id=793`）。这不是代码问题，但会让「到底更新到哪个实例」变得难以判断，
+  排查时先 `dumpsys appwidget` 对一下 id。
+
+**渲染路径也补了兜底**：`WidgetRows.load` / `WidgetColors.of` 各自 `runCatching`，
+失败降级成「无课」卡片并记 `[Widget] …失败：<异常>`。以前整条 `refresh` 包在
+`runCatching` 里，异常被吞掉 —— 桌面上是空白，日志里一个字都没有。
+
+---
+
 ## 性能基线（2026-12-05 实测，用于以后判断「是不是变慢了」）
 
 **设备**：Redmi zorn / 1440×3200 / 600dpi / **120Hz**（`mActiveRenderFrameRate=120`）。

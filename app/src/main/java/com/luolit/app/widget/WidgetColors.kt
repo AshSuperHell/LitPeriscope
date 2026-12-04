@@ -76,7 +76,7 @@ internal class WidgetColors private constructor(
 
     companion object {
 
-        /** 带缓存的构造：一次渲染会取十几个颜色，没必要每次重算整份配色。 */
+        /** 读偏好决定深浅，再按同一套规则生成配色。一次渲染只调一次。 */
         fun of(context: Context): WidgetColors {
             val store = PreferenceStore(context)
             val palette = LitPalette(
@@ -85,6 +85,16 @@ internal class WidgetColors private constructor(
             )
             return WidgetColors(palette.dark, palette.toMochiColorScheme())
         }
+
+        /**
+         * 连偏好都读不出来时的兜底：浅色、不跟壁纸取色。
+         *
+         * 存在的理由不是「怕 SharedPreferences 抛异常」，而是**渲染路径上不能没有颜色** ——
+         * 没有 `WidgetColors` 就没法 `provideContent`，整张卡片会停在加载占位上，
+         * 用户看到的就是一块空白。宁可配色不对，也要有内容。
+         */
+        fun fallback(): WidgetColors =
+            WidgetColors(dark = false, scheme = LitPalette(dark = false, dynamicColor = false).toMochiColorScheme())
 
         /**
          * 界面还没写过 `resolvedDark` 时的兜底：只有这种情况才自己判断系统深浅。
