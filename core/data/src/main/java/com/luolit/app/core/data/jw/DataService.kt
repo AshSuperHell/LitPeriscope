@@ -20,6 +20,11 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitApi
@@ -33,6 +38,14 @@ import com.luolit.app.core.data.net.LitApi
 object DataService {
 
     private val FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+    /**
+     * 并发拉考试时的上限。
+     *
+     * 教务是老式 JSP 站点，并发太高会被当成异常流量；6 个足够把二十多个学期压到四五轮，
+     * 又不会让服务端看到一串同时到达的请求。
+     */
+    private const val EXAM_CONCURRENCY = 6
 
     /** 周一锚点：周六、周日算作下一周。实现在 [WeekAnchor]，小组件共用同一份。 */
     fun anchorMonday(today: LocalDate): LocalDate = WeekAnchor.anchorMonday(today)
@@ -73,32 +86,49 @@ object DataService {
         val spanStart = if (span[0].isBefore(monday0)) span[0] else monday0
         val spanEnd = if (span[1].isAfter(monday0.plusDays(6))) span[1] else monday0.plusDays(6)
 
-        val lessons = api.calendar(spanStart, spanEnd).mapNotNull { toLesson(it) }.sortedWith(
-            compareBy({ it.date }, { it.startSection }, { it.course })
-        )
+        // 课表、成绩、学期列表互不依赖，一起发出去。以前是三次串行等待。
+        val (lessons, gradeRows, historyTerms) = coroutineScope {
+            val lessonsAsync = async {
+                api.calendar(spanStart, spanEnd).mapNotNull { toLesson(it) }.sortedWith(
+                    compareBy({ it.date }, { it.startSection }, { it.course })
+                )
+            }
+            val gradesAsync = async { api.grades() }
+            val termsAsync = async {
+                runCatching { api.terms(24) }
+                    .onFailure { if (it.isAuthOrCancel()) throw it }
+                    .getOrNull()
+                    .orEmpty()
+            }
+            Triple(lessonsAsync.await(), gradesAsync.await(), termsAsync.await())
+        }
 
         val weeks = buildWeeks(lessons, monday0, weekNo)
-        val gradeRows = api.grades()
 
         // 考试：当前学期 + 历史学期一起拉，支持「考试」页按学期切换。
         // 每个学期用它自己的起止区间调日历接口，筛 lx=ks 事件。
-        val examList = ArrayList<Exam>()
+        //
+        // 这里是整个刷新里请求数最多的一段（历史学期能有二十多个），所以并发拉、限流 6。
+        // 串行的话光这一段就要二十多个往返，冷启动的等待感基本都来自它。
         val termCodes = LinkedHashSet<String>().apply {
             add(termCode)
-            runCatching { api.terms(24) }
-                .onFailure { if (it.isAuthOrCancel()) throw it }
-                .getOrNull()
-                ?.let { addAll(it) }
+            addAll(historyTerms)
         }
-        for (code in termCodes) {
-            if (code.isBlank()) continue
-            val s = termStart(code) ?: continue
-            val e = s.plusMonths(6)
-            val rows = runCatching { api.examEvents(s, e) }
-                .onFailure { if (it.isAuthOrCancel()) throw it }
-                .getOrNull()
-                .orEmpty()
-            examList.addAll(rows.map { toExam(it, code) })
+        val examList = coroutineScope {
+            val gate = Semaphore(EXAM_CONCURRENCY)
+            termCodes.map { code ->
+                async {
+                    if (code.isBlank()) return@async emptyList()
+                    val start = termStart(code) ?: return@async emptyList()
+                    gate.withPermit {
+                        runCatching { api.examEvents(start, start.plusMonths(6)) }
+                            .onFailure { if (it.isAuthOrCancel()) throw it }
+                            .getOrNull()
+                            .orEmpty()
+                            .map { toExam(it, code) }
+                    }
+                }
+            }.awaitAll().flatten()
         }
 
         val data = TimetableData(
