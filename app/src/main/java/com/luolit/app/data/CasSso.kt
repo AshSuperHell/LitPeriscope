@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.URL
 import kotlin.coroutines.resume
+import com.luolit.app.core.data.jw.AuthLog
 
 /**
  * 学校统一身份认证（CAS）的共享静默换票工具。

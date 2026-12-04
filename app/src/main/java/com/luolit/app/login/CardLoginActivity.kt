@@ -24,13 +24,13 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import com.luolit.app.data.ApiException
-import com.luolit.app.data.AuthLog
-import com.luolit.app.data.CardApi
-import com.luolit.app.data.CardService
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.card.CardService
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.SecretStore
-import com.luolit.app.data.ZhydService
+import com.luolit.app.core.data.campus.ZhydService
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -42,7 +42,7 @@ import java.util.concurrent.Executors
  * 没有纯接口的登录办法。
  *
  * 但余额不在这里读。实测只要拿到 `ecard` 域的 JSESSIONID，直接 GET 首页就是带余额的
- * 完整 HTML，所以解析交给 [com.luolit.app.data.CardService]——刷新不用再开这个页面，
+ * 完整 HTML，所以解析交给 [com.luolit.app.core.data.card.CardService]——刷新不用再开这个页面，
  * 解析规则也能单测。这里只负责「登录」这一件难事。
  *
  * 和 [LoginActivity] 的差别只有 URL 白名单和域名；取消/已完成、返回键、

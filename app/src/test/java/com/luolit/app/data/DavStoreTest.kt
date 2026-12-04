@@ -14,6 +14,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.luolit.app.core.data.sync.WebDav
+import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.core.data.sync.SyncPrefs
 
 /**
  * WebDAV 配置的存取：密码必须加密落盘，偏好导入不能把「没设置过」写成显式值。

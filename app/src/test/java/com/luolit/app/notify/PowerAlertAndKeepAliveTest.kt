@@ -4,7 +4,7 @@ import android.app.AlarmManager
 import android.app.job.JobScheduler
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.luolit.app.data.AuthLog
+import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
 import kotlinx.coroutines.async

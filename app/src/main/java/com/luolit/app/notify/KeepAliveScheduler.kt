@@ -8,7 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import com.luolit.app.data.AuthLog
+import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.data.Store
 
 /**

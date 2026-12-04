@@ -1,7 +1,9 @@
 package com.luolit.app.ui
 
-import com.luolit.app.data.ApiException
-import com.luolit.app.data.JwAuth
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.jw.JwAuth
+import com.luolit.app.core.data.jw.CaptchaSolver
+import com.luolit.app.data.CaptchaOcr
 import com.luolit.app.data.SecretStore
 import com.luolit.app.data.Store
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +29,11 @@ internal class EduAuthManager(
 
     private var eduAutoJob: Job? = null
 
+    /** 验证码识别依赖 ONNX 与模型 assets，留在 app 侧；数据层只认 [CaptchaSolver] 这个口子。 */
+    private fun captchaSolver(): CaptchaSolver = CaptchaSolver { jpeg ->
+        CaptchaOcr.recognize(store.appContext, jpeg)
+    }
+
     fun saveAuto(account: String, password: String) {
         val user = account.trim()
         if (user.isEmpty() || password.isEmpty()) {
@@ -39,7 +46,7 @@ internal class EduAuthManager(
         scope.launch {
             try {
                 val session = withContext(Dispatchers.IO) {
-                    JwAuth.login(store.appContext, user, password)
+                    JwAuth.login(user, password, captchaSolver())
                 }
                 if (gen != sessionGen()) return@launch
                 val saved = withContext(Dispatchers.IO) {
@@ -131,7 +138,7 @@ internal class EduAuthManager(
         if (credsEdu != null) {
             try {
                 val session = withContext(Dispatchers.IO) {
-                    JwAuth.login(store.appContext, credsEdu.account, credsEdu.password)
+                    JwAuth.login(credsEdu.account, credsEdu.password, captchaSolver())
                 }
                 withContext(Dispatchers.IO) {
                     store.cookie = session.cookie
@@ -152,7 +159,7 @@ internal class EduAuthManager(
             val creds = withContext(Dispatchers.IO) { store.secrets.load(SecretStore.Scope.Edu) } ?: return@launch
             try {
                 val session = withContext(Dispatchers.IO) {
-                    JwAuth.login(store.appContext, creds.account, creds.password)
+                    JwAuth.login(creds.account, creds.password, captchaSolver())
                 }
                 if (gen != sessionGen()) return@launch
                 withContext(Dispatchers.IO) {
@@ -171,3 +178,4 @@ internal class EduAuthManager(
         }
     }
 }
+

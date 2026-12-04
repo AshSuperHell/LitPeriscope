@@ -22,6 +22,8 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.net.URL
 import kotlin.coroutines.resume
+import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.jw.AuthLog
 
 /**
  * 统一身份认证（CAS）掉线自动过滑块重登。
