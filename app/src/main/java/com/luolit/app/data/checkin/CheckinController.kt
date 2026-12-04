@@ -216,10 +216,14 @@ class CheckinController(
 
                 val geoAddr = DeviceLocation.reverseGeocode(store.appContext, fix.lngWgs84, fix.latWgs84)
                 val address = geoAddr.ifBlank { nearest?.point?.name.orEmpty() }
-                val (ok, msg) = withContext(Dispatchers.IO) {
-                    XsfwService.submitSign(cookie, fix.lngBd09, fix.latBd09, address)
+                val (signed, signCookie) = withContext(Dispatchers.IO) {
+                    XsfwService.submitSignWithCookie(cookie, fix.lngBd09, fix.latBd09, address)
                 }
                 if (!gate.isCurrent(gen)) return@launch
+                // 签到这一步也可能刷新 _WEU，存下来供后面的验证复用
+                withContext(Dispatchers.IO) { store.session.xsfwCookie = signCookie }
+                val ok = signed.first
+                val msg = signed.second
 
                 if (!ok) {
                     applyStatus(
@@ -236,8 +240,8 @@ class CheckinController(
 
                 delay(1_500L)
                 val verified = runCatching {
-                    withContext(Dispatchers.IO) { XsfwService.fetchStatus(cookie) }
-                }.getOrNull() ?: status.copy(hasQd = true)
+                    withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(signCookie) }
+                }.getOrNull()?.second ?: status.copy(hasQd = true)
                 if (!gate.isCurrent(gen)) return@launch
                 cachedPoints = verified.points
                 val now = System.currentTimeMillis()
@@ -286,6 +290,13 @@ class CheckinController(
      * 只有「明确是 auth 失败」才继续往下走，网络错误直接抛给调用方 ——
      * 否则一次断网就会触发一轮自动登录，白白消耗验证码。
      */
+    /**
+     * 拿到「可用」的会话 cookie 与当前状态。
+     *
+     * 返回值里的 cookie **可能和存盘的、和 WebView 里的都不一样**：`XsfwService`
+     * 读状态前要先选角色，那一步会让服务器重发 `/xsfw` 下的 `_WEU`。拿这份新的
+     * 往下用（签到、验证）才不会每步都从头绑一遍；存盘时也必须存它。
+     */
     private suspend fun fetchOrRenewStatus(): Pair<String, XsfwService.CheckinStatus> {
         val saved = withContext(Dispatchers.IO) { store.session.xsfwCookie }
         val webCookie = runCatching {
@@ -297,8 +308,8 @@ class CheckinController(
             else -> ""
         }
         if (initial.isNotBlank()) {
-            val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(initial) } }
-            res.getOrNull()?.let { return initial to it }
+            val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(initial) } }
+            res.getOrNull()?.let { return it }
             val err = res.exceptionOrNull()
             if ((err as? ApiException)?.auth != true) {
                 throw err ?: ApiException(false, "读取查寝状态失败")
@@ -308,8 +319,10 @@ class CheckinController(
         return CasSso.withXsfwRenewLock {
             val latest = withContext(Dispatchers.IO) { store.session.xsfwCookie }
             if (XsfwService.hasSession(latest) && latest != initial) {
-                val retry = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatus(latest) } }
-                retry.getOrNull()?.let { return@withXsfwRenewLock latest to it }
+                val retry = runCatching {
+                    withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(latest) }
+                }
+                retry.getOrNull()?.let { return@withXsfwRenewLock it }
                 val retryErr = retry.exceptionOrNull()
                 if ((retryErr as? ApiException)?.auth != true) {
                     throw retryErr ?: ApiException(false, "读取查寝状态失败")
@@ -339,8 +352,7 @@ class CheckinController(
                     ?.let { CasAutoAuth.blockedMessage(it) }
                     ?: "请先绑定校园卡或打开官方查寝页登录",
             )
-            val status = withContext(Dispatchers.IO) { XsfwService.fetchStatus(validCookie) }
-            validCookie to status
+            withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(validCookie) }
         }
     }
 
