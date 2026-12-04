@@ -1,4 +1,4 @@
-package com.luolit.app.data
+package com.luolit.app.core.model
 
 /**
  * 绩点口径与优秀课程判定。
@@ -10,9 +10,6 @@ package com.luolit.app.data
  * 成绩接口不返回课程类别，只能按本校教务的命名约定从前缀识别：
  *  - `m…` 线上慕课（如 `m《论语》精读`）
  *  - `x…` 线下公选（如 `x摄影基础与鉴赏（线下）`）
- *
- * 用 2024-2025 至 2025-2026 四个学期的真实成绩验证过：
- * 剔除这两类课后，逐学期结果与教务显示逐位一致（2.66 / 2.61 / 2.91 / 2.86）。
  *
  * 判定要求前缀后紧跟非 ASCII 字符（中文/书名号），避免误伤 `Math…`；
  * 0 学分课程（入学教育）本来就不参与加权。
@@ -28,8 +25,6 @@ object GradeStats {
 
     /** 绩点兜底线：4.0 通常对应百分制 90 分。 */
     const val EXCELLENT_GP_LINE = 4.0
-
-    // -- GPA ------------------------------------------------------------- //
 
     /** 是否为不计入 GPA 的通识选修课。 */
     fun isGeneralElective(course: String): Boolean {
@@ -66,8 +61,6 @@ object GradeStats {
         }
         return if (credit > 0) sum / credit else null
     }
-
-    // -- 优秀课程 -------------------------------------------------------- //
 
     /** 这门课是否达到优秀。优先看分数，没分数看绩点。 */
     fun isExcellent(item: GradeItem): Boolean {

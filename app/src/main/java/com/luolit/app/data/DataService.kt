@@ -1,6 +1,7 @@
 package com.luolit.app.data
 
 import kotlinx.coroutines.CancellationException
+import com.luolit.app.core.model.GradeStats
 import kotlinx.serialization.json.JsonObject
 import java.time.LocalDate
 import java.time.LocalDateTime

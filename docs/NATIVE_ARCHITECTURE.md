@@ -16,8 +16,8 @@
 ```text
 :app
  ├── :core:designsystem       M3E 设计系统
- ├── :core:model              成绩模型、学期代码与成绩范围纯逻辑
- ├── :core:data              Repository 端口与数据状态契约
+ ├── :core:model              课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
+ ├── :core:data               Repository 端口、快照文件存储与统计重算
  ├── model/                   外观偏好等纯状态模型
  ├── feature/grades/          成绩页 UI、mapper、独立 ViewModel
  ├── ui/native/               M3E 主导航壳与迁移占位页
@@ -80,6 +80,15 @@ core/data/.../GradesRepository.kt
 
 app/src/main/java/com/luolit/app/data/StoreGradesRepository.kt
  └── StoreGradesRepository 本地 Store 适配 + 成绩接口独立刷新
+
+core/model/.../Snapshot.kt
+ └── Lesson / Week / Exam / TimetableData / Snapshot 等纯快照模型
+
+core/data/.../SnapshotStorage.kt
+ └── SnapshotStorage 端口 + FileSnapshotStorage 文件实现
+
+core/data/.../SnapshotRecalculator.kt
+ └── 读回快照后按当前口径重算成绩统计
 ```
 
 复用纯逻辑：
@@ -88,7 +97,7 @@ app/src/main/java/com/luolit/app/data/StoreGradesRepository.kt
 - `visibleGradeTerms`：学期与搜索过滤。
 - `gradeStatFor`：统计口径跟随显示范围。
 
-当前限制：`GradesRepository` 端口与独立 ViewModel 已建立，但 `Store`、`LitApi` 和 `Snapshot` 仍在 app 中，`StoreGradesRepository` 是迁移期适配器。下一步是把持久化与网络基础设施逐步迁入 `:core:data`，而不是继续堆页面。
+当前限制：快照模型、快照文件读写和成绩统计重算已经迁入核心模块；`Store` 仍保留偏好、账号与登录态，`LitApi` / `DataService` 仍在 app 中，`StoreGradesRepository` 是迁移期适配器。下一步迁移网络与数据服务基础设施，而不是继续堆页面。
 
 调试入口（仅 debug 包）：
 
@@ -122,9 +131,9 @@ component/
 
 ## 6. 下一步结构重构
 
-成绩页解耦已完成，后续按以下顺序继续：
+成绩页解耦与快照持久化迁移已完成，后续按以下顺序继续：
 
-1. 将 `Store`、`LitApi` 与快照持久化逐步迁入 `:core:data`，保留 app 适配层直到其他业务完成迁移。
+1. 将 `LitApi`、`DataService` 等网络与取数基础设施逐步迁入 `:core:data`；`Store` 暂时保留偏好、账号和登录态门面。
 2. 拆分 `TaskViewModel`，按概览、课表、考试、设置等领域边界拆开。
 3. 将 `feature/grades` 抽成独立 Gradle 模块，并添加模块依赖约束。
 4. 以成绩页为模板迁移考试页，再处理课表、概览和设置。
@@ -156,8 +165,9 @@ $env:JAVA_HOME = "D:\Software\jdks\jdk-21.0.13.1+2"
 & "W:\packages\gradle\gradle-9.9.3\bin\gradle.bat" :app:testDebugUnitTest
 & "W:\packages\gradle\gradle-9.9.3\bin\gradle.bat" :core:designsystem:assembleDebug
 & "W:\packages\gradle\gradle-9.9.3\bin\gradle.bat" :core:model:assembleDebug :core:data:assembleDebug
+& "W:\packages\gradle\gradle-9.9.3\bin\gradle.bat" :core:data:testDebugUnitTest
 ```
 
 当前基线：AGP 9.5.3 / Kotlin 2.5.0（AGP 内置）/ Compose BOM 2026.12.00 / Gradle 9.9.3 / compileSdk 37.2。
 
-本轮验证：`:app:testDebugUnitTest` 共 380 个用例，0 失败、1 跳过；`:app:assembleDebug` 成功，APK 约 38 MB。Redmi zorn / Android 17 真机验证成绩列表、学期筛选、搜索与刷新入口正常，无崩溃日志。
+本轮验证：`:app:testDebugUnitTest` 376 个用例 + `:core:data:testDebugUnitTest` 10 个用例，合计 386 个，0 失败、1 跳过；`:app:assembleDebug` 成功。快照文件兼容与统计重算已有独立单测，真机覆盖安装验证待设备重新连接后补做。
