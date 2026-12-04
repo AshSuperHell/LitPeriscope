@@ -1,0 +1,486 @@
+package com.luolit.app.feature.exams
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.luolit.app.core.designsystem.icon.LitIcon
+import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.core.designsystem.theme.LitTheme
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipGroup
+import ui.feice.mochi.basic.MochiConfirmationDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
+import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSheetContent
+import ui.feice.mochi.basic.MochiSheetDetent
+import ui.feice.mochi.basic.MochiSheetHeader
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.navigation.MochiLargeTitleScaffold
+import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
+import ui.feice.mochi.theme.MochiTheme
+
+/**
+ * 原生考试页：教务考次 + 手动记录，学期筛选、增删改。
+ *
+ * 数据与校验都在外面（[examsUiStateOf] 与 [ExamDraft]），这里只负责画与转发意图。
+ * 唯一留在页面里的状态是**表单草稿**：它属于一次编辑过程，不该进 UiState ——
+ * 每敲一个字都产生一个新 UiState，会让整张列表跟着重组。
+ */
+@Composable
+fun ExamsScreen(
+    state: ExamsUiState,
+    onTermSelected: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onSave: (ExamDraft) -> Unit,
+    onDelete: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var draft by remember { mutableStateOf(ExamDraft()) }
+    var editing by remember { mutableStateOf(false) }
+    var formError by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val sheetState = rememberMochiSheetState(
+        detents = listOf(MochiSheetDetent.Large),
+        initial = MochiSheetDetent.Large,
+    )
+
+    LaunchedEffect(editing) {
+        if (editing) sheetState.show() else sheetState.hide()
+    }
+
+    // 校验失败的原因在用户动任何一个字段时立刻消失：留着会让人以为「改了也没用」。
+    // 保存失败时草稿不变，这个 effect 不会触发，原因得以留在屏幕上。
+    LaunchedEffect(draft) { formError = null }
+
+    val openNew = {
+        draft = ExamDraft(term = state.currentTerm)
+        formError = null
+        editing = true
+    }
+
+    val save = {
+        val reason = draft.validate()
+        if (reason != null) {
+            formError = reason
+        } else {
+            onSave(draft)
+            formError = null
+            editing = false
+        }
+    }
+
+    when {
+        state.isLoading -> MochiLargeTitleScaffold(title = "考试", modifier = modifier) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                MochiActivityIndicator(size = 32.dp)
+            }
+        }
+
+        else -> ExamsContent(
+            state = state,
+            onTermSelected = onTermSelected,
+            onRefresh = onRefresh,
+            onAdd = openNew,
+            onEdit = { item ->
+                draft = ExamDraft.of(item)
+                formError = null
+                editing = true
+            },
+            modifier = modifier,
+        )
+    }
+
+    MochiSheet(state = sheetState, onDismiss = { editing = false }) {
+        // 保存放在标题栏：软键盘弹起时它永远看得见、点得到，
+        // 放在表单底部的话要先把键盘收起来才能存
+        MochiSheetHeader(
+            title = if (draft.isNew) "添加考试" else "编辑考试",
+            actions = {
+                MochiButton(
+                    onClick = save,
+                    style = MochiButtonStyle.Text,
+                    minHeight = 36.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text("保存")
+                }
+            },
+        )
+        MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            MochiListSection {
+                MochiListTextFieldRow(
+                    value = draft.course,
+                    onValueChange = { draft = draft.copy(course = it) },
+                    label = "课程",
+                    placeholder = "课程名",
+                )
+                MochiListTextFieldRow(
+                    value = draft.date,
+                    onValueChange = { draft = draft.copy(date = it) },
+                    label = "日期",
+                    placeholder = DATE_HINT,
+                )
+                MochiListTextFieldRow(
+                    value = draft.startTime,
+                    onValueChange = { draft = draft.copy(startTime = it) },
+                    label = "开始",
+                    placeholder = TIME_HINT,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                MochiListTextFieldRow(
+                    value = draft.endTime,
+                    onValueChange = { draft = draft.copy(endTime = it) },
+                    label = "结束",
+                    placeholder = TIME_HINT,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                MochiListTextFieldRow(
+                    value = draft.place,
+                    onValueChange = { draft = draft.copy(place = it) },
+                    label = "考场",
+                    placeholder = "不知道就先空着",
+                )
+                MochiListTextFieldRow(
+                    value = draft.seat,
+                    onValueChange = { draft = draft.copy(seat = it) },
+                    label = "座位",
+                    placeholder = "座位号",
+                )
+                MochiListTextFieldRow(
+                    value = draft.note,
+                    onValueChange = { draft = draft.copy(note = it) },
+                    label = "备注",
+                    placeholder = "期中 / 期末 / 补考",
+                )
+            }
+
+            // 校验原因紧跟表单：键盘弹起时这一行还在键盘上方，看得见「改哪里」
+            formError?.let { reason ->
+                Text(
+                    text = reason,
+                    style = MochiTheme.textStyles.footnote,
+                    color = MochiTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+
+            MochiListSection(header = "学期") {
+                MochiChipGroup(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                    MochiChip(
+                        label = "不填",
+                        selected = draft.term.isBlank(),
+                        onClick = { draft = draft.copy(term = "") },
+                    )
+                    termChoices(state, draft.term).forEach { option ->
+                        MochiChip(
+                            label = option.title,
+                            selected = draft.term == option.key,
+                            onClick = { draft = draft.copy(term = option.key) },
+                        )
+                    }
+                }
+            }
+
+            if (!draft.isNew) {
+                MochiListSection {
+                    MochiListButton(
+                        text = "删除这场考试",
+                        onClick = { confirmDelete = true },
+                        destructive = true,
+                        centered = true,
+                    )
+                }
+            }
+        }
+    }
+
+    MochiConfirmationDialog(
+        visible = confirmDelete,
+        onDismissRequest = { confirmDelete = false },
+        title = "删除这场考试？",
+        message = "删掉后无法恢复。教务发布的考试不受影响。",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "取消",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmDelete = false },
+            ),
+            MochiDialogAction(
+                label = "删除",
+                role = MochiDialogActionRole.Destructive,
+                onClick = {
+                    confirmDelete = false
+                    editing = false
+                    onDelete(draft.id)
+                },
+            ),
+        ),
+    )
+}
+
+@Composable
+private fun ExamsContent(
+    state: ExamsUiState,
+    onTermSelected: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onAdd: () -> Unit,
+    onEdit: (ExamItemUi) -> Unit,
+    modifier: Modifier,
+) {
+    val refreshing = rememberUpdatedState(state.isRefreshing)
+
+    MochiLazyLargeTitleScaffold(
+        title = "考试",
+        subtitle = if (state.total == 0) "教务只发布公共课，专业课可以自己记" else "共 ${state.total} 场",
+        modifier = modifier,
+        actions = {
+            MochiBarIconButton(onClick = onAdd, contentKey = "exams-add") {
+                LitIcon(LitIcons.Add, contentDescription = "添加考试")
+            }
+            MochiBarIconButton(
+                onClick = onRefresh,
+                enabled = !state.isRefreshing,
+                contentKey = "exams-refresh",
+            ) {
+                LitIcon(LitIcons.Refresh, contentDescription = "刷新考试")
+            }
+        },
+        onRefresh = {
+            onRefresh()
+            // 让下拉刷新指示器跟着真实请求结束，而不是调用后立刻收起
+            val started = withTimeoutOrNull(1_500) {
+                snapshotFlow { refreshing.value }.first { it }
+            }
+            if (started == true) {
+                withTimeoutOrNull(30_000) {
+                    snapshotFlow { refreshing.value }.first { !it }
+                }
+            }
+        },
+    ) {
+        examsItems(
+            state = state,
+            onTermSelected = onTermSelected,
+            onAdd = onAdd,
+            onEdit = onEdit,
+        )
+    }
+}
+
+private fun LazyListScope.examsItems(
+    state: ExamsUiState,
+    onTermSelected: (String) -> Unit,
+    onAdd: () -> Unit,
+    onEdit: (ExamItemUi) -> Unit,
+) {
+    if (state.readOnly) {
+        item(key = "read-only") {
+            MochiListSection {
+                MochiListRow(
+                    title = "未登录，正在浏览缓存",
+                    subtitle = "教务考试来自本地缓存，手动考试照常可改",
+                    leading = { LitIcon(LitIcons.Cache) },
+                )
+            }
+        }
+    }
+
+    state.error?.let { error ->
+        item(key = "error") {
+            MochiListSection {
+                MochiListRow(
+                    title = "刷新失败",
+                    subtitle = error,
+                    leading = { LitIcon(LitIcons.Warning) },
+                )
+            }
+        }
+    }
+
+    if (state.termOptions.isNotEmpty()) {
+        item(key = "terms") {
+            MochiChipGroup(contentPadding = PaddingValues(0.dp)) {
+                MochiChip(
+                    label = "全部",
+                    selected = state.selectedTerm.isBlank(),
+                    onClick = { onTermSelected("") },
+                )
+                state.termOptions.forEach { term ->
+                    MochiChip(
+                        label = term.title,
+                        selected = state.selectedTerm == term.key,
+                        onClick = { onTermSelected(term.key) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (state.groups.isEmpty()) {
+        item(key = "empty") {
+            MochiEmptyState(
+                title = if (state.selectedTerm.isNotBlank()) "这个学期还没有考试" else "还没有考试安排",
+                message = if (state.selectedTerm.isNotBlank()) {
+                    "切换学期看看，或者把老师通知的考试记下来。"
+                } else {
+                    "教务只发布公共课考试，专业课的期末可以自己加。"
+                },
+                icon = { LitIcon(LitIcons.ExamDay, size = 44.dp) },
+                action = {
+                    MochiButton(onClick = onAdd) {
+                        Text("添加考试")
+                    }
+                },
+            )
+        }
+    }
+
+    items(state.groups, key = { "term-${it.key}" }) { group ->
+        MochiListSection(
+            header = group.title,
+            footer = "${group.exams.size} 场",
+        ) {
+            group.exams.forEach { item ->
+                MochiListRow(
+                    title = if (item.note.isBlank()) item.course else "${item.course}（${item.note}）",
+                    subtitle = listOf(item.dateLabel, item.timeLabel, item.place, item.seat)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    value = item.relative,
+                    leading = {
+                        LitIcon(if (item.manual) LitIcons.Edit else LitIcons.School)
+                    },
+                    // 教务来的考试改不了：它每次刷新都会被重新覆盖
+                    onClick = if (item.manual) {
+                        { onEdit(item) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** 表单里的学期胶囊：已有学期 + 按今天推算的当前学期（它可能还没有任何考试）。 */
+private fun termChoices(state: ExamsUiState, selected: String): List<ExamTermOptionUi> {
+    val known = state.termOptions.map { it.key }.toMutableSet()
+    val extra = listOf(state.currentTerm, selected).filter { it.isNotBlank() && known.add(it) }
+    return state.termOptions + extra.map { ExamTermOptionUi(key = it, title = termChipLabel(it), count = 0) }
+}
+
+private const val DATE_HINT = "2026-01-05"
+private const val TIME_HINT = "09:00"
+
+@Preview(name = "考试 · 浅色", showBackground = true, widthDp = 411, heightDp = 891)
+@Composable
+private fun ExamsScreenPreview() {
+    LitTheme(darkTheme = false, dynamicColor = false) {
+        ExamsScreen(
+            state = previewExamsState,
+            onTermSelected = {},
+            onRefresh = {},
+            onSave = {},
+            onDelete = {},
+        )
+    }
+}
+
+@Preview(name = "考试 · 深色", showBackground = true, widthDp = 411, heightDp = 891)
+@Composable
+private fun ExamsScreenDarkPreview() {
+    LitTheme(darkTheme = true, dynamicColor = false) {
+        ExamsScreen(
+            state = previewExamsState,
+            onTermSelected = {},
+            onRefresh = {},
+            onSave = {},
+            onDelete = {},
+        )
+    }
+}
+
+private val previewExamsState = ExamsUiState(
+    selectedTerm = "",
+    total = 3,
+    currentTerm = "2026-2027-S1",
+    termOptions = listOf(
+        ExamTermOptionUi("2026-2027-S1", "2026-2027 秋", 2),
+        ExamTermOptionUi("2025-2026-S2", "2025-2026 春", 1),
+    ),
+    groups = listOf(
+        ExamTermUi(
+            key = "2026-2027-S1",
+            title = "2026-2027 学年第一学期",
+            exams = listOf(
+                ExamItemUi(
+                    id = "m1",
+                    course = "编译原理",
+                    dateLabel = "1月5日 周二",
+                    timeLabel = "09:00-11:00",
+                    place = "XA107",
+                    seat = "座位 12",
+                    note = "期末",
+                    relative = "32 天后",
+                    manual = true,
+                    isPast = false,
+                    rawDate = "2027-01-05",
+                    rawStartTime = "09:00",
+                    rawEndTime = "11:00",
+                    rawTerm = "2026-2027-S1",
+                ),
+                ExamItemUi(
+                    id = "",
+                    course = "高等数学",
+                    dateLabel = "1月8日 周五",
+                    timeLabel = "14:30-16:10",
+                    place = "XB517",
+                    seat = "",
+                    note = "",
+                    relative = "35 天后",
+                    manual = false,
+                    isPast = false,
+                    rawDate = "2027-01-08",
+                    rawStartTime = "14:30",
+                    rawEndTime = "16:10",
+                    rawTerm = "2026-2027-S1",
+                ),
+            ),
+        ),
+    ),
+)

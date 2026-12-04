@@ -8,6 +8,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.feature.exams.ExamDraft
+import com.luolit.app.feature.exams.ExamsScreen
+import com.luolit.app.feature.exams.ExamsUiState
 import com.luolit.app.feature.grades.GradesScreen
 import com.luolit.app.feature.grades.GradesUiState
 import com.luolit.app.ui.UiState
@@ -21,10 +24,15 @@ import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 fun NativeApp(
     state: UiState,
     gradesState: GradesUiState,
+    examsState: ExamsUiState,
     onGradeQuery: (String) -> Unit,
     onGradeTerm: (String) -> Unit,
-    onRefresh: () -> Unit,
-    onLogin: () -> Unit,
+    onGradeRefresh: () -> Unit,
+    onGradeLogin: () -> Unit,
+    onExamTerm: (String) -> Unit,
+    onExamRefresh: () -> Unit,
+    onExamSave: (ExamDraft) -> Unit,
+    onExamDelete: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val initial = NativeDestination.fromRoute(state.routeHint)?.ordinal ?: 0
@@ -77,18 +85,20 @@ fun NativeApp(
                 features = ScheduleFeatures,
             )
 
-            NativeDestination.Exams -> NativeMigrationPlaceholder(
-                title = "考试",
-                description = "将支持教务考试与手动考试统一管理、学期筛选和编辑。",
-                features = ExamFeatures,
+            NativeDestination.Exams -> ExamsScreen(
+                state = examsState,
+                onTermSelected = onExamTerm,
+                onRefresh = onExamRefresh,
+                onSave = onExamSave,
+                onDelete = onExamDelete,
             )
 
             NativeDestination.Grades -> GradesScreen(
                 state = gradesState,
                 onQueryChange = onGradeQuery,
                 onTermSelected = onGradeTerm,
-                onRefresh = onRefresh,
-                onLogin = onLogin,
+                onRefresh = onGradeRefresh,
+                onLogin = onGradeLogin,
             )
 
             NativeDestination.Settings -> NativeMigrationPlaceholder(
@@ -113,12 +123,6 @@ private val ScheduleFeatures = listOf(
     PlannedFeature("swap-horizontal", "周次切换"),
     PlannedFeature("time", "课程时间与地点"),
     PlannedFeature("grid", "横屏与平板布局"),
-)
-
-private val ExamFeatures = listOf(
-    PlannedFeature("calendar-number", "教务考试安排"),
-    PlannedFeature("add-circle", "手动添加考试"),
-    PlannedFeature("funnel", "按学期筛选"),
 )
 
 private val SettingsFeatures = listOf(

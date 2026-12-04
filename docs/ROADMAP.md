@@ -13,7 +13,7 @@
 | 核心模型 | 完成 | `:core:model` 纯 Kotlin，含快照、成绩、学期代码、统计口径（`GradeStats.statOf` 是唯一入口） |
 | 快照持久化 | 完成 | `:core:data` 的 `SnapshotStorage` / `FileSnapshotStorage` / `SnapshotRecalculator` |
 | 成绩页 | 完成 | 数据层、ViewModel、Mapper 三段解耦，Mochi 全组件实现，真机验证过滚动、搜索、下拉刷新、深色 |
-| 其余四页 | 占位 | 概览 / 课表 / 考试 / 设置 只显示迁移占位页 |
+| 其余三页 | 占位 | 概览 / 课表 / 设置 只显示迁移占位页 |
 
 **技术债的准确位置**（这是路线图要解决的全部问题）：
 
@@ -160,23 +160,31 @@
 | 教务数据（快照刷新 + 登录/退出 + phase） | 完成 | `data/edu/EduController`（571 行）+ `model/EduUiState`：恢复、刷新、登录结果、退出收尾、周次、网盘导入收尾；`EduAuthController` 同搬并改持自己的 `AutoLoginUiState` 流。**`TaskViewModel` 降为外壳（546 行）**：只剩导航排布、路由、toast、`loginRequest`、定时刷新调度与 `logout` / `fullLogout` 这类跨块生命周期动作，等 M3-M6 各页 ViewModel 建立后删除 |
 
 
-### M3 · 考试页
+### M3 · 考试页（已完成，2026-12-04）
 
 **目标**：第二个完整页面，验证「列表 + 筛选 + 表单编辑」这套组合。
 
-任务：
+**实际结果**
 
-- `MochiLazyLargeTitleScaffold` + `MochiChipGroup` 学期筛选 + `MochiListSection` 按学期分组。
-- 教务考试与手动考试统一到 `ExamItem`，手动项带标记，可改可删。
-- 编辑走 `MochiSheet` + `MochiTextField` / `MochiListFormRow`（Mochi 的表单组件齐全，不需要自绘）。
-- 删除用 `MochiConfirmationDialog`。
-- 手动考试存独立文件，刷新课表不覆盖。
+| 项 | 落点 |
+|---|---|
+| 页面状态 | `feature/exams/ExamsUiState.kt`：`ExamsUiState` / `ExamTermUi` / `ExamItemUi` / `ExamDraft` |
+| 合并与分组 | `feature/exams/ExamsMapper.kt`：`examsUiStateOf()` 走 `ManualExam.merge`，学期键统一 `TermCode.key` |
+| 页面 | `feature/exams/ExamsScreen.kt`：`MochiLazyLargeTitleScaffold` + `MochiChipGroup` 筛选 + `MochiListSection` 分组 |
+| 表单 | `MochiSheet` + `MochiListTextFieldRow`；**保存放在面板标题栏**，软键盘弹起时也点得到 |
+| 删除 | `MochiListButton`（destructive）→ `MochiConfirmationDialog` |
+| ViewModel | `ui/exams/ExamViewModel.kt`：合成「教务快照考次 + 手动记录 + 学期筛选」，学期选择留在 ViewModel |
+| Controller | `data/exams/ExamController` 去掉学期筛选，只管手动这一份（`manual: StateFlow<List<Exam>>`） |
+| 删除 | `model/ExamsUiState.kt`（页面状态已由 feature 切片接管） |
 
-**验收**：
+验收结果：
 
-- 教务考试、手动考试、跨学期筛选、增删改全通。
-- 手动考试在刷新与重启后都还在。
+- 教务考试、手动考试、跨学期筛选、增删改全通（模拟器实机走了一遍：添加 → 重启仍在 → 编辑 → 删除）。
+- 手动考试存在独立文件，刷新与重启都不丢。
 - 空学期显示 `MochiEmptyState`，不是空壳卡片。
+- 单测新增 `ExamsMapperTest`（14 项），全项目 413 项全绿。
+- 一个实现细节值得记：`TermCode.label` 只认 `202601` 与 `2026-2027-1`，分组键已被 `TermCode.key` 归一成
+  `2026-2027-S1`，喂回去拿不到标签，所以标题在 Mapper 里自己按正则拼。
 
 ### M4 · 课表页
 
@@ -260,7 +268,7 @@
 | 功能 | 现状 | 目标阶段 |
 |---|---|---|
 | 成绩汇总 / 学期筛选 / 搜索 | 已迁 | 完成 |
-| 考试列表 / 手动考试 | 旧界面 | M3 |
+| 考试列表 / 手动考试 | 已迁 | 完成 |
 | 周课表 / 周次切换 / 课程详情 | 旧界面 | M4 |
 | 今日时间轴 / 课程状态 / 考试倒计时 | 旧界面 | M5 |
 | 学期进度 | 旧界面 | M4 |
