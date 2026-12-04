@@ -411,7 +411,18 @@ toast 已由 `AppEvents` 通道取代（`MainActivity:232` 消费 `AppEvent.Toas
 
 ## P2
 
-### D7 · `versionName` 与 tag 未对齐
+### ~~D7 · `versionName` 与 tag 未对齐~~ **已修复 2026-12-05**
+
+**怎么修的**：在 `9616bf8` 上打了 `v2.1.0`（annotated tag），与
+`luolit.versionName=2.1.0` / `versionCode=20100` 同源。2.1.0 确实是一次功能更新
+（设置页补齐概览编排 / 自动刷新 / 诊断 / 解绑 / 重试），所以是把 tag 提上去，
+不是把版本号降回来。
+
+**以后发版**：`assembleRelease` 会跑 `checkVersionTag`，tag 与 `versionName` 不同源
+会直接失败 —— 这是有意的，见 `app/build.gradle.kts:196` 那句注释
+（不同源会让用户反复收到同一个更新提示）。
+
+**原始记录**
 
 `gradle.properties`：`luolit.versionName=2.1.0` / `versionCode=20100`；
 最新 tag 是 `v2.0.1`（2026-11-24）。
