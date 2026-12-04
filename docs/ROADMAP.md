@@ -155,7 +155,8 @@
 | 跨域协调 | 完成 | `data/campus/CampusCoordinator`：绑定回调、模拟掉线、重登诊断、解绑 |
 | 澡堂（`BathController` 455 行） | 完成 | `data/campus/BathController` + `model/BathUiState`：浴室列表、预约、退订、空位；续签复用 `CardController.fetchOrRenew` |
 | WebDAV（`WebDavSyncController` 330 行） | 完成 | `data/dav/DavController` + `model/DavUiState`：配置、测试、上传、下载、导入、兜底。导入后的界面重读用 `onImported` / `onFallbackLoaded` 回调交给外壳（快照与登录阶段还在教务那块）；**暂不做独立 ViewModel**，等设置页搬过来由 `SettingsViewModel` 一起持有 |
-| 设置（外观偏好 + 通知 + 更新检查） | 待办 | 顺带删 `UiStyle.Neo` / `SeedPreset` |
+| 设置 · 外观与称呼 | 完成 | `data/settings/AppearanceController` + `model/AppearanceUiState`：深浅模式、字号、dock、动态取色、课表显示、触感、昵称。`MainActivity` 改为读 `AppearanceViewModel` 的主题；顺带删掉 `UiStyle`（Neo 无渲染实现）与 `SeedPreset`（无消费者） |
+| 设置 · 通知与更新检查 | 待办 | 课前/电费/查寝提醒、保活探针状态、`UpdateChecker` |
 | 教务数据（快照刷新 + 登录/退出 + phase） | 待办 | 最后搬，其余块都依赖它 |
 
 

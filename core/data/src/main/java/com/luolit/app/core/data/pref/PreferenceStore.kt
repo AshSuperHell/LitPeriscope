@@ -56,16 +56,6 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_DOCK)
         set(value) = prefs.edit { putString(KEY_DOCK, value) }
 
-    /**
-     * 旧界面的风格枚举（`M3E` / `Neo`）。
-     *
-     * 现在没有渲染实现，只为了读得懂同步包里的老字段、以及不让旧数据在导入时丢失。
-     * 设置页迁到 Mochi 后连同这个属性一起删除。
-     */
-    var uiStyle: String
-        get() = str(KEY_UI_STYLE, "M3E")
-        set(value) = prefs.edit { putString(KEY_UI_STYLE, value) }
-
     /** 纯黑 AMOLED 深色模式，默认关。 */
     var amoled: Boolean
         get() = str(KEY_AMOLED) == "on"
@@ -75,11 +65,6 @@ class PreferenceStore(context: Context) {
     var dynamicColor: Boolean
         get() = str(KEY_DYNAMIC_COLOR, "on") != "off"
         set(value) = prefs.edit { putString(KEY_DYNAMIC_COLOR, if (value) "on" else "off") }
-
-    /** 关闭动态取色时使用的种子色名。 */
-    var seedColor: String
-        get() = str(KEY_SEED_COLOR, "GoogleBlue")
-        set(value) = prefs.edit { putString(KEY_SEED_COLOR, value) }
 
     /**
      * 触感反馈开关。
@@ -301,9 +286,7 @@ class PreferenceStore(context: Context) {
         overviewHidden = overviewHidden,
         nameMode = nameMode,
         nickname = nickname,
-        uiStyle = str(KEY_UI_STYLE),
         dynamicColor = str(KEY_DYNAMIC_COLOR),
-        seedColor = str(KEY_SEED_COLOR),
         amoled = str(KEY_AMOLED),
         scheduleViewMode = str(KEY_SCHEDULE_VIEW),
         hideEmptyWeekend = str(KEY_HIDE_WEEKEND),
@@ -332,9 +315,7 @@ class PreferenceStore(context: Context) {
             if (incoming.nameMode.isNotBlank()) putString(KEY_NAME_MODE, incoming.nameMode)
             // 昵称允许空串（用户清空 = 回到「同学」），但按「不带这一项」判断与其他字段一致
             if (incoming.nickname.isNotBlank()) putString(KEY_NICKNAME, incoming.nickname)
-            if (incoming.uiStyle.isNotBlank()) putString(KEY_UI_STYLE, incoming.uiStyle)
             if (incoming.dynamicColor.isNotBlank()) putString(KEY_DYNAMIC_COLOR, incoming.dynamicColor)
-            if (incoming.seedColor.isNotBlank()) putString(KEY_SEED_COLOR, incoming.seedColor)
             if (incoming.amoled.isNotBlank()) putString(KEY_AMOLED, incoming.amoled)
             if (incoming.scheduleViewMode.isNotBlank()) putString(KEY_SCHEDULE_VIEW, incoming.scheduleViewMode)
             if (incoming.hideEmptyWeekend.isNotBlank()) putString(KEY_HIDE_WEEKEND, incoming.hideEmptyWeekend)
@@ -398,11 +379,9 @@ class PreferenceStore(context: Context) {
         const val KEY_THEME_LEGACY = "theme"
         const val KEY_FONT = "fontScale"
         const val KEY_DOCK = "dockStyle"
-        const val KEY_UI_STYLE = "uiStyle"
         const val KEY_AMOLED = "amoled"
         const val KEY_HAPTIC = "haptics"
         const val KEY_DYNAMIC_COLOR = "dynamicColor"
-        const val KEY_SEED_COLOR = "seedColor"
         const val KEY_SCHEDULE_VIEW = "scheduleViewMode"
         const val KEY_HIDE_WEEKEND = "hideEmptyWeekend"
         const val KEY_SCHEDULE_DAYS = "scheduleDays"

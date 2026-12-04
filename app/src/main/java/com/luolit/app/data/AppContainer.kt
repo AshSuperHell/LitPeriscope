@@ -1,5 +1,6 @@
 package com.luolit.app.data
 
+import android.content.res.Configuration
 import com.luolit.app.data.campus.BathController
 import com.luolit.app.data.campus.CampusCoordinator
 import com.luolit.app.data.campus.CardController
@@ -8,6 +9,7 @@ import com.luolit.app.data.campus.SsoController
 import com.luolit.app.data.checkin.CheckinController
 import com.luolit.app.data.dav.DavController
 import com.luolit.app.data.exams.ExamController
+import com.luolit.app.data.settings.AppearanceController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,6 +47,20 @@ class AppContainer(val store: Store) {
      * 挂上。
      */
     val dav: DavController by lazy { DavController(store, appScope) }
+
+    /**
+     * 外观与称呼：设备偏好，不随账号变化，所以没有 `reset()`。
+     *
+     * 系统深浅在构造时从资源配置里读一次，避免「跟随系统」的用户在首帧闪一下浅色；
+     * 之后由 `MainActivity` 通过 [AppearanceController.onSystemDark] 持续同步。
+     */
+    val appearance: AppearanceController by lazy {
+        AppearanceController(store, systemDark = systemDarkNow())
+    }
+
+    private fun systemDarkNow(): Boolean =
+        store.appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
 
     val checkin: CheckinController by lazy {
         CheckinController(store, events, gate, appScope)

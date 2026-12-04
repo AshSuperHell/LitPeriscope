@@ -20,6 +20,7 @@ import com.luolit.app.feature.grades.GradesViewModel
 import com.luolit.app.login.LoginActivity
 import com.luolit.app.ui.Phase
 import com.luolit.app.ui.TaskViewModel
+import com.luolit.app.ui.settings.AppearanceViewModel
 
 /**
  * 原生界面迁移期的真机预览入口，只在 debug 包中存在。
@@ -38,8 +39,10 @@ class NativeUiActivity : ComponentActivity() {
         val store = container.store
 
         setContent {
-            val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(container, false))
+            val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(container))
             val state by vm.state.collectAsState()
+            val appearanceVm: AppearanceViewModel = viewModel(factory = AppearanceViewModel.factory(container))
+            val appearance by appearanceVm.ui.collectAsState()
             val repository = remember(store, vm) {
                 StoreGradesRepository(store, onSnapshotChanged = vm::reloadSnapshotFromStore)
             }
@@ -67,7 +70,7 @@ class NativeUiActivity : ComponentActivity() {
                 }
             }
 
-            LitTheme(darkTheme = state.dark, dynamicColor = state.dynamicColor) {
+            LitTheme(darkTheme = appearance.dark, dynamicColor = appearance.dynamicColor) {
                 GradesScreen(
                     state = gradesState,
                     onQueryChange = gradesVm::onQueryChange,

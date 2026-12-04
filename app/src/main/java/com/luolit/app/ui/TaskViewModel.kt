@@ -1,9 +1,5 @@
 package com.luolit.app.ui
 
-import com.luolit.app.model.FontScale
-import com.luolit.app.model.SeedPreset
-import com.luolit.app.model.UiStyle
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -80,45 +76,6 @@ enum class RefreshMark {
 }
 
 /**
- * 概览页首行「称呼」的来源。
- *
- * [Real] 用教务里的真实姓名；[Nick] 用用户自己在设置里写的昵称。
- * 两者都缺时统一回落成「同学」——宁可叫一声同学，也不摆一个空白或半截学号。
- */
-enum class NameMode(val label: String) {
-    Real("真实姓名"),
-    Nick("昵称"),
-    ;
-
-    companion object {
-        fun of(name: String?): NameMode =
-            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: Real
-    }
-}
-
-/**
- * 外观的三种选择。
- *
- * [System] 跟着系统的深色开关走：系统变了只改当前显示的深浅，不改用户选过的模式。
- * 旧版本只存 Light / Dark，读到 System 之外的值一律回落 Light。
- */
-enum class ThemeMode(val label: String) {
-    Light("浅色"),
-    Dark("深色"),
-    System("跟随系统"),
-    ;
-
-    companion object {
-        fun of(name: String?): ThemeMode = when (name?.trim()?.lowercase()) {
-            "dark" -> Dark
-            "system" -> System
-            "light" -> Light
-            else -> entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) } ?: Light
-        }
-    }
-}
-
-/**
  * 定时刷新的一组设置：开关、间隔（分钟）、上次触发时间。
  *
  * [at] 不叫 lastAt：它记的是**上一次真正到点并触发刷新**的时刻，不是数据更新时间。
@@ -139,44 +96,12 @@ data class UiState(
     val snapshot: Snapshot? = null,
     val error: String? = null,
     val refreshing: Boolean = false,
-    /**
-     * 深色还是亮色。只有两种，默认亮。
-     *
-     * 不再是一整个 ThemeSpec：拟态的底色和影子是绑定的一组数值，
-     * 换配色就得重算影子，所以"多主题"没有留下接口。
-     */
-    val dark: Boolean = false,
-    /** 外观模式：浅色 / 深色 / 跟随系统。 */
-    val themeMode: ThemeMode = ThemeMode.Light,
-    val fontScale: FontScale = FontScale.Large,
-    /** 竖屏 dock 的外观：经典通栏 / 悬浮胶囊。 */
-    val dockStyle: DockStyle = DockStyle.Classic,
-    /** 界面风格：Material 3 Expressive（默认） / 经典拟态 Neo。 */
-    val uiStyle: UiStyle = UiStyle.M3E,
-    /** 是否跟随 Android 12+ 壁纸动态取色（Material You）。 */
-    val dynamicColor: Boolean = true,
-    /** 种子色板 ID。 */
-    val seedColor: String = SeedPreset.GoogleBlue.id,
-    /** 纯黑 AMOLED 深色模式。 */
-    val amoled: Boolean = false,
-    /** 竖屏课表默认视图：week / day。 */
-    val scheduleViewMode: String = "week",
-    /** 整周网格无课周末自动收起。 */
-    val hideEmptyWeekend: Boolean = false,
-    /** 课表每周显示天数：5（周一至周五）或 7（含周末）。 */
-    val scheduleDays: Int = 5,
     /** 外部拉起指定页面（例如小组件点击跳转到 "schedule"）。 */
     val routeHint: String? = null,
-    /** 触感反馈开关，默认开。关掉后所有点击、长按都不震。 */
-    val haptics: Boolean = true,
     /** 教务数据的定时刷新（只影响课表/考试/成绩）。 */
     val eduRefresh: AutoRefreshUi = AutoRefreshUi(),
     /** 统一身份账户（校园卡）的定时刷新。 */
     val cardRefresh: AutoRefreshUi = AutoRefreshUi(),
-    /** 概览首行的称呼方式：真实姓名 or 昵称。 */
-    val nameMode: NameMode = NameMode.Real,
-    /** 昵称；空串时概览回落成「同学」。 */
-    val nickname: String = "",
     /**
      * 导航的排布（顺序 + 显隐）。
      *
@@ -288,7 +213,6 @@ enum class Route(val label: String) {
  */
 open class TaskViewModel(
     private val container: AppContainer,
-    initialSystemDark: Boolean = false,
 ) : ViewModel() {
 
     private val store: Store = container.store
@@ -296,25 +220,8 @@ open class TaskViewModel(
     /** 账号代际在容器里，和已经搬走的 Controller 共用同一个数。 */
     private val gate: SessionGate = container.gate
 
-    /** 系统当前的深浅；只有 [ThemeMode.System] 会读它。Activity 重建/系统切换时由外层更新。 */
-    private var systemDark = initialSystemDark
-
-    private val initialThemeMode = loadThemeMode()
-
     private val _state = MutableStateFlow(
         UiState(
-            dark = themeDark(initialThemeMode),
-            themeMode = initialThemeMode,
-            fontScale = FontScale.of(store.preference.fontScale),
-            dockStyle = DockStyle.of(store.preference.dockStyle),
-            uiStyle = UiStyle.of(store.preference.uiStyle),
-            dynamicColor = store.preference.dynamicColor,
-            seedColor = SeedPreset.of(store.preference.seedColor).id,
-            amoled = store.preference.amoled,
-            scheduleViewMode = if (store.preference.scheduleViewMode == "day") "day" else "week",
-            hideEmptyWeekend = store.preference.hideEmptyWeekend,
-            scheduleDays = store.preference.scheduleDays,
-            haptics = store.preference.haptics,
             eduRefresh = AutoRefreshUi(
                 enabled = store.preference.autoEduRefreshOn,
                 minutes = store.preference.autoEduRefreshMinutes,
@@ -325,8 +232,6 @@ open class TaskViewModel(
                 minutes = store.preference.autoCardRefreshMinutes,
                 at = store.preference.autoCardRefreshAt,
             ),
-            nameMode = NameMode.of(store.preference.nameMode),
-            nickname = store.preference.nickname,
             nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
             eduAuto = AutoLoginUiState(enabled = store.session.secrets.has(SecretStore.Scope.Edu)),
@@ -559,10 +464,11 @@ open class TaskViewModel(
         val weekIndex = if (restored != null) weekIndexOfToday(restored) else _state.value.weekIndex
         container.exams.reload()
         container.card.reload()
+        container.appearance.reload()
         _state.update { current ->
             val wasBlocked = current.phase == Phase.NeedLogin || current.phase == Phase.DavSetup
             val unblocked = wasBlocked && restored != null
-            applyStoredPrefs(current).copy(
+            applyStoredLayout(current).copy(
                 snapshot = restored ?: current.snapshot,
                 weekIndex = weekIndex,
                 phase = if (unblocked) Phase.Ready else current.phase,
@@ -581,8 +487,9 @@ open class TaskViewModel(
         val restored = store.readSnapshot()
         container.exams.reload()
         container.card.reload()
+        container.appearance.reload()
         _state.update { current ->
-            applyStoredPrefs(current).copy(
+            applyStoredLayout(current).copy(
                 snapshot = restored ?: current.snapshot,
                 weekIndex = if (restored != null) weekIndexOfToday(restored) else current.weekIndex,
                 lastSyncAt = store.dataAt,
@@ -805,169 +712,12 @@ open class TaskViewModel(
     }
 
     /**
-     * 读取外观模式。
-     *
-     * 旧版存的是「模式 + 亮色主题 + 暗色主题」三件套，还更早存过一个主题名。
-     * 迁移规则只有一句：**当时屏幕上是深色，现在还深色；其余一律落到亮色**。
-     * 空串表示还没迁移过，用旧主题名翻译一次后写回。
-     */
-    private fun loadThemeMode(): ThemeMode {
-        val raw = store.preference.themeMode.trim()
-        if (raw.isEmpty()) {
-            val mode = if (legacyDark(store.preference.legacyTheme)) ThemeMode.Dark else ThemeMode.Light
-            store.preference.themeMode = mode.name
-            store.preference.clearLegacyTheme()
-            return mode
-        }
-        return when (raw.lowercase()) {
-            "dark" -> ThemeMode.Dark
-            "light" -> ThemeMode.Light
-            "system" -> ThemeMode.System
-            // 旧版有一段时间把主题名直接写进了模式字段
-            else -> if (legacyDark(raw)) ThemeMode.Dark else ThemeMode.Light
-        }.also { store.preference.themeMode = it.name }
-    }
-
-    /** 模式 + 系统深浅 → 当前实际该用深色还是浅色。 */
-    private fun themeDark(mode: ThemeMode): Boolean = when (mode) {
-        ThemeMode.Light -> false
-        ThemeMode.Dark -> true
-        ThemeMode.System -> systemDark
-    }
-
-    private fun legacyDark(name: String?): Boolean = when (name?.trim()?.lowercase()) {
-        "frappe", "macchiato", "mocha", "dracula", "dark" -> true
-        else -> false
-    }
-
-    /**
-     * 切外观模式。落盘用旧键 `themeMode`，值扩展出 System；同步包格式不用改。
-     */
-    open fun setThemeMode(mode: ThemeMode) {
-        store.preference.themeMode = mode.name
-        touchPrefs()
-        _state.update { it.copy(themeMode = mode, dark = themeDark(mode)) }
-    }
-
-    /** 兼容旧入口：深色开关等价于显式选 Dark / Light。 */
-    open fun setDark(dark: Boolean) {
-        setThemeMode(if (dark) ThemeMode.Dark else ThemeMode.Light)
-    }
-
-    open fun toggleDark() = setDark(!_state.value.dark)
-
-    /**
-     * 系统深浅变化。只有「跟随系统」时才改当前深浅；显式选了浅/深的用户不受影响。
-     */
-    open fun onSystemDark(dark: Boolean) {
-        if (systemDark == dark) return
-        systemDark = dark
-        if (_state.value.themeMode == ThemeMode.System) {
-            _state.update { it.copy(dark = dark) }
-        }
-    }
-
-    open fun setFontScale(value: FontScale) {
-        store.preference.fontScale = value.name
-        touchPrefs()
-        _state.update { it.copy(fontScale = value) }
-    }
-
-    /** dock 外观是设备偏好，切换后立即落盘，不必等退出。 */
-    open fun setDockStyle(style: DockStyle) {
-        store.preference.dockStyle = style.name
-        touchPrefs()
-        _state.update { it.copy(dockStyle = style) }
-    }
-
-    open fun setUiStyle(style: UiStyle) {
-        store.preference.uiStyle = style.id
-        touchPrefs()
-        _state.update { it.copy(uiStyle = style) }
-    }
-
-    open fun setDynamicColor(on: Boolean) {
-        store.preference.dynamicColor = on
-        touchPrefs()
-        _state.update { it.copy(dynamicColor = on) }
-    }
-
-    open fun setSeedColor(id: String) {
-        val preset = SeedPreset.of(id)
-        store.preference.seedColor = preset.id
-        touchPrefs()
-        _state.update { it.copy(seedColor = preset.id) }
-    }
-
-    open fun setAmoled(on: Boolean) {
-        store.preference.amoled = on
-        touchPrefs()
-        _state.update { it.copy(amoled = on) }
-    }
-
-    open fun setScheduleViewMode(mode: String) {
-        val clean = if (mode == "day") "day" else "week"
-        store.preference.scheduleViewMode = clean
-        touchPrefs()
-        _state.update { it.copy(scheduleViewMode = clean) }
-    }
-
-    open fun setHideEmptyWeekend(on: Boolean) {
-        store.preference.hideEmptyWeekend = on
-        touchPrefs()
-        _state.update { it.copy(hideEmptyWeekend = on) }
-    }
-
-    open fun setScheduleDays(days: Int) {
-        val clean = if (days == 7) 7 else 5
-        store.preference.scheduleDays = clean
-        touchPrefs()
-        _state.update { it.copy(scheduleDays = clean) }
-    }
-
-    open fun setRouteHint(routeId: String?) {
-        val clean = routeId?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        _state.update { it.copy(routeHint = clean) }
-    }
-
-    open fun consumeRouteHint() {
-        if (_state.value.routeHint != null) {
-            _state.update { it.copy(routeHint = null) }
-        }
-    }
-
-    /** 触感反馈同样是设备偏好：开关一拨，下一次点击就生效。 */
-    /**
      * 定时刷新开关。scope 只有 `edu` / `card` 两种，两套账户各一套。
      */
     open fun setAutoRefresh(scope: String, on: Boolean) = autoRefreshScheduler.setEnabled(scope, on)
 
     /** 改间隔。改完重新计时，避免刚改完就立刻触发一次。 */
     open fun setAutoRefreshMinutes(scope: String, minutes: Int) = autoRefreshScheduler.setMinutes(scope, minutes)
-
-    open fun setHaptics(on: Boolean) {
-        store.preference.haptics = on
-        touchPrefs()
-        _state.update { it.copy(haptics = on) }
-    }
-
-    /** 概览称呼在「真实姓名 / 昵称」之间切换。 */
-    open fun setNameMode(mode: NameMode) {
-        store.preference.nameMode = mode.name
-        touchPrefs()
-        _state.update { it.copy(nameMode = mode) }
-    }
-
-    /**
-     * 改昵称。空串是合法值（等于「不设昵称」，概览回落成「同学」），
-     * 所以这里不做 ifBlank 兜底，只在写盘时 trim。
-     */
-    open fun setNickname(value: String) {
-        val name = value.trim()
-        store.preference.nickname = name
-        touchPrefs()
-        _state.update { it.copy(nickname = name) }
-    }
 
     /**
      * 记录「设备偏好变过」。
@@ -977,6 +727,19 @@ open class TaskViewModel(
      */
     private fun touchPrefs() {
         store.preference.prefAt = System.currentTimeMillis()
+    }
+
+    /** 外部拉起指定页面（小组件点击、通知点击）。 */
+    open fun setRouteHint(routeId: String?) {
+        val clean = routeId?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        _state.update { it.copy(routeHint = clean) }
+    }
+
+    /** 外壳跳完页之后把提示清掉，避免重建时又跳一次。 */
+    open fun consumeRouteHint() {
+        if (_state.value.routeHint != null) {
+            _state.update { it.copy(routeHint = null) }
+        }
     }
 
     /* ---- 导航排布 ---------------------------------------------------- */
@@ -1171,22 +934,10 @@ open class TaskViewModel(
      */
     open fun fullLogout() {
         AuthLog.record("Lifecycle", "fullLogout")
-        val dark = _state.value.dark
-        val themeMode = _state.value.themeMode
-        val fontScale = _state.value.fontScale
-        val dockStyle = _state.value.dockStyle
-        val uiStyle = _state.value.uiStyle
-        val dynamicColor = _state.value.dynamicColor
-        val seedColor = _state.value.seedColor
-        val amoled = _state.value.amoled
-        val scheduleViewMode = _state.value.scheduleViewMode
-        val hideEmptyWeekend = _state.value.hideEmptyWeekend
-        val scheduleDays = _state.value.scheduleDays
+        // 外观与称呼不在这里保留：它们已经搬进 `AppearanceController`，
+        // 「完全退出」只清账号数据，设备偏好本来就与账号无关
         val nav = _state.value.nav
         val overview = _state.value.overview
-        val haptics = _state.value.haptics
-        val nameMode = _state.value.nameMode
-        val nickname = _state.value.nickname
         store.clearAll()
         store.clearDav()
         container.checkin.reset()
@@ -1207,20 +958,6 @@ open class TaskViewModel(
         _state.update {
             UiState(
                 phase = Phase.NeedLogin,
-                dark = dark,
-                themeMode = themeMode,
-                fontScale = fontScale,
-                dockStyle = dockStyle,
-                uiStyle = uiStyle,
-                dynamicColor = dynamicColor,
-                seedColor = seedColor,
-                amoled = amoled,
-                scheduleViewMode = scheduleViewMode,
-                hideEmptyWeekend = hideEmptyWeekend,
-                scheduleDays = scheduleDays,
-                haptics = haptics,
-                nameMode = nameMode,
-                nickname = nickname,
                 nav = nav,
                 overview = overview,
                 notify = readNotifyUi(),
@@ -1463,22 +1200,13 @@ open class TaskViewModel(
         }
     }
 
-    /** 从磁盘把偏好全量还原进 [UiState]，WebDAV 导入/兜底复用同一份逻辑。 */
-    private fun applyStoredPrefs(current: UiState): UiState = current.copy(
-        dark = loadThemeMode().let { themeDark(it) },
-        themeMode = ThemeMode.of(store.preference.themeMode),
-        fontScale = FontScale.of(store.preference.fontScale),
-        dockStyle = DockStyle.of(store.preference.dockStyle),
-        uiStyle = UiStyle.of(store.preference.uiStyle),
-        dynamicColor = store.preference.dynamicColor,
-        seedColor = SeedPreset.of(store.preference.seedColor).id,
-        amoled = store.preference.amoled,
-        scheduleViewMode = if (store.preference.scheduleViewMode == "day") "day" else "week",
-        hideEmptyWeekend = store.preference.hideEmptyWeekend,
-        scheduleDays = store.preference.scheduleDays,
-        haptics = store.preference.haptics,
-        nameMode = NameMode.of(store.preference.nameMode),
-        nickname = store.preference.nickname,
+    /**
+     * 从磁盘把**排布**还原进 [UiState]，WebDAV 导入/兜底复用同一份逻辑。
+     *
+     * 只剩导航与概览卡片两件：外观与称呼已经搬进 `AppearanceController`，
+     * 那边有自己的 `reload()`，不归这里管。
+     */
+    private fun applyStoredLayout(current: UiState): UiState = current.copy(
         nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
         overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
     )
@@ -1509,10 +1237,10 @@ open class TaskViewModel(
         /** 卡片余额多久算「旧」：超过就顺手在启动时拉一次。 */
         private const val CARD_STALE_MS = 3 * 60 * 60 * 1000L
 
-        fun factory(container: AppContainer, systemDark: Boolean = false) = object : ViewModelProvider.Factory {
+        fun factory(container: AppContainer) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                TaskViewModel(container, systemDark) as T
+                TaskViewModel(container) as T
         }
 
         fun weekIndexOfToday(snapshot: Snapshot?): Int {

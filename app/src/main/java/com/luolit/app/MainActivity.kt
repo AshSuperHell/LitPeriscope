@@ -23,6 +23,7 @@ import com.luolit.app.login.LoginActivity
 import com.luolit.app.ui.Phase
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.native.NativeApp
+import com.luolit.app.ui.settings.AppearanceViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,8 +50,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val systemDark = isSystemInDarkTheme()
-            val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(container, systemDark))
+            val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(container))
             val state by vm.state.collectAsState()
+            // 外观自己一条流：主题要读它，设置页以后也读它
+            val appearanceVm: AppearanceViewModel = viewModel(factory = AppearanceViewModel.factory(container))
+            val appearance by appearanceVm.ui.collectAsState()
             val repository = remember(store, vm) {
                 StoreGradesRepository(store, onSnapshotChanged = vm::reloadSnapshotFromStore)
             }
@@ -77,7 +81,7 @@ class MainActivity : ComponentActivity() {
                     loginLauncher.launch(Intent(this@MainActivity, LoginActivity::class.java))
                 }
             }
-            LaunchedEffect(systemDark) { vm.onSystemDark(systemDark) }
+            LaunchedEffect(systemDark) { appearanceVm.onSystemDark(systemDark) }
             LaunchedEffect(pendingRoute) {
                 val target = pendingRoute ?: return@LaunchedEffect
                 vm.setRouteHint(target)
@@ -85,8 +89,8 @@ class MainActivity : ComponentActivity() {
             }
 
             LitTheme(
-                darkTheme = state.dark,
-                dynamicColor = state.dynamicColor,
+                darkTheme = appearance.dark,
+                dynamicColor = appearance.dynamicColor,
             ) {
                 ProvideLitIcons {
                     NativeApp(
