@@ -1,6 +1,7 @@
 package com.luolit.app.widget
 
 import android.content.Context
+import com.luolit.app.core.model.CourseColor
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -172,17 +173,16 @@ object WidgetRows {
     /** 周五 */
     fun weekLabel(day: LocalDate): String = "周" + WEEK_CHARS[day.dayOfWeek.value - 1]
 
-    /** 与 web/src/lib/format.js#courseTone 完全同源的 6 色哈希。 */
+    /**
+     * 课程色号，1..6。
+     *
+     * 算法在 [CourseColor] —— 课表页用的是同一份。以前这里和课表页各写一遍
+     * （这里是 `%6+1`、课表页是 `%1000` 再对色板取模），结果同一门课在桌面和
+     * App 里颜色不同。现在统一从 [CourseColor.slotOf] 来，只补一个 1 起的下标。
+     */
     fun courseTone(name: String?): Int {
         if (name.isNullOrEmpty()) return 1
-        var hash = 0
-        var i = 0
-        while (i < name.length) {
-            val cp = name.codePointAt(i)
-            hash = (hash * 31 + cp) % 1000
-            i += Character.charCount(cp)
-        }
-        return (hash % 6) + 1
+        return CourseColor.slotOf(name) + 1
     }
 
     // -----------------------------------------------------------------------

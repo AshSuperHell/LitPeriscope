@@ -216,7 +216,8 @@
   按天分组、进行中/已上完、课程色下标）、`ScheduleScreen`（Mochi 组件）。
 - `ui/schedule/ScheduleViewModel`：`combine(edu.ui, clock)`。周次**不**存在这里 ——
   它是 `EduUiState.weekIndex`，概览页、下一节课提醒、桌面小组件读的是同一个值。
-- 课程色沿用旧版六色板（深浅两套），同一门课在任何一周都是同一色。
+- 课程色借用 `CoursePalette`（`core:designsystem`，深浅两套），同一门课在任何一周都是同一色。
+  这份色板**桌面小组件也用同一份** —— 以前两边各有一份，同一门课颜色不同。
 - 竖向时间条用 `Modifier.height(IntrinsicSize.Min)` 跟住右侧卡片高度（旧界面踩过竖条超长）。
 - 上午 / 下午之间插一条分隔线，按**节次**（第 5 节起）而不是按时间判定。
 
@@ -239,6 +240,40 @@
    改成 `MochiListSection + MochiListRow`（可点击行，副标题写「跳到第 N 周」）。
 
 **仍缺的**（不在本里程碑）：课程详情弹层、学期进度条、横屏网格。
+
+### M4.1 · 统一 UI 语言（已完成，2026-12-04）
+
+**起因**：M4 做完后确认「已经做好的和未来的界面也都要用 Mochi」。审计结果：`src/main` 里
+**已经零 Material import**，9 个含 `@Composable` 的文件全部用 Mochi —— 界面这一层本来就是干净的。
+但翻出两个真实缺口，都在**桌面小组件**上：
+
+1. **小组件是手写的第二套配色。** `colors_widget.xml` + `values-night/colors_widget.xml` 两份
+   XML，只跟着**系统**深浅走。而应用允许独立选浅色 / 深色，于是「系统深色 + 应用浅色」时，
+   桌面是黑卡片、点进去是白底 —— 看起来像两个 App。改一次品牌色还要改两处。
+2. **同一门课在桌面和 App 里颜色不同。** 色号算法各写一遍（小组件 `%6+1`、课表页 `%1000`
+   再对色板取模），而且**色板本身也是两份**（小组件深蓝/靛/深绿/棕/红/墨青，课表页
+   紫/蓝/绿/黄/粉/青）。色号统一之后颜色仍然对不上，因为色板不同 —— 这一层只有把两条链路
+   摆在一起比才看得出来。
+
+完成：
+
+- 删掉 `colors_widget.xml` 与 `values-night/colors_widget.xml`。新增 `WidgetColors`：
+  深浅由 `PreferenceStore.themeMode` 决定，颜色从 `LitPalette.toMochiColorScheme()` 生成。
+  卡片圆角从写死的 20dp 改成 26dp（与 `MochiListDefaults.sectionCorner` 同值）。
+- 课程色号抽到 `core:model` 的 `CourseColor`（只依赖字符码，不用 `hashCode` ——
+  小组件跑在另一个进程里，`hashCode` 不保证跨进程一致）。课表页与小组件都委托它。
+- 课程色板抽到 `core:designsystem` 的 `CoursePalette`（深浅两套，两个消费者共用）。
+- `AppearanceController` 切主题时调 `ScheduleWidgets.refresh()`。小组件的颜色是**渲染时**
+  算的，不主动重画的话，桌面会一直停在旧配色上直到下次课表刷新。
+- `MochiUiConventionTest` 守住这条约定：不许 import Material；声明了 `@Composable` 的文件
+  必须用 Mochi（Glance 豁免，理由写进 `docs/NAMING.md` 第 9 节）。
+
+**真机验收**（2026-12-04）：
+
+- 应用切深色（系统仍浅色）→ 冷启动 → 桌面小组件跟着变深。这是本次改动的核心目标。
+- 教学页与小组件色条逐像素比对：sRGB→Display P3 换算后**误差 ≤ 1**（截图走 P3 输出，
+  所以实测值比色板原值偏红，是色彩空间转换而非代码问题）。六组全部吻合。
+- 无 FATAL / ANR / 小组件加载失败。
 
 ### M5 · 概览页
 
