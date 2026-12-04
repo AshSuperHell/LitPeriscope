@@ -1,6 +1,7 @@
 package com.luolit.app.data
 
 import com.luolit.app.data.checkin.CheckinController
+import com.luolit.app.data.exams.ExamController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,4 +34,6 @@ class AppContainer(val store: Store) {
     val checkin: CheckinController by lazy {
         CheckinController(store, events, gate, appScope)
     }
+
+    val exams: ExamController by lazy { ExamController(store, events) }
 }

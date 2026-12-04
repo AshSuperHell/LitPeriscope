@@ -34,6 +34,9 @@ class ReadOnlySessionTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private val store by lazy { Store(context) }
 
+    /** 与 ViewModel 共用一个容器：考试、查寝这些已搬走的状态在容器里。 */
+    private val container by lazy { AppContainer(store) }
+
     @Before
     fun clearPrefs() {
         context.getSharedPreferences("litkb", Context.MODE_PRIVATE).edit().clear().commit()
@@ -50,7 +53,7 @@ class ReadOnlySessionTest {
         )
         store.session.clearCookie()
         store.session.sessionExpired = true
-        return TaskViewModel(AppContainer(store))
+        return TaskViewModel(container)
     }
 
     @Test
@@ -65,7 +68,7 @@ class ReadOnlySessionTest {
 
     @Test
     fun `从没登录过也没有缓存时仍然回登录门`() {
-        val vm = TaskViewModel(AppContainer(store))
+        val vm = TaskViewModel(container)
         assertEquals(Phase.NeedLogin, vm.state.value.phase)
         assertFalse(vm.state.value.readOnly)
     }
@@ -73,7 +76,8 @@ class ReadOnlySessionTest {
     @Test
     fun `只读态下允许本地增删手动考试并持久化`() {
         val vm = expiredWithCache()
-        vm.saveManualExam(
+        val exams = container.exams
+        exams.save(
             Exam(
                 date = "2026-11-20",
                 startTime = "09:00",
@@ -83,8 +87,7 @@ class ReadOnlySessionTest {
                 manual = true,
             ),
         )
-        assertEquals(1, vm.state.value.manualExams.size)
-        assertTrue(vm.state.value.toast.orEmpty().contains("已添加考试"))
+        assertEquals(1, exams.ui.value.manual.size)
         assertEquals(1, store.readManualExams().size)
     }
 
@@ -124,7 +127,7 @@ class ReadOnlySessionTest {
         // 失效标记还在，但缓存被清掉了（比如用户清过数据）：等于从没登录过
         store.session.sessionExpired = true
         store.clearData()
-        val vm = TaskViewModel(AppContainer(store))
+        val vm = TaskViewModel(container)
         assertEquals(Phase.NeedLogin, vm.state.value.phase)
         assertFalse(vm.state.value.readOnly)
     }
