@@ -173,8 +173,8 @@ Controller，每页也各有 ViewModel。**没有按验收第一条删掉它**�
 | 架构约束测试（feature 不许 import app.data） | 完成 | `app/src/test/.../FeatureBoundaryTest.kt` |
 | 查寝 | 完成 | `data/checkin/CheckinController` + `ui/checkin/CheckinViewModel` |
 | 手动考试 | 完成 | `data/exams/ExamController` + `ui/exams/ExamViewModel`（排序与落盘收在 Controller） |
-| 校园卡 | 完成 | `data/campus/CardController`：余额、静默续签、充值下单 |
-| 电费 | 完成 | `data/campus/PowerController`：读数、用量预测、充值（换票路径与卡不同，故独立） |
+| 校园卡 | 完成 | `data/campus/CardController`：余额、静默续签、充值下单。**界面入口 2026-12-04 才接通**，见 M5 第五轮 |
+| 电费 | 完成 | `data/campus/PowerController`：读数、用量预测、充值（换票路径与卡不同，故独立）。界面入口同上 |
 | 统一身份凭证 | 完成 | `data/campus/SsoController`：Keystore 凭证与自动重登开关 |
 | 跨域协调 | 完成 | `data/campus/CampusCoordinator`：绑定回调、模拟掉线、重登诊断、解绑 |
 | 澡堂（`BathController` 455 行） | 完成 | `data/campus/BathController` + `model/BathUiState`：浴室列表、预约、退订、空位；续签复用 `CardController.fetchOrRenew` |
@@ -434,6 +434,66 @@ Controller，每页也各有 ViewModel。**没有按验收第一条删掉它**�
 余额与电费才会更新」；点该行 → `CardLoginActivity` 拉起学校统一身份认证表单；
 点「取消」回账户页，状态不变（旧数字没被清掉）；返回概览下拉刷新**不再弹登录页**。
 
+**第五轮：充值链路原来只接通了两层（2026-12-04 补）**
+
+上一轮修的是「统一身份绑不上」，这一轮是同一类病的另一半：**校园卡与电费的充值
+「做完了」但其实用不了**。
+
+盘点时按代码实际状态逐项 grep，发现这条链路分三层：
+
+| 层 | 状态 |
+|---|---|
+| Controller 下单（`CardController.recharge` / `PowerController.recharge`） | 早就写完 |
+| 状态里写 `payUrl` + `payRequest` 计数器 | 早就写完 |
+| `payRequest` 有人消费 → 拉起 `CardPayWebActivity` | **空的** |
+
+`CardPayWebActivity` 代码 375 行齐全、`EXTRA_PAY_URL` / `RESULT_OK` 都在、
+manifest 第 52 行注册得好好的 —— 全库**零 `startActivity`**。同时
+`TaskViewModel` 里 `rechargeCard` / `rechargePower` / `onCardPayReturned` /
+`onPowerPayReturned` / `consumeCardPayRequest` / `consumePowerPayRequest` 六个方法
+全部零调用。这和 `CardLoginActivity` 是**同一个坑踩第二次**：声明了页面就等于欠一个
+启动点，否则它只是个躺在 manifest 里的类。
+
+修法：
+
+1. **事件走 `AppEvents.OpenPay(url, tag)`**，不复用 `OpenWeb`。两者落地 Activity
+   不同（一个 `CheckinWebActivity`、一个 `CardPayWebActivity`），混用还得在消费端
+   按 tag 再分一次流，不如发射时就分清。
+2. `MainActivity` 加 `payLauncher`，回来时**两边都刷**：用户在支付页可能付了也可能
+   没付，只有刷一次才知道，而且「充完回来余额还是旧的」是最容易让人以为没充上的。
+3. 两处充值**共用一个弹层**（`feature/overview/LitRechargeSheet`）。后端是两套
+   （农行下单 vs 智慧用电支付页），但对用户是同一个动作。差异只落在三个参数：
+   快选档位、金额规则（整数 / 两位小数）、是否要选房间。各写一份迟早出现
+   「校园卡有 200 没有 300、电费能填小数但校园卡不能」这种没有理由的不一致。
+4. 金额档位与格式规则抽到 `core:designsystem/money/LitRechargeAmounts`，由
+   `LitRechargeAmountsTest`（11 项）守：全角数字折半角、前导零、全零不算有效金额、
+   半成品（`"1."`）不报错但也不放行。
+5. **充值按钮放在金额行右端**，不放卡底。它是「对这个数字做的事」；放卡底会被当成
+   整卡动作的一部分，而余额卡整卡点击是跳设置页。会话失效时按钮不显示
+   （`canRecharge = card.canRecharge && card.error == null`）—— 点了只会弹
+   「请重新登录」，那等于在错误的地方放一个假按钮。
+
+**为什么不把金额放进状态流**：正在输入的数字属于「这次弹层」。存进 `StateFlow`
+会让每次按键往上游推一次重组；更麻烦的是关掉再打开会残留上次的金额 ——
+上次充了 500，这次打开预填 500，手一滑就多充了。用 `remember(state.target)`
+持有，关掉即弃。
+
+真机（`240705da`）验证：
+- 概览页两张卡的金额行右端都有「充值」按钮（坐标为 `[1137,1289]` / `[1137,1945]`）；
+- 校园卡弹层：五档 50/100/200/300/500，默认选中 100，副标题说明「只收整数」；
+- 点「去支付」→ 拉起 `CardPayWebActivity`，标题「校园卡充值 · 农行掌银」，
+  农行 H5 支付页加载完成，系统弹「洛理Lite 想要打开 中国农业银行」；
+- 电费弹层：五档 10/20/50/100/200，默认 20；只有一个房间时**不显示房间列表**
+  但已自动选中（`rooms.singleOrNull()?.id`）—— 让用户为唯一选项再点一次是白费一步；
+  点「去支付」→ 标题「寝室电费充值」，页面显示商户「洛阳理工学院」、金额 20.00；
+- 返回后回 `MainActivity`、进程未重启（PID 未变）、零 `FATAL EXCEPTION`；
+- 深色主题下弹层文字为浅色、选中态（浅蓝底深字）与未选中态区分清晰。
+
+**测试**：新增 `LitRechargeAmountsTest` 11 项、`EventConsumerTest` 2 项
+（「支付事件拉起支付页」检查 `is AppEvent.OpenPay ->` 与 `CardPayWebActivity::class.java`、
+`onPayReturned()`；「校园卡与电费都会发支付事件」检查两个 Controller 都 `emit`）。
+全量 663 项通过。
+
 ### M6 · 设置页（已完成，2026-12-04）
 
 **目标**：把散在旧界面的所有偏好收进来，并清掉最后一批旧模型。
@@ -548,6 +608,13 @@ ViewModel 转发一起删干净 —— 留着只会让下一个人以为「功�
 2. **新页面会「做完了但进不去」。** 澡堂卡要 `activeOrder != null`、查寝卡要
    `bound && loaded`，可用户恰恰没订单、没绑定时才最需要进去。现在设置页有
    「校园生活」组做兜底入口，`PushedPageEntryTest` 守着路由分支与 `refresh()` 调用。
+
+   **这个坑后来又踩了两次，都不是「新页面」而是「老页面从没接过」。**
+   `CardLoginActivity` 声明在 manifest 里却没有一处 `startActivity`，于是统一身份
+   永远绑不上；`CardPayWebActivity` 同理，于是充值下单成功却永远到不了支付页。
+   两者都是「代码齐全、manifest 齐全、点了没反应、不报错不崩溃」。现在的规矩：
+   **声明一个 Activity 就等于欠一个启动点**，新页面上线前先
+   `grep -rn "SomeActivity::class" app/src` 确认有入口。
 3. **接口字段看着像人话，其实不是。** 澡堂的 `sex` 是 `"0"`/`"1"`，
    界面上没法自查。换算成男女标上去以后，有人照着「开元校区第二浴池 · 女」
    去找男浴 —— 而那间名字里根本没写性别。**结论：这种属性整个不上界面**，

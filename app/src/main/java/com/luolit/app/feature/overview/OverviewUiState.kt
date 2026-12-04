@@ -123,6 +123,10 @@ sealed interface OverviewCardUi {
         val busy: Boolean,
         /** 最近一次失败：数字压暗并提示重新绑定。 */
         val failed: Boolean,
+        /** 能不能充值。未绑定 / 卡信息不全时为 false，这时卡片上没有充值按钮。 */
+        val canRecharge: Boolean = false,
+        /** 正在下单。按钮转圈并禁用，避免连点下两次单。 */
+        val recharging: Boolean = false,
     ) : OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Card
     }
@@ -142,6 +146,9 @@ sealed interface OverviewCardUi {
         val forecast: String,
         val staleLabel: String,
         val busy: Boolean,
+        /** 能不能充值。没读到房间列表时为 false。 */
+        val canRecharge: Boolean = false,
+        val recharging: Boolean = false,
     ) : OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Grades
     }

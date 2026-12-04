@@ -22,6 +22,7 @@ import com.luolit.app.feature.grades.GradesUiState
 import com.luolit.app.feature.overview.OverviewScreen
 import com.luolit.app.feature.overview.OverviewTarget
 import com.luolit.app.feature.overview.OverviewUiState
+import com.luolit.app.model.RechargeTarget
 import com.luolit.app.feature.schedule.ScheduleScreen
 import com.luolit.app.feature.settings.SettingsActions
 import com.luolit.app.feature.settings.SettingsHomeScreen
@@ -108,6 +109,7 @@ fun NativeApp(
     onOverviewJumpToWeek: (Int) -> Unit,
     onOverviewOpenTarget: (OverviewTarget) -> Unit,
     onOverviewOpenSettings: () -> Unit,
+    onOverviewOpenRecharge: (RechargeTarget) -> Unit,
     onConsumeRouteHint: () -> Unit,
     onGradeQuery: (String) -> Unit,
     onGradeTerm: (String) -> Unit,
@@ -267,6 +269,7 @@ fun NativeApp(
                         onJumpToWeek = onOverviewJumpToWeek,
                         onOpenTarget = onOverviewOpenTarget,
                         onOpenSettings = { nav.push(SettingsRoute) },
+                        onOpenRecharge = onOverviewOpenRecharge,
                     )
 
                     NativeDestination.Schedule -> ScheduleScreen(

@@ -58,6 +58,52 @@ class EventConsumerTest {
      * 别的 tag 走 `else -> Unit`。新增一种 tag 却忘了接启动，就等于「打开了空气」。
      * 这里只钉住当前唯一的那个 tag，加新 tag 时这条会提醒你同时改两处。
      */
+    /**
+     * 支付事件必须有落地，且两处充值都要能走出去。
+     *
+     * 这条是给「声明了 Activity 却没人启动」那一类问题加的守卫：
+     * `CardPayWebActivity` 在 manifest 里待了很久、代码也齐全，但**全库没有一处
+     * `startActivity`** —— 充值下单成功后拿到支付地址，然后什么也不发生。
+     * 界面表现为「点了去支付，页面不动」，不崩溃、不报错。
+     */
+    @Test
+    fun `支付事件拉起支付页`() {
+        val text = mainActivity.readText()
+        assertTrue(
+            "MainActivity 应处理 OpenPay 事件",
+            text.contains("is AppEvent.OpenPay ->"),
+        )
+        assertTrue(
+            "处理 OpenPay 时应拉起 CardPayWebActivity",
+            text.contains("CardPayWebActivity::class.java"),
+        )
+        assertTrue(
+            "支付回来要拉一次余额，否则卡片停在旧数字",
+            text.contains("onPayReturned()"),
+        )
+    }
+
+    /**
+     * 两处充值都必须真的发出支付事件。
+     *
+     * 反过来的坑：界面按钮接好了、Controller 也算出了 `payUrl`，但没人把它变成
+     * 一次 `OpenPay`，于是按钮点了只会在状态里留下一个没人读的字符串。
+     */
+    @Test
+    fun `校园卡与电费都会发支付事件`() {
+        listOf(
+            "src/main/java/com/luolit/app/data/campus/CardController.kt",
+            "src/main/java/com/luolit/app/data/campus/PowerController.kt",
+        ).forEach { path ->
+            val file = File(path)
+            assertTrue("找不到 $path", file.isFile)
+            assertTrue(
+                "$path 下单成功后应发 OpenPay，否则支付页永远不会打开",
+                file.readText().contains("AppEvent.OpenPay("),
+            )
+        }
+    }
+
     @Test
     fun `查寝的 OpenWeb 事件有对应页面`() {
         val text = mainActivity.readText()

@@ -5,6 +5,7 @@ import com.luolit.app.core.data.campus.PowerForecast
 import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.data.AppEvent
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
@@ -405,6 +406,7 @@ class PowerController(
                         payRequest = it.payRequest + 1,
                     )
                 }
+                events.emit(AppEvent.OpenPay(url, "power"))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
