@@ -118,7 +118,7 @@ adb shell am start -n com.luolit.lite/com.luolit.app.debug.NativeUiActivity
 
 ```text
 theme/
- └── Theme.kt        LitTheme → MochiTheme(ThemeController)
+ └── LitTheme.kt      LitTheme → MochiTheme(ThemeController)
 icon/
  ├── LitIcons.kt     图标名常量 + LitIcon + ProvideLitIcons（Mochi 内部符号也走 Ionicons）
  └── LitIconTile.kt  列表行首的 28×28 图标块

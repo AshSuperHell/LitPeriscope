@@ -211,7 +211,7 @@ app/src/main/java/com/luolit/app/
 ├── ui/         # 原生表现层与尚待拆分的业务编排
 │   ├── native/            # M3E 主导航壳、迁移占位页
 │   ├── TaskViewModel.kt   # 当前全局状态源，后续按领域拆分
-│   └── ...                # OverviewLogic / Manager / 纯规则
+│   └── ...                # OverviewLogic / Controller / 纯规则
 ├── widget/     # 桌面小组件（Java / RemoteViews，支持 2×3 / 4×3 与 Material You 动态取色）
 └── login/      # 学校系统登录页（保留 WebView）
 core/

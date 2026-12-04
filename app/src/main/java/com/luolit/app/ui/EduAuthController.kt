@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 /**
  * 教务自动登录管理器：保存凭证、静默 OCR 补登与失效后重登。
  */
-internal class EduAuthManager(
+internal class EduAuthController(
     private val store: Store,
     private val scope: CoroutineScope,
     private val state: MutableStateFlow<UiState>,

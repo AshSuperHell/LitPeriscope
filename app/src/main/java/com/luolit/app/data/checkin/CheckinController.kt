@@ -12,7 +12,7 @@ import com.luolit.app.data.DeviceLocation
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.data.XsfwWebSession
-import com.luolit.app.model.CheckinUi
+import com.luolit.app.model.CheckinUiState
 import com.luolit.app.notify.KeepAliveScheduler
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
  * 智能查寝（`xsfw.sec.lit.edu.cn`）：状态读取、真实定位、提交签到。
  *
  * 从 `ui/CheckinManager` 搬过来时改了三件事：
- *  - 状态从「整份 `UiState` 的一个字段」变成自己的 `StateFlow<CheckinUi>`，
+ *  - 状态从「整份 `UiState` 的一个字段」变成自己的 `StateFlow<CheckinUiState>`，
  *    不再需要 `it.copy(checkin = it.checkin.copy(...))` 这种两层拷贝；
  *  - 「打开官方查寝页」原本是 `UiState` 里的计数器 + 界面清零，改成一次性事件；
  *  - 账号代际从 `TaskViewModel` 的私有字段改成容器里的 [SessionGate]。
@@ -45,9 +45,9 @@ class CheckinController(
     private var cachedPoints: List<XsfwService.CheckinPoint> = emptyList()
 
     private val _ui = MutableStateFlow(initialUi())
-    val ui: StateFlow<CheckinUi> = _ui.asStateFlow()
+    val ui: StateFlow<CheckinUiState> = _ui.asStateFlow()
 
-    private fun initialUi(): CheckinUi = CheckinUi(
+    private fun initialUi(): CheckinUiState = CheckinUiState(
         bound = store.session.xsfwBound,
         kqrq = store.checkinLastDate,
         statusText = store.checkinLastStatus,

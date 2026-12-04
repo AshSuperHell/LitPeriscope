@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.checkin.CheckinController
-import com.luolit.app.model.CheckinUi
+import com.luolit.app.model.CheckinUiState
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -18,7 +18,7 @@ class CheckinViewModel(
     private val controller: CheckinController,
 ) : ViewModel() {
 
-    val ui: StateFlow<CheckinUi> = controller.ui
+    val ui: StateFlow<CheckinUiState> = controller.ui
 
     fun refresh(withLocation: Boolean = false) = controller.refreshStatus(withLocation)
 

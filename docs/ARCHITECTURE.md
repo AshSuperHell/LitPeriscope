@@ -3,7 +3,8 @@
 > 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端，v2.1.0 原生迁移期）。
 > 本文回答四个问题：代码怎么分层、依赖往哪边走、新功能该往哪加、现在欠了什么。
 > 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除。当前主入口为 Kotlin + Compose + mochi-compose 原生导航壳；学校登录页仍保留 WebView。
-> 架构细节见 `docs/NATIVE_ARCHITECTURE.md`，阶段规划与验收标准见 `docs/ROADMAP.md`。
+> 架构细节见 `docs/NATIVE_ARCHITECTURE.md`，阶段规划与验收标准见 `docs/ROADMAP.md`，
+> 命名规则（文件 / 类型后缀 / 函数动词表）见 `docs/NAMING.md`。
 
 ## 1. 定位与边界
 
@@ -54,7 +55,7 @@ com.luolit.app
 │   ├── NavLayout.kt        导航排布（顺序 + 显隐）的模型与容错解析
 │   ├── OverviewLayout.kt   概览卡片排布（顺序 + 显隐）的模型与容错解析
 │   ├── OverviewLogic.kt    概览/课表的纯逻辑（无 Compose，可单测）
-│   └── *Manager.kt         校园卡、洗浴、查寝、WebDAV 等业务编排（查寝已迁出）
+│   └── *Controller.kt      校园卡、洗浴、WebDAV 等业务编排（查寝、考试已迁出）
 ├── widget/         桌面小组件（Glance + Compose，与主界面同一套设计语言）
 └── login/          内置 WebView 登录（刻意不用 Compose）
 
@@ -688,7 +689,7 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
   走 `MochiIonicon` 会回查 provider，绕回来就是无限递归。
 - 图标资源约 600KB 文本，`MainActivity` 启动时在后台 `MochiIonicons.preload`，第一次画图标不卡这一下。
 
-外观偏好仍由 `model/Appearance.kt` 中的 `FontScale`、`UiStyle`、`SeedPreset` 持久化，保证旧版本升级后不会丢设置；其中 `UiStyle.Neo` 只用于读取历史值，不再有对应渲染实现，等设置页迁到 Mochi 后连枚举一起删除。
+外观偏好仍由 `model/AppearancePrefs.kt` 中的 `FontScale`、`UiStyle`、`SeedPreset` 持久化，保证旧版本升级后不会丢设置；其中 `UiStyle.Neo` 只用于读取历史值，不再有对应渲染实现，等设置页迁到 Mochi 后连枚举一起删除。
 
 ### 4.1 尺寸与留白
 

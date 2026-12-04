@@ -499,12 +499,12 @@ open class TaskViewModel(
             nickname = store.preference.nickname,
             nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
-            card = CampusCardManager.readCard(store),
-            power = CampusCardManager.readPower(store),
+            card = CampusCardController.readCard(store),
+            power = CampusCardController.readPower(store),
             eduAuto = EduAutoUi(enabled = store.session.secrets.has(SecretStore.Scope.Edu)),
-            ssoAuto = CampusCardManager.readSsoAuto(store),
+            ssoAuto = CampusCardController.readSsoAuto(store),
             notify = readNotifyUi(),
-            dav = WebDavSyncManager.readDav(store),
+            dav = WebDavSyncController.readDav(store),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -540,7 +540,7 @@ open class TaskViewModel(
     /** 上一次「几秒后收回刷新标记」的协程，新的标记出现时要把旧的取消掉。 */
     private var clearMarkJob: Job? = null
 
-    private val davManager = WebDavSyncManager(
+    private val davManager = WebDavSyncController(
         store = store,
         scope = viewModelScope,
         state = _state,
@@ -554,7 +554,7 @@ open class TaskViewModel(
         onExamsChanged = { container.exams.reload() },
     )
 
-    private val cardManager = CampusCardManager(
+    private val cardManager = CampusCardController(
         store = store,
         scope = viewModelScope,
         state = _state,
@@ -562,7 +562,7 @@ open class TaskViewModel(
         onUploadIfConfigured = { davManager.uploadIfConfigured() },
     )
 
-    private val bathManager = BathManager(
+    private val bathManager = BathController(
         store = store,
         scope = viewModelScope,
         state = _state,
@@ -570,7 +570,7 @@ open class TaskViewModel(
         cardManager = cardManager,
     )
 
-    private val eduAuthManager = EduAuthManager(
+    private val eduAuthManager = EduAuthController(
         store = store,
         scope = viewModelScope,
         state = _state,
@@ -913,7 +913,7 @@ open class TaskViewModel(
             val summary = result.getOrNull()?.summary
             _state.update {
                 it.copy(
-                    card = CampusCardManager.readCard(store),
+                    card = CampusCardController.readCard(store),
                     power = cardManager.loadPower(it.power),
                     notify = readNotifyUi(probeBusy = false),
                     toast = if (summary != null) "探针完成：$summary" else "探针执行失败",
@@ -1602,7 +1602,7 @@ open class TaskViewModel(
                             cardOk -> cardManager.loadCard(it.card)
                             else -> it.card
                         },
-                        ssoAuto = CampusCardManager.readSsoAuto(store),
+                        ssoAuto = CampusCardController.readSsoAuto(store),
                     )
                 }
                 // 教务 cookie 被服务端判掉：存过密码就静默重登一次，

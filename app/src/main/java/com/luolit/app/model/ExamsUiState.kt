@@ -11,7 +11,7 @@ import com.luolit.app.core.model.Exam
  * 两者放在同一个对象里：筛选条件变了、列表变了，页面都要整体重算一次分组，
  * 拆成两条流只会让页面收到两次半成品状态。
  */
-data class ExamsUi(
+data class ExamsUiState(
     val manual: List<Exam> = emptyList(),
     val term: String = "",
 ) {
