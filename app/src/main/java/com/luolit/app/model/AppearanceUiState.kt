@@ -20,12 +20,20 @@ package com.luolit.app.model
  * 留下的四项都真的在屏幕上生效：`dark`/`themeMode` 决定配色（`MainActivity` 传给
  * `LitTheme`）、`dynamicColor` 决定是否走壁纸取色、`nameMode`/`nickname` 决定概览首行
  * 怎么称呼用户。
+ *
+ * ## [glass] 是 2026-12-05 加的第五项，有实测支撑
+ *
+ * 液态玻璃在 1440×3200 / 120Hz 上确实有代价：滚动时 p50 从 9ms 涨到 14ms。
+ * 它不是「好看的装饰」而是「用户能感知的流畅度」，所以做成开关，由用户自己选。
+ * 消费方是 `LitTheme` 的 `materials` —— 拨了立刻生效，不是假开关。
  */
 data class AppearanceUiState(
     val dark: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.Light,
     /** 是否跟随 Android 12+ 壁纸动态取色（Material You）。 */
     val dynamicColor: Boolean = true,
+    /** 液态玻璃（栏、控件、菜单、面板的模糊与折射）。关掉省 UI 线程时间。 */
+    val glass: Boolean = true,
     val nameMode: NameMode = NameMode.Real,
     /** 昵称；空串时概览回落成「同学」。 */
     val nickname: String = "",

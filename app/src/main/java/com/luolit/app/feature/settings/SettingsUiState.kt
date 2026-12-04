@@ -240,6 +240,7 @@ data class SettingsSectionUi(
 interface SettingsActions {
     fun setThemeMode(mode: ThemeMode)
     fun setDynamicColor(on: Boolean)
+    fun setGlass(on: Boolean)
     fun setNameMode(mode: NameMode)
 
     /** 点昵称那一行：页面据此打开输入 sheet，[current] 是现在的值。 */

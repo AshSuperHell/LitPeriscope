@@ -272,6 +272,7 @@ class MainActivity : ComponentActivity() {
             LitTheme(
                 darkTheme = appearance.dark,
                 dynamicColor = appearance.dynamicColor,
+                glass = appearance.glass,
             ) {
                 // 主题切换（含「跟随系统」时系统变深）后状态栏图标要跟着翻
                 SideEffect { applySystemBarIcons(appearance.dark) }

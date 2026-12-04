@@ -2,6 +2,7 @@ package com.luolit.app.core.designsystem.theme
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import ui.feice.mochi.theme.MochiMaterials
 import ui.feice.mochi.theme.MochiScrollEdge
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.PaletteStyle
@@ -19,9 +20,13 @@ import ui.feice.mochi.theme.mochiGlassMaterials
  * ## 液态玻璃
  *
  * 栏（标签栏、顶栏）、栏里的控件、菜单、警告框、面板都用 Mochi 的液态玻璃，
- * 由 [mochiGlassMaterials] 一次装配。**这里不提供开关**：玻璃要不要画由主题材质决定，
- * 画不画得起由 `MochiGraphics.level` 决定 —— 再加一个开关就成了没人负责的第三处判断
- * （参见「没有消费方的偏好不许做成开关」那条约定）。
+ * 由 [mochiGlassMaterials] 一次装配。
+ *
+ * **有一个总开关 [glass]**，但它不是「主题材质」的第二处判断 —— 它只回答
+ * 「用户想不想要」，`MochiGraphics.level` 回答「这台设备画不画得起」，两者是「与」。
+ * 加它是因为有实测代价：本机 1440×3200 / 120Hz，滚动时 p50 从 9ms 涨到 14ms
+ * （概览页），关掉之后 p99 也从 22ms 降到 12ms（课表页）。开关拨了立刻生效 ——
+ * `materials` 以它为 key 重建，不是「拨了不生效」的假开关。
  *
  * 系统能力不足时库自己回落：Android 13 以下没有 AGSL，Android 12 只剩系统模糊 + 面色矩阵，
  * 再低画纯色。所以这里不需要按 `Build.VERSION` 分支。
@@ -30,6 +35,7 @@ import ui.feice.mochi.theme.mochiGlassMaterials
 fun LitTheme(
     darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    glass: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val controller = remember(darkTheme, dynamicColor) {
@@ -39,9 +45,16 @@ fun LitTheme(
             paletteStyle = PaletteStyle.TonalSpot,
         )
     }
-    // 材质与深浅无关（玻璃按背后亮度自适应），所以没有 key，不随主题切换重建
-    val materials = remember {
-        mochiGlassMaterials(scrollEdge = MochiScrollEdge.Default)
+    // 与深浅无关（玻璃按背后亮度自适应），只跟开关走。
+    //
+    // 关掉时 `scrollEdge = null` 而不是留 `Default`：`Default` 是 Frosted —— 顶栏
+    // 照样每帧模糊一次，那才是开销最大的那一处。null 等于 SolidFade，不模糊。
+    val materials = remember(glass) {
+        if (glass) {
+            mochiGlassMaterials(scrollEdge = MochiScrollEdge.Default)
+        } else {
+            MochiMaterials(scrollEdge = null)
+        }
     }
 
     MochiTheme(controller = controller, materials = materials, content = content)

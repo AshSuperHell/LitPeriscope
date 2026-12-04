@@ -486,6 +486,17 @@ object SettingsMapper {
                 ),
             )
             add(
+                SettingsRowUi.Toggle(
+                    key = "appearance-glass",
+                    title = "液态玻璃",
+                    // 副标题都控制在 10 字上下：真机上超过约 13 个汉字会折行，
+                    // 同组行高就参差不齐（见 SettingsMapperTest 的那条守卫）。
+                    subtitle = if (appearance.glass) "顶栏与标签栏模糊" else "纯色顶栏，更跟手",
+                    checked = appearance.glass,
+                    onChange = actions::setGlass,
+                ),
+            )
+            add(
                 SettingsRowUi.Choice(
                     key = "appearance-name",
                     title = "概览称呼",

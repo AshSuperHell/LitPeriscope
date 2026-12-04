@@ -16,6 +16,17 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+# ---- Room / WorkManager -----------------------------------------------------
+# WorkManager 用 `Class.forName(...).newInstance()` 反射创建 Room 生成的
+# `WorkDatabase_Impl`，Java 侧没有任何静态调用点。Room 2.2.5 自带的 consumer
+# rule 只写了 `-keep class * extends androidx.room.RoomDatabase`（**不带构造器**），
+# R8 full mode 于是把那个构造器当死代码删了 —— release 包一启动就在
+# `androidx.startup.InitializationProvider` 里抛
+# `Failed to create an instance of androidx.work.impl.WorkDatabase`，
+# 应用根本进不去（debug 包不受影响，所以只在真机装 release 时才会暴露）。
+# 补上 `<init>()`：类名保留由 Room 那条规则负责，这里只补构造器。
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+
 # ---- 桌面小组件 -------------------------------------------------------------
 # AppWidgetProvider 由系统按类名实例化，成员方法由框架回调，保留方法名便于排查线上问题。
 -keep class com.luolit.app.widget.** { *; }

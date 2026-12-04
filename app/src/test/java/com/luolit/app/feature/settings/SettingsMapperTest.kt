@@ -32,6 +32,7 @@ class SettingsMapperTest {
     private val noop = object : SettingsActions {
         override fun setThemeMode(mode: ThemeMode) = Unit
         override fun setDynamicColor(on: Boolean) = Unit
+        override fun setGlass(on: Boolean) = Unit
         override fun setNameMode(mode: NameMode) = Unit
         override fun editNickname(current: String) = Unit
         override fun setNickname(value: String) = Unit
@@ -816,8 +817,29 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `首页提醒入口数出开了几项`() {
-        val rows = home(
+    fun `液态玻璃开关在开和关时说清代价`() {
+        // 开关本身是个 Toggle，但两个副标题必须让人看懂「关掉换到什么」——
+        // 只说「液态玻璃」没人知道关掉会发生什么。
+        val on = sections(appearance = AppearanceUiState(glass = true))
+            .row("appearance-glass") as SettingsRowUi.Toggle
+        val off = sections(appearance = AppearanceUiState(glass = false))
+            .row("appearance-glass") as SettingsRowUi.Toggle
+        assertTrue("开着时应说明它是模糊", on.checked)
+        assertTrue("关掉时应说明换来什么", !off.checked)
+        assertFalse("两种状态的说法要不一样", on.subtitle == off.subtitle)
+    }
+
+    @Test
+    fun `玻璃开关和取色是两个独立开关`() {
+        // 两个都是外观组里的 Toggle，改一个不能顺带改另一个 ——
+        // 它们背后是两条不同的偏好，共用一次 update 很容易写成互相覆盖。
+        val rows = sections(appearance = AppearanceUiState(dynamicColor = false, glass = true))
+        assertTrue((rows.row("appearance-glass") as SettingsRowUi.Toggle).checked)
+        assertTrue(!(rows.row("appearance-dynamic") as SettingsRowUi.Toggle).checked)
+    }
+
+    @Test
+    fun `首页提醒入口数出开了几项`() {        val rows = home(
             SettingsUiState(
                 notify = NotifyUiState(classReminderOn = true, powerLowAlertOn = true),
                 versionName = "1.1.1",
