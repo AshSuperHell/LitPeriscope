@@ -49,6 +49,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.core.designsystem.icon.LitSettingsButton
 import com.luolit.app.core.designsystem.theme.CoursePalette
 import com.luolit.app.core.designsystem.theme.LitTheme
 import kotlinx.coroutines.flow.first
@@ -84,6 +85,7 @@ fun OverviewScreen(
     onRefresh: () -> Unit,
     onJumpToWeek: (Int) -> Unit,
     onOpenTarget: (OverviewTarget) -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (state.isLoading) {
@@ -103,6 +105,7 @@ fun OverviewScreen(
         onRefresh = onRefresh,
         onJumpToWeek = onJumpToWeek,
         onOpenTarget = onOpenTarget,
+        onOpenSettings = onOpenSettings,
         modifier = modifier,
     )
 }
@@ -113,6 +116,7 @@ private fun OverviewContent(
     onRefresh: () -> Unit,
     onJumpToWeek: (Int) -> Unit,
     onOpenTarget: (OverviewTarget) -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
@@ -122,13 +126,10 @@ private fun OverviewContent(
         subtitle = state.dateLabel,
         modifier = modifier,
         actions = {
-            MochiBarIconButton(
-                onClick = onRefresh,
-                enabled = !state.isRefreshing,
-                contentKey = "overview-refresh",
-            ) {
-                LitIcon(LitIcons.Refresh, contentDescription = "刷新")
-            }
+            // 右上角放设置，不放刷新：下拉已经是刷新，两个入口是重复的，
+            // 而设置是低频但必须够得着 —— 底部标签栏腾出来给了四个高频页。
+            // 这也是 Mochi 示例里的用法（AboutButton：右上角一个圆按钮推入新页）。
+            LitSettingsButton(onClick = onOpenSettings)
         },
         onRefresh = {
             onRefresh()
@@ -1213,7 +1214,7 @@ private fun Modifier.tapToToggle(onClick: () -> Unit): Modifier = this.tapNoRipp
 @Composable
 private fun OverviewScreenPreview() {
     LitTheme(darkTheme = false, dynamicColor = false) {
-        OverviewScreen(previewOverviewState, {}, {}, {})
+        OverviewScreen(previewOverviewState, {}, {}, {}, {})
     }
 }
 
@@ -1221,7 +1222,7 @@ private fun OverviewScreenPreview() {
 @Composable
 private fun OverviewScreenDarkPreview() {
     LitTheme(darkTheme = true, dynamicColor = false) {
-        OverviewScreen(previewOverviewState, {}, {}, {})
+        OverviewScreen(previewOverviewState, {}, {}, {}, {})
     }
 }
 

@@ -78,6 +78,8 @@ class NativeUiActivity : ComponentActivity() {
                     onTermSelected = gradesVm::onTermSelected,
                     onRefresh = gradesVm::refresh,
                     onLogin = gradesVm::requestLogin,
+                    // 这个调试界面只单独渲染一页，没有导航栈可推，设置入口给个空实现
+                    onOpenSettings = {},
                 )
             }
         }

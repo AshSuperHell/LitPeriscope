@@ -143,6 +143,9 @@ class MainActivity : ComponentActivity() {
                             vm.setRouteHint("schedule")
                         },
                         onOverviewOpenTarget = { target -> vm.setRouteHint(target.route) },
+                        // 设置现在是推入页，不再是标签：走 routeHint 让 NativeApp
+                        // 自己决定怎么打开，与通知、小组件进来的路径是同一条。
+                        onOverviewOpenSettings = { vm.setRouteHint("settings") },
                         onConsumeRouteHint = vm::consumeRouteHint,
                         onGradeQuery = gradesVm::onQueryChange,
                         onGradeTerm = gradesVm::onTermSelected,

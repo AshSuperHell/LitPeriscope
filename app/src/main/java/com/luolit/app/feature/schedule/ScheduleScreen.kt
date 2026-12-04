@@ -35,13 +35,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.core.designsystem.icon.LitSettingsButton
 import com.luolit.app.core.designsystem.theme.CoursePalette
 import com.luolit.app.core.designsystem.theme.LitTheme
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.basic.MochiActivityIndicator
-import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiDropdown
 import ui.feice.mochi.basic.MochiEmptyState
@@ -69,6 +69,7 @@ fun ScheduleScreen(
     onWeekSelected: (Int) -> Unit,
     onBackToThisWeek: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when {
@@ -86,6 +87,7 @@ fun ScheduleScreen(
             onWeekSelected = onWeekSelected,
             onBackToThisWeek = onBackToThisWeek,
             onRefresh = onRefresh,
+            onOpenSettings = onOpenSettings,
             modifier = modifier,
         )
     }
@@ -97,6 +99,7 @@ private fun ScheduleContent(
     onWeekSelected: (Int) -> Unit,
     onBackToThisWeek: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
@@ -105,15 +108,8 @@ private fun ScheduleContent(
         title = "课表",
         subtitle = scheduleSubtitleOf(state),
         modifier = modifier,
-        actions = {
-            MochiBarIconButton(
-                onClick = onRefresh,
-                enabled = !state.isRefreshing,
-                contentKey = "schedule-refresh",
-            ) {
-                LitIcon(LitIcons.Refresh, contentDescription = "刷新课表")
-            }
-        },
+        // 刷新交给下拉；右上角空出来的位置给设置，四个一级页面都一样。
+        actions = { LitSettingsButton(onClick = onOpenSettings) },
         onRefresh = {
             onRefresh()
             // 让下拉指示器跟着真实请求结束，而不是调用后立刻收起
@@ -562,6 +558,7 @@ private fun ScheduleScreenPreview() {
             onWeekSelected = {},
             onBackToThisWeek = {},
             onRefresh = {},
+            onOpenSettings = {},
         )
     }
 }
@@ -575,6 +572,7 @@ private fun ScheduleScreenDarkPreview() {
             onWeekSelected = {},
             onBackToThisWeek = {},
             onRefresh = {},
+            onOpenSettings = {},
         )
     }
 }
