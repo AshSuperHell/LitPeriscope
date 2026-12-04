@@ -244,15 +244,16 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `还没有消费方的七项不能出现在设置页`() {
-        // 字号 / 触感 / AMOLED / dock / 课表视图 / 课表天数 / 隐藏空周末
-        // 在新界面都没有消费点，放上去就是假开关（见 ROADMAP 的 M6 备注）
+    fun `没有消费方的偏好不能出现在设置页`() {
+        // 字号 / 触感 / AMOLED / dock / 课表视图 / 课表天数 / 隐藏空周末都曾在偏好层有读写，
+        // 但渲染层一次也没读过。2026-12-04 连底层偏好一起删了，这里留一条反悔守卫：
+        // 谁把这些 key 加回设置页，必须先给出消费方。
         val allKeys = sections().flatMap { it.rows }.map { it.key }
         listOf(
             "appearance-font", "appearance-haptics", "appearance-amoled",
             "appearance-dock", "schedule-view", "schedule-days", "schedule-weekend",
         ).forEach { key ->
-            assertFalse("$key 现在拨了不会生效，不该出现在设置页", allKeys.contains(key))
+            assertFalse("$key 拨了不会生效，不该出现在设置页", allKeys.contains(key))
         }
     }
 

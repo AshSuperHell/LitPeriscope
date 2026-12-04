@@ -97,10 +97,9 @@ class DavStoreTest {
         store.preference.themeMode = "Dark"
         store.preference.themeLight = "Everforest"
         store.preference.themeDark = "Dracula"
-        store.preference.dockStyle = "Capsule"
-        store.preference.haptics = false
-        store.preference.navOrder = "Week,Overview,Exam,Grades,Settings"
-        store.preference.navHidden = "Exam"
+        store.preference.dynamicColor = false
+        store.preference.nameMode = "nick"
+        store.preference.nickname = "小洛"
         store.preference.overviewOrder = "Semester,Timeline,Exams,Card,ThisWeek,Grades"
         store.preference.overviewHidden = "Card"
 
@@ -114,9 +113,9 @@ class DavStoreTest {
             assertEquals("Dark", themeMode)
             assertEquals("Everforest", themeLight)
             assertEquals("Dracula", themeDark)
-            assertEquals("Capsule", dockStyle)
-            assertEquals("off", haptics)
-            assertEquals("Exam", navHidden)
+            assertEquals("off", dynamicColor)
+            assertEquals("nick", nameMode)
+            assertEquals("小洛", nickname)
             assertEquals("Card", overviewHidden)
         }
     }
@@ -125,14 +124,14 @@ class DavStoreTest {
     fun `导入时缺项不覆盖本机设置`() {
         val store = Store(context)
         store.preference.themeMode = "Light"
-        store.preference.dockStyle = "Classic"
+        store.preference.dynamicColor = true
 
         // 旧版客户端上传的包可能没有这些字段
-        store.preference.importPrefs(SyncPrefs(themeMode = "", dockStyle = "Capsule"))
+        store.preference.importPrefs(SyncPrefs(themeMode = "", dynamicColor = "off"))
 
         val after = Store(context)
         assertEquals("空串表示这份包没带，不该把本机设置清空", "Light", after.preference.themeMode)
-        assertEquals("Capsule", after.preference.dockStyle)
+        assertTrue("带上来的字段照旧生效", !after.preference.dynamicColor)
     }
 
     @Test
@@ -145,14 +144,20 @@ class DavStoreTest {
     }
 
     /**
-     * 老版本的包里带 `fontScale`，新代码已经把这个字段删了。
+     * 老版本的包里带一批后来删掉的偏好字段（字号、dock、触感、导航排布……）。
      *
      * `SyncBundle` 的 Json 配了 `ignoreUnknownKeys`，所以读到多余字段不会抛异常 ——
-     * 这条测试守住「删字段不会让老包解析失败」，这是删它而不留空壳字段的前提。
+     * 这条测试守住「删字段不会让老包解析失败」，这是删它们而不留空壳字段的前提。
      */
     @Test
-    fun `旧包里的 fontScale 字段不会让解析失败`() {
-        val legacy = """{"v":1,"prefs":{"themeMode":"Dark","fontScale":"Larger"}}"""
+    fun `旧包里的已删偏好字段不会让解析失败`() {
+        val legacy = """
+            {"v":1,"prefs":{
+              "themeMode":"Dark","fontScale":"Larger","dockStyle":"Capsule",
+              "haptics":"off","amoled":"on","navOrder":"Week,Overview","navHidden":"Exam",
+              "scheduleViewMode":"Grid","scheduleDays":"5","hideEmptyWeekend":"on"
+            }}
+        """.trimIndent()
         val bundle = SyncBundle.decode(legacy)
         assertTrue("跳过未知字段后应当解析成功", bundle != null)
         assertEquals("Dark", bundle!!.prefs.themeMode)

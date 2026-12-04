@@ -105,28 +105,18 @@ data class SyncPrefs(
     val themeMode: String = "",
     val themeLight: String = "",
     val themeDark: String = "",
-    val dockStyle: String = "",
-    /** 空串 = 没设置过（按默认「开」处理），与 Store 的存储形式一致。 */
-    val haptics: String = "",
-    val navOrder: String = "",
-    val navHidden: String = "",
     val overviewOrder: String = "",
     val overviewHidden: String = "",
     /** 概览称呼：`real` / `nick`。空串 = 旧包没带。 */
     val nameMode: String = "",
     val nickname: String = "",
     val dynamicColor: String = "",
-    val amoled: String = "",
-    val scheduleViewMode: String = "",
-    val hideEmptyWeekend: String = "",
-    val scheduleDays: String = "",
 ) {
     /** 有没有任何一项偏好可导入。 */
     val isEmpty: Boolean
         get() = listOf(
-            themeMode, themeLight, themeDark, dockStyle, haptics,
-            navOrder, navHidden, overviewOrder, overviewHidden, nameMode, nickname,
-            dynamicColor, amoled, scheduleViewMode, hideEmptyWeekend, scheduleDays,
+            themeMode, themeLight, themeDark,
+            overviewOrder, overviewHidden, nameMode, nickname, dynamicColor,
         ).all { it.isBlank() }
 }
 

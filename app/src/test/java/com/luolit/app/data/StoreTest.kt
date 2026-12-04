@@ -48,34 +48,34 @@ class StoreTest {
 
         val store = Store(context)
         assertEquals("", store.session.cookie)
-        assertEquals("", store.preference.dockStyle)
+        assertEquals("", store.preference.overviewOrder)
         assertEquals(0L, store.dataAt)
         assertTrue(!store.session.loggedIn)
-        // 触感是默认体验：没设置过（升级上来的老用户）应当是开，而不是悄悄静音
-        assertTrue(store.preference.haptics)
+        // 动态取色是默认体验：没设置过（升级上来的老用户）应当是开，而不是悄悄关掉
+        assertTrue(store.preference.dynamicColor)
     }
 
     /**
-     * 触感开关：默认开、关掉能存住、退出登录不受影响。
+     * 设备偏好：关掉能存住、退出登录不受影响。
      *
      * 它是设备偏好而不是账号偏好——退出登录只该清账号数据，把「不要震动」重新打开
      * 属于误伤；这条也顺带守住 `clearAll` 里那句「只清账号相关」的约定。
      */
     @Test
-    fun `触感开关默认开且关掉后退登仍保留`() {
+    fun `动态取色默认开且关掉后退登仍保留`() {
         prefs.edit().clear().commit()
         val store = Store(context)
-        assertTrue(store.preference.haptics)
+        assertTrue(store.preference.dynamicColor)
 
-        store.preference.haptics = false
-        assertTrue(!Store(context).preference.haptics)
+        store.preference.dynamicColor = false
+        assertTrue(!Store(context).preference.dynamicColor)
 
         store.clearAll()
-        assertTrue(!Store(context).preference.haptics)
+        assertTrue(!Store(context).preference.dynamicColor)
     }
 
     /**
-     * 概览卡片排布与导航排布同属设备偏好：存名字、退出登录不清。
+     * 概览卡片排布属于设备偏好：存名字、退出登录不清。
      *
      * 存名字而不是下标，是为了删区块 / 调枚举顺序之后老数据不会错位到别的卡上；
      * 这里只守住「原样存取 + 退登保留」两条，解析容错在 OverviewLayoutTest 里。
@@ -100,13 +100,13 @@ class StoreTest {
         prefs.edit().clear().commit()
         val store = Store(context)
         store.session.cookie = "JSESSIONID=ABC"
-        store.preference.dockStyle = "Capsule"
+        store.preference.overviewOrder = "Semester,Timeline"
         store.dataAt = 1794313598108L
 
         val reopened = Store(context)
         assertEquals("JSESSIONID=ABC", reopened.session.cookie)
         assertTrue(reopened.session.loggedIn)
-        assertEquals("Capsule", reopened.preference.dockStyle)
+        assertEquals("Semester,Timeline", reopened.preference.overviewOrder)
         assertEquals(1794313598108L, reopened.dataAt)
     }
 

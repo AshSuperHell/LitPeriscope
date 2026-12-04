@@ -2,7 +2,6 @@ package com.luolit.app.data.settings
 
 import com.luolit.app.data.Store
 import com.luolit.app.model.AppearanceUiState
-import com.luolit.app.model.DockStyle
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,7 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * 外观与称呼：深浅模式、dock 形态、动态取色、课表显示、触感、昵称。
+ * 外观与称呼：深浅模式、动态取色、昵称。
  *
  * 这些全是**设备偏好**：一次写盘就完事，不需要协程，也不该随账号退出而重置。
  * 所以这里没有 `scope`、没有 `busy`、没有 `reset()`。
@@ -20,8 +19,12 @@ import kotlinx.coroutines.flow.update
  * 「这一刻到底深不深」。后者要把模式和系统当前深浅合起来算，所以 [onSystemDark]
  * 由外壳在系统切换时喂进来。
  *
- * **字号不在这里**：它曾经有一个 `setFontScale`，但从来没有渲染消费方，
- * 已整个删掉，字号跟系统走。
+ * ## 只留四个 setter，其余全删了
+ *
+ * 这里曾经还有 `setFontScale` / `setDockStyle` / `setAmoled` / `setScheduleViewMode` /
+ * `setHideEmptyWeekend` / `setScheduleDays` / `setHaptics`。它们的共同点是**写进去以后
+ * 界面没有任何地方读**，属于「拨了不会变」的假开关。按项目约定一次清完，
+ * 详见 `AppearanceUiState` 的类注释。
  */
 class AppearanceController(
     private val store: Store,
@@ -87,50 +90,10 @@ class AppearanceController(
 
     fun toggleDark() = setDark(!_ui.value.dark)
 
-    /** dock 外观是设备偏好，切换后立即落盘，不必等退出。 */
-    fun setDockStyle(style: DockStyle) {
-        store.preference.dockStyle = style.name
-        touchPrefs()
-        _ui.update { it.copy(dockStyle = style) }
-    }
-
     fun setDynamicColor(on: Boolean) {
         store.preference.dynamicColor = on
         touchPrefs()
         _ui.update { it.copy(dynamicColor = on) }
-    }
-
-    fun setAmoled(on: Boolean) {
-        store.preference.amoled = on
-        touchPrefs()
-        _ui.update { it.copy(amoled = on) }
-    }
-
-    fun setScheduleViewMode(mode: String) {
-        val clean = if (mode == "day") "day" else "week"
-        store.preference.scheduleViewMode = clean
-        touchPrefs()
-        _ui.update { it.copy(scheduleViewMode = clean) }
-    }
-
-    fun setHideEmptyWeekend(on: Boolean) {
-        store.preference.hideEmptyWeekend = on
-        touchPrefs()
-        _ui.update { it.copy(hideEmptyWeekend = on) }
-    }
-
-    fun setScheduleDays(days: Int) {
-        val clean = if (days == 7) 7 else 5
-        store.preference.scheduleDays = clean
-        touchPrefs()
-        _ui.update { it.copy(scheduleDays = clean) }
-    }
-
-    /** 触感反馈同样是设备偏好：开关一拨，下一次点击就生效。 */
-    fun setHaptics(on: Boolean) {
-        store.preference.haptics = on
-        touchPrefs()
-        _ui.update { it.copy(haptics = on) }
     }
 
     /** 概览称呼在「真实姓名 / 昵称」之间切换。 */
@@ -160,7 +123,7 @@ class AppearanceController(
     /**
      * 记录「设备偏好变过」。
      *
-     * 每次改主题 / dock / 触感 / 排布都调一次，给同步包标 `prefAt`。它不参与自动合并
+     * 每次改主题 / 动态取色 / 称呼都调一次，给同步包标 `prefAt`。它不参与自动合并
      * （偏好没有可靠的合并规则），只让界面能说清「云端那份设置是什么时候的」。
      */
     private fun touchPrefs() {
@@ -190,13 +153,7 @@ class AppearanceController(
                     ThemeMode.System -> systemDark
                 },
                 themeMode = mode,
-                dockStyle = DockStyle.of(store.preference.dockStyle),
                 dynamicColor = store.preference.dynamicColor,
-                amoled = store.preference.amoled,
-                scheduleViewMode = if (store.preference.scheduleViewMode == "day") "day" else "week",
-                hideEmptyWeekend = store.preference.hideEmptyWeekend,
-                scheduleDays = store.preference.scheduleDays,
-                haptics = store.preference.haptics,
                 nameMode = NameMode.of(store.preference.nameMode),
                 nickname = store.preference.nickname,
             )

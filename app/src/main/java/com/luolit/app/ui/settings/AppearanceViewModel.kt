@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModelProvider
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.settings.AppearanceController
 import com.luolit.app.model.AppearanceUiState
-import com.luolit.app.model.DockStyle
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
 import kotlinx.coroutines.flow.StateFlow
@@ -27,19 +26,7 @@ class AppearanceViewModel(
 
     fun setThemeMode(mode: ThemeMode) = controller.setThemeMode(mode)
 
-    fun setDockStyle(style: DockStyle) = controller.setDockStyle(style)
-
     fun setDynamicColor(on: Boolean) = controller.setDynamicColor(on)
-
-    fun setAmoled(on: Boolean) = controller.setAmoled(on)
-
-    fun setScheduleViewMode(mode: String) = controller.setScheduleViewMode(mode)
-
-    fun setHideEmptyWeekend(on: Boolean) = controller.setHideEmptyWeekend(on)
-
-    fun setScheduleDays(days: Int) = controller.setScheduleDays(days)
-
-    fun setHaptics(on: Boolean) = controller.setHaptics(on)
 
     fun setNameMode(mode: NameMode) = controller.setNameMode(mode)
 

@@ -29,8 +29,9 @@
 | ~~`data/WebDav.kt`~~ | ~~594~~ | 已迁入 `core:data/sync/` |
 | ~~`ui/BathController.kt` / `CheckinController.kt` / `EduAuthController.kt`~~ | ~~455 / 420 / 173~~ | 已分别迁到 `data/campus/`、`data/checkin/`、`data/edu/` |
 | ~~`data/LitApi.kt` / `DataService.kt`~~ | ~~257 / 336~~ | 已迁入 `core:data/net/` 与 `core:data/jw/`；`:core:data` 现在有完整网络与解析 |
-| `PreferenceStore.haptics` | — | 有读写、有同步，**没有消费方**（设置页有意不放这个开关）。字号已按同一约定删除 |
-| `ui/NavLayout.kt` + `overviewOrder/Hidden` | — | 模型与解析有单测，但**编辑入口不在设置页**，`moveRoute` / `setRouteVisible` 零调用方 |
+| ~~`PreferenceStore.haptics`~~ | — | 已解决：连同字号、AMOLED、dock、课表视图/天数/隐藏空周末一起删了 —— 七项都是「有读写、有同步、没有消费方」 |
+| ~~`ui/NavLayout.kt` + `navOrder/Hidden`~~ | — | 已解决：界面层从来没读过（标签走 `MochiTabScaffold`，二级页走字符串路由），整套死系统已删 |
+| `overviewOrder/Hidden` | — | 这一对**是真在用的**（概览页按它决定卡片顺序与显隐），缺的只是设置页里的编辑入口 |
 
 ## 二、目标形态
 
@@ -122,8 +123,12 @@
 **实际结果**：`TaskViewModel` 仍在（538 行，从 1773 降下来），但它现在只剩「跨页共享的
 界面状态 + 生命周期动作」——教务、校园卡、电费、澡堂、查寝、外观、提醒、更新全部各有
 Controller，每页也各有 ViewModel。**没有按验收第一条删掉它**，因为剩下这些确实是跨页的：
-`Route`/`NavLayout`、`overview` 排布、`gradeTerm`/`gradeQuery`、以及 `logout` / `fullLogout`
+`overview` 排布、`gradeTerm`/`gradeQuery`、以及 `logout` / `fullLogout`
 这类要同时动所有块的动作。硬拆只会把同一份状态复制到几个 ViewModel 里。
+
+（`TaskViewModel` 后来又从 538 降到 463 行：`Route` 枚举与 `NavLayout` 那一套
+导航状态随死系统一起删了 —— 标签选中项由 Mochi 自己的 state 管，二级页由
+`MochiNavHost` 的字符串路由管，界面层从来没读过 `nav.visible`。）
 
 原计划的第 1–5 条都做完了；第 6 条（刷新分级返回，首屏先用上次快照、历史学期后台补）
 **没做**，仍是 `ARCHITECTURE.md` 技术债表里那条「无分页/增量」。
@@ -472,9 +477,11 @@ manifest 里，全代码库没有一处 `startActivity`，`CampusCoordinator.onC
 本意是「没绑就去绑」。一旦这个计数器接上界面，概览页**每下拉一次就会弹出统一身份登录页**。
 现在改成只记日志直接返回 —— 绑定是用户主动动作，不该由刷新触发。
 
-**七项「假开关」先不放**：`dockStyle` / `scheduleViewMode` / `hideEmptyWeekend` / `scheduleDays` /
-`amoled` / `haptics` 在新界面的消费点均为 0 处，拨了不生效。等有了消费方再加，
-`SettingsMapperTest` 里有一条测试守着它们不许出现。
+**七项「假开关」已全部删除**（2026-12-04）：`dockStyle` / `scheduleViewMode` / `hideEmptyWeekend` /
+`scheduleDays` / `amoled` / `haptics` 加上更早的 `fontScale`，在新界面的消费点均为 0 处，
+拨了不生效。按「没有消费方的偏好不许做成开关」的约定，连偏好键、同步字段、控制器 setter、
+ViewModel 转发一起删干净 —— 留着只会让下一个人以为「功能已实现、只差接线」。
+`SettingsMapperTest` 里有一条测试守着这些 key 不许回到设置页。
 
 #### 第二轮：已做与未做
 
@@ -491,29 +498,34 @@ manifest 里，全代码库没有一处 `startActivity`，`CampusCoordinator.onC
   把枚举、`PreferenceStore.fontScale` 偏好键、`SyncPrefs.fontScale` 同步字段、控制器与
   ViewModel 的 `setFontScale` 一起删了。**字号现在跟系统走**，用户要调大就用系统的
   「字体大小」——那才是真正被所有界面尊重的那个开关。
-  旧设备上残留的 `fontScale` 键不主动清（读不到就没人读）；老同步包里的这个字段由
-  `ignoreUnknownKeys` 跳过，有测试守着（`DavStoreTest.旧包里的 fontScale 字段不会让解析失败`）。
+- **另外六项一次清完**：`dockStyle` / `amoled` / `haptics` / `scheduleViewMode` /
+  `scheduleDays` / `hideEmptyWeekend` 同样只有读写、没有消费方。这次连同
+  `AppearanceUiState` 的对应字段、`DockStyle` 枚举、`PreferenceStore` 的键与访问器、
+  `SyncPrefs` 的对应字段、六个 setter 全部删掉。旧设备上残留的键**不主动清**
+  （读不到就没人读，主动 `remove` 反而让回滚到旧版本的用户丢设置）；老同步包里的这些
+  字段由 `ignoreUnknownKeys` 跳过，有测试守着
+  （`DavStoreTest.旧包里的已删偏好字段不会让解析失败`）。
+
+**已删除的死系统**：
+
+- **`NavLayout` 那一整套**：`Route` 枚举、`NavLayout` 模型与解析、`navOrder` / `navHidden`
+  偏好键、`TaskViewModel` 里的 `moveRoute` / `setRouteVisible` / `setRoute` / `resetNav`，
+  以及 `NavLayoutTest`。原因不是「编辑入口没做」，而是**界面层从来没读过它**：
+  标签选中项由 Mochi 自己的 state 管，二级页由 `MochiNavHost` 的字符串路由管。
+  `OverviewLayout` 是相反的例子 —— 它被 `MainActivity` 传给概览页，**真的在用**，
+  所以保留，缺的只是编辑入口。
 
 **没做（留着，别以为已经能用）**：
 
-- **触感开关**：`AppearanceController.setHaptics` 已就位，但设置页那几项
-  （触感、AMOLED、dock 形态、课表视图/天数/隐藏空周末）**被有意排除在外**，
-  见 `SettingsMapper.appearanceSection` 的注释 —— 拨了不会变，放上去就是假开关。
-- **页面顺序与显隐**：`NavLayout` 模型、解析、单测都在，`TaskViewModel.moveRoute` /
-  `setRouteVisible` 也写好了，但**没有界面调用它们**，`NativeApp` 也不读 `nav.visible`。
-  缺的是设置页那一组「上移/下移 + 开关」。
-- **概览卡片顺序与显隐**同理：渲染端通着，编辑入口没有。
-- **帮助文档**：`HelpDoc` 已随死代码清理删除，`core:data/support/` 现在只剩
-  `UpdateChecker`。设置页「关于」组里没有帮助入口。
-
-剩下这几条撞的是同一条约定。要么补上，要么把写好的 setter 一起删掉，
-别留一个看起来能用、点了没反应的东西。
+- **概览卡片顺序与显隐**：`OverviewLayout` 渲染端通着（概览页真的按它排卡片），
+  但设置页里的编辑入口没有。这是唯一还欠接线的一项。
 
 **验收**：
 
 - 旧外观枚举彻底删除，`grep UiStyle` 为空。✅
-- 换主题、换页面顺序后重启，设置全部保留。⚠️ 主题保留正常，页面顺序改不了
-- 帮助文档离线可读。❌ 功能不存在
+- 换主题后重启，设置保留。✅
+- 帮助文档：已按决定**去掉这个功能**，`docs/HELP.md` 与 README 里的相关条目一并删除。
+  没做的功能不留在路线图里当待办。
 
 ### M7 · 周边能力（大部分已完成，2026-12-04）
 
@@ -563,14 +575,14 @@ manifest 里，全代码库没有一处 `startActivity`，`CampusCoordinator.onC
 | 学期进度 | 已迁（概览卡 + 点周跳转） | 完成 |
 | 校园卡余额与绑定 | 已迁（概览卡） | 完成 |
 | 电费 / 洗浴 / 查寝 | 已迁（概览卡 + 详情页） | 完成 |
-| 页面顺序与显隐 | 旧界面 | M6 |
+| ~~页面顺序与显隐~~ | ~~旧界面~~ | 已按决定删除（标签固定四项） |
 | 概览卡片编排 | 旧界面 | M6 |
-| 外观 / 触感 | 旧界面 | M6 |
+| 外观 / 触感 | 旧界面 | 外观已做；触感无消费方，偏好与开关一起删了 |
 | WebDAV 同步 | 旧界面 | M7 |
 | 桌面小组件 | 已用 Glance 重写，与主界面同源 | 已完成 |
 | 上课提醒 | 旧实现 | M7 |
 | 更新检查 | 旧实现 | M7 |
-| 帮助文档 | 旧界面 | M6 |
+| ~~帮助文档~~ | ~~旧界面~~ | 功能已删除（含 `docs/HELP.md`） |
 
 ## 五、明确不做的事
 

@@ -45,18 +45,10 @@ data class UiState(
     /** 统一身份账户（校园卡）的定时刷新。 */
     val cardRefresh: AutoRefreshUi = AutoRefreshUi(),
     /**
-     * 导航的排布（顺序 + 显隐）。
-     *
-     * 放进 [UiState] 而不是自己单开一条流：它变化时 dock、侧栏、分页三处要同时换，
-     * 一处读新值、另一处读旧值就会错位（点了「考试」翻到别页）。放在同一个状态对象里，
-     * 一次重组全线一致。
-     */
-    val nav: NavLayout = NavLayout.Default,
-    /**
      * 概览页卡片的排布（顺序 + 显隐）。
      *
-     * 单独一份、不并进 [nav]：两者语义不同，一个是「有哪些页」，一个是「首页先看什么」；
-     * 合在一起会让「恢复默认」一次改掉两处，用户想只重置卡片时无从下手。
+     * 这是**接通**的：`MainActivity` 把它传给概览页，页面真按它决定渲染哪些卡、什么顺序。
+     * （对比曾经的 `nav` 排布 —— 那个模型也在、也有单测，但界面层从不读它，已删除。）
      */
     val overview: OverviewLayout = OverviewLayout.Default,
     val toast: String? = null,
@@ -65,21 +57,18 @@ data class UiState(
     val gradeQuery: String = "",
 )
 
-enum class Route(val label: String) {
-    Overview("概览"),
-    Week("课表"),
-    Exam("考试"),
-    Grades("成绩"),
-    Settings("设置"),
-}
-
 /**
- * 外壳 ViewModel：导航、排布、定时刷新与各块的入口转发。
+ * 外壳 ViewModel：定时刷新、概览排布与各块的入口转发。
  *
  * M2 拆分后它只剩「跨页面共享的界面状态」与「退出登录这类要同时动所有块的
  * 生命周期动作」；教务数据在 `data/edu/EduController`，校园卡 / 电费 / 澡堂 /
  * 统一身份在 `data/campus`，网盘在 `data/dav`，外观 / 通知 / 更新在 `data/settings`。
- * 等每个页面有了自己的 ViewModel（M3-M6），这个类会整个消失。
+ *
+ * **这里不再有路由状态。** 曾经有一套 `Route` 枚举 + `_route: StateFlow<Route>` +
+ * `NavLayout`（顺序与显隐），但自从界面改用 `MochiTabScaffold` + `NativeDestination`
+ * 之后，没有任何界面代码读它 —— 标签选中项由 Mochi 自己的 state 管，二级页由
+ * `MochiNavHost` 的字符串路由管。那套东西已经删掉，别再加回来。
+ * 外部拉起页面仍然走 [UiState.routeHint]（字符串），由 `NativeApp` 解析。
  */
 open class TaskViewModel(
     private val container: AppContainer,
@@ -102,21 +91,10 @@ open class TaskViewModel(
                 minutes = store.preference.autoCardRefreshMinutes,
                 at = store.preference.autoCardRefreshAt,
             ),
-            nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
-
-    /**
-     * 当前页面。**刻意不放进 [UiState]**。
-     *
-     * 翻页是高频操作：路由一旦混进 UiState，每翻一页都会产生一个新状态对象，
-     * 页面拿到的 `state` 因此都不相等，可见页面（含左右预组合的两页）整块重组 ——
-     * 手指还在拖的时候就是明显掉帧。拆出来之后，翻页只影响 dock 那一小块。
-     */
-    private val _route = MutableStateFlow(Route.Overview)
-    val route: StateFlow<Route> = _route.asStateFlow()
 
     private val autoRefreshScheduler = AutoRefreshScheduler(
         store = store,
@@ -133,9 +111,6 @@ open class TaskViewModel(
     )
 
     init {
-        // 被隐藏的页面不能当启动页：上次若把「概览」藏了，这里落到第一个可见页
-        val nav = _state.value.nav
-        if (!nav.isVisible(_route.value)) nav.visible.firstOrNull()?.let { _route.value = it }
         // 网盘导入 / 兜底把磁盘数据换掉了：教务、考试、校园卡、外观、排布全部重读
         container.dav.onImported = ::reloadAfterDavImport
         container.dav.onFallbackLoaded = ::reloadAfterDavFallback
@@ -231,7 +206,6 @@ open class TaskViewModel(
      */
     open fun fullLogout() {
         AuthLog.record("Lifecycle", "fullLogout")
-        val nav = _state.value.nav
         val overview = _state.value.overview
         store.clearAll()
         store.clearDav()
@@ -250,11 +224,9 @@ open class TaskViewModel(
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         container.notify.refreshHealth()
         gate.bump()
-        _route.value = nav.visible.firstOrNull() ?: Route.Overview
         container.edu.resetToLogin()
         _state.update {
             UiState(
-                nav = nav,
                 overview = overview,
                 toast = "已完全退出，本地数据与网盘配置已清除",
             )
@@ -394,20 +366,6 @@ open class TaskViewModel(
 
     // ------------------------------------------------------------------ 路由与页面排布
 
-    open fun setRoute(route: Route) {
-        // 隐藏的页面不能成为当前页：页面内跳转的目标可能刚被用户藏起来
-        if (!_state.value.nav.isVisible(route)) return
-        if (_route.value == route) return
-        _route.value = route
-        // 唯一需要连带改教务状态的情况：还没定位到本周时进课表，补一次周次。
-        // 其余切页不碰任何状态，避免把「翻页」变成「整页重组」。
-        if (route == Route.Week && container.edu.ui.value.weekIndex == 0) {
-            container.edu.jumpToToday()
-        }
-    }
-
-    open fun onRoute(route: Route) = setRoute(route)
-
     open fun onGradeQuery(query: String) = _state.update { it.copy(gradeQuery = query) }
 
     /** 「成绩」页切换学期；空串表示回到「全部学期」。 */
@@ -423,35 +381,6 @@ open class TaskViewModel(
     open fun consumeRouteHint() {
         if (_state.value.routeHint != null) {
             _state.update { it.copy(routeHint = null) }
-        }
-    }
-
-    /* ---- 导航排布 ---------------------------------------------------- */
-
-    /** 把某一页上移 / 下移一格。越界时什么也不做。 */
-    open fun moveRoute(route: Route, up: Boolean) = updateNav { it.moved(route, up) }
-
-    /** 显示 / 隐藏某一页。设置页不参与隐藏，调用会被 [NavLayout.withVisible] 挡回。 */
-    open fun setRouteVisible(route: Route, visible: Boolean) = updateNav { it.withVisible(route, visible) }
-
-    /** 恢复默认顺序，并把藏起来的页面全部放出来。 */
-    open fun resetNav() = updateNav { NavLayout.Default }
-
-    /**
-     * 排布变更的统一出口：先落盘、再改状态、最后把当前页挪出被隐藏的那一页。
-     *
-     * 三步的顺序不能换：若先改状态，[setRoute] 里那句「不可见就返回」会把跳转吃掉，
-     * 界面就停在刚被藏起来的那一页上，而 dock 里已经没有它的入口了 —— 只能靠侧滑找回。
-     */
-    private fun updateNav(block: (NavLayout) -> NavLayout) {
-        val next = block(_state.value.nav)
-        if (next == _state.value.nav) return
-        store.preference.navOrder = next.encodeOrder()
-        touchPrefs()
-        store.preference.navHidden = next.encodeHidden()
-        _state.update { it.copy(nav = next) }
-        if (!next.isVisible(_route.value)) {
-            next.visible.firstOrNull()?.let { _route.value = it }
         }
     }
 
@@ -471,7 +400,7 @@ open class TaskViewModel(
     /**
      * 卡片排布变更的统一出口：先落盘再改状态。
      *
-     * 与 [updateNav] 不同，这里不用管当前页 —— 卡片排布不影响路由，
+     * 与路由无关 —— 卡片排布不影响当前页，
      * 概览页就地重组，用户拖上去的那张卡立刻出现在新位置。
      */
     private fun updateOverview(block: (OverviewLayout) -> OverviewLayout) {
@@ -499,10 +428,6 @@ open class TaskViewModel(
         container.card.reload()
         container.appearance.reload()
         applyStoredLayout()
-        // 导进来的页面排布可能把当前页藏了，落到第一个可见页
-        if (!_state.value.nav.isVisible(_route.value)) {
-            _state.value.nav.visible.firstOrNull()?.let { _route.value = it }
-        }
     }
 
     /** 静默兜底补回了数据：只重读内容，登录阶段与只读态不动（用户没做过任何操作）。 */
@@ -517,12 +442,12 @@ open class TaskViewModel(
     /**
      * 从磁盘把**排布**还原进 [UiState]，WebDAV 导入/兜底复用同一份逻辑。
      *
-     * 只剩导航与概览卡片两件：外观与称呼在 `AppearanceController` 里，那边有自己的
+     * 只剩概览卡片一件：外观与称呼在 `AppearanceController` 里，那边有自己的
      * `reload()`；教务内容在 `EduController` 里，走 `onDavImported` / `onDavFallback`。
+     * （导航排布曾经也在这里，随 `NavLayout` 一起删了。）
      */
     private fun applyStoredLayout() = _state.update {
         it.copy(
-            nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
         )
     }

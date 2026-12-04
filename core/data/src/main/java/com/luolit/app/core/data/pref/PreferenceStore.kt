@@ -7,7 +7,7 @@ import com.luolit.app.core.data.sync.SyncPrefs
 import com.luolit.app.core.data.sync.WebDav
 
 /**
- * 用户偏好：主题、字号、页面排布、提醒开关、WebDAV 配置。
+ * 用户偏好：主题、卡片排布、提醒开关、WebDAV 配置。
  *
  * 与 [com.luolit.app.core.data.session.SessionStore] 的分界很简单：
  * **卸载重装后仍然希望保留的、且不涉及账号的**，归这里；登录凭据归那边；
@@ -76,72 +76,33 @@ class PreferenceStore(context: Context) {
     fun clearLegacyTheme() = prefs.edit { remove(KEY_THEME_LEGACY) }
 
     /**
-     * 竖屏 dock 外观（`Classic` / `Capsule`）。空串 = 没设置过，由界面回落经典。
+     * 是否跟随壁纸动态取色，默认开。
      *
-     * 顺记一句：这里**曾经有过 `fontScale`**（标准 / 大 / 特大三档），但它从来没有渲染
-     * 消费方 —— 主题只接深浅与动态取色。按「没有消费方的偏好不许做成开关」的约定整个
-     * 删掉，字号现在跟系统走。旧设备上残留的 `fontScale` 键不主动清理：读不到就没人读，
-     * 无害；主动 `remove` 反而会让回滚到旧版本的用户丢掉设置。
+     * ## 这里为什么只剩一个键
+     *
+     * 曾经这一带有 `fontScale` / `dockStyle` / `amoled` / `haptics` / `scheduleViewMode` /
+     * `hideEmptyWeekend` / `scheduleDays` 七个偏好。它们全部满足同一个特征：**读写正常、
+     * 还进同步包，但渲染层一次都没读过** —— 也就是「存着但拨了不会变」。
+     *
+     * 2026-12-04 按「没有消费方的偏好不许做成开关」的约定一次清完。旧设备上残留的键
+     * **不主动清理**：没人读就无害，主动 `remove` 反而会让回滚到旧版本的用户丢设置。
+     * 老同步包里的这些字段由 `SyncPrefs` 的 `ignoreUnknownKeys` 跳过。
      */
-    var dockStyle: String
-        get() = str(KEY_DOCK)
-        set(value) = prefs.edit { putString(KEY_DOCK, value) }
-
-    /** 纯黑 AMOLED 深色模式，默认关。 */
-    var amoled: Boolean
-        get() = str(KEY_AMOLED) == "on"
-        set(value) = prefs.edit { putString(KEY_AMOLED, if (value) "on" else "off") }
-
-    /** 是否跟随壁纸动态取色，默认开。 */
     var dynamicColor: Boolean
         get() = str(KEY_DYNAMIC_COLOR, "on") != "off"
         set(value) = prefs.edit { putString(KEY_DYNAMIC_COLOR, if (value) "on" else "off") }
 
-    /**
-     * 触感反馈开关。
-     *
-     * 存 "on"/"off" 而不是布尔：读的时候只看「是不是明确写了 off」，
-     * 这样没存过这个 key 的老用户、以及被手工改坏的值，都落到「开」——
-     * 反馈是默认体验，不该因为一个读不懂的值悄悄消失。
-     */
-    var haptics: Boolean
-        get() = str(KEY_HAPTIC, "on") != "off"
-        set(value) = prefs.edit { putString(KEY_HAPTIC, if (value) "on" else "off") }
-
-    /* ---- 课表 --------------------------------------------------------- */
-
-    /** 竖屏默认视图：`week`（整周网格）/ `day`（单日时间轴）。 */
-    var scheduleViewMode: String
-        get() = str(KEY_SCHEDULE_VIEW, "week")
-        set(value) = prefs.edit { putString(KEY_SCHEDULE_VIEW, value) }
-
-    /** 周末无课时自动收起周末列（7 列变 5 列），默认关。 */
-    var hideEmptyWeekend: Boolean
-        get() = str(KEY_HIDE_WEEKEND) == "on"
-        set(value) = prefs.edit { putString(KEY_HIDE_WEEKEND, if (value) "on" else "off") }
-
-    /** 每周显示天数：5（默认）或 7。 */
-    var scheduleDays: Int
-        get() = if (str(KEY_SCHEDULE_DAYS, "5") == "7") 7 else 5
-        set(value) = prefs.edit { putString(KEY_SCHEDULE_DAYS, if (value == 7) "7" else "5") }
-
-    /* ---- 页面与卡片排布 ----------------------------------------------- */
+    /* ---- 卡片排布 ----------------------------------------------------- */
 
     /**
-     * 导航页面的顺序与隐藏项，各存一行逗号分隔的名字。
+     * 概览卡片的顺序与隐藏项，各存一行逗号分隔的名字。
      *
-     * 存名字而不是下标：名字是对外语义，删掉某页、调整枚举顺序都不会让老数据错位；
+     * 存名字而不是下标：名字是对外语义，删掉某个区块、调整枚举顺序都不会让老数据错位；
      * 下标会在任何一次枚举改动后把「考试」读到「成绩」上去。
+     *
+     * （导航页的排布 `navOrder` / `navHidden` 曾经也是这一对，随 `NavLayout` 一起删了 ——
+     * 标签顺序是固定的，界面层从来没读过它。）
      */
-    var navOrder: String
-        get() = str(KEY_NAV_ORDER)
-        set(value) = prefs.edit { putString(KEY_NAV_ORDER, value) }
-
-    var navHidden: String
-        get() = str(KEY_NAV_HIDDEN)
-        set(value) = prefs.edit { putString(KEY_NAV_HIDDEN, value) }
-
-    /** 概览卡片的排布，格式与导航排布相同。 */
     var overviewOrder: String
         get() = str(KEY_OVERVIEW_ORDER)
         set(value) = prefs.edit { putString(KEY_OVERVIEW_ORDER, value) }
@@ -296,7 +257,7 @@ class PreferenceStore(context: Context) {
     /**
      * 设备偏好的「版本时间」。
      *
-     * 每次改主题、字号、dock、触感、页面/卡片排布都记一下，用来给同步包标 `prefAt`。
+     * 每次改主题、动态取色、称呼或卡片排布都记一下，用来给同步包标 `prefAt`。
      * 不用于自动合并：偏好没有可靠的合并规则，只用来在界面上说「云端偏好是什么时候的」。
      */
     var prefAt: Long
@@ -308,19 +269,11 @@ class PreferenceStore(context: Context) {
         themeMode = themeMode,
         themeLight = themeLight,
         themeDark = themeDark,
-        dockStyle = dockStyle,
-        haptics = hapticsRaw(),
-        navOrder = navOrder,
-        navHidden = navHidden,
         overviewOrder = overviewOrder,
         overviewHidden = overviewHidden,
         nameMode = nameMode,
         nickname = nickname,
         dynamicColor = str(KEY_DYNAMIC_COLOR),
-        amoled = str(KEY_AMOLED),
-        scheduleViewMode = str(KEY_SCHEDULE_VIEW),
-        hideEmptyWeekend = str(KEY_HIDE_WEEKEND),
-        scheduleDays = str(KEY_SCHEDULE_DAYS),
     )
 
     /**
@@ -335,37 +288,21 @@ class PreferenceStore(context: Context) {
             if (incoming.themeMode.isNotBlank()) putString(KEY_THEME_MODE, incoming.themeMode)
             if (incoming.themeLight.isNotBlank()) putString(KEY_THEME_LIGHT, incoming.themeLight)
             if (incoming.themeDark.isNotBlank()) putString(KEY_THEME_DARK, incoming.themeDark)
-            if (incoming.dockStyle.isNotBlank()) putString(KEY_DOCK, incoming.dockStyle)
-            if (incoming.haptics.isNotBlank()) putString(KEY_HAPTIC, incoming.haptics)
-            if (incoming.navOrder.isNotBlank()) putString(KEY_NAV_ORDER, incoming.navOrder)
-            if (incoming.navHidden.isNotBlank()) putString(KEY_NAV_HIDDEN, incoming.navHidden)
             if (incoming.overviewOrder.isNotBlank()) putString(KEY_OVERVIEW_ORDER, incoming.overviewOrder)
             if (incoming.overviewHidden.isNotBlank()) putString(KEY_OVERVIEW_HIDDEN, incoming.overviewHidden)
             if (incoming.nameMode.isNotBlank()) putString(KEY_NAME_MODE, incoming.nameMode)
             // 昵称允许空串（用户清空 = 回到「同学」），但按「不带这一项」判断与其他字段一致
             if (incoming.nickname.isNotBlank()) putString(KEY_NICKNAME, incoming.nickname)
             if (incoming.dynamicColor.isNotBlank()) putString(KEY_DYNAMIC_COLOR, incoming.dynamicColor)
-            if (incoming.amoled.isNotBlank()) putString(KEY_AMOLED, incoming.amoled)
-            if (incoming.scheduleViewMode.isNotBlank()) putString(KEY_SCHEDULE_VIEW, incoming.scheduleViewMode)
-            if (incoming.hideEmptyWeekend.isNotBlank()) putString(KEY_HIDE_WEEKEND, incoming.hideEmptyWeekend)
-            if (incoming.scheduleDays.isNotBlank()) putString(KEY_SCHEDULE_DAYS, incoming.scheduleDays)
         }
         prefAt = System.currentTimeMillis()
     }
 
     /**
-     * 触感的原始存储值。
-     *
-     * [haptics] 读出来是布尔且默认开，回写时不能把「没设置过」变成显式的 "on"/"off"——
-     * 那会让设备偏好永远与同步包「不同」，每次下载都弹冲突确认。
-     */
-    private fun hapticsRaw(): String = str(KEY_HAPTIC)
-
-    /**
      * 退出登录时重置的偏好。
      *
      * 这些开关依赖账号（定时刷新要有人可刷、上课提醒要有课表、自动重登要有凭证），
-     * 换个人登录时留着会按上一个人的节奏继续跑。主题、字号、页面排布属于设备，不动。
+     * 换个人登录时留着会按上一个人的节奏继续跑。主题、动态取色、卡片排布属于设备，不动。
      */
     fun resetSessionScoped() {
         prefs.edit {
@@ -408,15 +345,7 @@ class PreferenceStore(context: Context) {
         const val KEY_THEME_LIGHT = "themeLight"
         const val KEY_THEME_DARK = "themeDark"
         const val KEY_THEME_LEGACY = "theme"
-        const val KEY_DOCK = "dockStyle"
-        const val KEY_AMOLED = "amoled"
-        const val KEY_HAPTIC = "haptics"
         const val KEY_DYNAMIC_COLOR = "dynamicColor"
-        const val KEY_SCHEDULE_VIEW = "scheduleViewMode"
-        const val KEY_HIDE_WEEKEND = "hideEmptyWeekend"
-        const val KEY_SCHEDULE_DAYS = "scheduleDays"
-        const val KEY_NAV_ORDER = "navOrder"
-        const val KEY_NAV_HIDDEN = "navHidden"
         const val KEY_OVERVIEW_ORDER = "overviewOrder"
         const val KEY_OVERVIEW_HIDDEN = "overviewHidden"
         const val KEY_NAME_MODE = "nameMode"
