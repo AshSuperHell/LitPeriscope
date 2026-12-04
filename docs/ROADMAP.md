@@ -1,0 +1,247 @@
+# 洛理Lite 路线图
+
+> 更新于 2026-12-04。这份文档回答一个问题：**从「成绩页已经跑通」到「五个页面全部原生」之间，还差什么，按什么顺序做。**
+
+## 一、当前位置
+
+已经完成的部分不是试验品，是后续所有页面的模板：
+
+| 层 | 状态 | 说明 |
+|---|---|---|
+| 构建 | 完成 | Kotlin 2.5 / AGP 9.5.3 / Gradle 9.9.3 / compileSdk 37.2，依赖清单集中在 `libs.versions.toml` |
+| 设计系统 | 完成 | mochi-compose 0.3.0 + mochi-icons（Ionicons 8.1）。`LitTheme` 只做深浅色翻译，`LitIcons` 收语义名，`LitIconTile` 供行首图标块 |
+| 核心模型 | 完成 | `:core:model` 纯 Kotlin，含快照、成绩、学期代码、统计口径（`GradeStats.statOf` 是唯一入口） |
+| 快照持久化 | 完成 | `:core:data` 的 `SnapshotStorage` / `FileSnapshotStorage` / `SnapshotRecalculator` |
+| 成绩页 | 完成 | 数据层、ViewModel、Mapper 三段解耦，Mochi 全组件实现，真机验证过滚动、搜索、下拉刷新、深色 |
+| 其余四页 | 占位 | 概览 / 课表 / 考试 / 设置 只显示迁移占位页 |
+
+**技术债的准确位置**（这是路线图要解决的全部问题）：
+
+| 文件 | 行数 | 问题 |
+|---|---|---|
+| `ui/TaskViewModel.kt` | 1773 | 一个 ViewModel 装五个页面的状态，任何页面改动都要碰它 |
+| `data/Store.kt` | 964 | 偏好、账号、登录态、快照读写混在一起 |
+| `ui/CampusCardManager.kt` | 959 | 校园卡业务逻辑留在 `ui` 包，但里面没有 UI |
+| `ui/OverviewLogic.kt` | 738 | 概览的取数与排版计算耦合 |
+| `data/WebDav.kt` | 594 | 同步逻辑，可独立 |
+| `ui/BathManager.kt` / `CheckinManager.kt` / `EduAuthManager.kt` | 455 / 420 / 173 | 业务逻辑错放在 `ui` 包 |
+| `data/LitApi.kt` / `DataService.kt` | 257 / 336 | 网络与解析仍在 app，`:core:data` 只有持久化 |
+
+## 二、目标形态
+
+```text
+:app                    组装根：Application、导航壳、桌面小组件
+:core:model             纯 Kotlin 模型（无 Android 依赖）
+:core:data              网络、认证、解析、持久化、仓库实现
+:core:designsystem      Mochi 主题 + 图标语义层
+:feature:grades         成绩页
+:feature:exams          考试页
+:feature:schedule       课表页
+:feature:overview       概览页
+:feature:settings       设置页
+```
+
+依赖方向单向：`feature:* → core:*`，`app → feature:*`。`feature` 之间不互相依赖，跨页共享的东西往上提到 `core`。
+
+**判断标准**：新增一个页面，只需要新建一个 `feature` 模块并在 `:app` 里挂一个目的地，不需要改任何既有页面的代码。
+
+## 三、阶段
+
+### M1 · 数据层归位
+
+**目标**：`:core:data` 成为唯一的取数与持久化实现，`app` 只剩组装和界面。
+
+任务：
+
+1. `LitApi`、`DataService`、`JwAuth`、`CasSso`、`CasAutoAuth`、`CasSliderSolver`、`CardApi`、`XsfwService`、`ZhydService`、`BathService` 迁入 `:core:data`。
+2. `Store` 拆成三个：
+   - `PreferenceStore`（外观、页面顺序、卡片显隐、触感开关）
+   - `SessionStore`（教务 cookie、校园卡 cookie）。**这一项顺带还技术债**：现在 cookie 是明文存
+     SharedPreferences，迁移时改成 Keystore 加密，并在首次启动把已有明文值加密后删除原文。
+   - `SnapshotStore`（已有，继续作为快照读写门面）
+3. 仓库端口补齐：`GradesRepository` 之外，补 `ExamsRepository`、`ScheduleRepository`、`CardRepository`、`BathRepository`。
+4. `ui` 包里的 `BathManager` / `CheckinManager` / `CampusCardManager` / `WebDavSyncManager` / `EduAuthManager` 全部迁出，改名为 `*Repository` 或 `*Service` 放进 `:core:data`。
+5. **刷新请求收敛**（当前最影响体感的技术债）：冷启动是「逐月枚举 24 个学期 + 每学期一次 6 个月日历」，
+   约 30+ 次串行请求。迁移 `DataService` 时一并改成：并发度受限的并行请求、按「当前学期优先」分级返回
+   （先让首屏有数据，历史学期在后台补）、结果按学期落缓存，命中就不重复拉。
+
+**验收**：
+
+- `app/build.gradle.kts` 不再直接依赖 OkHttp / kotlinx-serialization（由 `core:data` 的 `api` 传递）。
+- `app` 的 `data/` 目录清空。
+- `:core:data` 单测覆盖解析器：成绩 HTML、课表 HTML、考试日历 JSON、校园卡首页、电费、洗浴，每个至少一组真实样本。
+- 冷启动请求数从 30+ 次降到首屏所需的最小集合（当前学期 + 最近一次快照），历史学期后台补齐。
+- cookie 在 SharedPreferences 里不再以明文出现（`adb shell run-as` 直接查不到原值）。
+- 全量测试通过，除启动速度外 APK 行为无变化（这阶段不该有用户可见改动）。
+
+**风险**：`CasAutoAuth` 与 `CasSliderSolver` 依赖 WebView 与手势，迁移时要保持 Activity 生命周期语义，不能简单搬成纯函数。做法是拆成「纯解析部分进 `core:data`」+「WebView 部分留在 `app` 的登录模块」。
+
+### M2 · 状态层拆分
+
+**目标**：`TaskViewModel` 消失，换成每页一个 ViewModel，每个不超过 300 行。
+
+任务：
+
+1. 引入 `AppContainer`（手写，不引 Hilt）：持有 `:core:data` 的仓库实例，在 `Application` 里创建一次。
+2. 按页面拆 ViewModel：
+
+   | ViewModel | 来源 |
+   |---|---|
+   | `OverviewViewModel` | `TaskViewModel` + `OverviewLogic` |
+   | `ScheduleViewModel` | `TaskViewModel` 课表部分 |
+   | `ExamViewModel` | `TaskViewModel` 考试部分 |
+   | `GradesViewModel` | 已有，保持 |
+   | `SettingsViewModel` | `TaskViewModel` 设置部分 |
+   | `CardViewModel` / `BathViewModel` / `CheckinViewModel` | 对应 Manager |
+
+3. 每页状态用单一 `data class`（`OverviewUiState`、`ScheduleUiState`…），由 Mapper 从领域模型映射，**不在 Composable 里做业务判断**。
+4. 一次性事件（登录失效、刷新结果提示）走 `Channel` → `Flow`，不用 `StateFlow` 塞布尔位。
+
+**验收**：
+
+- `TaskViewModel.kt` 删除，全项目无残留引用。
+- 每个 ViewModel ≤ 300 行，每个 `UiState` 是单一不可变 data class。
+- 新增 `:app` 架构测试：`feature` 包里不允许出现 `com.luolit.app.data` 的 import。
+
+**风险**：拆分过程中容易出现「两个 ViewModel 抢同一份状态」（比如刷新同时影响概览与课表）。解法是把刷新收敛到仓库层的单一 `refresh()`，各 ViewModel 订阅同一条数据流，而不是各自发请求。
+
+### M3 · 考试页
+
+**目标**：第二个完整页面，验证「列表 + 筛选 + 表单编辑」这套组合。
+
+任务：
+
+- `MochiLazyLargeTitleScaffold` + `MochiChipGroup` 学期筛选 + `MochiListSection` 按学期分组。
+- 教务考试与手动考试统一到 `ExamItem`，手动项带标记，可改可删。
+- 编辑走 `MochiSheet` + `MochiTextField` / `MochiListFormRow`（Mochi 的表单组件齐全，不需要自绘）。
+- 删除用 `MochiConfirmationDialog`。
+- 手动考试存独立文件，刷新课表不覆盖。
+
+**验收**：
+
+- 教务考试、手动考试、跨学期筛选、增删改全通。
+- 手动考试在刷新与重启后都还在。
+- 空学期显示 `MochiEmptyState`，不是空壳卡片。
+
+### M4 · 课表页
+
+**目标**：最难的一页，也是唯一需要自绘布局的页面。
+
+任务：
+
+- 7 天 × 节次网格自绘（Mochi 没有课表组件），但颜色读 `MochiTheme.colorScheme`、字号读 `MochiTheme.textStyles`，不引入独立色板。
+- 周次切换：顶部 `MochiDropdown`，学期进度条用 `MochiStepSlider` 改造（保留旧版的「表针刻度」触感）。
+- 课程卡片：课程名、教室、节次，高度按文字行数自适应。
+- 横屏与平板：宽屏下把单日视图与整周视图并排。
+- 课程详情：点卡片弹 `MochiSheet`。
+
+**验收**：
+
+- 竖屏整周、横屏、平板三种布局都不溢出。
+- 周次切换、今日跳转、课程详情全通。
+- 一屏内课程重叠（同一时段两门课）有明确的视觉处理，不叠字。
+
+**风险**：网格布局与 Mochi 的滚动手势可能打架（横向滑动切周 vs 纵向滚课表）。这页要留出专门的调试时间，先用 `MochiSegmentedControl` 切周做兜底，再考虑手势。
+
+### M5 · 概览页
+
+**目标**：首页，六张卡片的编排与实时状态。
+
+任务：
+
+- 课程状态条（正在上课 / 下一节 / FREE）、今日时间轴、考试倒计时、校园卡余额、学期进度、学业概况。
+- 卡片排序与显隐：设置里的配置存进 `PreferenceStore`，隐藏的卡保留原位置。
+- 校园卡、电费、洗浴、查寝四个模块接入（对应 M1 迁好的仓库）。
+- 登录失效时进「只读浏览」，不清空数据、不挡登录门。
+
+**验收**：
+
+- 六张卡全部可用，排序与显隐改完立刻生效。
+- 断网、未登录、登录失效三种状态各有明确提示，不白屏。
+- 下拉刷新等真实请求结束（沿用成绩页的 `snapshotFlow` 桥接方式）。
+
+### M6 · 设置页
+
+**目标**：把散在旧界面的所有偏好收进来，并清掉最后一批旧模型。
+
+任务：
+
+- 分组：账户、外观、页面、概览、通知、WebDAV、诊断、关于。
+- 外观改用 Mochi 的 `PaletteStyle` + 种子色预设，**删除 `model/Appearance.kt` 里的 `UiStyle`（含 `Neo`）与 `SeedPreset`**，这是旧界面最后的残留。
+- 字号三档（标准 / 大 / 特大）：用 Mochi 的 `textStyles` 整体缩放实现，不自建字体系统。
+- 页面顺序与显隐：`MochiListRow` + 拖拽排序。
+- 触感开关：接 Mochi 的 `MochiHapticProfile`。
+- WebDAV：`MochiTextField` 表单 + 连接测试返回码说明。
+- 帮助文档：沿用现有「先缓存后网络」的拉取逻辑，`MochiSheet` 内渲染。
+
+**验收**：
+
+- 旧外观枚举彻底删除，`grep UiStyle` 为空。
+- 换主题、换字号、换页面顺序后重启，设置全部保留。
+- 帮助文档离线可读。
+
+### M7 · 周边能力
+
+| 项 | 内容 | 依赖 |
+|---|---|---|
+| 桌面小组件 | 适配新数据层，保留 2×3 / 4×3、点卡片切今天/明天、autoSize | M1 |
+| 上课提醒 | 基于课表快照的本地通知，可设提前量 | M4 |
+| 更新检查 | Gitee Releases 取 tag 最大版本，迁进 `:core:data` | M1 |
+| WebDAV 同步 | 全量备份与取回，凭据不落明文 | M6 |
+| 诊断页 | 日志导出、缓存清理、快照重算 | M1 |
+
+### M8 · 收尾
+
+- 删除 `debug/NativeUiActivity` 与全部占位页。
+- 无障碍：TalkBack 标签、48dp 最小点击区、大字号不截断。
+- 性能：冷启动到首屏可交互、列表滚动掉帧检查、图标预加载是否还需要。
+- 补关键路径的仪器测试（Compose UI Test）：标签切换、搜索过滤、下拉刷新、主题切换。
+  这几条现在只能靠真机目测，是回归风险最高的地方。
+- 基线配置（Baseline Profile）与 release 混淆规则。
+- 版本号与 tag 对齐，发版。
+
+## 四、功能覆盖矩阵
+
+| 功能 | 现状 | 目标阶段 |
+|---|---|---|
+| 成绩汇总 / 学期筛选 / 搜索 | 已迁 | 完成 |
+| 考试列表 / 手动考试 | 旧界面 | M3 |
+| 周课表 / 周次切换 / 课程详情 | 旧界面 | M4 |
+| 今日时间轴 / 课程状态 / 考试倒计时 | 旧界面 | M5 |
+| 学期进度 | 旧界面 | M4 |
+| 校园卡余额与绑定 | 旧界面 | M5 |
+| 电费 / 洗浴 / 查寝 | 旧界面 | M5 |
+| 页面顺序与显隐 | 旧界面 | M6 |
+| 概览卡片编排 | 旧界面 | M6 |
+| 外观 / 字号 / 触感 | 旧界面 | M6 |
+| WebDAV 同步 | 旧界面 | M7 |
+| 桌面小组件 | 旧实现 | M7 |
+| 上课提醒 | 旧实现 | M7 |
+| 更新检查 | 旧实现 | M7 |
+| 帮助文档 | 旧界面 | M6 |
+
+## 五、明确不做的事
+
+写在路线图里，是为了防止以后反复讨论：
+
+- **不保留旧界面**。旧 M3E、Vue、WebShell、Neo 拟态都已删除，不做灰度共存，不做双入口。
+- **不为旧版本做数据兼容层**。快照格式变了就写迁移函数一次性转换，不维护多套解析。
+- **不自建组件库**。Mochi 有的就用 Mochi，缺的才在 `:core:designsystem` 里加，且必须跨页面复用才允许进。
+- **不引 Hilt / Koin**。当前规模手写 `AppContainer` 足够，多一个注解处理器只会拖慢构建。
+- **不做多语言**。只有中文一种界面语言，不提前抽 `strings.xml` 的多语言结构（文案仍集中在资源文件）。
+- **不追新 API 的时髦**。技术选型以「谷歌推荐 + 社区验证过」为准，预览版 API 只在有明确收益时用。
+
+## 六、节奏建议
+
+阶段之间有硬依赖，不能并行跳跃：
+
+```text
+M1 数据层归位 ──┬─→ M3 考试页 ──→ M4 课表页 ──→ M5 概览页
+                ├─→ M2 状态层拆分 ──┘
+                └─→ M6 设置页 ──→ M7 周边 ──→ M8 收尾
+```
+
+- **M1 和 M2 是纯重构**，没有用户可见变化，但它们是后面所有页面的地基。跳过它们直接迁页面，等于把 1773 行的 `TaskViewModel` 复制五遍。
+- **M3 考试页**应该先做：它是最简单的列表页，能在低风险下验证 Mochi 的 Sheet 表单与增删改流程。
+- **M4 课表页**风险最高，排在中间是因为它需要 M1/M2 的成果，又必须在概览之前（概览的今日时间轴依赖课表数据）。
+- **M6 设置页**可以和其他页面并行推进，它不阻塞别人，但它是删掉旧外观模型的唯一时机。
