@@ -2,6 +2,7 @@ package com.luolit.app.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.data.AppContainer
 import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.Term
@@ -52,7 +53,7 @@ class WebDavFallbackImportTest {
     fun `兜底导入不弹确认框`() {
         // 造一个「云端比本机新」的现场，走「确认导入」路径，落盘后
         // pendingImport 必须被清空（不再有确认框挂着）
-        val vm = TaskViewModel(store)
+        val vm = TaskViewModel(AppContainer(store))
         val plan = com.luolit.app.core.data.sync.SyncMerge.plan(
             remote = bundleAt(9999L, "云端"),
             localDataAt = 1L,
@@ -70,7 +71,7 @@ class WebDavFallbackImportTest {
     fun `手动下载需要确认`() {
         // 手动点「从云端下载」才该弹确认 —— 这里通过 pendingImportForTest
         // 模拟「已下载、待用户点头」的现场，验证它确实挂着待确认
-        val vm = TaskViewModel(store)
+        val vm = TaskViewModel(AppContainer(store))
         vm.pendingImportForTest = bundleAt(9999L, "云端")
         assertNotNull("手动下载要挂待确认", vm.state.value.dav.pendingImport)
 

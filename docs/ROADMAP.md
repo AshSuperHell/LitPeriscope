@@ -139,6 +139,20 @@
 
 **风险**：拆分过程中容易出现「两个 ViewModel 抢同一份状态」（比如刷新同时影响概览与课表）。解法是把刷新收敛到仓库层的单一 `refresh()`，各 ViewModel 订阅同一条数据流，而不是各自发请求。
 
+**进度**（按「一次搬一块、每块单独提交、每次全量单测」推进）：
+
+| 块 | 状态 | 落点 |
+|---|---|---|
+| `AppContainer` / `AppEvents` / `SessionGate` | 完成 | `app/data/`，`LitApplication` 创建一次 |
+| 架构约束测试（feature 不许 import app.data） | 完成 | `app/src/test/.../FeatureBoundaryTest.kt` |
+| 查寝 | 完成 | `data/checkin/CheckinController` + `ui/checkin/CheckinViewModel` |
+| 校园卡 + 电费（`CampusCardManager` 959 行，含 SSO 凭证） | 待办 | 计划拆成 Card / Power / SsoAuth 三块 |
+| 澡堂（`BathManager` 455 行） | 待办 | 依赖校园卡会话续签，排在校园卡之后 |
+| WebDAV（`WebDavSyncManager` 330 行） | 待办 | 与设置页一起搬 |
+| 设置（外观偏好 + 通知 + 更新检查） | 待办 | 顺带删 `UiStyle.Neo` / `SeedPreset` |
+| 教务数据（快照刷新 + 登录/退出 + phase） | 待办 | 最后搬，其余块都依赖它 |
+
+
 ### M3 · 考试页
 
 **目标**：第二个完整页面，验证「列表 + 筛选 + 表单编辑」这套组合。

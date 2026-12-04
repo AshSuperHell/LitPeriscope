@@ -12,8 +12,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.luolit.app.LitApplication
 import com.luolit.app.core.designsystem.theme.LitTheme
-import com.luolit.app.data.Store
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesScreen
 import com.luolit.app.feature.grades.GradesViewModel
@@ -34,10 +34,11 @@ class NativeUiActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val store = Store(applicationContext)
+        val container = (application as LitApplication).container
+        val store = container.store
 
         setContent {
-            val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(store, false))
+            val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(container, false))
             val state by vm.state.collectAsState()
             val repository = remember(store, vm) {
                 StoreGradesRepository(store, onSnapshotChanged = vm::reloadSnapshotFromStore)

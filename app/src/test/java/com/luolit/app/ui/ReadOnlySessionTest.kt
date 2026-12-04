@@ -2,6 +2,7 @@ package com.luolit.app.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.data.AppContainer
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.Term
@@ -49,7 +50,7 @@ class ReadOnlySessionTest {
         )
         store.session.clearCookie()
         store.session.sessionExpired = true
-        return TaskViewModel(store)
+        return TaskViewModel(AppContainer(store))
     }
 
     @Test
@@ -64,7 +65,7 @@ class ReadOnlySessionTest {
 
     @Test
     fun `从没登录过也没有缓存时仍然回登录门`() {
-        val vm = TaskViewModel(store)
+        val vm = TaskViewModel(AppContainer(store))
         assertEquals(Phase.NeedLogin, vm.state.value.phase)
         assertFalse(vm.state.value.readOnly)
     }
@@ -123,7 +124,7 @@ class ReadOnlySessionTest {
         // 失效标记还在，但缓存被清掉了（比如用户清过数据）：等于从没登录过
         store.session.sessionExpired = true
         store.clearData()
-        val vm = TaskViewModel(store)
+        val vm = TaskViewModel(AppContainer(store))
         assertEquals(Phase.NeedLogin, vm.state.value.phase)
         assertFalse(vm.state.value.readOnly)
     }

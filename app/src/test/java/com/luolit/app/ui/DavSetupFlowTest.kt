@@ -2,6 +2,7 @@ package com.luolit.app.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.data.AppContainer
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.Term
 import com.luolit.app.core.model.TimetableData
@@ -38,7 +39,7 @@ class DavSetupFlowTest {
 
     @Test
     fun `全新设备从登录门可以进入网盘恢复页`() {
-        val vm = TaskViewModel(store)
+        val vm = TaskViewModel(AppContainer(store))
         assertEquals("全新设备该停在登录门", Phase.NeedLogin, vm.state.value.phase)
 
         vm.requestDavImport()
@@ -47,7 +48,7 @@ class DavSetupFlowTest {
 
     @Test
     fun `从网盘恢复页可以退回首屏`() {
-        val vm = TaskViewModel(store)
+        val vm = TaskViewModel(AppContainer(store))
         vm.requestDavImport()
         vm.cancelDavImport()
         assertEquals(Phase.NeedLogin, vm.state.value.phase)
@@ -55,7 +56,7 @@ class DavSetupFlowTest {
 
     @Test
     fun `导入成功后直接进只读浏览而不是回登录门`() {
-        val vm = TaskViewModel(store)
+        val vm = TaskViewModel(AppContainer(store))
         vm.requestDavImport()
 
         // 造一份「从云端下载回来、已确认导入」的现场：只要 pendingImport 在，
@@ -85,7 +86,7 @@ class DavSetupFlowTest {
             ),
         )
         store.session.sessionExpired = true
-        val vm = TaskViewModel(store)
+        val vm = TaskViewModel(AppContainer(store))
         assertEquals(Phase.Ready, vm.state.value.phase)
 
         vm.requestDavImport()

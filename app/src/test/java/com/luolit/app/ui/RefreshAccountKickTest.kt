@@ -2,6 +2,7 @@ package com.luolit.app.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.data.AppContainer
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
@@ -43,7 +44,7 @@ class RefreshAccountKickTest {
         // 造现场：两个 cookie 都空 + 本地有缓存（= 登录过但都失效了）
         store.writeSnapshot(Snapshot(data = TimetableData(), user = User("李小明", "B24000001")))
         store.session.sessionExpired = true
-        val vm = TaskViewModel(store)
+        val vm = TaskViewModel(AppContainer(store))
 
         vm.refresh()
 
