@@ -45,6 +45,8 @@ data class SettingsUiState(
         val cardLoggedIn: Boolean = false,
         /** 教务判过「登录态失效」而不是用户主动退出。 */
         val expired: Boolean = false,
+        /** 校园卡读到了旧数字但刷新失败（凭据过期）。这一项必须单独说，见 [cardLoggedIn]。 */
+        val cardExpired: Boolean = false,
         val readOnly: Boolean = false,
         val lastSyncAt: Long = 0L,
     ) {
@@ -179,6 +181,16 @@ interface SettingsActions {
     fun checkUpdate()
     fun dismissUpdate()
     fun requestLogin()
+
+    /**
+     * 绑定 / 重新绑定校园卡（统一身份）。
+     *
+     * 和 [requestLogin] 是**两件事**：教务走 `LoginActivity`，凭账号密码；
+     * 校园卡走 `CardLoginActivity`，统一身份认证带验证码与设备指纹，只能 WebView 人工登。
+     * 合成一个「登录」按钮的话，用户会以为登一次两个都有了 —— 而实际上
+     * 余额卡会不会刷新，取决于这个单独的绑定动作。
+     */
+    fun bindCard()
     fun logout()
     fun fullLogout()
 }

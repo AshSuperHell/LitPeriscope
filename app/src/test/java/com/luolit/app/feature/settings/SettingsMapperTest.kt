@@ -54,6 +54,7 @@ class SettingsMapperTest {
         override fun checkUpdate() = Unit
         override fun dismissUpdate() = Unit
         override fun requestLogin() = Unit
+        override fun bindCard() = Unit
         override fun logout() = Unit
         override fun fullLogout() = Unit
     }
@@ -80,8 +81,13 @@ class SettingsMapperTest {
     private fun List<SettingsSectionUi>.row(key: String): SettingsRowUi? =
         flatMap { it.rows }.firstOrNull { it.key == key }
 
-    private fun List<SettingsSectionUi>.valuesOf(key: String): String? =
-        (row(key) as? SettingsRowUi.Info)?.value
+    private fun List<SettingsSectionUi>.valuesOf(key: String): String? = when (val row = row(key)) {
+        is SettingsRowUi.Info -> row.value
+        // 「统一身份」那一行从纯展示改成了可点的绑定入口（它得能打开 CardLoginActivity），
+        // 但「说的什么」这条契约没变，所以两种行都要能读。
+        is SettingsRowUi.Action -> row.value
+        else -> null
+    }
 
     @Test
     fun `统一身份过期不能被教务的登录态盖住`() {
@@ -89,7 +95,7 @@ class SettingsMapperTest {
             account = SettingsUiState.AccountUi(eduLoggedIn = true, cardLoggedIn = false),
         )
         assertEquals("教务是活的", "已登录", rows.valuesOf("account-edu"))
-        assertEquals("统一身份单独列，不能跟着说已登录", "未登录", rows.valuesOf("account-card"))
+        assertEquals("统一身份单独列，不能跟着说已登录", "未绑定", rows.valuesOf("account-card"))
     }
 
     @Test
@@ -396,6 +402,49 @@ class SettingsMapperTest {
         }.flatMap { it.rows }
         (rows.first { it.key == "nav-notify" } as SettingsRowUi.Action).onClick()
         assertEquals(SettingsPage.Notify, opened)
+    }
+
+    @Test
+    fun `统一身份那一行必须点得动`() {
+        // 这一行曾经是纯展示的 Info：界面说得清「未登录」，但没有任何入口能打开
+        // `CardLoginActivity`，于是余额卡永远红着「登录已失效」而用户无处可点。
+        // 只有 Action 才带 onClick —— 换回 Info 这条用例会编译不过。
+        var bound = false
+        val actions = object : SettingsActions by noop {
+            override fun bindCard() {
+                bound = true
+            }
+        }
+        val rows = SettingsMapper.sectionsFor(
+            SettingsPage.Account,
+            SettingsUiState(account = SettingsUiState.AccountUi(eduLoggedIn = true)),
+            NOW,
+            actions,
+        ).flatMap { it.rows }
+        val row = rows.first { it.key == "account-card" } as SettingsRowUi.Action
+        assertEquals("未绑定时说未绑定", "未绑定", row.value)
+        row.onClick()
+        assertTrue("点了要真的去绑卡，不能是空实现", bound)
+    }
+
+    @Test
+    fun `统一身份失效与从没绑过说的不是同一句`() {
+        // 「未绑定」会让人以为自己没操作过；「已失效」才说得清是对方踢的、
+        // 且数字还在盘上。这两种情况的下一步也不同：一个是首次绑定，一个是重绑。
+        val fresh = sections(account = SettingsUiState.AccountUi(cardLoggedIn = false))
+        assertEquals("未绑定", fresh.valuesOf("account-card"))
+
+        val expired = sections(
+            account = SettingsUiState.AccountUi(
+                cardLoggedIn = false,
+                cardExpired = true,
+                lastSyncAt = NOW - 3 * 60 * 60 * 1000L,
+            ),
+        )
+        assertEquals("已失效", expired.valuesOf("account-card"))
+
+        val ok = sections(account = SettingsUiState.AccountUi(cardLoggedIn = true))
+        assertEquals("已绑定", ok.valuesOf("account-card"))
     }
 
     @Test

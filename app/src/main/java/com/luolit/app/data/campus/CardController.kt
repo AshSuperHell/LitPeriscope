@@ -99,6 +99,13 @@ class CardController(
 
     /* ---------------- 绑定 ---------------- */
 
+    /**
+     * 显式请求绑定：把 [CardUiState.bindRequest] 加一，由界面层拉起 `CardLoginActivity`。
+     *
+     * **只有用户自己点「绑定 / 重新绑定」才该触发这里**。刷新失败/未绑卡时不要调它 ——
+     * 之前 [refresh] 在这个分支里也调了一次，本意是「没绑就去绑」，结果一旦把这个计数器
+     * 接上界面，概览页每下拉一次就会弹出统一身份登录页，对只想看看课表的人非常打扰。
+     */
     fun requestBind() = _ui.update { it.copy(bindRequest = it.bindRequest + 1) }
 
     fun consumeBindRequest() = _ui.update { it.copy(bindRequest = 0L) }
@@ -138,8 +145,10 @@ class CardController(
 
     fun refresh() {
         if (!store.session.cardBound) {
-            AuthLog.record("CardMgr", "refreshCard -> not bound, opening login")
-            requestBind()
+            // **不在这里拉起绑定页**。原来这里 requestBind()，把「下拉刷新」和
+            // 「弹出一个 WebView 登录页」绑在一起了：没绑卡的人每次下拉都被打断。
+            // 绑定是用户主动动作，入口在设置 → 账户 → 统一身份（见 SettingsMapper）。
+            AuthLog.record("CardMgr", "refreshCard -> not bound, skip (bind from settings)")
             return
         }
         if (_ui.value.busy) return

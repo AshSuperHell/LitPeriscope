@@ -31,9 +31,6 @@ import ui.feice.mochi.navigation.MochiTabScaffold
 import ui.feice.mochi.navigation.rememberMochiNavigator
 import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 
-/** 指向设置页的路由名。通知、桌面小组件、旧界面都用这几个字符串跳进来。 */
-private val SettingsRoutes = setOf("settings", "setting")
-
 /** 导航栈的根路由：标签栏那一页。名字只在本文件里有意义。 */
 private const val TabsRoute = "tabs"
 
@@ -59,6 +56,18 @@ private fun settingsPageRoute(page: SettingsPage): String = SettingsPagePrefix +
  */
 private fun String.isInSettings(): Boolean =
     this == SettingsRoute || startsWith(SettingsPagePrefix)
+
+/**
+ * 把外面传进来的 hint 归一成栈里真实存在的路由。
+ *
+ * 三个来源的写法不一致：通知和小组件用 `"settings"`，老版本还有 `"setting"`，
+ * 概览余额卡直接给 `"setting/account"`。不归一的话前面那个旧的 `"setting"`
+ * 会被当成标签路由，静默跳不动 —— 这正是上一版「点了没反应也不报错」的老毛病。
+ */
+private fun normalizeHint(hint: String): String = when (val raw = hint.trim().lowercase()) {
+    "setting", "settings" -> SettingsRoute
+    else -> raw
+}
 
 /** 新原生应用的一级导航。页面逐个迁移期间，未完成的目的地显示明确的占位态。 */
 @Composable
@@ -125,12 +134,21 @@ fun NativeApp(
     // LaunchedEffect 的 key 不变就不会重启。清空之后 routeHint 从 null → 值
     // 是一次真实变化，第二次点击照样能触发。
     LaunchedEffect(state.routeHint) {
-        val hint = state.routeHint ?: return@LaunchedEffect
+        val raw = state.routeHint ?: return@LaunchedEffect
+        val hint = normalizeHint(raw)
         // 设置是推入页，不影响标签选中；其余 hint 都是标签路由
-        if (hint.trim().lowercase() in SettingsRoutes) {
-            // 已经在设置页（含分组页）就别叠第二层：通知连点时不该出现两层设置。
-            // 判 isInSettings 而不是 equals：用户可能正停在某个分组页上。
-            if (!nav.current.isInSettings()) nav.push(SettingsRoute)
+        if (hint.isInSettings()) {
+            // 具体到某个分组页（概览余额卡给的就是 "setting/account"）：直接落到那一页，
+            // 而不是先推设置首页再让用户自己找。栈里已经是它就不重复推。
+            if (nav.current != hint) {
+                // 已经在设置里（可能是首页或别的分组页）时，push 会在上面叠一层。
+                // 先退干净再推，保证「点余额卡 → 落地账户页」是一条线性栈。
+                while (nav.current.isInSettings() && nav.pop()) {
+                    // 退到标签页为止
+                }
+                if (hint != SettingsRoute) nav.push(SettingsRoute)
+                nav.push(hint)
+            }
         } else {
             // 从设置页按通知跳回某个标签：把设置整条栈退干净。
             // 只 pop 一次不够 —— 用户可能在二级分组页，退一页还是设置。
