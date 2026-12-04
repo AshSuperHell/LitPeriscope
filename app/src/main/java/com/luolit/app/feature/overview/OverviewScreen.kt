@@ -180,13 +180,36 @@ private fun LazyListScope.overviewItems(
         }
     }
 
-    state.error?.let { error ->
-        item(key = "error") {
+    // 刷新结果：只画 [OverviewUiState.refreshNotice]，**不拿 [OverviewUiState.error] 兜底**。
+    //
+    // error 是「上一次刷新时某个账户报了错」，它会一直挂在状态里，直到下一次刷新成功。
+    // 拿它当常驻横幅有两个问题，都是真机上看到的：
+    //  1. 说的是过去的事。教务早已刷成功、课表已经是新的，顶上还写着「刷新失败」；
+    //  2. 说的是别处的事。校园卡过期这件事，余额卡里已经用红字「登录已失效」讲过了
+    //     （就在数字底下，比横幅更靠近它描述的东西），顶上再说一遍只是噪音。
+    //
+    // notice 是瞬时的（2~4 秒后自己收起），只在用户刚下拉完那一刻出现 —— 那才是
+    // 「这次刷新怎么了」需要被回答的时刻。之后长期的事实由 readOnly 提示与各卡片承载。
+    //
+    // 这里**不做任何文案判断**：标题、正文、图标全都由 mapper 决定。页面要是自己
+    // 判「这次成功了几成」，就得知道 jw / card 各自的授权结果，那是业务知识。
+    val notice = state.refreshNotice
+    if (notice != null) {
+        item(key = "refresh-notice") {
             MochiListSection {
                 MochiListRow(
-                    title = "刷新失败",
-                    subtitle = error,
-                    leading = { LitIcon(LitIcons.Warning) },
+                    title = notice.title,
+                    subtitle = notice.text,
+                    leading = {
+                        LitIcon(
+                            when (notice.tone) {
+                                RefreshNotice.Tone.Ok -> LitIcons.Success
+                                RefreshNotice.Tone.Warn -> LitIcons.Warning
+                                // 中性说明不用警告图标：用户没做错任何事
+                                RefreshNotice.Tone.Notice -> LitIcons.Cache
+                            },
+                        )
+                    },
                 )
             }
         }

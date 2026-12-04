@@ -14,6 +14,7 @@ import com.luolit.app.model.CardUiState
 import com.luolit.app.model.CheckinUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.PowerUiState
+import com.luolit.app.model.RefreshMark
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,7 +112,8 @@ class OverviewMapperTest {
         nowMinute: Int = minute(8, 0),
         readOnly: Boolean = false,
         expired: Boolean = false,
-        error: String? = null,
+        refreshMark: RefreshMark = RefreshMark.None,
+        refreshReason: String? = null,
         isLoading: Boolean = false,
         isRefreshing: Boolean = false,
     ) = overviewUiStateOf(
@@ -128,10 +130,27 @@ class OverviewMapperTest {
         isRefreshing = isRefreshing,
         readOnly = readOnly,
         expired = expired,
-        error = error,
+        refreshMark = refreshMark,
+        refreshReason = refreshReason,
         today = today,
         nowMinute = nowMinute,
         nowMillis = 0L,
+    )
+
+    /** 需要控制「现在」以便断言跨天文案的用例用它。 */
+    private fun stateAt(nowMillis: Long, card: CardUiState = CardUiState()) = overviewUiStateOf(
+        snapshot = snapshot(),
+        layout = OverviewLayout.Default,
+        nameMode = NameMode.Real,
+        nickname = "",
+        card = card,
+        power = PowerUiState(),
+        bath = BathUiState(),
+        checkin = CheckinUiState(),
+        manualExams = emptyList(),
+        today = today,
+        nowMinute = minute(8, 0),
+        nowMillis = nowMillis,
     )
 
     private fun OverviewUiState.sections() = cards.map { it.section }
@@ -319,14 +338,48 @@ class OverviewMapperTest {
     }
 
     @Test
-    fun `校园卡有时刻时给出上次读到`() {
-        val millis = java.time.LocalDateTime.of(2026, 11, 6, 21, 23)
+    fun `校园卡同一天只给钟点`() {
+        // 缓存时刻与「现在」同一天 → 只说钟点就够，不啰嗦
+        val at = java.time.LocalDateTime.of(2026, 11, 6, 8, 30)
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val s = state(
-            card = CardUiState(bound = true, balance = "1", at = millis),
+        val now = java.time.LocalDateTime.of(2026, 11, 6, 19, 5)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val s = stateAt(
+            nowMillis = now,
+            card = CardUiState(bound = true, balance = "1", at = at),
         )
         val card = s.cards.filterIsInstance<OverviewCardUi.Balance>().single()
-        assertEquals("上次读到 21:23", card.staleLabel)
+        assertEquals("上次读到 8:30", card.staleLabel)
+    }
+
+    @Test
+    fun `校园卡跨天要带日期`() {
+        // 只给「3:15」的话，今天下午看到没法判断是今天凌晨还是昨天 —— 而这行字
+        // 存在的意义正是说明数据有多旧
+        val at = java.time.LocalDateTime.of(2026, 12, 4, 3, 15)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val now = java.time.LocalDateTime.of(2026, 12, 4, 19, 5)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val s = stateAt(
+            nowMillis = now,
+            card = CardUiState(bound = true, balance = "1", at = at),
+        )
+        // 同一天 → 不带日期
+        assertEquals(
+            "上次读到 3:15",
+            s.cards.filterIsInstance<OverviewCardUi.Balance>().single().staleLabel,
+        )
+
+        val nextDay = java.time.LocalDateTime.of(2026, 12, 5, 9, 0)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val s2 = stateAt(
+            nowMillis = nextDay,
+            card = CardUiState(bound = true, balance = "1", at = at),
+        )
+        assertEquals(
+            "上次读到 12月4日 3:15",
+            s2.cards.filterIsInstance<OverviewCardUi.Balance>().single().staleLabel,
+        )
     }
 
     @Test
@@ -730,9 +783,12 @@ class OverviewMapperTest {
     }
 
     @Test
-    fun `错误原样透传`() {
-        val s = state(error = "网络不可用")
-        assertEquals("网络不可用", s.error)
+    fun `刷新错误不会变成常驻横幅`() {
+        // 曾经把 EduUiState.error 当兜底提示挂在列表最上面，结果它一直挂着，
+        // 直到下一次刷新成功。真机上出现过「课表已经是新的、顶上还写刷新失败」。
+        // 现在概览页只认瞬时的 refreshNotice，不认 error：状态里干脆没有这个字段了。
+        val s = state(snapshot = snapshot(), refreshMark = RefreshMark.None)
+        assertNull("没点刷新时，顶上一句话都不该有", s.refreshNotice)
     }
 
     @Test
@@ -815,6 +871,80 @@ class OverviewMapperTest {
             "01-02 节",
             s.timeline().nodes.filterIsInstance<TimelineNodeUi.Lesson>().single().sectionLabel,
         )
+    }
+
+    // -- 刷新提示 ---------------------------------------------------------- //
+
+    @Test
+    fun `空闲时没有刷新提示`() {
+        // 首屏进来就是 None，不该有一条横幅挂在最上面
+        assertNull(state(snapshot = snapshot()).refreshNotice)
+    }
+
+    @Test
+    fun `刷新成功给一句已更新`() {
+        val notice = state(snapshot = snapshot(), refreshMark = RefreshMark.Ok).refreshNotice
+        assertNotNull(notice)
+        assertEquals(RefreshNotice.Tone.Ok, notice!!.tone)
+        assertEquals("已更新", notice.title)
+        assertNull("成功时标题就说完了，不该再挂第二行", notice.text)
+    }
+
+    @Test
+    fun `被静默跳过要说清楚`() {
+        // 真机上最常见的一种：校园卡 cookie 过期，刷新被跳过，什么也没请求。
+        // 用户看到余额没变又没有任何说明，只会以为 App 坏了
+        val notice = state(
+            snapshot = snapshot(),
+            refreshMark = RefreshMark.Notice,
+            refreshReason = "统一身份登录已失效",
+        ).refreshNotice
+        assertEquals(RefreshNotice.Tone.Notice, notice!!.tone)
+        assertEquals("没有更新", notice.title)
+        assertEquals("统一身份登录已失效", notice.text)
+    }
+
+    @Test
+    fun `中性提示没有原因时给兜底文案`() {
+        val notice = state(snapshot = snapshot(), refreshMark = RefreshMark.Notice).refreshNotice
+        assertEquals("没有可用账户", notice!!.text)
+    }
+
+    @Test
+    fun `一半成功不能报失败也不能报已更新`() {
+        // 真机现场：教务刷回来了、统一身份已过期。课表是新的，余额还停在三天前。
+        // 报 Ok 会让用户以为余额也是新的；报「刷新失败」又把他刚刷到的课表说成失败。
+        val notice = state(
+            snapshot = snapshot(),
+            refreshMark = RefreshMark.Partial,
+            refreshReason = "统一身份登录已失效",
+        ).refreshNotice
+        assertEquals("更新了一部分", notice!!.title)
+        assertEquals("统一身份登录已失效", notice.text)
+        assertEquals(
+            "不是故障，是说明：用户没做错任何事，只是有个账户要重新登录",
+            RefreshNotice.Tone.Notice,
+            notice.tone,
+        )
+    }
+
+    @Test
+    fun `故障用 Warn 语气`() {
+        val notice = state(
+            snapshot = snapshot(),
+            refreshMark = RefreshMark.Warn,
+            refreshReason = "教务登录已失效",
+        ).refreshNotice
+        assertEquals(RefreshNotice.Tone.Warn, notice!!.tone)
+        assertEquals("刷新失败", notice.title)
+        assertEquals("教务登录已失效", notice.text)
+    }
+
+    @Test
+    fun `故障没给原因时也有字`() {
+        val notice = state(snapshot = snapshot(), refreshMark = RefreshMark.Warn).refreshNotice
+        assertEquals("刷新失败", notice!!.title)
+        assertEquals("请检查网络后重试", notice.text)
     }
 
     @Test

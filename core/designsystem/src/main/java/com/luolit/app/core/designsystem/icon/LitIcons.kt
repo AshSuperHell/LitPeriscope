@@ -37,6 +37,7 @@ object LitIcons {
     const val School = "school"
     const val Cache = "cloud-offline"
     const val Warning = "alert-circle"
+    const val Success = "checkmark-circle"
 
     // 考试页
     const val Add = "add"
