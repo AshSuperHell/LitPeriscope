@@ -146,6 +146,7 @@
 | `AppContainer` / `AppEvents` / `SessionGate` | 完成 | `app/data/`，`LitApplication` 创建一次 |
 | 架构约束测试（feature 不许 import app.data） | 完成 | `app/src/test/.../FeatureBoundaryTest.kt` |
 | 查寝 | 完成 | `data/checkin/CheckinController` + `ui/checkin/CheckinViewModel` |
+| 手动考试 | 完成 | `data/exams/ExamController` + `ui/exams/ExamViewModel`（排序与落盘收在 Controller） |
 | 校园卡 + 电费（`CampusCardManager` 959 行，含 SSO 凭证） | 待办 | 计划拆成 Card / Power / SsoAuth 三块 |
 | 澡堂（`BathManager` 455 行） | 待办 | 依赖校园卡会话续签，排在校园卡之后 |
 | WebDAV（`WebDavSyncManager` 330 行） | 待办 | 与设置页一起搬 |
