@@ -18,7 +18,7 @@ import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesScreen
 import com.luolit.app.feature.grades.GradesViewModel
 import com.luolit.app.login.LoginActivity
-import com.luolit.app.ui.Phase
+import com.luolit.app.model.Phase
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.settings.AppearanceViewModel
 
@@ -41,6 +41,7 @@ class NativeUiActivity : ComponentActivity() {
         setContent {
             val vm: TaskViewModel = viewModel(factory = TaskViewModel.factory(container))
             val state by vm.state.collectAsState()
+            val eduState by container.edu.ui.collectAsState()
             val appearanceVm: AppearanceViewModel = viewModel(factory = AppearanceViewModel.factory(container))
             val appearance by appearanceVm.ui.collectAsState()
             val repository = remember(store, vm) {
@@ -60,8 +61,8 @@ class NativeUiActivity : ComponentActivity() {
                 vm.onLoginResult(cookie)
             }
 
-            LaunchedEffect(state.snapshot, state.phase, state.readOnly) {
-                repository.reloadFromStore(isLoading = state.phase == Phase.Loading)
+            LaunchedEffect(eduState.snapshot, eduState.phase, eduState.readOnly) {
+                repository.reloadFromStore(isLoading = eduState.phase == Phase.Loading)
             }
             LaunchedEffect(loginRequest) {
                 if (loginRequest > 0L) {

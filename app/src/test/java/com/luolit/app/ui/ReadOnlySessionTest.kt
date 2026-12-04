@@ -9,6 +9,7 @@ import com.luolit.app.core.model.Term
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
+import com.luolit.app.model.Phase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -59,7 +60,7 @@ class ReadOnlySessionTest {
     @Test
     fun `登录态失效但有缓存时进只读而不是登录门`() {
         val vm = expiredWithCache()
-        val state = vm.state.value
+        val state = container.edu.ui.value
         assertEquals(Phase.Ready, state.phase)
         assertTrue("有缓存就该只读浏览", state.readOnly)
         assertNotNull("缓存必须留着", state.snapshot)
@@ -69,8 +70,8 @@ class ReadOnlySessionTest {
     @Test
     fun `从没登录过也没有缓存时仍然回登录门`() {
         val vm = TaskViewModel(container)
-        assertEquals(Phase.NeedLogin, vm.state.value.phase)
-        assertFalse(vm.state.value.readOnly)
+        assertEquals(Phase.NeedLogin, container.edu.ui.value.phase)
+        assertFalse(container.edu.ui.value.readOnly)
     }
 
     @Test
@@ -101,11 +102,11 @@ class ReadOnlySessionTest {
         // 转圈动画 —— 不能点完瞬间从 ⟳ 跳到 ⚠，那样像按钮没反应。
         val vm = expiredWithCache()
         val before = vm.state.value.loginRequest
-        vm.refresh()
+        container.edu.refresh()
         assertEquals("刷新不该自动拉登录", before, vm.state.value.loginRequest)
         // 点击当下应该进入转圈状态（Busy）
-        assertTrue("点击后应该先转圈", vm.state.value.refreshing)
-        assertTrue(vm.state.value.readOnly)
+        assertTrue("点击后应该先转圈", container.edu.ui.value.refreshing)
+        assertTrue(container.edu.ui.value.readOnly)
     }
 
     @Test
@@ -114,7 +115,7 @@ class ReadOnlySessionTest {
         // 要连数据一起清、回到登录门的场景走「完全退出」（fullLogout）。
         val vm = expiredWithCache()
         vm.logout()
-        assertTrue("退出后仍可浏览本地数据", vm.state.value.readOnly)
+        assertTrue("退出后仍可浏览本地数据", container.edu.ui.value.readOnly)
         assertFalse(store.session.sessionExpired)
         // cookie 清了
         assertTrue(store.session.cookie.isBlank())
@@ -128,7 +129,7 @@ class ReadOnlySessionTest {
         store.session.sessionExpired = true
         store.clearData()
         val vm = TaskViewModel(container)
-        assertEquals(Phase.NeedLogin, vm.state.value.phase)
-        assertFalse(vm.state.value.readOnly)
+        assertEquals(Phase.NeedLogin, container.edu.ui.value.phase)
+        assertFalse(container.edu.ui.value.readOnly)
     }
 }

@@ -3,70 +3,21 @@ package com.luolit.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.jw.AuthLog
-import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
-import com.luolit.app.core.data.jw.DataService
-import com.luolit.app.core.model.Exam
-import com.luolit.app.core.data.jw.ManualExam
-import com.luolit.app.core.data.security.SecretStore
-import com.luolit.app.core.model.Snapshot
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
-import com.luolit.app.model.AutoLoginUiState
-import com.luolit.app.model.DavPreset
 import com.luolit.app.core.data.sync.SyncBundle
-import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.core.data.sync.WebDav
-import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.login.WebSession
 import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.ClassReminderScheduler
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.time.LocalDate
-import java.util.concurrent.atomic.AtomicBoolean
-import com.luolit.app.core.model.Week
-import com.luolit.app.core.model.Grades
-
-enum class Phase {
-    Boot,
-    NeedLogin,
-    /** 未登录、本机也没数据：从网盘恢复数据的配置页。 */
-    DavSetup,
-    Loading,
-    Ready,
-    Failed,
-}
-
-/** 刷新指示器的瞬时反馈：空闲 / 成功 / 需要说明的失败或提示。 */
-enum class RefreshMark {
-    None,
-
-    /** 刷新成功。 */
-    Ok,
-
-    /**
-     * 一句**中性**说明，不是故障：典型场景是「没有任何登录态」。
-     *
-     * 与 [Warn] 分开的理由很直接：主动退出登录之后下拉刷新，用户没做错任何事，
-     * 弹一个黄三角等于告诉他「出问题了」。这里只把事实摊开（未登录），
-     * 不报警、不兜底、不拿云端旧数据覆盖本地。
-     */
-    Notice,
-
-    /** 需要提醒的故障：登录态被服务端判失效、或网络失败。 */
-    Warn,
-}
 
 /**
  * 定时刷新的一组设置：开关、间隔（分钟）、上次触发时间。
@@ -85,10 +36,6 @@ data class AutoRefreshUi(
 }
 
 data class UiState(
-    val phase: Phase = Phase.Boot,
-    val snapshot: Snapshot? = null,
-    val error: String? = null,
-    val refreshing: Boolean = false,
     /** 外部拉起指定页面（例如小组件点击跳转到 "schedule"）。 */
     val routeHint: String? = null,
     /** 教务数据的定时刷新（只影响课表/考试/成绩）。 */
@@ -111,29 +58,9 @@ data class UiState(
      */
     val overview: OverviewLayout = OverviewLayout.Default,
     val toast: String? = null,
-    val weekIndex: Int = 0,
     /** 「成绩」页当前选中的学期键，空串 = 全部学期（默认）。 */
     val gradeTerm: String = "",
     val gradeQuery: String = "",
-    val lastSyncAt: Long = 0L,
-    /** 下拉刷新胶囊上的成功/提示/失败标记。 */
-    val refreshMark: RefreshMark = RefreshMark.None,
-    /** Warn 时显示给用户的原因（展开 3s、收起后黄三角再留 5s）。 */
-    val refreshReason: String? = null,
-    /**
-     * 登录态已失效，但本地还有缓存：**照常显示数据，只是不能改、不能刷新**。
-     *
-     * 只有「确实有东西可看」时才进这个状态；一份缓存都没有时仍然只能去登录。
-     */
-    val readOnly: Boolean = false,
-    /**
-     * 只读的原因是不是「登录态被教务判失效」。
-     *
-     * [readOnly] 只说明「现在没有可用登录态」，但这句话有两种来源：一是教务返回未登录
-     * （该说「登录态已失效」），二是用户自己点了「退出登录」（该说「未登录 · 正在浏览缓存」）。
-     * 两者都进只读，但文案不能一样 —— 主动退出的人看到「已失效」会以为出了故障。
-     */
-    val everExpired: Boolean = false,
     /**
      * 「该登录了」的计数器。
      *
@@ -142,16 +69,6 @@ data class UiState(
      * 两次——布尔值第二次不会变化，界面收不到事件。
      */
     val loginRequest: Long = 0L,
-    /**
-     * 教务自动登录的配置状态。
-     *
-     * 和统一身份的自动登录完全独立：教务走自己的 `/new/login`（图片验证码），
-     * 统一身份认证走 CAS（滑块 + 可选企业微信动态码），两套凭证分开存、分开开关。
-     *
-     * 校园卡、电费、统一身份三块已搬进 `data/campus` 各自的 Controller，
-     * 不再挂在这份全局状态上。
-     */
-    val eduAuto: AutoLoginUiState = AutoLoginUiState(),
 )
 
 enum class Route(val label: String) {
@@ -163,13 +80,12 @@ enum class Route(val label: String) {
 }
 
 /**
- * 单一状态源：页面只读 [state]，所有动作走这个 ViewModel。
+ * 外壳 ViewModel：导航、排布、定时刷新与各块的入口转发。
  *
- * 和旧版相比，登录状态不再是「Java 静态变量 + JS 轮询 /api/login/status」，
- * 而是登录页直接把 Cookie 交回来，拿不到就带上原因返回。
- *
- * **正在被拆掉**（`docs/ROADMAP.md` M2）：查寝已经搬去 `CheckinController`，
- * 后续校园卡、电费、澡堂、网盘、设置依次搬走，最后这个类会消失。
+ * M2 拆分后它只剩「跨页面共享的界面状态」与「退出登录这类要同时动所有块的
+ * 生命周期动作」；教务数据在 `data/edu/EduController`，校园卡 / 电费 / 澡堂 /
+ * 统一身份在 `data/campus`，网盘在 `data/dav`，外观 / 通知 / 更新在 `data/settings`。
+ * 等每个页面有了自己的 ViewModel（M3-M6），这个类会整个消失。
  */
 open class TaskViewModel(
     private val container: AppContainer,
@@ -177,7 +93,7 @@ open class TaskViewModel(
 
     private val store: Store = container.store
 
-    /** 账号代际在容器里，和已经搬走的 Controller 共用同一个数。 */
+    /** 账号代际在容器里，和所有 Controller 共用同一个数。 */
     private val gate: SessionGate = container.gate
 
     private val _state = MutableStateFlow(
@@ -194,7 +110,6 @@ open class TaskViewModel(
             ),
             nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
-            eduAuto = AutoLoginUiState(enabled = store.session.secrets.has(SecretStore.Scope.Edu)),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -209,42 +124,12 @@ open class TaskViewModel(
     private val _route = MutableStateFlow(Route.Overview)
     val route: StateFlow<Route> = _route.asStateFlow()
 
-    /**
-     * 刷新的互斥闸门。
-     *
-     * [UiState.refreshing] 只是「界面上要不要转圈」，拦不住点击：概览、课表、考试、
-     * 成绩、设置五处都有刷新入口，设置页虽然会在刷新中禁用按钮，其余几处点得快
-     * 就能连上两次。一次刷新要串行打几十个接口，重复一次不会更快，只会更容易被
-     * 学校当成爬虫。—— 真正的闸门放在这里。
-     */
-    private val refreshGuard = AtomicBoolean(false)
-
-    /**
-     * 账号代际：登录、退出、完全退出各 +1。
-     *
-     * 一次刷新要跑几十秒。期间用户完全可能点「退出登录」—— 如果不做代际判断，
-     * 那个还在飞的协程会把刚清掉的校园卡余额、刚作废的快照重新写回磁盘，
-     * 用户下次启动又看见「上一个人的余额」。（`runCatching` 会连
-     * CancellationException 一起吞掉，光靠 cancel 协程挡不住这条路径。）
-     */
-    /** 上一次「几秒后收回刷新标记」的协程，新的标记出现时要把旧的取消掉。 */
-    private var clearMarkJob: Job? = null
-
-    private val eduAuthManager = EduAuthController(
-        store = store,
-        scope = viewModelScope,
-        state = _state,
-        sessionGen = gate::current,
-        onBumpGeneration = { gate.bump() },
-        onRefresh = { silent -> refresh(silent = silent) },
-    )
-
     private val autoRefreshScheduler = AutoRefreshScheduler(
         store = store,
         scope = viewModelScope,
         state = _state,
         onTouchPrefs = ::touchPrefs,
-        onRefreshEdu = { refresh(silent = true, withCard = false) },
+        onRefreshEdu = { container.edu.refresh(silent = true, withCard = false) },
         onRefreshCard = { container.card.refresh() },
         onRefreshPower = {
             if (store.session.zhydBound || CasSso.hasTgc(CasSso.readIdsCookie())) {
@@ -258,110 +143,158 @@ open class TaskViewModel(
         val nav = _state.value.nav
         if (!nav.isVisible(_route.value)) nav.visible.firstOrNull()?.let { _route.value = it }
         container.exams.onChanged = ::onExamDataChanged
-        // 网盘导入 / 兜底把磁盘数据换掉了，重读一遍界面状态
+        // 网盘导入 / 兜底把磁盘数据换掉了：教务、考试、校园卡、外观、排布全部重读
         container.dav.onImported = ::reloadAfterDavImport
         container.dav.onFallbackLoaded = ::reloadAfterDavFallback
-        restore()
-        // 定时刷新只在进程活着时跑：没有 WorkManager，进程没了就停。
-        // 重启后第一次检查会拿开关记录的时间和系统时间比较，补上错过的那次。
+        // 教务恢复：定登录阶段 + 顺手补一次错过的刷新（校园卡 / 电费 / 网盘由容器回调接线）
+        container.edu.restore()
+        // 提醒的定时任务都排一遍；`refreshHealth()` 内部会同步保活任务并重读系统权限。
+        // 定时刷新只在进程活着时跑（没有 WorkManager），所以开机这次要手动排。
+        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
+        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
+        container.notify.refreshHealth()
         autoRefreshScheduler.start()
     }
 
-    /** 成绩 Repository 等其他数据源写入快照后，重新同步全局只读状态。 */
-    open fun reloadSnapshotFromStore() {
-        val snapshot = store.readSnapshot()
+    // ------------------------------------------------------------------ 生命周期：登录与退出
+
+    /** 拉起登录页：只转一次计数，界面监听 [UiState.loginRequest] 去开登录页。 */
+    open fun requestLogin() = _state.update { it.copy(loginRequest = it.loginRequest + 1) }
+
+    /**
+     * 界面消费完 [UiState.loginRequest] 后**必须调用**：把计数归零。
+     *
+     * 计数器只增不减的话，进程重启 / Activity 重建后 `LaunchedEffect(loginRequest)`
+     * 重新执行，`> 0` 仍成立 → 登录页自己弹出来，看起来就像「点刷新自动登录」。
+     */
+    open fun consumeLoginRequest() = _state.update { it.copy(loginRequest = 0L) }
+
+    /** 登录页把 Cookie 交回来：教务块换账号重刷。 */
+    open fun onLoginResult(cookie: String?) = container.edu.onLoginResult(cookie)
+
+    /**
+     * 「退出登录」：**只退账号**，不回初始登录页。
+     *
+     * 教务 / 一卡通的登录态清掉，但**本地缓存与 WebDAV 配置都留着** —— 用户说过
+     * 「有 webdav 还是能用的」：退出账号后依然可以浏览缓存、手动上传/下载、
+     * 刷新时走 WebDAV 兜底。强制回登录门等于把还能用的数据挡在门外。
+     *
+     * 要连本地数据一起清空、回到初始登录页，用 [fullLogout]。
+     */
+    open fun logout() {
+        AuthLog.record("Lifecycle", "logout")
+        // **两个账号一起退**：教务 + 智慧洛理。用户点的是「退出登录」，不是「退出教务」——
+        // 留着另一个账号的 cookie 与余额，等于把上一个人的一卡通留在设备上。
+        //
+        // 清的是「登录信息」，不是「数据」：快照、手动考试、WebDAV 配置、设备偏好全留，
+        // 退出后仍能浏览缓存、手动上传下载。
+        store.session.clearCookie()
+        // 校园卡与电费清一整份（含余额、房间号与电量缓存）：只清 cookie 而把数字
+        // 留在盘上的话，换个人登录仍能看到上一个人的消费余额与宿舍房号 —— [Store.clearAll]
+        // 的注释与 README 都写明了这条。
+        store.clearCard()
+        store.clearPower()
+        store.clearCheckin()
+        container.checkin.reset()
+        container.exams.reload()
+        // 主动退出登录 = 不再自动登录：两套密码一起清，否则下次开屏又静默登回去了
+        store.session.secrets.forgetAll()
+        // 姓名/学号也是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
+        store.session.userName = ""
+        store.session.userId = ""
+        store.session.sessionExpired = false
+        // 账号都退了，定时刷新也一并停掉；凭证已清，不会再有静默登录
+        store.preference.autoEduRefreshOn = false
+        store.preference.autoCardRefreshOn = false
+        // **WebView 的 cookie 罐是另外一份会话**：不清它，下次点「登录」WebView 会带着
+        // 旧 JSESSIONID 直接跳回内网，用户根本没机会输密码，看起来像「退出没生效」。
+        WebSession.clear()
+        // 正在飞的刷新结果一律作废（见 [SessionGate]）
+        gate.bump()
+        // 校园卡 / 电费 / 澡堂 / 统一身份四块有自己的 StateFlow，得单独清
+        container.card.reset()
+        container.power.reset()
+        container.bath.reset()
+        container.sso.reset()
+        container.eduAuth.reset()
+        // 阶段与只读态由教务块收尾（有缓存就留在只读浏览）
+        container.edu.onLoggedOut()
         _state.update {
             it.copy(
-                phase = when {
-                    snapshot != null -> Phase.Ready
-                    store.session.loggedIn -> Phase.Loading
-                    else -> Phase.NeedLogin
-                },
-                snapshot = snapshot,
-                readOnly = snapshot != null && !store.session.loggedIn,
-                lastSyncAt = if (snapshot != null) store.dataAt else it.lastSyncAt,
-                weekIndex = snapshot?.let(::weekIndexOfToday) ?: it.weekIndex,
+                eduRefresh = it.eduRefresh.copy(enabled = false),
+                cardRefresh = it.cardRefresh.copy(enabled = false),
             )
         }
     }
 
-    fun restore() {
-        val snapshot = store.readSnapshot()
-        val loggedIn = store.session.loggedIn
-        val now = System.currentTimeMillis()
-        val cardAgeMin = if (store.cardAt > 0L) (now - store.cardAt) / 60_000 else -1L
-        val powerAgeMin = if (store.powerAt > 0L) (now - store.powerAt) / 60_000 else -1L
-        val idsKeys = AuthLog.cookieKeys(CasSso.readIdsCookie())
-        AuthLog.record(
-            "Restore",
-            "cardBound=${store.session.cardBound} cardEver=${store.session.cardEverBound} zhydBound=${store.session.zhydBound} " +
-                "cardAgeMin=$cardAgeMin powerAgeMin=$powerAgeMin ids=$idsKeys " +
-                "ecard=${AuthLog.cookieKeys(store.session.cardCookie)} zhyd=${AuthLog.cookieKeys(store.session.zhydCookie)}",
-        )
-        // 失效标记与缓存一起判断：失效过但没缓存（比如清过数据）等于从没登录过
-        val expired = store.session.sessionExpired && snapshot != null
-        // 这次启动会不会触发一次全量刷新（下面 refresh 负责，卡片也一并在里面刷）
-        val willRefresh = loggedIn &&
-            (snapshot == null || (System.currentTimeMillis() - store.dataAt) / 1000 > 300)
-        _state.update {
-            when {
-                loggedIn && snapshot != null -> it.copy(
-                    phase = Phase.Ready,
-                    snapshot = snapshot,
-                    readOnly = false,
-                    everExpired = false,
-                    lastSyncAt = store.dataAt,
-                    weekIndex = weekIndexOfToday(snapshot),
-                )
-                loggedIn -> it.copy(phase = Phase.Loading)
-                // **有缓存、没登录态 = 只读浏览**，不管这个「没登录」是教务判失效，
-                // 还是用户自己点的退出。旧实现只在「失效过」时认这条，于是同一个
-                // 状态在退出后能看、重启后又被打回登录门，缓存等于白留。
-                snapshot != null -> it.copy(
-                    phase = Phase.Ready,
-                    snapshot = snapshot,
-                    readOnly = true,
-                    everExpired = expired,
-                    lastSyncAt = store.dataAt,
-                    weekIndex = weekIndexOfToday(snapshot),
-                )
-                else -> it.copy(phase = Phase.NeedLogin, readOnly = false)
-            }
-        }
-        if (willRefresh) refresh(silent = true)
-        // 上次是被服务端判失效（不是用户主动退出）：存过教务密码就静默重登一次。
-        if (!willRefresh && expired && store.session.secrets.has(SecretStore.Scope.Edu)) eduAuthManager.retryWithAuto()
-        // 校园卡：绑过就顺手更新一次，但只在放了大半天没更新时才拉 ——
-        // 每次启动都请求一次，就为了看一眼余额，没必要。
-        // 已经在 refresh 里一起刷过时不要再来一次：两个请求打的是同一个页面。
-        if (!willRefresh && store.session.cardBound && System.currentTimeMillis() - store.cardAt > CARD_STALE_MS) refreshCard()
-        // 电费同理：有电费会话就刷新它；从没取过但绑过统一身份时也试一次
-        // （第一次拿不到会话会写回错误，不会把校园卡判失效）
-        if (!willRefresh &&
-            System.currentTimeMillis() - store.powerAt > CARD_STALE_MS &&
-            (store.session.zhydBound || store.session.cardEverBound)
-        ) {
-            container.power.fetch()
-        }
-
-        // 统一身份不做开机静默重登：失效后由用户去设置里手动登录。
-        // 新装的机器 / 清过数据的机器：本地没快照但配过网盘，自动拉一次。
-
-        // 只在「确实什么都没有」时触发——有本地数据时自动下载会静默覆盖用户界面设置。
-        val dav = container.dav.ui.value
-        if (snapshot == null && dav.autoDownload && dav.configured) {
-            davDownload()
-        }
-        // 提醒的定时任务都排一遍；`refreshHealth()` 内部会同步保活任务并重读系统权限
+    /**
+     * 「完全退出」：清登录信息 + 本地数据 + WebDAV 配置，回到初始登录页。
+     *
+     * 与 [logout] 的区别：这个会把网盘配置一并抹掉（含 Keystore 加密的应用密码），
+     * 并丢弃缓存，让 App 回到刚安装时的状态。设备偏好（主题、字号、页面排布）仍保留
+     * —— 那是设备设置，不是账号数据。
+     */
+    open fun fullLogout() {
+        AuthLog.record("Lifecycle", "fullLogout")
+        val nav = _state.value.nav
+        val overview = _state.value.overview
+        store.clearAll()
+        store.clearDav()
+        container.checkin.reset()
+        container.exams.reload()
+        // 这几块的状态在自己手里，`store.clearAll()` 只清磁盘，不清内存里的 StateFlow；
+        // 不重置的话「完全退出」之后旧余额还挂在进程里
+        container.card.reset()
+        container.power.reset()
+        container.bath.reset()
+        container.sso.reset()
+        container.eduAuth.reset()
+        // 连 WebView 的会话一起清：完全退出之后点「登录」必须重新输密码
+        WebSession.clear()
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         container.notify.refreshHealth()
+        gate.bump()
+        _route.value = nav.visible.firstOrNull() ?: Route.Overview
+        container.edu.resetToLogin()
+        _state.update {
+            UiState(
+                nav = nav,
+                overview = overview,
+                toast = "已完全退出，本地数据与网盘配置已清除",
+            )
+        }
     }
 
-    // ------------------------------------------------------------------ WebDAV 同步
+    // ------------------------------------------------------------------ 教务入口转发
+
+    /** 成绩 Repository 等其他数据源写入快照后，重新同步只读状态。 */
+    open fun reloadSnapshotFromStore() = container.edu.reloadFromStore()
+
+    /** 课表页切周。 */
+    open fun onWeek(index: Int) = container.edu.setWeek(index)
+
+    /** 回到今天所在的那一周。 */
+    open fun jumpToWeekOfToday() = container.edu.jumpToToday()
+
+    /** 未登录时进「从网盘恢复」配置页。 */
+    fun requestDavImport() {
+        container.dav.dismissMessage()
+        container.edu.enterDavSetup()
+    }
+
+    /** 从「从网盘恢复」退回首屏。 */
+    fun cancelDavImport() = container.edu.leaveDavSetup()
+
+    /** 测试入口：直接放入一份「已下载、待确认」的同步包。 */
+    internal var pendingImportForTest: SyncBundle?
+        get() = container.dav.ui.value.pendingImport?.bundle
+        set(value) = container.dav.setPendingImportForTest(value)
+
+    // ------------------------------------------------------------------ WebDAV 转发
 
     /** 一键套用网盘预设（目前只有坚果云）。 */
-    fun applyDavPreset(preset: DavPreset) = container.dav.applyPreset(preset)
+    fun applyDavPreset(preset: com.luolit.app.model.DavPreset) = container.dav.applyPreset(preset)
 
     /** 改服务器地址。只改存储、不立即联网；下次「测试连接」才验证。 */
     open fun setDavServer(value: String) = container.dav.setServer(value)
@@ -380,17 +313,6 @@ open class TaskViewModel(
 
     open fun setDavAutoDownload(on: Boolean) = container.dav.setAutoDownload(on)
 
-    /** 未登录时进「从网盘恢复」配置页。 */
-    fun requestDavImport() {
-        container.dav.dismissMessage()
-        _state.update { it.copy(phase = Phase.DavSetup) }
-    }
-
-    /** 从「从网盘恢复」退回首屏。 */
-    fun cancelDavImport() {
-        _state.update { it.copy(phase = if (it.snapshot != null) Phase.Ready else Phase.NeedLogin) }
-    }
-
     /** 用当前填的配置探活。 */
     fun testDav() = container.dav.test()
 
@@ -402,60 +324,11 @@ open class TaskViewModel(
 
     open fun davConfirmImport() = container.dav.confirmImport()
 
-    /** 测试入口：直接放入一份「已下载、待确认」的同步包。 */
-    internal var pendingImportForTest: SyncBundle?
-        get() = container.dav.ui.value.pendingImport?.bundle
-        set(value) = container.dav.setPendingImportForTest(value)
-
     open fun davCancelImport() = container.dav.cancelPendingImport()
 
     open fun dismissDavMessage() = container.dav.dismissMessage()
 
-    /**
-     * 网盘导入完成：磁盘上的快照、手动考试、校园卡、偏好全换了，整份重读。
-     *
-     * 「从没登录过、也没有缓存」时导入成功要顺手把登录门放行 —— 这正是这个入口存在的
-     * 意义：换手机之后不用先登录教务就能把数据搬过来。放行后进只读态，因为登录态还是没有。
-     */
-    private fun reloadAfterDavImport() {
-        val restored = store.readSnapshot()
-        val weekIndex = if (restored != null) weekIndexOfToday(restored) else _state.value.weekIndex
-        container.exams.reload()
-        container.card.reload()
-        container.appearance.reload()
-        _state.update { current ->
-            val wasBlocked = current.phase == Phase.NeedLogin || current.phase == Phase.DavSetup
-            val unblocked = wasBlocked && restored != null
-            applyStoredLayout(current).copy(
-                snapshot = restored ?: current.snapshot,
-                weekIndex = weekIndex,
-                phase = if (unblocked) Phase.Ready else current.phase,
-                readOnly = if (unblocked) true else current.readOnly,
-                lastSyncAt = store.dataAt,
-            )
-        }
-        // 导进来的页面排布可能把当前页藏了，落到第一个可见页
-        if (!_state.value.nav.isVisible(_route.value)) {
-            _state.value.nav.visible.firstOrNull()?.let { _route.value = it }
-        }
-    }
-
-    /** 静默兜底补回了数据：只重读内容，登录阶段与只读态不动（用户没做过任何操作）。 */
-    private fun reloadAfterDavFallback() {
-        val restored = store.readSnapshot()
-        container.exams.reload()
-        container.card.reload()
-        container.appearance.reload()
-        _state.update { current ->
-            applyStoredLayout(current).copy(
-                snapshot = restored ?: current.snapshot,
-                weekIndex = if (restored != null) weekIndexOfToday(restored) else current.weekIndex,
-                lastSyncAt = store.dataAt,
-            )
-        }
-    }
-
-    // ------------------------------------------------------------------ 校园卡 & 寝室电费
+    // ------------------------------------------------------------------ 校园卡 & 寝室电费转发
 
     open fun requestCardBind() = container.card.requestBind()
 
@@ -478,13 +351,23 @@ open class TaskViewModel(
 
     open fun onPowerPayReturned() = container.power.onPayReturned()
 
-    /* ---------------- 教务自动登录 ---------------- */
+    open fun consumeCardBindRequest() = container.card.consumeBindRequest()
 
-    open fun saveEduAuto(account: String, password: String) = eduAuthManager.saveAuto(account, password)
+    /**
+     * 解绑：容器负责校园卡 / 电费 / 澡堂 / 统一身份 / 查寝，这里补上「卡片自动刷新」开关。
+     */
+    open fun unbindCard() {
+        container.campus.unbind()
+        _state.update { it.copy(cardRefresh = it.cardRefresh.copy(enabled = false)) }
+    }
 
-    open fun saveEduLocal(account: String, password: String) = eduAuthManager.saveLocalOnly(account, password)
+    // ------------------------------------------------------------------ 自动登录凭证转发
 
-    open fun disableEduAuto() = eduAuthManager.disableAuto()
+    open fun saveEduAuto(account: String, password: String) = container.eduAuth.saveAuto(account, password)
+
+    open fun saveEduLocal(account: String, password: String) = container.eduAuth.saveLocalOnly(account, password)
+
+    open fun disableEduAuto() = container.eduAuth.disableAuto()
 
     open fun saveSsoAuto(account: String, password: String) = container.sso.save(account, password)
 
@@ -496,26 +379,35 @@ open class TaskViewModel(
 
     open fun disableSsoAuto() = container.sso.clearCredentials()
 
+    // ------------------------------------------------------------------ 定时刷新
+
+    /** 定时刷新开关。scope 只有 `edu` / `card` 两种，两套账户各一套。 */
+    open fun setAutoRefresh(scope: String, on: Boolean) = autoRefreshScheduler.setEnabled(scope, on)
+
+    /** 改间隔。改完重新计时，避免刚改完就立刻触发一次。 */
+    open fun setAutoRefreshMinutes(scope: String, minutes: Int) = autoRefreshScheduler.setMinutes(scope, minutes)
+
     /**
-     * 解绑：容器负责校园卡 / 电费 / 澡堂 / 统一身份 / 查寝，这里补上还挂在 [UiState] 上的
-     * 「卡片自动刷新」开关 —— 它会随设置页一起搬走。
+     * 记录「设备偏好变过」。
+     *
+     * 每次改排布 / 定时刷新都调一次，给同步包标 `prefAt`。它不参与自动合并
+     * （偏好没有可靠的合并规则），只让界面能说清「云端那份设置是什么时候的」。
      */
-    open fun unbindCard() {
-        container.campus.unbind()
-        _state.update { it.copy(cardRefresh = it.cardRefresh.copy(enabled = false)) }
+    private fun touchPrefs() {
+        store.preference.prefAt = System.currentTimeMillis()
     }
 
-    open fun consumeCardBindRequest() = container.card.consumeBindRequest()
+    // ------------------------------------------------------------------ 路由与页面排布
 
     open fun setRoute(route: Route) {
         // 隐藏的页面不能成为当前页：页面内跳转的目标可能刚被用户藏起来
         if (!_state.value.nav.isVisible(route)) return
         if (_route.value == route) return
         _route.value = route
-        // 唯一需要连带改全局状态的情况：还没定位到本周时进课表，补一次周次。
-        // 其余切页不碰 _state，避免把「翻页」变成「整页重组」。
-        if (route == Route.Week && _state.value.weekIndex == 0) {
-            _state.update { it.copy(weekIndex = weekIndexOfToday(it.snapshot)) }
+        // 唯一需要连带改教务状态的情况：还没定位到本周时进课表，补一次周次。
+        // 其余切页不碰任何状态，避免把「翻页」变成「整页重组」。
+        if (route == Route.Week && container.edu.ui.value.weekIndex == 0) {
+            container.edu.jumpToToday()
         }
     }
 
@@ -525,49 +417,6 @@ open class TaskViewModel(
 
     /** 「成绩」页切换学期；空串表示回到「全部学期」。 */
     open fun onGradeTerm(code: String) = _state.update { it.copy(gradeTerm = code) }
-
-    /* ---------------- 考试 ---------------- */
-
-    /** 手动考试改了要立刻按开关推一次同步包（别等下一次刷新）。 */
-    private fun onExamDataChanged() = container.dav.uploadIfConfigured()
-
-    /** 拉起登录页：只转一次计数，界面监听 [UiState.loginRequest] 去开登录页。 */
-    open fun requestLogin() = _state.update { it.copy(loginRequest = it.loginRequest + 1) }
-
-    /**
-     * 界面消费完 [UiState.loginRequest] 后**必须调用**：把计数归零。
-     *
-     * 计数器只增不减的话，进程重启 / Activity 重建后 `LaunchedEffect(loginRequest)`
-     * 重新执行，`> 0` 仍成立 → 登录页自己弹出来，看起来就像「点刷新自动登录」。
-     */
-    open fun consumeLoginRequest() = _state.update { it.copy(loginRequest = 0L) }
-
-    open fun onWeek(index: Int) = _state.update {
-        val size = it.snapshot?.data?.weeks?.size ?: 0
-        if (size == 0) it else it.copy(weekIndex = index.coerceIn(0, size - 1))
-    }
-
-    open fun jumpToWeekOfToday() = _state.update {
-        it.copy(weekIndex = weekIndexOfToday(it.snapshot))
-    }
-
-    /**
-     * 定时刷新开关。scope 只有 `edu` / `card` 两种，两套账户各一套。
-     */
-    open fun setAutoRefresh(scope: String, on: Boolean) = autoRefreshScheduler.setEnabled(scope, on)
-
-    /** 改间隔。改完重新计时，避免刚改完就立刻触发一次。 */
-    open fun setAutoRefreshMinutes(scope: String, minutes: Int) = autoRefreshScheduler.setMinutes(scope, minutes)
-
-    /**
-     * 记录「设备偏好变过」。
-     *
-     * 每次改主题 / 字号 / dock / 触感 / 排布都调一次，给同步包标 `prefAt`。它不参与自动合并
-     * （偏好没有可靠的合并规则），只让界面能说清「云端那份设置是什么时候的」。
-     */
-    private fun touchPrefs() {
-        store.preference.prefAt = System.currentTimeMillis()
-    }
 
     /** 外部拉起指定页面（小组件点击、通知点击）。 */
     open fun setRouteHint(routeId: String?) {
@@ -641,424 +490,57 @@ open class TaskViewModel(
 
     open fun consumeToast() = _state.update { it.copy(toast = null) }
 
-    open fun onLoginResult(cookie: String?) {
-        if (cookie.isNullOrBlank() || !cookie.contains("JSESSIONID")) {
-            // 只剩只读数据的人点「重新登录」又取消了：不要把已有数据一起收走
-            _state.update {
-                if (it.snapshot != null) {
-                    it.copy(
-                        phase = Phase.Ready,
-                        readOnly = true,
-                        toast = "登录没有完成，仍在只读浏览",
-                    )
-                } else {
-                    it.copy(phase = Phase.NeedLogin, toast = "没有拿到登录态，请重试")
-                }
-            }
-            return
-        }
-        AuthLog.record("EduLogin", "onLoginResult keys=${AuthLog.cookieKeys(cookie)}")
-        store.session.cookie = cookie
-        store.session.sessionExpired = false
-        store.clearData()
-        // 换了账号：上一个账号还在飞的刷新结果不能再落到这个账号上
-        gate.bump()
-        _state.update {
-            it.copy(
-                phase = Phase.Loading,
-                snapshot = null,
-                readOnly = false,
-                everExpired = false,
-                toast = "登录成功",
-            )
-        }
-        refresh(silent = false)
-    }
+    open fun dismissToast(message: String?) =
+        _state.update { if (it.toast == message) it.copy(toast = null) else it }
+
+    // ------------------------------------------------------------------ 网盘导入后的界面重读
+
+    /** 手动考试改了要立刻按开关推一次同步包（别等下一次刷新）。 */
+    private fun onExamDataChanged() = container.dav.uploadIfConfigured()
 
     /**
-     * 「退出登录」：**只退账号**，不回初始登录页。
-     *
-     * 教务 / 一卡通的登录态清掉，但**本地缓存与 WebDAV 配置都留着** —— 用户说过
-     * 「有 webdav 还是能用的」：退出账号后依然可以浏览缓存、手动上传/下载、
-     * 刷新时走 WebDAV 兜底。强制回登录门等于把还能用的数据挡在门外。
-     *
-     * 要连本地数据一起清空、回到初始登录页，用 [fullLogout]。
+     * 网盘导入完成：磁盘上的快照、手动考试、校园卡、偏好全换了，整份重读。
      */
-    open fun logout() {
-        AuthLog.record("Lifecycle", "logout")
-        // **两个账号一起退**：教务 + 智慧洛理。用户点的是「退出登录」，不是「退出教务」——
-        // 留着另一个账号的 cookie 与余额，等于把上一个人的一卡通留在设备上。
-        //
-        // 清的是「登录信息」，不是「数据」：快照、手动考试、WebDAV 配置、设备偏好全留，
-        // 退出后仍能浏览缓存、手动上传下载。
-        store.session.clearCookie()
-        // 校园卡与电费清一整份（含余额、房间号与电量缓存）：只清 cookie 而把数字
-        // 留在盘上的话，换个人登录仍能看到上一个人的消费余额与宿舍房号 —— [Store.clearAll]
-        // 的注释与 README 都写明了这条。
-        store.clearCard()
-        store.clearPower()
-        store.clearCheckin()
-        container.checkin.reset()
+    private fun reloadAfterDavImport() {
+        container.edu.onDavImported()
         container.exams.reload()
-        // 主动退出登录 = 不再自动登录：两套密码一起清，否则下次开屏又静默登回去了
-        store.session.secrets.forgetAll()
-        // 姓名/学号也是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
-        store.session.userName = ""
-        store.session.userId = ""
-        store.session.sessionExpired = false
-        // 账号都退了，定时刷新也一并停掉；凭证已清，不会再有静默登录
-        store.preference.autoEduRefreshOn = false
-        store.preference.autoCardRefreshOn = false
-        // **WebView 的 cookie 罐是另外一份会话**：不清它，下次点「登录」WebView 会带着
-        // 旧 JSESSIONID 直接跳回内网，用户根本没机会输密码，看起来像「退出没生效」。
-        WebSession.clear()
-        // 正在飞的刷新结果一律作废（见 [SessionGate]）
-        gate.bump()
-        // 校园卡 / 电费 / 澡堂 / 统一身份四块有自己的 StateFlow，得单独清
-        container.card.reset()
-        container.power.reset()
-        container.bath.reset()
-        container.sso.reset()
-        _state.update {
-            val hasCache = it.snapshot != null
-            it.copy(
-                // 没有缓存可看时不要硬撑在 Ready：那会停在一张空页面，而且再也没有数据来源
-                phase = if (hasCache) Phase.Ready else Phase.NeedLogin,
-                readOnly = hasCache,
-                everExpired = false,
-                eduAuto = AutoLoginUiState(),
-                eduRefresh = it.eduRefresh.copy(enabled = false),
-                cardRefresh = it.cardRefresh.copy(enabled = false),
-                toast = if (hasCache) "已退出登录，仍可浏览本地数据" else "已退出登录",
-            )
+        container.card.reload()
+        container.appearance.reload()
+        applyStoredLayout()
+        // 导进来的页面排布可能把当前页藏了，落到第一个可见页
+        if (!_state.value.nav.isVisible(_route.value)) {
+            _state.value.nav.visible.firstOrNull()?.let { _route.value = it }
         }
     }
 
-    /**
-     * 「完全退出」：清登录信息 + 本地数据 + WebDAV 配置，回到初始登录页。
-     *
-     * 与 [logout] 的区别：这个会把网盘配置一并抹掉（含 Keystore 加密的应用密码），
-     * 并丢弃缓存，让 App 回到刚安装时的状态。设备偏好（主题、字号、页面排布）仍保留
-     * —— 那是设备设置，不是账号数据。
-     */
-    open fun fullLogout() {
-        AuthLog.record("Lifecycle", "fullLogout")
-        // 外观与称呼不在这里保留：它们已经搬进 `AppearanceController`，
-        // 「完全退出」只清账号数据，设备偏好本来就与账号无关
-        val nav = _state.value.nav
-        val overview = _state.value.overview
-        store.clearAll()
-        store.clearDav()
-        container.checkin.reset()
+    /** 静默兜底补回了数据：只重读内容，登录阶段与只读态不动（用户没做过任何操作）。 */
+    private fun reloadAfterDavFallback() {
+        container.edu.onDavFallback()
         container.exams.reload()
-        // 这几块的状态在自己手里，`store.clearAll()` 只清磁盘，不清内存里的 StateFlow；
-        // 不重置的话「完全退出」之后旧余额还挂在进程里
-        container.card.reset()
-        container.power.reset()
-        container.bath.reset()
-        container.sso.reset()
-        // 连 WebView 的会话一起清：完全退出之后点「登录」必须重新输密码
-        WebSession.clear()
-        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
-        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
-        container.notify.refreshHealth()
-        gate.bump()
-        _route.value = nav.visible.firstOrNull() ?: Route.Overview
-        _state.update {
-            UiState(
-                phase = Phase.NeedLogin,
-                nav = nav,
-                overview = overview,
-                    toast = "已完全退出，本地数据与网盘配置已清除",
-            )
-        }
-    }
-
-    /**
-     * 刷新。
-     *
-     * **顺序**：教务 + 一卡通都是「实时账户」，谁还活着就用谁拉最新数据；
-     * 拉到之后顺手推到 WebDAV（如果用户开了自动上传），保证云端永远是最新一份。
-     * 两个账户都失效/没登录时，才落到 WebDAV —— 那是兜底，不是默认路径。
-     *
-     * **状态机**（[RefreshState]）：
-     *  - 任一账户能刷成功 → [RefreshState.Ok]（对号）
-     *  - **登录过但失效**（异常）→ [RefreshState.Warn]（黄三角 + 展开原因）
-     *  - 从没登录过、也没缓存 → 不算异常，回登录门
-     *  - 云端兜底成功 → 不显示对号（说明教务没登录），按「提示」处理
-     */
-    open fun refresh(silent: Boolean = false, withCard: Boolean = true) {
-        // **互斥**：一次刷新要串行打几十个接口（枚举学期 + 每学期一次日历 + 成绩），
-        // 连点两下就并发跑两遍，不会更快，只会更容易被学校当成爬虫。
-        //
-        // 被挡下的若是手动点击，至少要把转圈点亮 —— 启动时那次静默刷新可能正在跑，
-        // 用户这时点刷新，如果一点反馈都没有，看上去就是「按钮坏了」。收尾由正在
-        // 跑的那次负责（它结束时会写 refreshing = false）。
-        if (!refreshGuard.compareAndSet(false, true)) {
-            if (!silent) _state.update { it.copy(refreshing = true) }
-            return
-        }
-
-        // silent = 启动 / 登录后的自动刷新：**不点亮按钮、不弹黄三角**。
-        // 不区分的话，每次冷启动都会先闪一圈「更新中」，再闪一条「登录态已失效」，
-        // 而用户既没点刷新、也没做错什么。
-        if (!silent) {
-            _state.update {
-                it.copy(
-                    refreshing = true,
-                    error = null,
-                    refreshMark = RefreshMark.None,
-                    refreshReason = null,
-                )
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                val gen = gate.current()
-                // 刷新时先给「该登录但会话已失效」的账户一次静默登录机会。
-                // 用户主动退出后凭证已被清掉，因此这里不会把账户又登回去。
-                eduAuthManager.autoLoginMissing()
-                if (!gate.isCurrent(gen)) return@launch
-
-                val cookie = store.session.cookie
-                // 定时刷新可以只刷教务：这时不要把校园卡的 cookie 带进来，也不要它参与成败判定
-                val cardCookie = if (withCard) store.session.cardCookie else ""
-                val idsCookie = if (withCard) CasSso.readIdsCookie() else ""
-                val hasJw = cookie.isNotBlank()
-                val hasCard = withCard && (
-                    cardCookie.isNotBlank() ||
-                        (store.session.cardEverBound && (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store)))
-                    )
-
-                if (!hasJw && !hasCard) {
-                    // 两个账户都没有：**故意延迟 800ms 再切状态** —— 让「转圈」至少可见一下。
-                    // 否则点击后瞬间从 ⟳ → Idle，用户以为按钮没反应。
-                    //
-                    // 「没有登录态」有两种，用词必须分开（用户明确要求过，别含糊）：
-                    //  - **登录已失效**：服务端把 cookie 判掉了（sessionExpired / 绑过卡却读不到余额）；
-                    //  - **未登录**：本机根本没有登录数据 —— 主动退出、从没登录、刚解绑。
-                    delay(800)
-                    // 这 800ms 里用户可能已经登录成功：那就别再按「没登录」写状态
-                    if (!gate.isCurrent(gen)) return@launch
-                    val expired = store.session.sessionExpired || store.session.cardEverBound
-                    _state.update {
-                        val hasCache = it.snapshot != null
-                        it.copy(
-                            refreshing = false,
-                            readOnly = hasCache,
-                            everExpired = expired && hasCache,
-                            refreshMark = when {
-                                silent -> it.refreshMark
-                                expired -> RefreshMark.Warn
-                                else -> RefreshMark.Notice
-                            },
-                            // **手动刷新一定要给一句原因**：主动退出后下拉，旧实现转一圈
-                            // 就没了，用户完全不知道「为什么没更新」。
-                            refreshReason = when {
-                                silent -> it.refreshReason
-                                expired -> "登录已失效"
-                                else -> "未登录"
-                            },
-                        )
-                    }
-                    // 兜底只在「确实失效」时做：主动退出的人刚看过本地数据，
-                    // 再拿云端那份盖一遍，只会把更新的数据换成更旧的。
-                    if (expired) container.dav.fetchFallback()
-                    if (!silent) clearMarkLater()
-                    return@launch
-                }
-
-                val jwResult = if (hasJw) {
-                    runCatching { withContext(Dispatchers.IO) { DataService.build(cookie) } }
-                        .onFailure {
-                            AuthLog.record("Refresh", "jwError auth=${(it as? ApiException)?.auth} msg=${it.message}")
-                            if ((it as? ApiException)?.auth == true) { store.session.clearCookie(); store.session.sessionExpired = true }
-                        }
-                } else {
-                    Result.failure(ApiException(true, "教务未登录"))
-                }
-                val jwAuthFailed = (jwResult.exceptionOrNull() as? ApiException)?.auth == true
-                val snapshot = jwResult.getOrNull()
-                // 拉数据这段时间里用户退出了：这次结果已经作废，别往盘上写
-                if (!gate.isCurrent(gen)) return@launch
-                // 一卡通单独刷余额（不管教务成败）。先走 fetchOrRenewCard 尝试 CAS 静默续签；
-                // 若仍提示 auth = true，**保留异常**，让界面能如实检测到「登录失效」。
-                val cardResult = if (hasCard) {
-                    runCatching { container.card.fetchOrRenew(cardCookie, idsCookie) }
-                } else {
-                    // 「从未绑定」不是「登录失效」，用 auth=false 免得被算进 cardAuthFailed
-                    Result.failure(ApiException(false, "校园卡未绑定"))
-                }
-                val cardOk = cardResult.isSuccess
-                // 只有真的绑过、且请求返回 auth 错误，才算「登录失效」
-                val cardAuthFailed = hasCard && (cardResult.exceptionOrNull() as? ApiException)?.auth == true
-                // 卡片也请求完了，再确认一次代际。**落盘统一放到这道检查之后**：
-                // 否则「退出登录」与「刷新」撞车时，刚被 clearCard 清掉的余额会在这里被写回去。
-                if (!gate.isCurrent(gen)) return@launch
-                cardResult.getOrNull()?.let { info ->
-                    store.importCard(
-                        SyncCard(info.balance, info.name, info.cardNo, info.department, info.validUntil, System.currentTimeMillis()),
-                    )
-                }
-                if (cardAuthFailed) {
-                    val idsKeys = AuthLog.cookieKeys(CasSso.readIdsCookie())
-                    AuthLog.record("Refresh", "cardAuthFailed ids=$idsKeys")
-                    // 和 fetchCard() 保持一致：清 cookie、留余额数字、界面给「重新绑定」
-                    store.session.cardCookie = ""
-                } else if (hasCard && !cardOk) {
-                    AuthLog.record("Refresh", "cardError=${cardResult.exceptionOrNull()?.message}")
-                }
-
-                // **状态判定：只看「期望登录」的账户，它们这次全刷成功才对号；
-                // 只要有一个期望登录的账户刷失败，就 ⚠ 黄三角 + 原因。**
-                //
-                // 「期望登录」≠「当前有 cookie」：账户失效后 cookie 当场被清掉，
-                // 如果只看 cookie，失效的账户会被当成「从未登录」排除在判定外，
-                // 剩下那个账户的成功就把失效的事盖成对勾了。所以：
-                //  - 教务：有 cookie 或 sessionExpired=true（失效标记还在）都算期望登录；
-                //  - 一卡通：有 cookie 或 cardEverBound=true（这台设备绑过）都算期望登录。
-                // 用户主动退出/解绑会把标记清掉，那时才算「真的没登录」。
-                val jwExpected = hasJw || store.session.sessionExpired
-                val cardExpected = withCard && (hasCard || store.session.cardEverBound)
-                val jwFailed = jwExpected && snapshot == null
-                val cardFailed = cardExpected && !cardOk
-                val anyFailure = jwFailed || cardFailed
-                val anySuccess = (hasJw && snapshot != null) || cardOk
-
-                // 刷新胶囊是「从图标左边长出来的一句话」，宽度有限：这里只放结论
-                // （映射见 [refreshReasonLabel]）。具体异常（HTTP 码、超时页面）留在 [detail]，
-                // 由错误页整句摊开 —— 旧实现把「教务登录已失效，请重新登录」直接塞进胶囊，
-                // 在平板上会一路顶到屏幕左边，还夹着不该出现的动作提示。
-                val reason = refreshReasonLabel(
-                    jwFailed = jwFailed,
-                    cardFailed = cardFailed,
-                    jwAuthFailed = jwAuthFailed,
-                    cardAuthFailed = cardAuthFailed,
-                )
-                val detail = buildList {
-                    if (jwFailed) jwResult.exceptionOrNull()?.message?.let { add(it) }
-                    if (cardFailed) cardResult.exceptionOrNull()?.message?.let { add(it) }
-                }.joinToString("；")
-
-                // 数据层照常：刷到的就落盘
-                if (snapshot != null) {
-                    withContext(Dispatchers.IO) { store.writeSnapshot(snapshot) }
-                    store.session.sessionExpired = false
-                    runCatching { ClassReminderScheduler.sync(store.appContext, store) }
-                }
-                _state.update {
-                    val hasCache = (snapshot ?: it.snapshot) != null
-                    it.copy(
-                        // **登录成功 ≠ 这次一定拉到了数据**。教务刚登录完就赶上网络抖动时，
-                        // 旧写法 `anySuccess || hasSnapshot` 会把人送回登录门 —— 用户刚从
-                        // 登录页回来，又要再输一次密码。cookie 还在就说明登录是成功的，
-                        // 这时该给错误页（可重试），而不是把登录门再推到他脸上。
-                        phase = when {
-                            anySuccess || hasCache -> Phase.Ready
-                            jwAuthFailed || !store.session.loggedIn -> Phase.NeedLogin
-                            else -> Phase.Failed
-                        },
-                        snapshot = snapshot ?: it.snapshot,
-                        refreshing = false,
-                        error = if (anyFailure) detail.ifBlank { reason } else null,
-                        // 只读 = 「没有可用登录态」或「这次没刷到，数据不是实时」；
-                        // 有缓存才有得看，没缓存时只读没有意义。
-                        readOnly = hasCache && (jwFailed || !store.session.loggedIn),
-                        everExpired = when {
-                            anySuccess -> false
-                            jwAuthFailed -> true
-                            else -> it.everExpired
-                        },
-                        lastSyncAt = if (anySuccess) System.currentTimeMillis() else it.lastSyncAt,
-                        weekIndex = if (snapshot != null) weekIndexOfToday(snapshot) else it.weekIndex,
-                        refreshMark = when {
-                            silent -> it.refreshMark
-                            anyFailure -> RefreshMark.Warn
-                            else -> RefreshMark.Ok
-                        },
-                        refreshReason = if (silent) it.refreshReason else reason.ifBlank { null },
-                    )
-                }
-                // 一卡通失效/成功状态**当场落地**，不用等用户进设置再点一次刷新
-                when {
-                    cardAuthFailed -> container.card.onRefreshAuthFailed(cardResult.exceptionOrNull()?.message)
-                    cardOk -> container.card.reload()
-                }
-                container.sso.reload()
-                // 教务 cookie 被服务端判掉：存过密码就静默重登一次，
-                // 成功后会自己再跑一遍刷新，把这次该拿的数据补回来。
-                if (jwAuthFailed && store.session.secrets.has(SecretStore.Scope.Edu)) {
-                    eduAuthManager.retryWithAuto(report = !silent)
-                }
-                // 电费与校园卡同源（统一身份认证）：这次带上了卡这一侧，就顺手把电费也续上
-                if (withCard && (store.session.zhydBound || store.session.cardEverBound)) container.power.fetch()
-                // 校园卡会话失效不自动重登：状态里已经提示去设置手动登录
-                if (!silent) clearMarkLater()
-                // 任一方刷成功都上传：云端永远是最新一份
-                if (anySuccess) {
-                    container.notify.refreshHealth()
-                    container.dav.uploadIfConfigured()
-                }
-                // 两个已登录账户都失败（或压根没登录）→ WebDAV 兜底，至少能看到数据
-                if (!anySuccess) container.dav.fetchFallback()
-            } finally {
-                refreshGuard.set(false)
-            }
-        }
+        container.card.reload()
+        container.appearance.reload()
+        applyStoredLayout()
     }
 
     /**
      * 从磁盘把**排布**还原进 [UiState]，WebDAV 导入/兜底复用同一份逻辑。
      *
-     * 只剩导航与概览卡片两件：外观与称呼已经搬进 `AppearanceController`，
-     * 那边有自己的 `reload()`，不归这里管。
+     * 只剩导航与概览卡片两件：外观与称呼在 `AppearanceController` 里，那边有自己的
+     * `reload()`；教务内容在 `EduController` 里，走 `onDavImported` / `onDavFallback`。
      */
-    private fun applyStoredLayout(current: UiState): UiState = current.copy(
-        nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
-        overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
-    )
-
-    /** 标记停留 1.8~4 秒后回到普通图标。 */
-    private fun clearMarkLater() {
-        // 上一次的收尾还在等，就先取消：连续两次刷新时，先启动的那个协程
-        // 会在 2 秒后把后一次刚点亮的标记清掉，看着像「第二次点击没生效」。
-        clearMarkJob?.cancel()
-        clearMarkJob = viewModelScope.launch {
-            // 对号只需要证明「回来了」，1.8 秒足够；带原因的提示要读完那句话，给 4 秒。
-            val hold = when (_state.value.refreshMark) {
-                RefreshMark.Warn, RefreshMark.Notice -> 4_000L
-                else -> 1_800L
-            }
-            delay(hold)
-            _state.update {
-                it.copy(refreshMark = RefreshMark.None, refreshReason = null)
-            }
-        }
+    private fun applyStoredLayout() = _state.update {
+        it.copy(
+            nav = NavLayout.parse(store.preference.navOrder, store.preference.navHidden),
+            overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
+        )
     }
 
-
-    open fun dismissToast(message: String?) =
-        _state.update { if (it.toast == message) it.copy(toast = null) else it }
-
     companion object {
-        /** 卡片余额多久算「旧」：超过就顺手在启动时拉一次。 */
-        private const val CARD_STALE_MS = 3 * 60 * 60 * 1000L
 
         fun factory(container: AppContainer) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 TaskViewModel(container) as T
-        }
-
-        fun weekIndexOfToday(snapshot: Snapshot?): Int {
-            val data = snapshot?.data ?: return 0
-            if (data.weeks.isEmpty()) return 0
-            val byCurrent = data.weeks.indexOfFirst { it.no == data.currentWeek }
-            if (byCurrent >= 0) return byCurrent
-            val today = LocalDate.now().toString()
-            val byDate = data.weeks.indexOfFirst { week -> week.days.any { it.date == today } }
-            return if (byDate >= 0) byDate else 0
         }
     }
 }

@@ -8,6 +8,7 @@ import com.luolit.app.core.model.Term
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
+import com.luolit.app.model.Phase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -39,24 +40,27 @@ class DavSetupFlowTest {
 
     @Test
     fun `全新设备从登录门可以进入网盘恢复页`() {
-        val vm = TaskViewModel(AppContainer(store))
-        assertEquals("全新设备该停在登录门", Phase.NeedLogin, vm.state.value.phase)
+        val container = AppContainer(store)
+        val vm = TaskViewModel(container)
+        assertEquals("全新设备该停在登录门", Phase.NeedLogin, container.edu.ui.value.phase)
 
         vm.requestDavImport()
-        assertEquals(Phase.DavSetup, vm.state.value.phase)
+        assertEquals(Phase.DavSetup, container.edu.ui.value.phase)
     }
 
     @Test
     fun `从网盘恢复页可以退回首屏`() {
-        val vm = TaskViewModel(AppContainer(store))
+        val container = AppContainer(store)
+        val vm = TaskViewModel(container)
         vm.requestDavImport()
         vm.cancelDavImport()
-        assertEquals(Phase.NeedLogin, vm.state.value.phase)
+        assertEquals(Phase.NeedLogin, container.edu.ui.value.phase)
     }
 
     @Test
     fun `导入成功后直接进只读浏览而不是回登录门`() {
-        val vm = TaskViewModel(AppContainer(store))
+        val container = AppContainer(store)
+        val vm = TaskViewModel(container)
         vm.requestDavImport()
 
         // 造一份「从云端下载回来、已确认导入」的现场：只要 pendingImport 在，
@@ -72,9 +76,9 @@ class DavSetupFlowTest {
         vm.pendingImportForTest = bundle
         vm.davConfirmImport()
 
-        assertNotNull("数据要能看见", vm.state.value.snapshot)
-        assertEquals("导入后直接进只读，不该把人推回登录门", Phase.Ready, vm.state.value.phase)
-        assertTrue("没有 cookie，只能是只读", vm.state.value.readOnly)
+        assertNotNull("数据要能看见", container.edu.ui.value.snapshot)
+        assertEquals("导入后直接进只读，不该把人推回登录门", Phase.Ready, container.edu.ui.value.phase)
+        assertTrue("没有 cookie，只能是只读", container.edu.ui.value.readOnly)
     }
 
     @Test
@@ -86,12 +90,13 @@ class DavSetupFlowTest {
             ),
         )
         store.session.sessionExpired = true
-        val vm = TaskViewModel(AppContainer(store))
-        assertEquals(Phase.Ready, vm.state.value.phase)
+        val container = AppContainer(store)
+        val vm = TaskViewModel(container)
+        assertEquals(Phase.Ready, container.edu.ui.value.phase)
 
         vm.requestDavImport()
         vm.cancelDavImport()
-        assertEquals("有数据的设备退回来还是只读浏览", Phase.Ready, vm.state.value.phase)
-        assertNotNull(vm.state.value.snapshot)
+        assertEquals("有数据的设备退回来还是只读浏览", Phase.Ready, container.edu.ui.value.phase)
+        assertNotNull(container.edu.ui.value.snapshot)
     }
 }
