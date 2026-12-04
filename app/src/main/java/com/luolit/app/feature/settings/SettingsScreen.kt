@@ -170,6 +170,7 @@ private fun SettingsScaffold(
     var nicknameEdit by remember { mutableStateOf<String?>(null) }
     var davEdit by remember { mutableStateOf(false) }
     var ssoEdit by remember { mutableStateOf(false) }
+    var eduEdit by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmFullLogout by remember { mutableStateOf(false) }
 
@@ -181,6 +182,7 @@ private fun SettingsScaffold(
             openNickname = { nicknameEdit = it },
             openDav = { davEdit = true },
             openSso = { ssoEdit = true },
+            openEdu = { eduEdit = true },
             askLogout = { confirmLogout = true },
             askFullLogout = { confirmFullLogout = true },
         )
@@ -301,6 +303,94 @@ private fun SettingsScaffold(
                         placeholder = "luolit-sync.json",
                     )
                 }
+            }
+        }
+    }
+
+    /* ---------------- 教务凭证 ---------------- */
+    // 与下面统一身份那张 sheet 是**两张、两个 Scope**。合成一张会让人以为填一次
+    // 两个账户都存上了 —— 而它们连账号都不一定是同一个。
+    //
+    // 这张 sheet 与统一身份那张有一处实质差别：**保存时会当场登录验证**。
+    // 教务是图片验证码，本地 OCR 能跑完，所以密码错了这里立刻会红；统一身份只能
+    // 存着等掉线那天才知道。`busy` 覆盖的就是这一两秒。
+    if (eduEdit) {
+        val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
+        LaunchedEffect(eduEdit) { sheetState.show() }
+        var account by remember { mutableStateOf("") }
+        var password by remember { mutableStateOf("") }
+        // 只有**点过保存**才考虑自动关窗。不能用「enabled && 没报错」判断：
+        // 本来就有凭证时 enabled 一直是 true，用户一开窗、刚输入学号就会被判定
+        // 「保存成功」而关掉，看起来像是输入框自己跑了。
+        //
+        // 还要先见过 `busy = true`：点击之后 StateFlow 的更新是异步的，LaunchedEffect
+        // 可能先跑一次那时 busy 仍是 false，于是当场就把窗关了。
+        var submitting by remember { mutableStateOf(false) }
+        var sawBusy by remember { mutableStateOf(false) }
+        LaunchedEffect(state.account.edu.busy, state.account.edu.error) {
+            if (!submitting) return@LaunchedEffect
+            if (state.account.edu.busy) {
+                sawBusy = true
+                return@LaunchedEffect
+            }
+            if (!sawBusy) return@LaunchedEffect
+            if (state.account.edu.error == null) eduEdit = false
+            submitting = false
+            sawBusy = false
+        }
+        MochiSheet(state = sheetState, onDismiss = { eduEdit = false }) {
+            MochiSheetHeader(
+                title = "教务凭证",
+                actions = {
+                    MochiButton(
+                        onClick = {
+                            submitting = true
+                            actions.saveEduCredentials(account, password)
+                        },
+                        style = MochiButtonStyle.Text,
+                        minHeight = 36.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        enabled = account.isNotBlank() && password.isNotBlank() && !state.account.edu.busy,
+                    ) {
+                        Text(if (state.account.edu.busy) "验证中…" else "保存")
+                    }
+                },
+            )
+            MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                MochiListSection(
+                    footer = "存在本机，用 Android Keystore 加密，不上传、不同步到网盘。" +
+                        "保存时会先登录一次验证密码，错了这里会立刻提示。",
+                ) {
+                    MochiListTextFieldRow(
+                        value = account,
+                        onValueChange = { account = it },
+                        label = "学号",
+                        placeholder = "教务系统的账号",
+                    )
+                    MochiListTextFieldRow(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = "密码",
+                        placeholder = "教务系统的密码",
+                        secure = true,
+                    )
+                }
+                // 失败原因（密码错、验证码没过、网络不通）直接摊在这里：
+                // 列表页那一行只在一屏之下，用户在 sheet 里看不到
+                state.account.edu.error?.takeIf { it.isNotBlank() }?.let { message ->
+                    Text(
+                        text = message,
+                        style = MochiTheme.textStyles.footnote,
+                        color = MochiTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+                Text(
+                    text = "保存后请到上一页把「教务掉线自动重登」打开。",
+                    style = MochiTheme.textStyles.footnote,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
         }
     }
@@ -439,6 +529,7 @@ private class PageActions(
     private val openNickname: (String) -> Unit,
     private val openDav: () -> Unit,
     private val openSso: () -> Unit,
+    private val openEdu: () -> Unit,
     private val askLogout: () -> Unit,
     private val askFullLogout: () -> Unit,
 ) : SettingsActions by delegate {
@@ -448,6 +539,8 @@ private class PageActions(
     override fun openDavEditor() = openDav()
 
     override fun openSsoCredentialEditor() = openSso()
+
+    override fun openEduCredentialEditor() = openEdu()
 
     // 退出必须确认：直接转给 delegate 会一点就退，用户没机会后悔
     override fun logout() = askLogout()
@@ -538,6 +631,14 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "account-edu" -> LitIcons.School
     "account-card" -> LitIcons.Card
     "account-last-sync" -> LitIcons.Clock
+    // 教务凭证三行：钥匙、脉搏（自动重登）、叉（清除）。
+    // 不能跟着 `account-edu` 挂学校图标 —— 那样四行一个样，真机上分不清哪行是凭证。
+    "account-edu-save" -> LitIcons.Key
+    "account-edu-auto" -> LitIcons.Heartbeat
+    "account-edu-clear" -> LitIcons.Cancel
+    "account-sso-save" -> LitIcons.Shield
+    "account-sso-auto" -> LitIcons.Heartbeat
+    "account-sso-clear" -> LitIcons.Cancel
     "account-login" -> LitIcons.Login
     "appearance-theme" -> LitIcons.Contrast
     "appearance-dynamic" -> LitIcons.Palette
@@ -611,8 +712,10 @@ private object PreviewActions : SettingsActions {
     override fun bindCard() = Unit
     override fun openSsoCredentialEditor() = Unit
     override fun saveSsoCredentials(account: String, password: String) = Unit
-    override fun setSsoAutoLogin(on: Boolean) = Unit
     override fun clearSsoCredentials() = Unit
+    override fun openEduCredentialEditor() = Unit
+    override fun saveEduCredentials(account: String, password: String) = Unit
+    override fun clearEduCredentials() = Unit
     override fun logout() = Unit
     override fun fullLogout() = Unit
 }

@@ -129,8 +129,10 @@ class EduController(
             }
         }
         if (willRefresh) refresh(silent = true)
-        // 上次是被服务端判失效（不是用户主动退出）：存过教务密码就静默重登一次。
-        if (!willRefresh && expired && store.session.secrets.has(SecretStore.Scope.Edu)) auth.retryWithAuto()
+        // 上次是被服务端判失效（不是用户主动退出）：允许自动重登就静默重登一次。
+        // 判定统一走 [EduAuthController.canAutoLogin]（开关 + 凭证），不在这里重写一遍 ——
+        // 三处判定各写一份的话，新加的开关只有一处生效，另外两处照样绕过去。
+        if (!willRefresh && expired) auth.retryWithAuto()
         // 校园卡：绑过就顺手更新一次，但只在放了大半天没更新时才拉 ——
         // 每次启动都请求一次，就为了看一眼余额，没必要。
         // 已经在 refresh 里一起刷过时不要再来一次：两个请求打的是同一个页面。
@@ -377,11 +379,9 @@ class EduController(
                     cardOk -> card.reload()
                 }
                 sso.reload()
-                // 教务 cookie 被服务端判掉：存过密码就静默重登一次，
+                // 教务 cookie 被服务端判掉：允许自动重登就静默重登一次，
                 // 成功后会自己再跑一遍刷新，把这次该拿的数据补回来。
-                if (jwAuthFailed && store.session.secrets.has(SecretStore.Scope.Edu)) {
-                    auth.retryWithAuto(report = !silent)
-                }
+                if (jwAuthFailed) auth.retryWithAuto(report = !silent)
                 // 电费与校园卡同源（统一身份认证）：这次带上了卡这一侧，就顺手把电费也续上
                 if (withCard && (store.session.zhydBound || store.session.cardEverBound)) power.fetch()
                 // 校园卡会话失效不自动重登：状态里已经提示去设置手动登录

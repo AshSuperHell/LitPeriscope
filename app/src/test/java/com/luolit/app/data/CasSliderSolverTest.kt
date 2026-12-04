@@ -102,11 +102,21 @@ class CasSliderSolverTest {
     }
 
     @Test
-    fun `遇动态码或密码错误会立刻熔断，重新绑定或清除凭证后恢复`() {
-        assertFalse(CasAutoAuth.canAttempt(store))
+    fun `有凭证就能自动重登，不需要开关`() {
+        // 判据只有「本机有没有凭证」。曾经这里还有一个 ssoAutoLoginOn 开关、默认关，
+        // 结果是用户存了密码却一次都不跑 —— 那个洞只有隔天重登时才看得见。
+        assertFalse("没凭证时不能试", CasAutoAuth.canAttempt(store))
 
         secretPrefs.edit().putString("credentials.sso", "encrypted-blob").commit()
-        store.preference.ssoAutoLoginOn = true
+        assertTrue(
+            "存了凭证就该能自动重登，不需要任何开关",
+            CasAutoAuth.canAttempt(store, now = 1_000_000L),
+        )
+    }
+
+    @Test
+    fun `遇动态码或密码错误会立刻熔断，重新绑定或清除凭证后恢复`() {
+        secretPrefs.edit().putString("credentials.sso", "encrypted-blob").commit()
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L))
 
         // 触发企业微信动态验证码后立刻停止自动尝试

@@ -37,7 +37,6 @@ class SsoController(
 
         fun read(store: Store): AutoLoginUiState = AutoLoginUiState(
             enabled = store.session.secrets.has(SecretStore.Scope.Sso),
-            autoLogin = store.preference.ssoAutoLoginOn,
             blockedReason = store.preference.ssoAutoBlockedReason,
         )
     }
@@ -81,23 +80,7 @@ class SsoController(
         }
     }
 
-    fun setAutoLogin(on: Boolean) {
-        if (on && !store.session.secrets.has(SecretStore.Scope.Sso)) {
-            _ui.update { it.copy(error = "请先在下方保存统一身份账号密码") }
-            events.toast("请先保存统一身份账号密码")
-            return
-        }
-        store.preference.ssoAutoLoginOn = on
-        if (on) {
-            store.preference.ssoAutoBlockedReason = ""
-            store.preference.ssoAutoLastFailAt = 0L
-        }
-        reload()
-        events.toast(if (on) "已开启统一身份掉线自动重登（遇动态码停手）" else "已关闭统一身份掉线自动重登")
-    }
-
     fun clearCredentials() {
-        store.preference.ssoAutoLoginOn = false
         store.preference.ssoAutoBlockedReason = ""
         store.preference.ssoAutoLastFailAt = 0L
         scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }

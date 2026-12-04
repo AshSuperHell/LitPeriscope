@@ -7,7 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.luolit.app.data.AppContainer
 import com.luolit.app.feature.settings.SettingsActions
 import com.luolit.app.feature.settings.SettingsUiState
+import com.luolit.app.model.AutoLoginUiState
+import com.luolit.app.model.CardUiState
 import com.luolit.app.model.DavPreset
+import com.luolit.app.model.EduUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
 import kotlinx.coroutines.flow.SharingStarted
@@ -49,8 +52,8 @@ class SettingsViewModel(
 ) : ViewModel() {
 
     // `combine` 的重载最多 5 条流，而这里有六路（外观 / 提醒 / 网盘 / 更新 /
-    // 教务+校园卡 / 统一身份凭证）。后两路都是「账户」这一组的，先并成一对，
-    // 免得为了多一条流去用 vararg 版本 —— 那个版本会丢类型。
+    // 教务+校园卡+统一身份+教务凭证）。后四路都是「账户」这一组的，先并成一个
+    // 四元结构，免得为了多几条流去用 vararg 版本 —— 那个版本会丢类型。
     private val merged = combine(
         container.appearance.ui,
         container.notify.ui,
@@ -60,23 +63,23 @@ class SettingsViewModel(
             container.edu.ui,
             container.card.ui,
             container.sso.ui,
-        ) { edu, card, sso -> Triple(edu, card, sso) },
-    ) { appearance, notify, dav, update, accounts ->
-        val (edu, card, sso) = accounts
-        val snapshot = edu.snapshot
+            container.eduAuth.ui,
+        ) { edu, card, sso, eduCred -> AccountParts(edu, card, sso, eduCred) },
+    ) { appearance, notify, dav, update, parts ->
         SettingsUiState(
             account = SettingsUiState.AccountUi(
-                name = snapshot?.user?.name.orEmpty(),
-                id = snapshot?.user?.id.orEmpty(),
-                eduLoggedIn = container.store.session.loggedIn && !edu.readOnly,
-                cardLoggedIn = card.bound,
-                expired = edu.everExpired,
+                name = parts.edu.snapshot?.user?.name.orEmpty(),
+                id = parts.edu.snapshot?.user?.id.orEmpty(),
+                eduLoggedIn = container.store.session.loggedIn && !parts.edu.readOnly,
+                cardLoggedIn = parts.card.bound,
+                expired = parts.edu.everExpired,
                 // 有卡号/余额留在盘上但会话已判失效：说的是「数字还在、但是旧的」，
                 // 与「从没绑过」的下一步不同（一个是重绑，一个是首次绑定）
-                cardExpired = !card.bound && card.hasBalance,
-                readOnly = edu.readOnly,
-                lastSyncAt = edu.lastSyncAt,
-                sso = sso,
+                cardExpired = !parts.card.bound && parts.card.hasBalance,
+                readOnly = parts.edu.readOnly,
+                lastSyncAt = parts.edu.lastSyncAt,
+                sso = parts.sso,
+                edu = parts.eduCred,
             ),
             appearance = appearance,
             notify = notify,
@@ -85,6 +88,14 @@ class SettingsViewModel(
             versionName = versionName,
         )
     }
+
+    /** 账户组那四路流的中间结构。`combine` 最多 5 个参数，四路得自己打包。 */
+    private data class AccountParts(
+        val edu: EduUiState,
+        val card: CardUiState,
+        val sso: AutoLoginUiState,
+        val eduCred: AutoLoginUiState,
+    )
 
     val ui: StateFlow<SettingsUiState> =
         merged.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState(versionName = versionName))
@@ -135,8 +146,12 @@ class SettingsViewModel(
         override fun saveSsoCredentials(account: String, password: String) =
             container.sso.save(account, password)
 
-        override fun setSsoAutoLogin(on: Boolean) = container.sso.setAutoLogin(on)
         override fun clearSsoCredentials() = container.sso.clearCredentials()
+        override fun openEduCredentialEditor() = Unit // 页面自己开 sheet
+        override fun saveEduCredentials(account: String, password: String) =
+            container.eduAuth.saveAndVerify(account, password)
+
+        override fun clearEduCredentials() = container.eduAuth.clearCredentials()
         override fun logout() = onLogout()
         override fun fullLogout() = onFullLogout()
     }

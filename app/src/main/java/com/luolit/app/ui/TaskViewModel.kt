@@ -108,6 +108,7 @@ open class TaskViewModel(
                 container.power.fetch()
             }
         },
+        canAutoLoginEdu = container.eduAuth::canAutoLogin,
     )
 
     init {
@@ -330,15 +331,10 @@ open class TaskViewModel(
 
     // ------------------------------------------------------------------ 自动登录凭证转发
 
-    open fun saveEduAuto(account: String, password: String) = container.eduAuth.saveAuto(account, password)
-
-    open fun saveEduLocal(account: String, password: String) = container.eduAuth.saveLocalOnly(account, password)
-
-    open fun disableEduAuto() = container.eduAuth.disableAuto()
-
-    open fun saveSsoAuto(account: String, password: String) = container.sso.save(account, password)
-
-    open fun setSsoAutoLogin(on: Boolean) = container.sso.setAutoLogin(on)
+    // 教务这两套动作现在由设置页通过 `SettingsViewModel.actions` 直接调
+    // `container.eduAuth`。这里不再留 `saveEduAuto` / `saveEduLocal` / `disableEduAuto`
+    // 三个中间包装 —— 它们曾经存在、零调用，于是看起来「功能做好了，只差接线」，
+    // 实际是整条链路不存在。同理，`saveSsoAuto` / `setSsoAutoLogin` 也已由设置页直连。
 
     open fun simulateSsoOffline() = container.campus.simulateOffline()
 

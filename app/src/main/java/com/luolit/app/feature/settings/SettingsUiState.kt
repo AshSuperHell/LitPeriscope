@@ -62,6 +62,18 @@ data class SettingsUiState(
          * 隔天打开必定失效，那时只有重新输密码。
          */
         val sso: AutoLoginUiState = AutoLoginUiState(),
+        /**
+         * 教务的本地凭证与自动重登开关。
+         *
+         * 与 [sso] 是**两份独立状态**，不是同一个东西的两个视图：教务走图片验证码、
+         * 统一身份走 CAS 滑块，凭证分开存、开关分开拨，一边关掉不影响另一边。
+         *
+         * 这一段的遭遇和 [sso] 一模一样：`EduAuthController` 的 `saveAuto` /
+         * `saveLocalOnly` / `disableAuto` 写好了却零调用（只到 `TaskViewModel` 就断了），
+         * `eduAuth.ui` 也没有任何订阅者。于是自动重登**连关都关不掉** ——
+         * 用户只能回登录页去取消那个默认勾选的「记住账号密码」。
+         */
+        val edu: AutoLoginUiState = AutoLoginUiState(),
     ) {
         /** 有任意一个账户是活的。都没有才值得在账户组顶上劝一句「去登录」。 */
         val anyLoggedIn: Boolean get() = eduLoggedIn || cardLoggedIn
@@ -218,11 +230,29 @@ interface SettingsActions {
     fun openSsoCredentialEditor()
     fun saveSsoCredentials(account: String, password: String)
 
-    /** 自动重登开关。开启前必须有凭证，`SsoController` 会拦一次并提示。 */
-    fun setSsoAutoLogin(on: Boolean)
-
-    /** 清除本机存的统一身份账号密码（连带关掉自动重登）。 */
+    /**
+     * 清除本机存的统一身份账号密码。
+     *
+     * **没有「自动重登开关」这个动作，是有意的**（2026-12-05 撤掉）。判据是
+     * 「本机有没有凭证」——存密码就是同意用，再要一次开关只会让「存了却从不生效」
+     * 变成常态。见 `CasAutoAuth.canAttempt`。
+     */
     fun clearSsoCredentials()
+
+    /**
+     * 打开「保存教务账号密码」的输入 sheet。
+     *
+     * 和 [openSsoCredentialEditor] 是**两个入口**，不能合成一个：两套账号密码不同、
+     * 存的位置不同（`Scope.Edu` / `Scope.Sso`），合起来用户会以为填一次两个都存上了。
+     *
+     * 与统一身份那条还有一个实质差别：教务保存时会**当场登一次验证**（图片验证码本地
+     * 识别），密码错了立刻就在 sheet 里报出来；统一身份只能存着等下次用。
+     */
+    fun openEduCredentialEditor()
+    fun saveEduCredentials(account: String, password: String)
+
+    /** 清除本机存的教务账号密码。 */
+    fun clearEduCredentials()
     fun logout()
     fun fullLogout()
 }

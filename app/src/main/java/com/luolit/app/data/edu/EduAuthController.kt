@@ -29,6 +29,16 @@ import kotlinx.coroutines.withContext
  *
  * 只管「把会话拿到手」：登录成功写完 cookie 之后调 [onLoginSucceeded]，让教务那块
  * （`EduController`）去重置阶段并补一次刷新 —— 这里不碰快照与登录阶段。
+ *
+ * ## 与 `SsoController` 的两处刻意不同
+ *
+ * 1. **保存即验证**。教务是图片验证码，[JwAuth.login] 能当场跑完识别并给出
+ *    「账号或密码错」的结论；统一身份的 CAS 只能存着等下次用，存错密码要到掉线那天
+ *    才发现。所以 [saveAndVerify] 先登一次，成功才落盘 —— 失败时用户手上还拿着
+ *    刚输的密码，改起来成本最低。
+ * 2. **没有任何开关**。判据只有 [canAutoLogin]：「本机存了凭证就自动重登」。
+ *    曾经加过一个开关、默认关，结果是用户存了密码却一次都不跑 —— 那个洞只有
+ *    隔天重登时才看得见。存密码这个动作本身就是同意。
  */
 class EduAuthController(
     private val store: Store,
@@ -37,10 +47,15 @@ class EduAuthController(
     private val scope: CoroutineScope,
 ) {
 
-    private val _ui = MutableStateFlow(
-        AutoLoginUiState(enabled = store.session.secrets.has(SecretStore.Scope.Edu)),
-    )
+    private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<AutoLoginUiState> = _ui.asStateFlow()
+
+    companion object {
+
+        fun read(store: Store): AutoLoginUiState = AutoLoginUiState(
+            enabled = store.session.secrets.has(SecretStore.Scope.Edu),
+        )
+    }
 
     /** 自动登录成功换了新会话：教务那块重置阶段（回 Loading）并补一次静默刷新。 */
     var onLoginSucceeded: () -> Unit = {}
@@ -50,13 +65,35 @@ class EduAuthController(
 
     private var retryJob: Job? = null
 
+    /**
+     * 能不能自动重登：**本机存着凭证就能**。
+     *
+     * 判据里**没有开关**（2026-12-05 撤掉）。理由：开关把「用户同不同意」和
+     * 「技术上能不能」合成一个 bool，结果是两个都不清楚 —— 用户存了密码、
+     * 界面上开关摆着，却因为默认关着而一次都不跑，等于把「保活续不下的那一档」
+     * 留成一个看不见的洞。存密码这个动作本身就是同意，再要求拨一次开关只会
+     * 让「存了却从不生效」变成常态。
+     *
+     * 这个判定必须只有一份。此前三个触发点各写了一遍 `secrets.has(...)`，
+     * 加开关时若只改一处，另外两处照样绕过它。
+     */
+    fun canAutoLogin(): Boolean = store.session.secrets.has(SecretStore.Scope.Edu)
+
     /** 验证码识别依赖 ONNX 与模型 assets，留在 app 侧；数据层只认 [CaptchaSolver] 这个口子。 */
     private fun captchaSolver(): CaptchaSolver = CaptchaSolver { jpeg ->
         CaptchaOcr.recognize(store.appContext, jpeg)
     }
 
-    /** 保存凭证并立即登录一次，成功后由 [onLoginSucceeded] 接管后续刷新。 */
-    fun saveAuto(account: String, password: String) {
+    /**
+     * 保存凭证，**并立刻用它登一次验证**。
+     *
+     * 为什么要先登再存：存错密码在界面上看不出来（凭证是密文、也不回显），要等到
+     * 隔天掉线、自动重登失败，用户才会看到「学号或密码不正确」—— 那时他已经不记得
+     * 当时输的是什么了。教务的验证码能本地识别，这次验证的成本几乎为零。
+     *
+     * 登录成功会顺手把存储的 cookie 换新，所以这一步同时等于「立刻重登了一次」。
+     */
+    fun saveAndVerify(account: String, password: String) {
         val user = account.trim()
         if (user.isEmpty() || password.isEmpty()) {
             _ui.update { it.copy(error = "学号和密码都要填") }
@@ -84,50 +121,27 @@ class EduAuthController(
                     store.clearData()
                 }
                 gate.bump()
-                _ui.update { it.copy(enabled = true, busy = false, error = null) }
-                events.toast("教务自动登录已开启")
+                _ui.update { read(store).copy(busy = false, error = null) }
+                events.toast("教务账号密码已加密存本机，掉线会自动重登")
                 onLoginSucceeded()
             } catch (e: Exception) {
                 if (!gate.isCurrent(gen)) return@launch
-                val message = (e as? ApiException)?.message ?: e.message ?: "教务自动登录没成功"
+                val message = (e as? ApiException)?.message ?: e.message ?: "教务登录没成功"
                 _ui.update { it.copy(busy = false, error = message) }
             }
         }
     }
 
-    /** 只把凭证加密存本机，不立即登录（给「先存着、以后手动登」的人）。 */
-    fun saveLocalOnly(account: String, password: String) {
-        val user = account.trim()
-        if (user.isEmpty() || password.isEmpty()) {
-            _ui.update { it.copy(error = "学号和密码都要填") }
-            return
-        }
-        if (_ui.value.busy) return
-        val gen = gate.current()
-        _ui.update { it.copy(busy = true, error = null) }
-        scope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                store.session.secrets.remember(SecretStore.Scope.Edu, user, password)
-            }
-            if (!gate.isCurrent(gen)) return@launch
-            if (!saved) {
-                _ui.update { it.copy(busy = false, error = "这台机器存不了本地加密凭证") }
-            } else {
-                _ui.update { it.copy(enabled = true, busy = false, error = null) }
-                events.toast("教务账号密码已加密存本机（不上传）")
-            }
-        }
-    }
-
-    fun disableAuto() {
+    /** 清除本机存的教务账号密码。已登录的会话不受影响。 */
+    fun clearCredentials() {
         scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Edu) }
-        _ui.update { it.copy(enabled = false, error = null) }
-        events.toast("已关闭教务自动登录")
+        _ui.value = AutoLoginUiState()
+        events.toast("已清除教务本地账号密码")
     }
 
-    /** 刷新前的静默补登：会话失效且存过凭证时，先登回来再刷。 */
+    /** 刷新前的静默补登：会话失效且允许自动重登时，先登回来再刷。 */
     suspend fun autoLoginMissing() {
-        val creds = if (store.session.cookie.isBlank() && store.session.sessionExpired) {
+        val creds = if (canAutoLogin() && store.session.cookie.isBlank() && store.session.sessionExpired) {
             withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
         } else {
             null
@@ -151,6 +165,7 @@ class EduAuthController(
 
     /** 教务被判失效后用存下的凭证重登，成功就让教务补一次刷新。 */
     fun retryWithAuto(report: Boolean = false) {
+        if (!canAutoLogin()) return
         if (retryJob?.isActive == true) return
         val gen = gate.current()
         retryJob = scope.launch {
@@ -180,6 +195,6 @@ class EduAuthController(
      * 回到「有没有凭证」的初始态。退出登录（凭证已 forgetAll）之后 enabled 自然为 false。
      */
     fun reset() {
-        _ui.value = AutoLoginUiState(enabled = store.session.secrets.has(SecretStore.Scope.Edu))
+        _ui.value = read(store)
     }
 }

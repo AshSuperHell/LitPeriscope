@@ -58,6 +58,10 @@ object LitIcons {
     const val Palette = "color-fill"
     const val Contrast = "contrast"
     const val Badge = "id-card"
+    /** 统一身份凭证（本地存的账号密码）。 */
+    const val Shield = "shield-checkmark"
+    /** 教务凭证。与 [Shield] 分开：两套账号密码，两个 `Scope`，图标也不该是同一个。 */
+    const val Key = "key"
     const val Power = "flash"
     const val Moon = "moon"
     const val Heartbeat = "pulse"

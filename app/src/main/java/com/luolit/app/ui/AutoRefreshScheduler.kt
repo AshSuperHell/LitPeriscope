@@ -1,6 +1,5 @@
 package com.luolit.app.ui
 
-import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.Store
 import com.luolit.app.notify.KeepAliveScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +19,13 @@ internal class AutoRefreshScheduler(
     private val onRefreshEdu: () -> Unit,
     private val onRefreshCard: () -> Unit,
     private val onRefreshPower: () -> Unit,
+    /**
+     * 教务「会话失效了还能不能自己登回来」。
+     *
+     * 由外面传进来而不是在这里读 `secrets.has(...)`：这个判定要包含用户新加的
+     * 自动重登开关，散在四个地方各写一份的话，开关迟早只在一处生效。
+     */
+    private val canAutoLoginEdu: () -> Boolean,
 ) {
 
     fun start() {
@@ -72,8 +78,7 @@ internal class AutoRefreshScheduler(
         if (edu.due(now)) {
             store.preference.autoEduRefreshAt = now
             state.update { it.copy(eduRefresh = it.eduRefresh.copy(at = now)) }
-            val canEdu = store.session.cookie.isNotBlank() ||
-                (store.session.sessionExpired && store.session.secrets.has(SecretStore.Scope.Edu))
+            val canEdu = store.session.cookie.isNotBlank() || canAutoLoginEdu()
             if (canEdu) onRefreshEdu()
         }
         val card = state.value.cardRefresh

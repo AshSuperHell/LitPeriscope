@@ -189,11 +189,6 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_CHECKIN_REMINDER_LAST_DATE)
         set(value) = prefs.edit { putString(KEY_CHECKIN_REMINDER_LAST_DATE, value) }
 
-    /** 统一身份掉线时是否自动重登（遇动态验证码停手）。 */
-    var ssoAutoLoginOn: Boolean
-        get() = str(KEY_SSO_AUTO_LOGIN_ON) == "on"
-        set(value) = prefs.edit { putString(KEY_SSO_AUTO_LOGIN_ON, if (value) "on" else "off") }
-
     /** 最近一次自动重登被熔断的原因（`dynamic_code` / `bad_credentials`）。 */
     var ssoAutoBlockedReason: String
         get() = str(KEY_SSO_AUTO_BLOCKED)
@@ -318,6 +313,9 @@ class PreferenceStore(context: Context) {
             remove(KEY_KEEP_ALIVE_NEXT_AT)
             remove(KEY_KEEP_ALIVE_LAST_SUMMARY)
             remove(KEY_CHECKIN_REMINDER_ON)
+            // 自动重登已经没有开关了（判据是「有没有凭证」），但这两个 key 曾经写过盘，
+            // 换人登录时要一并清掉：留着只会让下一个读它们的人（或者未来的自己）误以为有效
+            remove(KEY_EDU_AUTO_LOGIN_ON)
             remove(KEY_SSO_AUTO_LOGIN_ON)
             remove(KEY_SSO_AUTO_BLOCKED)
             remove(KEY_SSO_AUTO_FAIL_AT)
@@ -353,6 +351,7 @@ class PreferenceStore(context: Context) {
         const val KEY_AUTO_EDU_ON = "autoEduRefreshOn"
         const val KEY_AUTO_EDU_MIN = "autoEduRefreshMinutes"
         const val KEY_AUTO_EDU_AT = "autoEduRefreshAt"
+        const val KEY_EDU_AUTO_LOGIN_ON = "eduAutoLoginOn"
         const val KEY_AUTO_CARD_ON = "autoCardRefreshOn"
         const val KEY_AUTO_CARD_MIN = "autoCardRefreshMinutes"
         const val KEY_AUTO_CARD_AT = "autoCardRefreshAt"

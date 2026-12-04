@@ -46,6 +46,7 @@ object SettingsMapper {
         actions: SettingsActions,
     ): List<SettingsSectionUi> = listOfNotNull(
         accountSection(account, nowMillis, actions),
+        autoLoginSection(account, actions),
         appearanceSection(appearance, actions),
         notifySection(notify, actions),
         davSection(dav, actions),
@@ -160,6 +161,7 @@ object SettingsMapper {
     ): List<SettingsSectionUi> = when (page) {
         SettingsPage.Account -> listOfNotNull(
             accountSection(state.account, nowMillis, actions),
+            autoLoginSection(state.account, actions),
             signOutSection(state.account, actions),
         )
 
@@ -267,58 +269,6 @@ object SettingsMapper {
                     ),
                 )
             }
-
-            // 统一身份的本地凭证与自动重登。
-            //
-            // 这两行为什么必须存在：保活探针每 15 分钟换一次子站会话，能一直续住
-            // 「2 小时闲置」那道窗口，但 `TGC` 还有 **8 小时绝对上限**，换票延长不了它。
-            // 隔天打开、或者上午登完下午再用，`TGC` 必然已废 —— 此时 `CasAutoAuth`
-            // 才是唯一的出路，而它的前提是「本机存过账号密码」。
-            //
-            // 之前这两行不存在，于是底层那 1285 行（自动重登 + 滑块求解）永远不执行，
-            // 界面上却看不出缺了什么，只是隔天必定要手动重登一次。
-            add(
-                SettingsRowUi.Action(
-                    key = "account-sso-save",
-                    title = if (account.sso.enabled) "统一身份凭证" else "保存统一身份凭证",
-                    subtitle = when {
-                        account.sso.enabled && account.sso.autoLogin ->
-                            "已开启自动重登，TGC 到期后自动过滑块，遇企业微信动态码会停手"
-                        account.sso.enabled -> "已存本机（加密），可开启掉线自动重登"
-                        else -> "保存后隔天打开不必重新输密码"
-                    },
-                    value = if (account.sso.enabled) "已保存" else "未保存",
-                    onClick = actions::openSsoCredentialEditor,
-                ),
-            )
-            add(
-                SettingsRowUi.Toggle(
-                    key = "account-sso-auto",
-                    title = "掉线自动重登",
-                    subtitle = when {
-                        !account.sso.enabled -> "先保存凭证才能开启"
-                        account.sso.blockedReason.isNotBlank() -> "上次被挡：${account.sso.blockedReason}"
-                        else -> "只在会话失效时重登，平时不动"
-                    },
-                    checked = account.sso.autoLogin,
-                    // 没凭证时不给拨：拨了 `SsoController` 会弹「请先保存」，那等于
-                    // 在必然失败的位置放一个能点的开关。置灰比弹错好。
-                    onChange = if (account.sso.enabled) actions::setSsoAutoLogin else null,
-                ),
-            )
-            if (account.sso.enabled) {
-                add(
-                    SettingsRowUi.Action(
-                        key = "account-sso-clear",
-                        title = "清除统一身份凭证",
-                        subtitle = "连带关闭自动重登；已登录的会话不受影响",
-                        onClick = actions::clearSsoCredentials,
-                    ),
-                )
-            }
-            account.sso.error?.takeIf { it.isNotBlank() }?.let { message ->
-                add(SettingsRowUi.Info(key = "account-sso-error", title = message))
-            }
             add(
                 SettingsRowUi.Action(
                     key = "account-login",
@@ -333,6 +283,105 @@ object SettingsMapper {
             )
         }
         return SettingsSectionUi(key = "account", header = "账户", rows = rows)
+    }
+
+    /**
+     * 「自动登录」：两套账号密码 + 两个开关，各三行。
+     *
+     * 为什么单独成组，不塞进账户组：账户组回答的是「我是谁、现在活着吗」，
+     * 这里回答的是「掉线了怎么办」。混在一起时长这样（真机实测）：教务账户、
+     * 教务凭证、教务开关、清除教务、统一身份、上次同步、统一身份凭证…——
+     * 两个账户的登录状态被六行配置隔开，扫一眼根本看不出余额是不是旧的。
+     *
+     * ## 这两组为什么必须存在
+     *
+     * 保活探针能续住「子站会话 2 小时闲置」，但统一身份的 `TGC` 有 **8 小时绝对
+     * 上限**，换票延长不了；教务那边 cookie 被服务端判掉也是同理。隔天打开必然
+     * 失效，那时只有自动重登能救 —— 而它的前提是「本机存过账号密码」。
+     *
+     * 在此之前，`SsoController.save` / `setAutoLogin` 与 `EduAuthController.saveAuto`
+     * / `disableAuto` 全部零调用（只到 `TaskViewModel` 就断了），于是：统一身份那
+     * 1285 行（自动重登 + 滑块求解）永远不执行；教务更糟 —— 它是「有凭证就静默重登」，
+     * **连关都关不掉**，用户唯一的办法是回登录页取消那个默认勾选的「记住账号密码」。
+     *
+     * ## 文案字数
+     *
+     * 副标题在 1440px 的真机上大约 13 个汉字就折行，而 `MochiListRow` 的副标题折行
+     * 后会独占一行、把已有两行的行再撑高（实测「只在会话失效时重登，平时不动」被切成
+     * 「…平时不」+「动」）。这类话只留最必要的半句，细节靠下面那行 footer 讲。
+     */
+    private fun autoLoginSection(
+        account: SettingsUiState.AccountUi,
+        actions: SettingsActions,
+    ): SettingsSectionUi {
+        // 有凭证的账户数量 —— footer 用来说「现在到底谁会自己登回来」。
+        // 没有开关，所以这一句话就是全部的控制面板：存了就是会，没存就是不会。
+        val stored = listOf(account.edu, account.sso).count { it.enabled }
+        val rows = buildList {
+            /* 教务 */
+            add(
+                SettingsRowUi.Action(
+                    key = "account-edu-save",
+                    title = if (account.edu.enabled) "教务凭证" else "保存教务凭证",
+                    subtitle = if (account.edu.enabled) "掉线时会自动重登" else "存下后隔天免输密码",
+                    value = if (account.edu.enabled) "已保存" else "未保存",
+                    onClick = actions::openEduCredentialEditor,
+                ),
+            )
+            if (account.edu.enabled) {
+                add(
+                    SettingsRowUi.Action(
+                        key = "account-edu-clear",
+                        title = "清除教务凭证",
+                        subtitle = "清除后掉线就要重新输密码",
+                        onClick = actions::clearEduCredentials,
+                    ),
+                )
+            }
+            account.edu.error?.takeIf { it.isNotBlank() }?.let { message ->
+                add(SettingsRowUi.Info(key = "account-edu-error", title = message))
+            }
+
+            /* 统一身份 */
+            add(
+                SettingsRowUi.Action(
+                    key = "account-sso-save",
+                    title = if (account.sso.enabled) "统一身份凭证" else "保存统一身份凭证",
+                    subtitle = when {
+                        !account.sso.enabled -> "存下后隔天免输密码"
+                        // 「开着但当前不生效」必须说出来，否则用户以为它会自己恢复
+                        account.sso.blockedReason.isNotBlank() -> "被动态码挡住，需手动登一次"
+                        else -> "掉线时会自动过滑块重登"
+                    },
+                    value = if (account.sso.enabled) "已保存" else "未保存",
+                    onClick = actions::openSsoCredentialEditor,
+                ),
+            )
+            if (account.sso.enabled) {
+                add(
+                    SettingsRowUi.Action(
+                        key = "account-sso-clear",
+                        title = "清除统一身份凭证",
+                        subtitle = "清除后掉线就要手动重登",
+                        onClick = actions::clearSsoCredentials,
+                    ),
+                )
+            }
+            account.sso.error?.takeIf { it.isNotBlank() }?.let { message ->
+                add(SettingsRowUi.Info(key = "account-sso-error", title = message))
+            }
+        }
+        return SettingsSectionUi(
+            key = "auto-login",
+            header = "自动登录",
+            rows = rows,
+            footer = when {
+                stored == 0 -> "存下账号密码后，隔天打开不必重新登录。密码加密存在本机，不上传、不写进网盘同步包。"
+                account.sso.blockedReason.isNotBlank() ->
+                    "统一身份被企业微信动态码挡住了，自动重登已停手。手动登一次或重新保存凭证即可恢复。"
+                else -> "两个账户掉线时都会自己登回来，平时不打扰。"
+            },
+        )
     }
 
     /* ---------------- 外观 ---------------- */
