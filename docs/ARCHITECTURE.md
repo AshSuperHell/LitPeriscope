@@ -238,7 +238,7 @@ OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
 
 | 跟随账号（退出即清） | 设备偏好（退出保留） |
 |---|---|
-| `cookie` / `userName` / `userId` / `dataAt` | `themeMode` / `themeLight` / `themeDark` |
+| `cookie` / `userName` / `userId` / `dataAt` | `themeMode`（浅色/深色/跟随系统） |
 | `snapshot.json`（快照文件） | `dynamicColor`（是否跟随壁纸取色） |
 | | `overviewOrder` / `overviewHidden`（首页卡片排布，见 2.1.2） |
 | | `nameMode` / `nickname`（概览称呼） |

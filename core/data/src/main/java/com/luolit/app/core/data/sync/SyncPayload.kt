@@ -103,8 +103,6 @@ data class SyncCard(
 @Serializable
 data class SyncPrefs(
     val themeMode: String = "",
-    val themeLight: String = "",
-    val themeDark: String = "",
     val overviewOrder: String = "",
     val overviewHidden: String = "",
     /** 概览称呼：`real` / `nick`。空串 = 旧包没带。 */
@@ -115,7 +113,7 @@ data class SyncPrefs(
     /** 有没有任何一项偏好可导入。 */
     val isEmpty: Boolean
         get() = listOf(
-            themeMode, themeLight, themeDark,
+            themeMode,
             overviewOrder, overviewHidden, nameMode, nickname, dynamicColor,
         ).all { it.isBlank() }
 }
