@@ -683,8 +683,12 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 ### 4.3 尺寸与留白
 
 页面不再持有自己的间距表，留白由 Mochi 组件内置（`MochiListSection` 的分组间距、`MochiListRow` 的行高与内边距、
-`MochiLargeTitleScaffold` 的标题区留白）。只有页面自己拼的布局（如成绩页的四宫格统计）才写显式 `dp`，
+`MochiLargeTitleScaffold` 的标题区留白）。只有页面自己拼的布局（如课表的时间轴、成绩的概况卡）才写显式 `dp`，
 并且只用 4 的倍数。圆角一律来自 Mochi，不在页面里写魔法圆角。
+
+自定义卡片的内边距统一走 `Modifier.litCardPadding()`、字阶加粗统一走 `emph(style, weight)`，
+两者在 `:core:designsystem` 的 `component` 包（`LitCardStyle.kt`）——
+概览、课表、成绩共用一份，避免同一张卡在不同页缩进不一样。
 
 ### 4.4 组件与交互
 
@@ -711,9 +715,13 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 显式指定圆角（`MochiListSection` 是 26dp，`MochiDropdown` 默认 `buttonCornerRadius = 10000.dp`，
 `MochiListButton` 固定胶囊且没有参数可调），否则形状互相打架。
 
-只有跨页面重复出现的语义组件才进入 `:core:designsystem`（目前只有 `LitIcon` 与 `LitIconTile`，
-以及 `LitSettingsButton` 这类四处复用的入口按钮）。旧的 `Controls.kt`、`PullRefresh.kt`、
-`Widgets.kt`、`Haptics.kt` 等自绘组件已删除，避免同一功能出现两套实现。
+只有跨页面重复出现的语义组件才进入 `:core:designsystem`（`LitIcon` / `LitIconTile`、
+`LitSettingsButton` 这类四处复用的入口按钮，以及 `component` 包里的 `LitStatusPill` ——
+概览的状态标、课表的「本周 / 今天 / 正在上课」、考试页的倒计时共用同一颗胶囊）。
+旧的 `Controls.kt`、`PullRefresh.kt`、`Widgets.kt`、`Haptics.kt` 等自绘组件已删除，避免同一功能出现两套实现。
+
+学期筛选胶囊的文案也只有一个来源：`TermCode.chipLabel`（`26–27 秋` 这种极简写法）。
+考试页与成绩页都调它；分组标题才用 `TermCode.label` 的全称。
 
 写页面前先翻 [mochi 的示例应用](https://github.com/feice11/mochi-compose/tree/main/example)：分组列表、图标块、
 空态、搜索、下拉刷新的组合方式它都演示过一遍，照着它的骨架写比自创布局更省事，也不会踩到组件本身的留白和动效约定。

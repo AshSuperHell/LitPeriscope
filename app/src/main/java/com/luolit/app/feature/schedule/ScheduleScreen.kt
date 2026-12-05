@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.luolit.app.core.designsystem.component.LitStatusPill
+import com.luolit.app.core.designsystem.component.emph
+import com.luolit.app.core.designsystem.component.litCardPadding
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.icon.LitSettingsButton
@@ -297,7 +298,7 @@ private fun WeekPicker(
 private fun DayCard(day: ScheduleDayUi) {
     val scheme = MochiTheme.colorScheme
     MochiListCard {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxWidth().litCardPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = day.weekdayLabel,
@@ -414,7 +415,7 @@ private fun LessonBlock(lesson: ScheduleLessonUi, modifier: Modifier = Modifier)
             )
             if (lesson.ongoing) {
                 Spacer(Modifier.width(8.dp))
-                OngoingBadge(base)
+                LitStatusPill("正在上课", base)
             }
         }
         val meta = listOf(lesson.sectionLabel, lesson.place)
@@ -443,43 +444,14 @@ private fun LessonBlock(lesson: ScheduleLessonUi, modifier: Modifier = Modifier)
     }
 }
 
-@Composable
-private fun OngoingBadge(color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = "正在上课",
-            style = MochiTheme.textStyles.footnote,
-            color = color,
-            maxLines = 1,
-        )
-    }
-}
-
+/** 周次 / 今天标签：与概览、考试页共用同一颗胶囊。 */
 @Composable
 private fun WeekBadge(text: String, highlighted: Boolean) {
     val scheme = MochiTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(
-                when {
-                    // 深色下 14% 的主色贴在深底上几乎看不出边界，标签会像 "第 13 周 本周"
-                    // 连成一句话；提到 28% 才有"IOS 胶囊"的形
-                    highlighted && scheme.isDark -> scheme.primary.copy(alpha = 0.28f)
-                    highlighted -> scheme.primary.copy(alpha = 0.14f)
-                    else -> scheme.surfaceContainerHigh
-                },
-            )
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = text,
-            style = emph(MochiTheme.textStyles.footnote, FontWeight.Medium),
-            color = if (highlighted) scheme.primary else scheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+    if (highlighted) {
+        LitStatusPill(text, scheme.primary)
+    } else {
+        LitStatusPill(text, scheme.onSurfaceVariant, container = scheme.surfaceContainerHigh)
     }
 }
 
@@ -515,17 +487,6 @@ private val SECTION_GAP = 28.dp
 
 /** 周次按钮的圆角：与 Mochi 列表卡片的 `sectionCorner`（26dp）同值。 */
 private val DROPDOWN_CORNER = 26.dp
-
-/**
- * 给 Mochi 的字阶加粗。
- *
- * Mochi 的 `Text` 没有 `fontWeight` 参数 —— 字重是字阶本身的一部分，
- * 想加粗只能改 `TextStyle`。
- */
-@Composable
-private fun emph(style: androidx.compose.ui.text.TextStyle, weight: FontWeight) = style.copy(
-    fontWeight = weight,
-)
 
 /**
  * 课程色。

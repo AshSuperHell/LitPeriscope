@@ -217,7 +217,7 @@ class ExamsMapperTest {
     @Test
     fun `学期胶囊用短标题`() {
         val state = stateOf(fetched = listOf(fetched("2027-01-05", "高等数学", term = "202601")))
-        assertEquals("2026-2027 秋", state.termOptions.single().title)
+        assertEquals("26–27 秋", state.termOptions.single().title)
         assertEquals("2026-2027 学年第一学期", state.groups.single().title)
     }
 
@@ -245,7 +245,7 @@ class ExamsMapperTest {
         )
         val choices = termChoicesOf(state.termOptions, state.currentTerm, selected = "")
         assertEquals("2026-2027-S1", choices.first().key)
-        assertEquals("当前学期必须在第一位", "2026-2027 秋", choices.first().title)
+        assertEquals("当前学期必须在第一位", "26–27 秋", choices.first().title)
         // 已有的学期都得留着，不能被当前学期挤掉
         assertTrue(choices.any { it.key == "2025-2026-S2" })
         assertTrue(choices.any { it.key == "2025-2026-S1" })

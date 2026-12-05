@@ -429,21 +429,6 @@ fun termKey(code: String): String = TermCode.key(code)
 /** 学期代码 → 显示用短标签；无法识别则原样返回。 */
 fun termDisplay(code: String): String = TermCode.key(code)
 
-/**
- * 学期代码 → 筛选胶囊上的极简标签，如 `25–26 秋`。
- *
- * 顶部筛选条一行要放下 4~6 个学期，`2025-2026-S1` 这种写法会把整行撑爆；
- * 缩成「学年 + 秋/春」既够辨认，又不会挤。
- */
-fun termChipLabel(code: String): String {
-    val key = TermCode.key(code)
-    val match = Regex("""(\d{4})-(\d{4})-S([12])""").matchEntire(key) ?: return key
-    val (start, _, half) = match.destructured
-    val short = start.takeLast(2)
-    val next = (start.toInt() + 1) % 100
-    return "$short–%02d %s".format(next, if (half == "1") "秋" else "春")
-}
-
 /** 合并考试与成绩两个来源的学期，归一去重后倒序。 */
 fun mergeTerms(examCodes: List<String>, gradeCodes: List<String>): List<String> =
     TermCode.merge(examCodes, gradeCodes)

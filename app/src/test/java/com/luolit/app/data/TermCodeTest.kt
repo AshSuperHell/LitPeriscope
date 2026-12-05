@@ -54,6 +54,19 @@ class TermCodeTest {
     }
 
     @Test
+    fun `筛选胶囊用极简学期标签`() {
+        // 考试页与成绩页共用：一行要放下 4~6 个学期，全称会把整行撑爆
+        assertEquals("25–26 秋", TermCode.chipLabel("202501"))
+        assertEquals("25–26 春", TermCode.chipLabel("202502"))
+        assertEquals("25–26 春", TermCode.chipLabel("2025-2026-2"))
+        assertEquals("26–27 秋", TermCode.chipLabel("202601"))
+        // 归一化后的键也要认得（成绩页的学期选项就是键）
+        assertEquals("26–27 秋", TermCode.chipLabel("2026-2027-S1"))
+        // 无法识别的原样返回，不吞掉信息
+        assertEquals("未知", TermCode.chipLabel("未知"))
+    }
+
+    @Test
     fun `反推出来的学期落在自己的起止区间内`() {
         for (date in listOf(
             LocalDate.of(2024, 12, 19),
