@@ -6,6 +6,9 @@
 >
 > **2026-12-05 这一轮把 P0 / P1 / P2 全部清完**：D1–D6、D8、D9 已修复，
 > D7 见文末（tag 已对齐），D10 是本机环境、随 D3 一起处理了。
+>
+> **同日第二轮反向排查**（从接口与偏好两端反查「谁调用」）又查出 4 条，见文末
+> 「第二轮排查」。其中 D15 是 P0，同样是**迁移时丢的**。
 
 **已修复的条目整段保留、标题加 `~~删除线~~`，并在开头写清「怎么修的」。**
 删掉整段的话，下一个人会重新怀疑一遍同一件事，等于白查。
@@ -734,6 +737,143 @@ adb shell dumpsys gfxinfo com.luolit.lite | sed -n '5,16p'
   `DrawStart→SyncQueued`、`IssueDrawCommandsStart→SwapBuffers` 各段；
 - **改完记得切回默认再测一次**，确认是开关在起作用而不是缓存（这次就靠
   「关→5ms、再开→12ms」两步才敢下结论）。
+
+---
+
+## 第二轮排查（2026-12-05，均未修）
+
+第一轮是「从缺陷现象倒查代码」。这一轮反过来：**从接口和偏好两端正查「谁调用我」**。
+方法是把每个 `*Actions` 接口的方法、每个 `PreferenceStore` 的键、每个 `fun` 的引用数
+全列一遍，再排除 `override` / `@Preview` / `@JavascriptInterface` / 反射入口四类误报。
+结果：`BathActions` 7 个、`CheckinActions` 5 个全部接好；`SettingsActions` 52 个里 4 个悬空，
+其中 2 个是用户能撞上的。
+
+### D15 · 「从网盘取回」永远无法完成（导入确认弹层在迁移时丢了）【P0】
+
+**现象**：设置 → 网盘同步 → 点「从网盘取回」→ 下载成功、提示「已准备好导入」，
+然后**界面上没有任何按钮能让它生效**。数据不落盘，用户以为取回了，其实什么都没变。
+
+**证据**（三个点连起来才是结论）：
+
+```
+$ git grep -n "pendingImport = " -- app/src/main
+DavController.kt:214:                pendingImport = plan,          ← download() 无条件挂上
+DavController.kt:299:        _ui.update { it.copy(pendingImport = plan) }
+
+$ git grep -n "confirmImport" -- app/src/main
+SettingsUiState.kt:286:    fun davConfirmImport()              ← 接口声明
+SettingsViewModel.kt:202: override fun davConfirmImport() = container.dav.confirmImport()
+SettingsScreen.kt:929:    override fun davConfirmImport() = Unit   ← 预览的空实现
+DavController.kt:223:     fun confirmImport() { ... }           ← 真身
+
+$ grep -rn "actions::davConfirmImport" app/src/main     → 无
+$ grep -rn "actions::davCancelImport"  app/src/main     → 无
+```
+
+**没有一个调用点。** `pendingImport` 只由 `download()` / `confirmImport()` /
+`cancelPendingImport()` 三处改动，后两处零调用，所以这个状态一旦挂上，
+只能等下一次下载或进程重启。
+
+**这是迁移丢的，和 D1 同一个坏法。** Web 界面时代（`73a7f30`）确认弹层是有的：
+
+```
+73a7f30:app/.../ui/SettingsScreen.kt:636:
+    ImportConfirmDialog(plan = plan, onConfirm = { vm.davConfirmImport() },
+                                        onDismiss = { vm.davCancelImport() })
+73a7f30:app/.../ui/DavSetupScreen.kt:118:
+    onConfirm = { vm.davConfirmImport() }
+```
+
+迁到原生设置页（`fbf3386`）时，接口和 ViewModel 实现都搬过去了，
+**弹层本身没搬**（`grep -rn ImportConfirmDialog` 现在为空）。于是留下三个
+「看起来接好了」的空壳：接口方法、ViewModel 实现、预览空实现。
+
+**界面文案已经在骗人**（比功能缺失更糟 —— 用户会以为自己漏点了什么）：
+
+```
+SettingsMapper.kt:932  subtitle = "取回后要确认才会覆盖本机数据"
+SettingsMapper.kt:938  footer   = "云端那份已下载，确认后才会覆盖本机数据与设置。"
+```
+
+**修法**：`dav.pendingImport != null` 时弹一次确认（复用 `MochiConfirmationDialog`，
+和「解绑校园卡」「完全退出」同一个形态），文案要写清「会覆盖课表、手动考试、校园卡余额
+与外观设置」；取消走 `cancelPendingImport()`。也可以在网盘组里加一行
+「确认导入 · 覆盖本机数据」，pendingImport 为空时不出现 —— 后者不打断操作，更像这个
+App 的其他设置项，但容易再次被漏掉，**推荐弹层**。
+
+**验证**：两台设备各存一份不同数据 → A 上传 → B 改数据 → B 取回 → 出现确认 →
+点确认 → B 的课表变成 A 的；再点一次取回 → 点取消 → B 的数据不动。
+
+### D16 · 提醒健康只诊断、不给出口【P1】
+
+设置 → 提醒 的页脚会说「还差通知权限、电池优化白名单、精确闹钟，提醒可能不响」，
+但**没有任何一行能跳到对应系统页面**。而跳转的 Intent 早就写好了：
+
+```
+$ grep -rn "notificationSettingsIntent\|ignoreBatteryOptimizationIntent\|\
+batteryOptimizationListIntent\|exactAlarmSettingsIntent" -- app/src/main
+BackgroundHealth.kt:42 / :51 / :56 / :59     ← 四个工厂，全仓零调用
+```
+
+四个都带 Android 版本分支（`O` 以下退到应用详情、`S` 以下退到列表页），写得很完整，
+就是没人调。用户被准确诊断出问题，然后拿不到修的办法 —— 这一条和 D5（自动重登诊断悬空）
+是同一种「诊断齐全、动作缺失」。
+
+**修法**：页脚改成可点的行（`SettingsRowUi.Action`），缺哪项就出现哪一行，
+`onClick` 直接 `context.startActivity(BackgroundHealth.xxxIntent(context))`。
+Intent 工厂放在 `notify/` 里没问题，但 `feature/` 不许 import `app.data`，
+所以要么由 `SettingsActions` 转一手，要么把工厂搬到能看见的地方。
+
+### D17 · `themeLight` / `themeDark` 是死键，README 承诺了一个不存在的功能【P2】
+
+`README.md:86` 写着：
+
+> **主题**：浅色 / 深色 / 跟随系统三档；跟随系统时可分别指定浅色用哪套主题、深色用哪套
+
+实际上 `ThemeMode` 只有三个值，`AppearanceController` 只读 `themeMode` 与系统深浅：
+
+```
+$ grep -rn "\bthemeLight\b\|\bthemeDark\b" -- app/src/main core/*/src/main
+SyncPayload.kt:106/107   ← 同步包字段
+SyncPayload.kt:118       ← 参与 isEmpty 判定
+PreferenceStore.kt:64/68 / :300/301 / :319/320   ← 定义、导出、导入
+```
+
+**渲染层一次都没读过。** 这两个键读写正常、还进同步包 —— 正好是
+`PreferenceStore.dynamicColor` 注释里写的那个特征（「存着但拨了不会变」）。
+2026-12-04 按这条约定清掉了七个同类键，这两个漏了。
+
+**修法**：要么补功能，要么删键 + 改 README。倾向**删** —— Mochi 只有一套主题，
+「浅色用哪套、深色用哪套」在现在的设计里没有落脚点。删的时候保留 import 的兼容分支
+（旧同步包会带这两个字段，`ignoreUnknownKeys` 能跳过，但显式忽略更清楚）。
+
+### D18 · 迁移后残留的零调用包装（D6 的同形复发）【P2】
+
+第一轮 D6 清过一次，之后又长出四个：
+
+| 位置 | 方法 | 说明 |
+|---|---|---|
+| `TaskViewModel.kt:221/227/245/247` | `requestDavImport` / `cancelDavImport` / `davConfirmImport` / `davCancelImport` | D6 删过 DAV 包装，这四个还在（或又加回来）。设置页早就直连 `container.dav` |
+| `AppearanceController.kt:91` | `toggleDark` | 外观页只有三档模式选择，没有开关 |
+| `SettingsUiState.kt:254` | `refreshNotifyHealth` | `NotifyController.read()` 每次读盘都重新 `BackgroundHealth.check()`，不需要外部触发 |
+| `XsfwService.kt:375` | `submitSign` | 转发给 `submitSignWithCookie(...).first`，**丢掉刷新后的 cookie**。签到后要立刻读状态做验证，用它会拿到旧会话 —— 不是无害的死代码，是个陷阱 |
+
+**判断标准不变**：先分清「能力缺失 / 已被取代 / 纯冗余 / 旧界面残留」，
+只有后三类才删。这四条都属于「已被取代」。
+
+### 顺带量到的结构性数字（不是缺陷，但值得知道）
+
+| 项 | 数字 | 问题 |
+|---|---|---|
+| `MainActivity.kt` | 428 行、**4 个 `fun`** | 一个 composable 里 8 个 ViewModel、16 条 `collectAsState`、5 个 launcher。每加一个页面都要改它，且改错了没有测试能拦 |
+| `SettingsMapper.kt` | 1048 行、20 个 `fun` | 加一行设置要在千行文件里找位置。`SettingsMapperTest` 只守副标题长度 |
+| `OverviewScreen.kt` | 1324 行、23 个 composable | 一屏之内 23 个私有 composable，改一处要滑很久 |
+| `WidgetRows.kt` | 直接在原始 JSON 上遍历周/课 | 绕过 `core:model` 的 `Snapshot`，**同一条「哪天有课」的规则两份实现**（`WidgetRows:395` vs `Snapshot:55`）。字段一变就会改一处漏一处，和当年 `CoursePalette` 两份色号算法同形 |
+| `login/*.kt` 四个 WebView Activity | `applyBarAppearance` / `applyInsets` / `dp` / `maybeFillCas` 各复制一份 | 约 200 行重复，没有公共基类 |
+| `CardController` / `PowerController` | `adoptInfo` / `applyProbeResult` / `canRecharge` / `fetch` 各一份 | 校园卡与电费的 SSO 探测逻辑高度对称，改一处要记得改另一处 |
+| `OverviewLogic.kt` | 9 个函数生产代码零引用、只有测试在调 | `progressLabel` / `hourMarks` / `timeSlotsOf` / `isCollapsedAt` / `dayBoundsOf` / `termKey` / `termDisplay` / `mergeTerms` / `autoScale`。**测试在守已经不被界面使用的实现**，全绿给的是假安全感 |
+
+
 
 ---
 
