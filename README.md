@@ -137,6 +137,11 @@ git tag v<versionName>
 ./gradlew :app:assembleRelease
 ```
 
+> **tag 必须是轻量的**（`git tag v2.1.5`，不要加 `-a`）。Gitee 开了邮箱保密之后，
+> 注释 tag 里的 tagger 会被判定成「公开隐藏邮箱」，推送直接被 hook 拒绝
+> （`remote: Push will publish a hidden email` / `hook declined`）；轻量 tag 没有 tagger，
+> 不受这条限制。v2.1.0–v2.1.4 就是因为这个才改成轻量 tag 的，说明文字只能留在提交信息里。
+
 **tag 必须与 `luolit.versionName` 同源**（tag 写 `v2.1.4`，properties 写 `2.1.4`，校验时会剥掉 `v`）。
 「检查更新」是拿远端 release 的 tag 和包内 `versionName` 比版本号的，两者不同源就会出现：
 
