@@ -94,4 +94,51 @@ class MochiUiConventionTest {
             offenders.isEmpty(),
         )
     }
+
+    /**
+     * 受控输入框的 `value` 不许写成字符串字面量。
+     *
+     * `MochiTextField` / `MochiListTextFieldRow` 内部把 `value` 直接交给 `BasicTextField`，
+     * 是**受控**输入框：每敲一个字符，`onValueChange` 拿到新文本，父级却把 `value`
+     * 重新传回那个字面量，输入缓冲区于是被重置 —— 界面上的字消失，
+     * 落盘的只是**最后一个字符**。
+     *
+     * 这不是假想的错误：网盘「应用密码」曾写成 `value = ""`，理由是「密码不回显」。
+     * 但「不回显」指的是**关掉弹层后不留在屏幕上**，不是「输入时看不见自己打的字」。
+     * 正确写法是在 sheet 里放一个 `remember { mutableStateOf("") }` 草稿，
+     * 字段绑草稿、`onValueChange` 同时更新草稿与存储（见同文件「昵称」那张 sheet）。
+     *
+     * 症状是「密码保存不了」：不崩溃、不报错，只是存进去的密码永远不对。
+     */
+    @Test
+    fun `输入框的 value 不许是字面量`() {
+        val literal = Regex("""^\s*value\s*=\s*"""")
+        val offenders = sourceRoots
+            .filter { it.isDirectory }
+            .flatMap { root ->
+                root.walkTopDown()
+                    .filter { it.isFile && it.extension == "kt" }
+                    .flatMap { file ->
+                        val lines = file.readLines()
+                        lines.withIndex()
+                            .filter { (_, line) ->
+                                line.contains("MochiTextField(") || line.contains("MochiListTextFieldRow(")
+                            }
+                            // 参数紧随其后，12 行窗口足够覆盖跨行调用
+                            .flatMap { (i, _) ->
+                                lines.drop(i + 1).take(12)
+                                    .withIndex()
+                                    .filter { (_, arg) -> literal.containsMatchIn(arg) }
+                                    .map { (j, arg) -> "${file.name}:${i + j + 2}  ${arg.trim()}" }
+                            }
+                    }
+            }
+            .toList()
+
+        assertTrue(
+            "输入框绑定了字符串字面量，敲进去的字会被立刻重置（只会存下最后一个字符）：\n" +
+                offenders.joinToString("\n"),
+            offenders.isEmpty(),
+        )
+    }
 }

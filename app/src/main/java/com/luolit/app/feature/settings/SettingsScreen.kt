@@ -263,6 +263,10 @@ private fun SettingsScaffold(
     if (davEdit) {
         val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
         LaunchedEffect(davEdit) { sheetState.show() }
+        // 密码框必须是**受控且会累积**的输入：以前这里写死 `value = ""`，
+        // 结果每敲一个字符就被重置回空 —— 界面上连圆点都不出现，落盘的只有最后一个字符。
+        // 「不回显明文」要的是「关掉这张 sheet 后不留在屏幕上」，不是「输入时看不见自己打的字」。
+        var davPassDraft by remember { mutableStateOf("") }
         MochiSheet(state = sheetState, onDismiss = { davEdit = false }) {
             MochiSheetHeader(
                 title = "网盘配置",
@@ -312,11 +316,14 @@ private fun SettingsScaffold(
                         placeholder = "邮箱",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     )
-                    // 密码永远不回显：输入框永远是空的，只有 placeholder 提示「已保存」。
-                    // 这样「有没有设过」看得见，明文不出现在屏幕上，也不会被截图带走。
+                    // 密码输入过程中显示圆点，关掉 sheet 后草稿随 composition 一起丢弃，
+                    // 屏幕上不会留下明文；是否已保存只看 placeholder（hasPassword）。
                     MochiListTextFieldRow(
-                        value = "",
-                        onValueChange = actions::setDavPassword,
+                        value = davPassDraft,
+                        onValueChange = {
+                            davPassDraft = it
+                            actions.setDavPassword(it)
+                        },
                         label = "应用密码",
                         placeholder = if (state.dav.hasPassword) "已保存，改了才覆盖" else "在坚果云生成",
                         secure = true,

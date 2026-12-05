@@ -122,7 +122,23 @@ class DavController(
 
     fun setPassword(value: String) {
         store.preference.davPassword = value
-        _ui.update { it.copy(hasPassword = store.preference.davHasPassword, tested = null) }
+        val saved = store.preference.davHasPassword
+        // 加密走 Keystore，个别机型会失败，而 SyncSecret 有意把失败降级成空串
+        // （为了不把设置页打崩）。代价是「输了密码但没存上」看起来跟「没输」一模一样，
+        // 所以这里必须把它说出来 —— 否则用户只会觉得「密码保存不了」。
+        val failed = value.isNotEmpty() && !saved
+        _ui.update {
+            it.copy(
+                hasPassword = saved,
+                tested = null,
+                message = when {
+                    failed -> KEYSTORE_FAILED
+                    it.message == KEYSTORE_FAILED -> null   // 换了个能存下的密码，旧报错要收掉
+                    else -> it.message
+                },
+                messageOk = !failed,
+            )
+        }
     }
 
     fun setAutoUpload(on: Boolean) {
@@ -314,6 +330,9 @@ class DavController(
     }
 
     companion object {
+
+        /** 密码写盘失败（Keystore 不可用）时的提示。单独抽出来是为了能收掉旧报错。 */
+        private const val KEYSTORE_FAILED = "密码没能保存：本机密钥库不可用，换台设备或重装后再试"
 
         /** 从磁盘读一份界面状态（同步时间也一起读，进程重建后仍显示「上次同步于…」）。 */
         fun read(store: Store): DavUiState = DavUiState(
