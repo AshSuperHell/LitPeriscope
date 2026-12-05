@@ -23,7 +23,7 @@
 - `*Screen.kt`：可以带私有 `@Composable` 子组件，它们不进公共 API。
 - 小组件：`ScheduleGlance.kt` 同时放 `ScheduleGlanceWidget` / `ScheduleWidgetReceiver` / 入口对象。
   Glance 的 widget 与 receiver 是强绑定的，拆文件只会增加跳转成本。
-- `AppearancePrefs.kt`：三个外观枚举放一起，因为它们共享同一个偏好命名空间（M6 会删掉其中两个）。
+- `AppearancePrefs.kt`：`ThemeMode` / `NameMode` 两个外观枚举放一起，因为它们共享同一个偏好命名空间。
 - `SsoRenew.kt`：只有几个顶层扩展函数（`CasAutoAuth.Result.ecardOrThrow` 等），没有主类型。
   文件名取**这组函数服务的那件事**，而不是硬凑一个只有静态方法的 object —— 后者会让人误以为
   它需要实例化。
@@ -51,7 +51,7 @@
 > 为什么禁 `Manager`：它是唯一一个既能持有状态、又能发请求、又能弹 toast 的后缀，
 > 于是什么都会往里塞。本仓库曾有 4 个 `*Manager` 合计约 1900 行，其中
 > `CampusCardManager` 同时管余额、电费、SSO 凭证三件不相干的事。
-> 现在统一叫 `*Controller`，并在 M2 里按职责继续拆。
+> 现在统一叫 `*Controller`，并按职责拆成了 `data/campus/` 下几个类。
 
 ## 3. 接口
 
@@ -133,9 +133,9 @@ com.luolit.app
 
 已消化（曾在本表里）：
 
-- ~~`UiStyle` / `SeedPreset`~~ —— M6 连同旧渲染实现一起删除。
-- ~~`OverviewLogic` 及其配套~~ —— 已搬进 `feature/overview/` 并被概览页真实调用，
-  不再是「只剩单测在引用」的孤儿。
+- ~~`UiStyle` / `SeedPreset`~~ —— 连同旧渲染实现一起删除。
+- ~~`OverviewLogic` 及其配套~~ —— 已搬进 `feature/overview/`，大部分被概览页真实调用。
+  但 `progressLabel` / `timeSlotsOf` / `dayBoundsOf` 三个仍只有测试在调，见 `DEFECTS.md` U6。
 
 ## 8. 机器检查
 
@@ -184,4 +184,5 @@ Glance 跑在 `RemoteViews` 上，**没有 Compose 运行时**，Mochi 的组件
 应用允许独立选浅色 / 深色，小组件跟系统走就会出现「桌面是黑卡片、点进去是白底」。
 
 > 以前的 `colors_widget.xml` + `values-night/colors_widget.xml` 就是这么来的，
-> 已经删掉了。小组件深浅现在由 `PreferenceStore.themeMode` 决定。
+> 已经删掉了。小组件深浅现在由 `PreferenceStore.resolvedDark` 决定 ——
+> 界面算好写盘的结果，小组件只读，不自己判断系统状态。

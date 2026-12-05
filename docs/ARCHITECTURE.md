@@ -1,10 +1,10 @@
 # 架构说明
 
-> 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端，v2.1.0）。
+> 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端）。
 > 本文回答四个问题：代码怎么分层、依赖往哪边走、新功能该往哪加、现在欠了什么。
 > 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除，七个页面全部原生。
 > 学校登录页仍保留 WebView。
-> 阶段规划与验收标准见 `docs/ROADMAP.md`，命名规则（文件 / 类型后缀 / 函数动词表）见 `docs/NAMING.md`。
+> 剩余工作与已知缺陷见 `docs/ROADMAP.md`、`docs/DEFECTS.md`，命名规则（文件 / 类型后缀 / 函数动词表）见 `docs/NAMING.md`。
 
 ## 1. 定位与边界
 
@@ -51,14 +51,16 @@ com.luolit.app
 │   │   ├── EduController.kt          一次刷新 = 一个 Snapshot
 │   │   ├── EduAuthController.kt      教务自有登录口（自动登录）
 │   │   └── RefreshLabels.kt          刷新结果的措辞
-│   ├── settings/                    偏好、提醒、更新检查
-│   │   ├── AppearanceController.kt   深浅 / dock / 动态取色 / 称呼
+│   ├── settings/                    偏好、提醒、刷新、诊断、更新
+│   │   ├── AppearanceController.kt   深浅 / 动态取色 / 液态玻璃 / 称呼
 │   │   ├── NotifyController.kt       提醒开关与本地通知
+│   │   ├── RefreshController.kt      后台定时刷新的开关与节流
+│   │   ├── DiagnosticController.kt   登录日志、会话与凭证状态
 │   │   └── UpdateController.kt       版本检查
-│   └── campus/                       统一身份域，五件套
+│   └── campus/                       统一身份域，六件套
 │       ├── CardController.kt         校园卡：余额、静默续签、充值下单
 │       ├── PowerController.kt        电费：读数、用量预测、充值（换票路径与卡不同）
-│       ├── SsoController.kt          统一身份：Keystore 凭证与自动重登开关
+│       ├── SsoController.kt          统一身份：Keystore 凭证与自动重登熔断
 │       ├── CampusCoordinator.kt      跨域动作：绑定回调、模拟掉线、重登诊断、解绑
 │       ├── BathController.kt         澡堂：浴室列表、选时段、下单、退订
 │       └── SsoRenew.kt               自动重登结果 → 异常的统一映射
@@ -77,7 +79,7 @@ com.luolit.app
 │   ├── native/            Mochi 导航壳（NativeApp：MochiTabScaffold + MochiNavHost）
 │   ├── overview/ schedule/ exams/ checkin/ bath/ settings/
 │   │                      各页 ViewModel：只转发 Controller 的状态与意图
-│   ├── TaskViewModel.kt   跨页共享的界面状态与生命周期动作（M2 拆完后的残余）
+│   ├── TaskViewModel.kt   跨页共享的界面状态与生命周期动作
 │   └── AutoRefreshScheduler.kt  定时刷新
 ├── widget/         桌面小组件（Glance + Compose，与主界面同一套设计语言）
 └── login/          内置 WebView 登录（刻意不用 Compose）
@@ -118,7 +120,14 @@ core/
 首次读到明文旧值时就地迁移：加密写回、删掉原文。Keystore 不可用（定制 ROM、被 root）时
 **退回明文而不是丢弃**——cookie 丢了等于每次打开都要重新登录，那比明文更糟。
 
-Gradle 模块依赖方向是 **app → feature → core:data → core:model**，以及 **app → feature → core:designsystem**。`:core:designsystem` 不依赖任何业务模块，`:core:data` 不依赖 app 或 `TaskViewModel`。反向依赖不允许：
+Gradle 模块依赖方向是 **app → core:data → core:model**，以及 **app → core:designsystem**；
+`feature/` 是 `:app` 内的包，不是独立 Gradle 模块。`:core:designsystem` 不依赖任何业务模块，
+`:core:data` 不依赖 app 或 `TaskViewModel`。反向依赖不允许：
+
+- **`feature/` 为什么不拆模块**：每个页面都要读好几个 Controller 的 `StateFlow`，拆成模块后要么
+  给每个 Controller 建一遍端口接口，要么让 `:feature:*` 依赖 `:app`（反向）。边界改用
+  `FeatureBoundaryTest` 守（`feature/` 下任何文件不许 `import com.luolit.app.data`），
+  等模块边界真能带来编译期收益（并行开发、单独出包）再拆。
 
 - `core:model` 不依赖 Android UI、app 或网络；
 - `core:data` 不 import `ui` 或 app 基础设施；平台能力（WebView 登录、ONNX 验证码识别）留在 app，通过端口注入；
@@ -147,16 +156,16 @@ Gradle 模块依赖方向是 **app → feature → core:data → core:model**，
 
 这样做的收益是可测：`OverviewLogic`、`TermCode`、`WeekAnchor`、`UpdateChecker`、成绩 mapper 与 `GradesViewModel` 都能在 JVM 里直接断言，不需要 Robolectric 之外的重型依赖。
 
-### 2.1 导航：四个标签 + 推入式二级页
+### 2.2 导航：四个标签 + 推入式二级页
 
-导航不用自建的 `HorizontalPager` + dock，而是 Mochi 的两层结构：
+导航不用自建的 `HorizontalPager` + 底部条，而是 Mochi 的两层结构：
 
 ```
 NativeApp
  ├─ MochiTabScaffold(items = 4 个标签, state = tabState)   ← 根页：概览 / 课表 / 考试 / 成绩
  └─ MochiNavHost(startDestination = TabsRoute)             ← 其余页面由它推入
       ├─ "settings"                 设置首页
-      ├─ "setting/<page>"           设置分组页（账户 / 外观 / 提醒 / 网盘 / 关于）
+      ├─ "setting/<page>"           设置分组页（账户 / 外观 / 概览卡片 / 提醒 / 自动刷新 / 网盘同步 / 诊断 / 关于）
       ├─ "bath"                     澡堂详情
       └─ "checkin"                  查寝详情
 ```
@@ -188,29 +197,10 @@ NativeApp
 各 Controller 初始是空状态。路由分支里要 `LaunchedEffect(Unit) { refresh() }`，
 不然进去看到一片空白 —— 页面「做完了但进去是空的」通常就是漏了这一句。
 
-### 2.1.1 页面排布：这一层已经删了
+### 2.3 概览卡片：首页也是一份排布
 
-`NavLayout` 曾经与 `OverviewLayout` 是一对孪生模型：前者管「有哪些页、什么顺序」，后者管
-「首页先看哪张卡」。两者都是 `order` + `hidden`、存名字不存下标、隐藏保留坑位。
-
-**`NavLayout` 于 2026-12-04 整套删除**，原因不是「编辑入口还没做」，而是**界面层从来没读过它**：
-
-- 标签选中项由 `MochiTabScaffold` 自己的 state 管；
-- 二级页由 `MochiNavHost` 的字符串路由（`"settings"` / `"bath"` / …）推送；
-- `NativeApp` 从头到尾没读过 `nav.visible`。
-
-也就是说，`Route` 枚举 + `moveRoute` / `setRouteVisible` / `setRoute` / `resetNav` +
-`navOrder` / `navHidden` 两个偏好键 + `NavLayoutTest` 加起来约 200 行，是一条**完整的死链**。
-模型有单测不代表链路通着 —— 这次就是被这一点骗过的。
-
-顺带删掉的还有 `Route.Week` 分支里那句 `if (weekIndex == 0) jumpToToday()`。核对过：
-`jumpToToday` 仍被 `ScheduleViewModel.backToThisWeek()` 与 `TaskViewModel.jumpToWeekOfToday()`
-使用，不会成为孤儿方法。
-
-### 2.1.2 概览卡片：首页也是一份排布（这一层是接通的）
-
-`OverviewLayout` 与已删的 `NavLayout` 同构，但**它是接通的**：概览页真的按它决定
-渲染哪些卡、按什么顺序（`MainActivity` 把它传给 `OverviewScreen`）。区别就在这里。
+`OverviewLayout` 与页面排布无关，它只管「首页先看哪张卡」：`order` + `hidden`、存名字不存下标、
+隐藏保留坑位。概览页真的按它决定渲染哪些卡、按什么顺序。
 
 ```
 OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
@@ -222,17 +212,15 @@ OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
   模型里 `withVisible` 挡一次。
 - **考试倒计时与学期进度会因为没数据而整块不渲染**，即使开关是开的。所以不要把这两行
   显示成「已隐藏」——「没数据」和「用户关了」是两件事，混在一起用户会以为设置没生效。
-- **宽屏并排只在相邻时生效**：默认顺序里「这一周」和「学业」挨着，平板/横屏合成一行两列；
+- **宽屏并排只在相邻时生效**：默认顺序里「学期进度」和「这一周」挨着，平板/横屏合成一行两列；
   用户把别的卡插到中间，它们就各占一行。判断写在渲染循环里（`sections.getOrNull(i + 1)`），
   不为这种组合再造一个「复合区块」。
 - **`item(key = 区块名)`**：上移下移是同一张卡换位置，key 让 Compose 认得出是同一条内容，
   滚动位置与内部状态（比如「这一周」的网格）跟着走，而不是被当成新 item 重建。
 
-> **遗留问题**：卡片顺序与显隐的**编辑入口**目前不在设置页。`overviewOrder` /
-> `overviewHidden` 的读取与渲染是通的，改动入口是缺失的另一半。这是设置页 M6 里
-> 唯一还欠接线的一项。
+编辑入口在 **设置 → 概览卡片**：顺序、显隐、恢复默认都在这一页，改完立刻生效。
 
-### 2.2 设备偏好：哪些跟着账号、哪些不跟
+### 2.4 设备偏好：哪些跟着账号、哪些不跟
 
 `Store` 里两类键混存，退出登录时**只清账号相关**（`clearAll`）：
 
@@ -240,7 +228,7 @@ OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
 |---|---|
 | `cookie` / `userName` / `userId` / `dataAt` | `themeMode`（浅色/深色/跟随系统） |
 | `snapshot.json`（快照文件） | `dynamicColor`（是否跟随壁纸取色） |
-| | `overviewOrder` / `overviewHidden`（首页卡片排布，见 2.1.2） |
+| | `overviewOrder` / `overviewHidden`（首页卡片排布，见 2.3） |
 | | `nameMode` / `nickname`（概览称呼） |
 | `manual-exams.json`（手动考试） | |
 | `cardCookie` / `cardBalance` / `cardNo` …（校园卡，见 3.9） | |
@@ -257,9 +245,8 @@ OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
 由解析逻辑丢掉、补缺页，所以降级安装、手工改偏好都不会出现半张卡。成绩页的学期选择同理，
 由 `activeGradeTerm` 在读取时校验，不落盘。
 
-（`DockStyle` 与 `NavLayout` 曾经也是这条规则的例子，两者已随「没有消费方的偏好」一起删除；
-`NavLayout.parse` 挡掉「隐藏设置页」的那两条不变量也随之消失 —— 现在标签栏固定四项，
-设置入口永远在。）
+（`DockStyle` 与 `NavLayout` 曾经也是这条规则的例子，两者已随「没有消费方的偏好」一起删除 ——
+现在标签栏固定四项，设置入口永远在。）
 
 偏好的**类型**也要容错。`prefs.getInt` / `getString` 在磁盘上的类型与声明不符时抛
 `ClassCastException`，而 `Store` 的读取发生在 `TaskViewModel` 构造里 —— 一抛就是启动即崩，
@@ -325,16 +312,15 @@ GPA 必须与教务「平均学分绩点」对得上，否则用户第一眼就�
 ### 3.2 成绩页的显示范围
 
 只有**一个状态**：当前选了哪个学期，空串就是全部。UI 上是一个学期下拉框（`TermSelect`）：
-默认「全部学期」，展开是各学期倒序。`visibleGradeTerms` 决定「看哪些学期」，`gradeStatFor` 决定「顶部三格算什么」：
+默认「全部学期」，展开是各学期倒序。`visibleGradeTerms` 决定「看哪些学期」，`gradeStatFor` 决定「顶部四格算什么」：
 
-| 选中 | 学期卡片 | 顶部三格 |
+| 选中 | 学期卡片 | 顶部四格 |
 |---|---|---|
-| 空串（默认） | 全部学期，倒序平铺 | 累计：优秀门数 / 总 GPA / 总门数 |
+| 空串（默认） | 全部学期，倒序平铺 | 累计：GPA / 加权均分 / 门数 / 学分 |
 | 某个学期键 | 只留该学期 | 该学期自己的 stat（`GradeTerm.stat`） |
 
-三格与概览「学业」卡**同名同序**（优秀课程 / GPA / 课程数）：同一份数据在两页摆两种口径
-（概览写总学分、成绩页写门数），用户得先分清 108.5 和 53 才能对上号。学分没丢——
-每张学期卡上都有，页顶那行说明里也有累计值。
+四格必须跟着范围走，否则会出现「累计 53 门」压在「13 门 · 28 学分」上面的自相矛盾 ——
+两个数字都来自教务，只是一个累计一个单学期。
 
 早先这里是「全部学期 / 单学期」两段式（`GradeMode`）加一个只在单学期下出现的胶囊条。之所以拆掉：
 先切模式再挑学期要多一次点击，而且「模式」与「学期」两个状态并存时容易各说各话
@@ -343,9 +329,7 @@ GPA 必须与教务「平均学分绩点」对得上，否则用户第一眼就�
 学期一多，横向胶囊条就要滑着找，而且「当前选的是哪个」只能靠颜色分。所以胶囊条换成了下拉：
 点开是完整列表，当前项带对号。`TermSelect` 是同一个组件在考试页、成绩页、考试编辑表单里复用的。
 
-三格必须跟着范围走，否则会出现「累计 53 门」压在「13 门 · 28 学分」上面的自相矛盾——
-两个数字都来自教务，只是一个累计一个单学期。选了学期后统计行只说「25–26 春 · 共 13 门」，
-门数不重复报第二遍。
+选了学期后统计行只说「25–26 春 · 共 13 门」，门数不重复报第二遍。
 
 学期选择不落盘，`activeGradeTerm` 在读取时校验：存在就沿用，被新数据淘汰（换账号、教务撤学期）
 就回落到「全部」。**不回落最近学期**——默认视图应是全貌，不该在用户没点的情况下悄悄缩成一个学期。
@@ -416,7 +400,7 @@ tone 1/2 展开后不再显示今天的时间轴：今天的课都结束了，�
 是错的。`limit` 默认 3 —— 概览只回答「最近要考什么」，完整清单在考试页。
 
 脏数据（日期解析不了）逐条跳过而不是整卡消失：一条坏记录不该把倒计时藏起来。
-概览的卡片不放跳转按钮（「查看课表 ›」「全部成绩 ›」都已移除），翻页统一交给 dock：
+概览的卡片不放跳转按钮（「查看课表 ›」「全部成绩 ›」都已移除），翻页统一交给底部标签栏：
 一块可点的文字压在不可点的卡片里，点偏一点就没反应，反而不如明确只从底部导航走。
 
 ### 3.6 学期进度条：高度就是每周课量
@@ -571,7 +555,7 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 | `snapshot`（课表 / 考试 / 成绩快照） | 教务 cookie `JSESSIONID` |
 | `manualExams`（手敲的专业课考试） | 校园卡 cookie |
 | `card`（余额数字与读取时间） | CAS 密码 |
-| `prefs`（主题 / dock / 触感 / 页面与卡片排布） | WebDAV 应用密码 |
+| `prefs`（主题 / 动态取色 / 称呼 / 卡片排布） | WebDAV 应用密码 |
 
 **换设备后仍要各自登录教务、各自绑定校园卡**，这是刻意的取舍：省下的一次登录，代价是把学校账号的会话交给第三方存储。`SyncBundleTest` 用「序列化结果里不含 `JSESSIONID`」把这条锁死。
 
@@ -643,6 +627,20 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 
 ## 4. 主题与设计系统
 
+### 4.0 设计取向
+
+使用场景决定了取向：早上出门前看「今天几节课」5 秒、课间走廊上看「下一节在哪」3 秒、
+食堂排队看余额 2 秒、考前看「还有几天」3 秒 —— 都是**站着、单手、扫一眼就走**。
+信息要在第一屏被找到，不能靠滚动和点击才看到。
+
+两条硬规则：
+
+- **信息可达性优先于装饰。** 某个设计让它更「好看」但要多看半秒才能找到信息，就不做。
+- **每块都要能表达「没有」。** 未登录 / 登录失效 / 加载中 / 加载失败 / 确实没数据，
+  五种状态分开写，不能只画「有数据」那一种。
+
+### 4.1 视觉体系
+
 当前只维护一套视觉体系：**[mochi-compose](https://github.com/feice11/mochi-compose)**（`io.github.feice11:mochi-compose`）
 加它自带的图标库 **[mochi-icons](https://github.com/feice11/mochi-compose)**（`io.github.feice11:mochi-icons`，内置 Ionicons 8.1，MIT）。
 旧 Neo 拟态、Monet Web 色板注入、Vue 样式和自建 M3E 主题已经删除，
@@ -655,7 +653,7 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 - 颜色读 `MochiTheme.colorScheme`，字号读 `MochiTheme.textStyles`；不再有 `LocalSpacing`、`LitTypography`、`LitShapes`。
 - 图标来自 mochi-icons 的 Ionicons，不再有 Material `ImageVector` 资源，也不再有 `Icons.Default.*`。
 
-### 4.0 图标
+### 4.2 图标
 
 `:core:designsystem` 的 `icon` 包只有两个文件，页面不直接碰 mochi-icons 的 API：
 
@@ -667,7 +665,7 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 约定：
 
 - 图标名只在 `LitIcons` 里写一次，页面里不出现字符串字面量。写错名字在 debug 包里会抛异常，**release 包里什么也不画**，
-  所以 `app/src/test/.../icon/LitIconsTest.kt` 对着图标库真实目录逐个核对，把这类错误挡在构建阶段。
+  所以 `app/src/test/java/com/luolit/app/icon/LitIconsTest.kt` 对着图标库真实目录逐个核对，把这类错误挡在构建阶段。
 - 选中态用实心、未选中用描边（iOS 习惯）：`MochiTabItem` 同时给 `selectedIcon` 和 `icon` 两个槽位，
   `LitIcon(..., filled = true)` 切到 `MochiIconStyle.Filled`。
 - `ProvideLitIcons` 把 Mochi 组件**内部**画的几个符号（搜索框放大镜、列表行 ›、返回箭头、清除按钮、勾）
@@ -677,16 +675,16 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 - 图标资源约 600KB 文本，`MainActivity` 启动时在后台 `MochiIonicons.preload`，第一次画图标不卡这一下。
 
 外观偏好由 `model/AppearancePrefs.kt` 的 `NameMode` 与 `ThemeMode` 持久化；字号不再是可选项，跟系统走。
-`UiStyle`（含 `Neo`）与 `SeedPreset` 已在 M6 连同旧渲染实现一起删除 —— 它们没有消费方，
+`UiStyle`（含 `Neo`）与 `SeedPreset` 已连同旧渲染实现一起删除 —— 它们没有消费方，
 留着只会让人以为还能切回旧外观。
 
-### 4.1 尺寸与留白
+### 4.3 尺寸与留白
 
 页面不再持有自己的间距表，留白由 Mochi 组件内置（`MochiListSection` 的分组间距、`MochiListRow` 的行高与内边距、
 `MochiLargeTitleScaffold` 的标题区留白）。只有页面自己拼的布局（如成绩页的四宫格统计）才写显式 `dp`，
 并且只用 4 的倍数。圆角一律来自 Mochi，不在页面里写魔法圆角。
 
-### 4.2 组件与交互
+### 4.4 组件与交互
 
 新页面直接使用 Mochi 组件：
 
@@ -700,7 +698,7 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 | 筛选 | `MochiChipGroup` / `MochiChip` / `MochiDropdown` |
 | 按钮 | `MochiButton` / `MochiBarIconButton` |
 | 状态 | `MochiEmptyState` / `MochiActivityIndicator` |
-| 浮层 | `MochiSheet` / `MochiAlertDialog` |
+| 浮层 | `MochiSheet` / `MochiConfirmationDialog`（**按钮语义是先 onClick、再 onDismissRequest**，取消回调必须幂等） |
 
 **两种 content receiver 不能混用**：`MochiLargeTitleScaffold` 要 `ColumnScope`，
 `MochiLazyLargeTitleScaffold` / `MochiLazyCompactTitleScaffold` 要 `LazyListScope`。
@@ -721,26 +719,26 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 下拉刷新要等真实请求结束：`onRefresh` 里触发请求后，用 `snapshotFlow` 等 `isRefreshing` 从 true 落回 false，
 Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 
-### 4.3 触感
+### 4.5 触感
 
 触感**没有应用内开关**（`haptics` 偏好已按「没有消费方」删除）。下拉刷新越过阈值的震动由 Mochi 自己发（`MochiHapticProfile.IosLike`），
 其余交互使用 Compose 原生触感反馈或系统 `View.performHapticFeedback`，并遵守系统总开关；不再引入旧的 `LocalHaptics` 体系。
 
 ## 5. 构建与工具链
 
-```powershell
-# 一次性：把 JDK / SDK / Gradle 缓存都指到工作区内（tools/ 与工程同级，不进版本库）
-. ..\tools\env.ps1
-# 构建 / 测试 / 出包
-.\gradlew.bat :app:assembleDebug
-.\gradlew.bat :app:testDebugUnitTest
-.\gradlew.bat :app:assembleRelease
+需要 **JDK 21**；Android SDK 路径写 `local.properties` 的 `sdk.dir`（不入库）。命令一律用 wrapper：
+
+```bash
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :app:lintDebug
+./gradlew :app:assembleRelease
 ```
 
 - 依赖版本**唯一来源**是 `gradle/libs.versions.toml`，`app/build.gradle.kts` 只引用 catalog。
 - 签名信息读 `keystore.properties`（不入库）；缺失时 release 退化为未签名包，不会让 clone 者构建失败。
-- Robolectric 的缓存目录由 `lit.tools.dir`（默认 `../tools`）推导；**目录不存在时不写死路径**，回退到默认缓存。
-- 若 wrapper 无法联网下载 Gradle，用本地分发：`tools/gradle-8.13-bin/gradle-8.13/bin/gradle`。
+- Gradle 版本由 `gradle/wrapper/gradle-wrapper.properties` 决定（9.9.3），首次自行下载。
+  本机把缓存放在别处时自己 `export GRADLE_USER_HOME=<路径>` —— **具体路径不写进仓库**。
+- Robolectric 的缓存目录由 `lit.tools.dir`（默认 `../tools`）推导；目录不存在时回退到默认缓存，不影响 clone 者。
 
 ### 模拟器（x86_64 AVD）调试
 
@@ -770,60 +768,36 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
 - 涉及资源与 Context 的走 Robolectric（当前只缓存了 sdk 35 的 `android-all`，`@Config(sdk = [35])`）。
 - **有状态的场景**（登录态失效 → 只读）也让 `TaskViewModel` 在 Robolectric 里跑：用真实的 `Store` 造
   「有缓存 + 无 cookie + 失效标记」的现场，断言阶段、只读标记、写操作是否被拦、刷新是否改成拉登录。
-- **只有特定时段才看得到的界面**（「正在上课」的状态卡）用 Robolectric 的 NATIVE 图形模式真实绘制并导出
-  PNG 到 `app/build/preview/`：改版式时肉眼比对，不必等到课中上真机。
 - 规则：**新增纯函数先写测试**；`TermCode` / `WeekAnchor` / `Gpa` 这类被多处复用的规则，改动必须同步补用例。
 - 与外部系统对齐的算法（绩点口径、周次推算）要用**真实数据做夹具**，只测自己编的例子会漏掉口径差异。
-- UI 硬伤用渲染冒烟测试兜（`DockBarTest`）：NATIVE 图形模式真的画一遍，断言五个入口都在、底部条带不是纯色，
-  顺带把 PNG 丢到 `app/build/preview/` 供肉眼检查。`captureToImage` 在 Robolectric 下会卡在
-  `forceRedraw`，所以直接 `decorView.draw(Canvas)` 出图。
+- **UI 没有渲染冒烟测试**：版式与动效只能真机目测，这是目前回归风险最高的地方，补 Compose UI Test
+  列在 `docs/ROADMAP.md` 的剩余项里。
 - WebDAV 那一路**不碰网络**：`WebDavClient` 吃一个 `DavTransport`，单测里换成假的实现喂状态码，把 401/403/410/404 与「PROPFIND 不支持时回退 GET」这些真机上很难造的分支全覆盖；同步包另有「序列化结果里不含 `JSESSIONID`」的断言把「不传凭据」锁死。
 
 ## 7. 技术债与已知风险
 
-「解决阶段」一列对应 `ROADMAP.md` 里的里程碑，没有对应阶段的才是长期风险。
+只列**现在还活着**的债。已经解决的不留在这里（判据与修法见 `docs/DEFECTS.md`），
+未修的结构性问题另见 `docs/DEFECTS.md`「未修与待观察」。
 
-| 级别 | 项 | 解决阶段 | 说明 |
+| 级别 | 项 | 状态 | 说明 |
 |---|---|---|---|
-| 高 | 刷新请求数偏多 | 已缓解 | 课表/成绩/学期列表改为并发，考试按学期并发（限流 6）。仍会逐月探测学期区间，未做分级返回 |
-| 高 | 登录态明文 | 已解决 | 各类 cookie 改 Keystore AES-GCM 加密存 `<key>.enc`，旧明文首次读取时就地迁移。Keystore 不可用时退回明文（否则每次打开都要重登） |
+| 高 | 刷新请求数偏多 | 已缓解 | 课表 / 成绩 / 学期列表改为并发（限流 6）。仍会逐月探测学期区间，未做分级返回 |
 | 中 | 校园卡余额靠解析 HTML | 长期 | 学校改模板就得改解析；主取值点 `#cardbal` 是页面 JS 的钩子，比可见文字稳，但没有契约保证 |
-| 中 | 同步是整份覆盖 | M7 | WebDAV 那一侧只有「整份 PUT / 整份 GET」，两台设备同时改会互相盖掉后一次上传；冲突只靠下载后的确认框拦一道，不做合并 |
-| 中 | 无分页/增量 | M1 | 每次全量拉成绩与考试，学期变多后会更慢 |
-| 低 | ~~网络层各写各的~~ | 已解决 | 12 个文件各自拼 `HttpURLConnection`，WebDAV 还手写了三百行 socket 协议。现在统一为 `LitHttp`（OkHttp 5），净删 500 余行 |
-| 中 | BASE 与 UA 硬编码 | M6 | 换校区或接口改版要改代码，没有配置出口 |
-| 低 | ~~小组件另有一套渲染~~ | 已解决 | 旧的 Java + RemoteViews 已换成 Glance，与主界面同一套 Compose 写法 |
-| 低 | 无仪器测试 | M8 | 只有单元测试，UI 回归靠手测；滑动切页、主题切换目前靠真机目测 |
+| 中 | 同步是整份覆盖 | 长期 | WebDAV 只有「整份 PUT / 整份 GET」，两台设备同时改会互相盖掉后一次上传；冲突只靠下载后的确认框拦一道，不做合并 |
+| 中 | 无分页 / 增量 | 长期 | 每次全量拉成绩与考试，学期变多后会更慢 |
+| 中 | BASE 与 UA 硬编码 | 长期 | 换校区或接口改版要改代码，没有配置出口 |
+| 中 | `Store.kt` 仍是偏好/账号/登录态/快照的混合体 | 待拆 | 读一处要翻九百行；拆的时候注意偏好类型容错那套（见 2.4） |
+| 低 | 无仪器测试 | 待补 | 只有单元测试，UI 回归靠手测；滑动切页、主题切换目前靠真机目测 |
 | 低 | 错误文案直出 | 长期 | 接口原始 message 直接展示给用户 |
-| 低 | ~~死代码与死依赖~~ | 已解决 | 删掉零引用的 `CardPasswordVault`、`HelpDoc`、旧小组件背景 `drawable-v31/`、`values*-v31/colors_widget.xml`（里面还留着已删除的胶囊色，且会把设计色板整体换成动态系统色，与色条的品牌色混搭），以及从未使用过的 `ui-text-google-fonts` / `compose-animation` 依赖 |
-| 中 | 概览/课表纯逻辑 | 已解决 | `OverviewLogic` / `TimelineTouch` / `NextClassHint` 已随概览页搬进 `feature/overview/` 并被真实调用，不再是「只剩单测在引用」的孤儿。`overviewOrder` 的编辑入口仍未接线，见 2.1.2 |
-| 中 | ~~没有消费方的偏好~~ | 已解决 | 七项「读写正常、界面从来不读」的偏好（`fontScale` / `dockStyle` / `amoled` / `haptics` / `scheduleViewMode` / `scheduleDays` / `hideEmptyWeekend`）2026-12-04 一次清完：偏好键、访问器、控制器 setter、`AppearanceUiState` 字段、`SyncPrefs` 字段全部删除。<br>按「没有消费方的偏好不许做成开关」的约定处理，理由与验收写在 `docs/ROADMAP.md` 的 M6 |
-| 中 | ~~`NavLayout` 死系统~~ | 已解决 | `Route` 枚举 + `NavLayout` + `navOrder`/`navHidden` + `moveRoute`/`setRouteVisible`/`resetNav` 约 200 行，界面层零读取（标签由 Mochi state 管、二级页走字符串路由），2026-12-04 整套删除。见 2.1.1 |
-| 中 | ~~状态层是一个 1773 行的类~~ | 已缓解 | `TaskViewModel` 已降到 463 行：教务在 `data/edu/EduController`，校园卡/电费/澡堂/查寝各有 Controller，外观/提醒/更新在 `data/settings/`。剩下的是「跨页共享的界面状态」与退出登录这类生命周期动作 |
 
-### 7.1 版本号规范（v1.1.0 起）
+### 7.1 版本号规范
 
-语义化三段式，只写数字，日期不进版本号：
+语义化三段式，只写数字，日期不进版本号：MAJOR 用于不兼容的大改、MINOR 用于新增功能、PATCH 用于修复。
+`gradle.properties` 的 `luolit.versionName` 存裸数字 `2.1.4`，Gitee tag 写成 `v2.1.4`；
+`versionCode = MAJOR*10000 + MINOR*100 + PATCH`（`2.1.4 → 20104`），随版本号单调递增。
 
-| 变更 | 升哪一位 | 例子 |
-|---|---|---|
-| 不兼容的大改（数据结构、接口、交互推倒重来） | MAJOR | `2.0.0` |
-| 新增功能 | MINOR | `1.2.0` |
-| 优化与缺陷修复 | PATCH | `1.1.1` |
-
-编号一旦打进 tag 就不要再改：v1.1.1 与 v1.2.0 两个编号在开发中短暂用过但从未发版，
-最终合并成 v1.1.0（线上只发过 v1.0），发布说明也只留这一节。
-
-- `gradle.properties` 的 `luolit.versionName` 只存 `1.1.0` 这种裸数字，Gitee tag 写成 `v1.1.0`；
-  `checkVersionTag` 会剥掉 `v` 再比对，并校验它确实是三段式。
-- `versionCode = MAJOR*10000 + MINOR*100 + PATCH`（`1.1.0 → 10100`），随版本号单调递增。
-- 之前 `1.2-20261110`（版本 + 日期）的写法已废弃：日期让「是否需要更新」取决于发布那天，
-  同一天发两次修复只能靠改日期区分，比较逻辑还得猜哪一段是日期。
-  `compareVersions` 仍宽容支持老格式，保证装着旧包的设备不会被判成「已是最新」。
-
-「检查更新」＝ Gitee Releases 的 tag ⟷ 包内 `versionName` 比版本号。这两者**必须同源**，
-否则会出现「远端比包内新一天 → 提示更新 → 下载的还是同一个包 → 装完再提示」的死循环。
-v1.0 线上就是这样：tag `1.0-20261107`，APK 内 `versionName=1.0-20261106`、`versionCode=10`。
+「检查更新」＝ Gitee Releases 的 tag ⟷ 包内 `versionName` 比版本号。两者**必须同源**，
+否则会出现「远端比包内新 → 提示更新 → 下载的还是同一个包 → 装完再提示」的死循环。
 
 约束的落点：
 
@@ -831,13 +805,13 @@ v1.0 线上就是这样：tag `1.0-20261107`，APK 内 `versionName=1.0-20261106
 |---|---|
 | 版本号定义 | `gradle.properties` 的 `luolit.versionName` / `luolit.versionCode`，代码里只读 `BuildConfig` |
 | 发布前校验 | `checkVersionTag` 任务（`assembleRelease` 前置），格式不合规或 tag 与版本号不一致都直接失败 |
-| 选最新 release | `parseReleases` 里对合规 tag（`v a.b.c`）取**版本号最大**的一条；数组顺序与 `created_at` 不参与 |
+| 选最新 release | `parseReleases` 对合规 tag（`v a.b.c`）取**版本号最大**的一条；数组顺序与 `created_at` 不参与 |
 | 同版本次序 | 重复发布同号 tag 时取发行时间更新的、带 APK 的那条 |
 | 无合规 tag 兜底 | 老仓库只剩 `1.0-20261107` 这类写法时，退回「发行时间最新」，避免彻底查不到更新 |
 | 预发布隔离 | `prerelease=true` 的 release 不参与「最新」判定，测试包不会推给正式用户 |
 | 解析逻辑 | `UpdateChecker.parseReleases` 是纯函数，单测直接喂真实响应，避免测「自己复刻的副本」 |
 
-「最大 tag」而不是「最新时间」的理由：`created_at` 只说明谁最后上传。补发一个 v1.1.1 的修复包、
+「最大 tag」而不是「最新时间」的理由：`created_at` 只说明谁最后上传。补发一个修复包、
 或把旧 release 删了重发，时间都会把用户领到更旧的版本；版本语义的唯一来源是 tag。
 代价是 tag 必须规范——`v1.2`、`v1.2-beta`、`1.0-20261107` 一律不参赛（后者混了日期，
 字符串比较会出现 `1.2-20261110` > `1.10.0` 这种笑话）。
@@ -857,7 +831,7 @@ v1.0 线上就是这样：tag `1.0-20261107`，APK 内 `versionName=1.0-20261106
     澡堂要 `activeOrder != null`、查寝要 `bound && loaded`，可用户恰恰没订单、没绑定时才最需要进去。
     兜底入口放设置页分组里，`PushedPageEntryTest` 守着路由分支与 `refresh()` 调用。
   - 推入页的 `when` 分支必须 `LaunchedEffect(Unit) { refresh() }`，Controller 初始是空状态。
-  - 想让它出现在标签栏，得改 `MochiTabScaffold` 的标签列表 —— 顺序固定、不可隐藏（见 2.1.1）。
+  - 想让它出现在标签栏，得改 `MochiTabScaffold` 的标签列表 —— 顺序固定、不可隐藏（见 2.2）。
 - **加数据字段**：先看 `LitApi` 原始 `JsonObject`，字段映射集中在 `DataService.toLesson/toExam`，模型加字段后 `Snapshot` 序列化会自动兼容旧快照（`ignoreUnknownKeys`）。
 - **加主题**：见第 4 节。
 - **换数据来源**（如同接口的另一个部署）：`LitApi.BASE` 与 `UA` 是唯一出口，抽成构造参数即可。
@@ -866,9 +840,9 @@ v1.0 线上就是这样：tag `1.0-20261107`，APK 内 `versionName=1.0-20261106
   `"cloud-upload"`，设置页那组四行在真机上看起来一个样，而「名字存在性」测试全绿）。
 - **给小组件加字段**：界面先算好结果写进 prefs，小组件只读结果、不自己判断系统状态
   （规则见 2.1 的小组件配色那几条）。写盘要在 `refresh()` 之前，顺序反了会「闪一下又被纠正」。
-- **多端复用**：学期/周次规则（`TermCode`、`WeekAnchor`）与命令行版 `lit-kb` 的 `terms.py` / `service.py` 是同一套规则的两次实现，改动时两边必须同步；契约用真实接口响应做夹具最稳。
+- **多端复用**：学期/周次规则（`TermCode`、`WeekAnchor`）只此一份，别在别的项目里再抄一遍；契约用真实接口响应做夹具最稳。
 
-## 9. 页面「算迁完」的标准
+## 9. 页面「算做完」的标准
 
 七个页面都走这一套验收，新页面照此对齐：
 
