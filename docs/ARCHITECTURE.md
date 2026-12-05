@@ -133,7 +133,8 @@ Gradle 模块依赖方向是 **app → core:data → core:model**，以及 **app
 - `core:data` 不 import `ui` 或 app 基础设施；平台能力（WebView 登录、ONNX 验证码识别）留在 app，通过端口注入；
 - 快照模型、学期代码、成绩统计与文件读写只在 `core:model` / `core:data` 有唯一实现，app 侧不再保留类型别名或转发入口，直接 import 核心模块；
 - 成绩页不直接发网络请求，经 `GradesRepository`；其余页面的数据由 `data/` 下各域 Controller 编排，界面只消费 `StateFlow`；
-- 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`。
+- 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`，经 `FileSnapshotStorage`
+  解成 `core:model` 的 `TimetableData` 后再排版。
 - 小组件是 **Glance（Compose）** 实现：一个 `GlanceAppWidget` 用 `SizeMode.Responsive` 覆盖
   紧凑 / 单栏 / 双栏三种尺寸，布局是 Kotlin 代码 —— 没有 XML 布局、没有 `RemoteViewsService`、
   没有「先推列表再推容器」那套时序补丁。
@@ -142,7 +143,8 @@ Gradle 模块依赖方向是 **app → core:data → core:model**，以及 **app
   也就没有需要按实例持久化的偏移状态。
 - 行数据仍由纯函数 `WidgetRows` 产出（`rowsAt(data, offset)` / `summaryAt(data, offset)`），
   因此「哪几天有课、排序对不对、相对日期怎么写」都能在 JVM 里断言。
-- 一次渲染只解析一遍 `snapshot.json`（`WidgetRows.load`），今天、明天、下次课程共用这份数据。
+- 「哪天有课」复用 `Week.lessonsOn`，与课表页同一份规则；小组件不再自己遍历原始 JSON。
+- 一次渲染只读一遍 `snapshot.json`（`WidgetRows.load`），今天、明天、下次课程共用这份 `TimetableData`。
 - **点击一律是 `actionStartActivity` 打开 App**：卡片与课程行都绑同一个启动意图（落到课表页），
   桌面上的直觉是「点哪儿都进 App」。Glance 的 action 由系统以本应用身份执行，接收器保持
   `exported=false` 即可 —— 不需要为某个桌面开后门。

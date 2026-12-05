@@ -1,6 +1,6 @@
 # 洛理Lite 缺陷与遗留
 
-> 更新于 2026-12-05。这份文档只记**现在不对的东西**：未修的缺陷、结构性问题、排查时踩过的坑。
+> 更新于 2026-12-06。这份文档只记**现在不对的东西**：未修的缺陷、结构性问题、排查时踩过的坑。
 > 「以后想做什么」在 [`ROADMAP.md`](./ROADMAP.md)；分层与机制在 [`ARCHITECTURE.md`](./ARCHITECTURE.md)。
 >
 > 2026-12-05 两轮排查把 P0 / P1 / P2 全部清完（D1–D20）。已修条目压缩成文末的索引表，
@@ -43,14 +43,6 @@
 两个文件都是「一个文件一个页面的全部编排」。拆成「卡片 / 分组各自的 builder」即可，
 不需要新模块。
 
-### U3 · 小组件「哪天有课」有两份实现（P2，最值得先修）
-
-`widget/WidgetRows.kt` 直接在原始 JSON 上遍历周与课，绕过 `core:model` 的 `Snapshot`。
-结果是同一条规则两份实现：`WidgetRows` 的「哪天有课」与 `Snapshot` 的日期判定。
-
-这与当年 `CoursePalette` 两份色号算法**同形**——那次的结果是「同一门课在课表页与小组件
-颜色不同」。字段一变就会改一处漏一处，而 `CourseColorConsistencyTest` 只守颜色，守不到这里。
-
 ### U4 · `login/` 四个 WebView Activity 各复制一份样板（P2）
 
 `CardLoginActivity` / `CardPayWebActivity` / `CheckinWebActivity` / `LoginActivity` 里，
@@ -72,7 +64,7 @@
 
 ---
 
-## 已修索引（D1–D21）
+## 已修索引（D1–D22）
 
 一行一条，只留「问题 → 根因 / 修法」。要看完整推演与真机验证数据，用编号去 `git log --grep`。
 
@@ -99,8 +91,9 @@
 | D19 | 网盘应用密码只能存下最后一个字符 | 受控输入框 `value` 写成字面量 `""`，每次重组清空缓冲。绑 `remember` 草稿，并加源码守卫 |
 | D20 | 点「导入」后界面说「已取消导入」 | Mochi 对话框**先 onClick 再 onDismissRequest**。取消回调必须幂等 |
 | D21 | `OverviewLogic` 的进度文案与时间轴布局整块零引用（P2） | 界面已改用节点列表，按比例布局是旧设计残留。删 `progressLabel` / `DayBounds` / `TimeSlot` / `TimelineLayout` / `timeSlotsOf` / `dayBoundsOf` 及对应测试 |
+| D22 | 小组件「哪天有课」与快照两份实现（P2） | `WidgetRows` 不再遍历原始 JSON，改读 `FileSnapshotStorage` 的 `TimetableData`，日期判定复用 `Week.lessonsOn` |
 
-D1–D6、D8–D9、D15–D20 都有对应的回归测试；D7 / D10 是发布流程与本机环境，D21 是删除死代码，都没有新增测试。
+D1–D6、D8–D9、D15–D22 都有对应的回归测试；D7 / D10 是发布流程与本机环境，D21 是删除死代码，没有新增测试。
 
 ---
 

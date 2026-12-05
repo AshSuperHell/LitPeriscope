@@ -1,9 +1,10 @@
 package com.luolit.app.widget
 
 import android.content.Context
+import com.luolit.app.core.data.FileSnapshotStorage
 import com.luolit.app.core.model.CourseColor
-import org.json.JSONArray
-import org.json.JSONObject
+import com.luolit.app.core.model.Lesson
+import com.luolit.app.core.model.TimetableData
 import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -13,6 +14,10 @@ import java.time.temporal.TemporalAdjusters
 
 /**
  * 小组件的数据整形层：把 `snapshot.json` 变成一屏能直接渲染的行。
+ *
+ * 读盘走 [FileSnapshotStorage]，拿到的就是 `core:model` 的 [TimetableData]；
+ * 「哪天有课」沿用 [com.luolit.app.core.model.Week.lessonsOn] 这条规则，
+ * 不再在原始 JSON 上另写一遍（以前两份实现，字段一改就漏一处）。
  *
  * 这一层刻意不碰 Glance：全部是纯函数 + 一个读盘入口，所以能在 JVM 上直接单测
  * （见 `WidgetRowsTest`），改文案和排序规则不需要起模拟器。
@@ -201,7 +206,7 @@ object WidgetRows {
     fun summarize(context: Context, offset: Int, now: LocalTime?): DaySummary {
         val isToday = offset == TODAY
         val targetDay = dayAt(offset)
-        val data = readData(context)
+        val data = load(context)
 
         val weekNo = findWeekNo(data, targetDay)
         val rows = buildRowsFromLessons(lessonsFromData(data, targetDay), isToday, now)
@@ -213,7 +218,7 @@ object WidgetRows {
             val tomorrowLessons = lessonsFromData(data, dayAt(TOMORROW))
             tomorrowCount = tomorrowLessons.size
             if (tomorrowLessons.isNotEmpty()) {
-                tomorrowFirst = tomorrowLessons[0].optString("startTime", "")
+                tomorrowFirst = tomorrowLessons[0].startTime
             }
         }
 
@@ -228,21 +233,23 @@ object WidgetRows {
     // -----------------------------------------------------------------------
 
     /** 一次读盘，后面所有查询都基于它；否则一次渲染要解析四五遍快照。 */
-    fun load(context: Context): JSONObject = readData(context)
+    fun load(context: Context): TimetableData? = runCatching {
+        FileSnapshotStorage(File(context.filesDir, "snapshot.json")).read()?.data
+    }.getOrNull()
 
     /** 偏移 → 日期，**不夹取**。 */
     fun dayAt(offset: Int): LocalDate = LocalDate.now().plusDays(maxOf(0, offset).toLong())
 
-    fun rowsAt(data: JSONObject?, offset: Int): List<Row> = rowsAt(data, offset, LocalTime.now())
+    fun rowsAt(data: TimetableData?, offset: Int): List<Row> = rowsAt(data, offset, LocalTime.now())
 
     /** 指定偏移的课程行；只有 offset 0 才做进行中 / 已结束判定。 */
-    fun rowsAt(data: JSONObject?, offset: Int, now: LocalTime?): List<Row> =
+    fun rowsAt(data: TimetableData?, offset: Int, now: LocalTime?): List<Row> =
         buildRowsFromLessons(lessonsFromData(data, dayAt(offset)), offset == TODAY, now)
 
-    fun summaryAt(data: JSONObject?, offset: Int): DaySummary =
+    fun summaryAt(data: TimetableData?, offset: Int): DaySummary =
         summaryAt(data, offset, LocalTime.now())
 
-    fun summaryAt(data: JSONObject?, offset: Int, now: LocalTime?): DaySummary {
+    fun summaryAt(data: TimetableData?, offset: Int, now: LocalTime?): DaySummary {
         val rows = rowsAt(data, offset, now)
         val remaining = rows.count { it.state != LessonState.ENDED }
         var tomorrowCount = 0
@@ -250,7 +257,7 @@ object WidgetRows {
         if (offset == TODAY) {
             val next = lessonsFromData(data, dayAt(TOMORROW))
             tomorrowCount = next.size
-            if (next.isNotEmpty()) tomorrowFirst = next[0].optString("startTime", "")
+            if (next.isNotEmpty()) tomorrowFirst = next[0].startTime
         }
         return DaySummary(
             weekNo = findWeekNo(data, dayAt(offset)),
@@ -266,7 +273,7 @@ object WidgetRows {
      *
      * 只认快照里真的存在的课程：教务放假、课表为空时不能凭空编一个日子出来。
      */
-    fun upcomingLessonOffsets(data: JSONObject?, fromOffset: Int, limit: Int): List<Int> {
+    fun upcomingLessonOffsets(data: TimetableData?, fromOffset: Int, limit: Int): List<Int> {
         if (data == null) return emptyList()
         val out = ArrayList<Int>()
         var i = maxOf(0, fromOffset)
@@ -286,7 +293,7 @@ object WidgetRows {
             b.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
     private fun buildRowsFromLessons(
-        lessons: List<JSONObject>,
+        lessons: List<Lesson>,
         isToday: Boolean,
         now: LocalTime?,
     ): List<Row> {
@@ -295,10 +302,10 @@ object WidgetRows {
         var nextAssigned = false
 
         for (lesson in lessons) {
-            val course = lesson.optString("course", "课程")
-            val start = lesson.optString("startTime", "")
-            val end = lesson.optString("endTime", "")
-            val place = stripCampus(lesson.optString("place", ""))
+            val course = lesson.course.ifBlank { "课程" }
+            val start = lesson.startTime
+            val end = lesson.endTime
+            val place = stripCampus(lesson.place)
             val sectionLabel = buildSectionLabel(lesson)
             val tone = courseTone(course)
 
@@ -350,9 +357,9 @@ object WidgetRows {
         }.getOrNull()
     }
 
-    private fun buildSectionLabel(lesson: JSONObject): String {
-        val startSec = lesson.optInt("startSection", 0)
-        val endSec = lesson.optInt("endSection", 0)
+    private fun buildSectionLabel(lesson: Lesson): String {
+        val startSec = lesson.startSection
+        val endSec = lesson.endSection
         if (startSec <= 0) return ""
         return if (endSec > startSec) {
             "${pad2(startSec)}-${pad2(endSec)}节"
@@ -363,61 +370,27 @@ object WidgetRows {
 
     private fun pad2(value: Int): String = if (value < 10) "0$value" else value.toString()
 
-    /** 直接读 Store 写下的 snapshot.json，只取 data 段；文件坏了就当没数据。 */
-    private fun readData(context: Context): JSONObject = runCatching {
-        val file = File(context.filesDir, "snapshot.json")
-        JSONObject(file.readText()).getJSONObject("data")
-    }.getOrElse { JSONObject() }
-
-    private fun findWeekNo(data: JSONObject?, day: LocalDate): Int {
+    private fun findWeekNo(data: TimetableData?, day: LocalDate): Int {
         if (data == null) return 0
         val target = day.toString()
-        val weeks = data.optJSONArray("weeks")
-        if (weeks != null) {
-            for (i in 0 until weeks.length()) {
-                val week = weeks.optJSONObject(i) ?: continue
-                val no = week.optInt("no", 0)
-                if (hasDate(week.optJSONArray("days"), target)) return no
-                if (hasDate(week.optJSONArray("lessons"), target)) return no
-            }
+        val week = data.weeks.firstOrNull { week ->
+            week.days.any { it.date == target } || week.lessons.any { it.date == target }
         }
-        return data.optInt("currentWeek", 0)
+        return week?.no ?: data.currentWeek
     }
 
-    private fun hasDate(array: JSONArray?, target: String): Boolean {
-        if (array == null) return false
-        for (i in 0 until array.length()) {
-            val item = array.optJSONObject(i) ?: continue
-            if (target == item.optString("date")) return true
-        }
-        return false
-    }
-
-    private fun lessonsOn(context: Context, day: LocalDate): List<JSONObject> =
-        lessonsFromData(readData(context), day)
+    private fun lessonsOn(context: Context, day: LocalDate): List<Lesson> =
+        lessonsFromData(load(context), day)
 
     /**
      * 某天的全部课程，按开始时间排序。
      * 遍历所有周而不是只查当前周：周五/周日晚上看「明天」可能已经落在下一周。
      */
-    private fun lessonsFromData(data: JSONObject?, day: LocalDate): List<JSONObject> {
+    private fun lessonsFromData(data: TimetableData?, day: LocalDate): List<Lesson> {
         if (data == null) return emptyList()
-        val out = ArrayList<JSONObject>()
         val target = day.toString()
-        runCatching {
-            val weeks = data.optJSONArray("weeks") ?: return out
-            for (i in 0 until weeks.length()) {
-                val lessons = weeks.optJSONObject(i)?.optJSONArray("lessons") ?: continue
-                for (j in 0 until lessons.length()) {
-                    val lesson = lessons.optJSONObject(j) ?: continue
-                    if (target == lesson.optString("date")) out.add(lesson)
-                }
-            }
-        }
-        // 文件异常时按无课处理，保证小组件不崩；排序放在 try 外面，坏数据也能出结果
-        out.sortWith(
-            compareBy({ it.optString("startTime") }, { it.optInt("startSection", 0) }),
-        )
-        return out
+        return data.weeks
+            .flatMap { week -> week.lessonsOn(target) }
+            .sortedWith(compareBy({ it.startMinute }, { it.startSection }))
     }
 }

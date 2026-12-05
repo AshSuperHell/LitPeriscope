@@ -40,12 +40,12 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.luolit.app.MainActivity
 import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.model.TimetableData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 /**
  * 桌面课表小组件。
@@ -114,7 +114,7 @@ private fun recordFailure(what: String, error: Throwable) {
 
 /** 读不到数据时的空模型：画成「无课」，而不是让整张卡片停在加载占位上。 */
 private fun emptyModel(): WidgetModel {
-    val today = viewOf(JSONObject(), WidgetRows.TODAY)
+    val today = viewOf(null, WidgetRows.TODAY)
     return WidgetModel(today, emptyList())
 }
 
@@ -149,7 +149,7 @@ private data class WidgetModel(
     val secondary: DayView? = next.firstOrNull { it.offset > primary.offset }
 }
 
-private fun viewOf(data: JSONObject, offset: Int) =
+private fun viewOf(data: TimetableData?, offset: Int) =
     DayView(offset, WidgetRows.rowsAt(data, offset), WidgetRows.summaryAt(data, offset))
 
 private val SmallSize = DpSize(110.dp, 110.dp)

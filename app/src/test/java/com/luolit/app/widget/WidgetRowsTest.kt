@@ -41,7 +41,7 @@ class WidgetRowsTest {
     private fun seed(vararg weeks: List<String>, currentWeek: Int = 0) {
         val body = weeks.mapIndexed { idx, lessons ->
             val no = if (currentWeek > 0) currentWeek + idx else idx + 1
-            """{"no":$no,"lessons":[${lessons.joinToString(",")}]}"""
+            """{"no":$no,"monday":"","sunday":"","days":[],"lessons":[${lessons.joinToString(",")}]}"""
         }.joinToString(",")
         File(context.filesDir, "snapshot.json")
             .writeText("""{"data":{"currentWeek":$currentWeek,"weeks":[$body]}}""")
@@ -56,7 +56,7 @@ class WidgetRowsTest {
         startSec: Int = 0,
         endSec: Int = 0,
     ) =
-        """{"date":"$day","course":"$course","startTime":"$start","endTime":"$end","place":"$place","startSection":$startSec,"endSection":$endSec}"""
+        """{"date":"$day","weekday":0,"course":"$course","startTime":"$start","endTime":"$end","place":"$place","startSection":$startSec,"endSection":$endSec,"periods":0,"teacher":""}"""
 
     @Test
     fun `偏移 0 只给今天的课 并按开始时间排序`() {
