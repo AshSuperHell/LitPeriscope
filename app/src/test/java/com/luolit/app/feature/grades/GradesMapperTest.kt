@@ -52,7 +52,11 @@ class GradesMapperTest {
     fun `学期选项归一化且单学期统计跟随选择`() {
         val state = GradesRepositoryState(grades = grades).toGradesUiState("", "2025-2026-S2")
         assertEquals(listOf("2025-2026-S2", "2025-2026-S1"), state.termOptions.map { it.key })
+        // 胶囊与考试页同一份极简标签，分组标题才用全称
+        assertEquals(listOf("25–26 春", "25–26 秋"), state.termOptions.map { it.title })
+        assertEquals("2025-2026 学年第二学期", state.terms.single().title)
         assertEquals(2, state.stats?.courses)
+        assertEquals("3.67", state.stats?.gpa)
         assertEquals(1, state.terms.size)
     }
 

@@ -1,13 +1,11 @@
 package com.luolit.app.feature.overview
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -15,9 +13,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
@@ -29,13 +24,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiEmptyState
-import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLargeTitleScaffold
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 概览页：首页，卡片按用户排布逐张画。
@@ -252,48 +244,8 @@ private fun LazyListScope.overviewItems(
 // ---------------------------------------------------------------------------
 // 共用小件
 // ---------------------------------------------------------------------------
-
-/**
- * 状态胶囊：淡底 + 同色字，和课表页的「正在上课」同款。
- *
- * 底色透明度要按深浅分开给：浅色背景下 13% 已经能看出一个圆角块，
- * 深色背景下同样的 13% 几乎与背景同色，胶囊就只剩几个悬空的小字。
- */
-@Composable
-internal fun StatusPill(text: String, color: Color) {
-    val alpha = if (MochiTheme.colorScheme.isDark) 0.22f else 0.13f
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = alpha))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = text,
-            style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
-            color = color,
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * 卡片内容的内边距。
- *
- * 不能用 `Modifier.padding(16.dp)` 一把梭：`MochiListCard` 自己会给首末行留「首末白」
- * （依据文字与图标的测量锚点），再叠一层等量内边距就会比旁边的 `MochiListRow` 多缩进一截。
- * 这里只给左右和上下一个统一值，并把分隔线起点对齐到文字（[MochiListDefaults.RowPadding]）。
- */
-@Composable
-internal fun Modifier.mochiCardPadding() = this.padding(
-    horizontal = MochiListDefaults.RowPadding,
-    vertical = 14.dp,
-)
-
-/** 给 Mochi 的字阶加粗：Mochi 的 `Text` 没有 `fontWeight` 参数，字重是字阶本身的一部分。 */
-@Composable
-internal fun emph(style: androidx.compose.ui.text.TextStyle, weight: FontWeight) =
-    style.copy(fontWeight = weight)
+// 状态胶囊、卡片内边距、字阶加粗已抽到 core:designsystem
+// （LitStatusPill / litCardPadding / emph），课表与成绩页共用同一份。
 
 /**
  * 可点击（无涟漪）。

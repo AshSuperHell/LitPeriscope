@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.data.jw.ManualExam
+import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.icon.LitSettingsButton
@@ -48,6 +49,7 @@ import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
 import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLargeTitleScaffold
@@ -379,12 +381,28 @@ private fun LazyListScope.examsItems(
             footer = "${group.exams.size} 场",
         ) {
             group.exams.forEach { item ->
+                val scheme = MochiTheme.colorScheme
                 MochiListRow(
                     title = if (item.note.isBlank()) item.course else "${item.course}（${item.note}）",
                     subtitle = listOf(item.dateLabel, item.timeLabel, item.place, item.seat)
                         .filter { it.isNotBlank() }
                         .joinToString(" · "),
-                    value = item.relative,
+                    // 已结束的压淡整行（和课表里上完的课同一套语言），倒计时只给还没考的：
+                    // 一颗主题色胶囊，与概览考试卡、课表「本周」标同款
+                    value = if (item.isPast) item.relative else "",
+                    trailing = if (!item.isPast && item.relative.isNotBlank()) {
+                        { LitStatusPill(item.relative, scheme.primary) }
+                    } else {
+                        null
+                    },
+                    colors = if (item.isPast) {
+                        MochiListDefaults.colors(
+                            content = scheme.onSurfaceVariant,
+                            secondary = scheme.onSurfaceVariant,
+                        )
+                    } else {
+                        MochiListDefaults.colors()
+                    },
                     leading = {
                         LitIcon(if (item.manual) LitIcons.Edit else LitIcons.School)
                     },

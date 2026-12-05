@@ -76,7 +76,8 @@ Gradle 9.9.3 由 wrapper 指定；Kotlin 2.5、Compose BOM 2026.12、minSdk 26 /
 - **`:core:model`** — 课表 / 考试 / 成绩快照模型、学期代码、绩点与成绩范围等纯逻辑；不依赖 Android UI、app 或网络。
 - **`:core:data`** — 唯一网络出口 `LitHttp` + `LitApi`、解析、持久化、各业务端口；不依赖 app / ui。平台能力（WebView 登录、ONNX 验证码识别）留在 app，经端口注入。
 - **`:core:designsystem`** — Mochi 主题、色板（`LitPalette` / `CoursePalette`）、Ionicons 语义层（`LitIcons` / `LitIcon`）、
-  四处复用的 `LitSettingsButton`；不依赖 `core:model` 或任何业务模块。
+  四处复用的 `LitSettingsButton`、跨页状态胶囊 `LitStatusPill` 与卡片排版（`litCardPadding` / `emph`）；
+  不依赖 `core:model` 或任何业务模块。
 - **`:app`** — `feature/` 是包不是 Gradle 模块；每个页面一个垂直切片（`Screen` / `Mapper` / `UiState`），
   且 **`feature/` 不许 `import com.luolit.app.data`**（`FeatureBoundaryTest`）。
 

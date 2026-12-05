@@ -45,7 +45,7 @@ fun examsUiStateOf(
         termOptions = keys.map { key ->
             ExamTermOptionUi(
                 key = key,
-                title = termChipLabel(key),
+                title = TermCode.chipLabel(key),
                 count = merged.count { TermCode.key(it.term) == key },
             )
         },
@@ -60,13 +60,6 @@ fun examsUiStateOf(
         currentTerm = TermCode.key(TermCode.ofDate(today)),
         error = error,
     )
-}
-
-/** 筛选胶囊要短：`2026-2027 学年第一学期` 在一排胶囊里放不下。 */
-fun termChipLabel(key: String): String {
-    val match = TERM_KEY.matchEntire(key) ?: return key
-    val (start, end, half) = match.destructured
-    return "$start-$end ${if (half == "1") "秋" else "春"}"
 }
 
 /**
@@ -95,7 +88,7 @@ fun termChoicesOf(
 ): List<ExamTermOptionUi> {
     val byKey = options.associateBy { it.key }
     val keys = TermCode.merge(options.map { it.key } + listOf(currentTerm, selected), emptyList())
-    return keys.map { key -> byKey[key] ?: ExamTermOptionUi(key = key, title = termChipLabel(key), count = 0) }
+    return keys.map { key -> byKey[key] ?: ExamTermOptionUi(key = key, title = TermCode.chipLabel(key), count = 0) }
 }
 
 /** 副标题：筛选态要说清「筛出来几场 / 一共几场」，否则和列表内容打架。 */

@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.luolit.app.core.designsystem.component.emph
+import com.luolit.app.core.designsystem.component.litCardPadding
 import com.luolit.app.core.designsystem.theme.CoursePalette
 import ui.feice.mochi.basic.MochiProgressBar
 import ui.feice.mochi.list.MochiListSection
@@ -42,7 +44,7 @@ internal fun SemesterCard(card: OverviewCardUi.Semester, onJumpToWeek: (Int) -> 
     val scheme = MochiTheme.colorScheme
     val progress = card.progress
     MochiListSection(header = "学期进度") {
-        Column(Modifier.mochiCardPadding()) {
+        Column(Modifier.litCardPadding()) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = "第 ${progress.currentNo} 周",
@@ -142,7 +144,7 @@ internal fun ThisWeekCard(card: OverviewCardUi.ThisWeek, onOpenTarget: (Overview
     MochiListSection(header = "这一周", footer = card.range) {
         Column(
             Modifier
-                .mochiCardPadding()
+                .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Schedule) },
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {

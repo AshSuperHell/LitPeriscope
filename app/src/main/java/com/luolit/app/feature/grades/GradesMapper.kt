@@ -43,7 +43,8 @@ fun GradesRepositoryState.toGradesUiState(
             val term = grades.terms.firstOrNull { TermCode.key(it.name) == key }
             GradeTermOptionUi(
                 key = key,
-                title = term?.label?.ifBlank { term.name } ?: key,
+                // 胶囊与考试页同一份极简标签；分组标题仍用全称
+                title = TermCode.chipLabel(key),
                 courseCount = term?.items?.size ?: 0,
             )
         },
@@ -61,14 +62,11 @@ fun GradesRepositoryState.toGradesUiState(
 
 private fun GradeStat.toUi() = GradeStatsUi(
     courses = courses,
-    credit = credit,
-    average = avg.toDisplay(),
     gpa = gpa.toDisplay(),
 )
 
 private fun GradeItem.toUi() = GradeCourseUi(
     course = GradeStats.displayCourse(course),
-    credit = credit,
     score = scoreText.ifBlank { score.toDisplay() },
     gradePoint = gp.toDisplay(),
 )

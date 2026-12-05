@@ -36,6 +36,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.luolit.app.core.designsystem.component.LitStatusPill
+import com.luolit.app.core.designsystem.component.emph
+import com.luolit.app.core.designsystem.component.litCardPadding
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.CoursePalette
@@ -69,7 +72,7 @@ internal fun TimelineCard(card: OverviewCardUi.Timeline) {
     }
 
     MochiListCard {
-        Column(Modifier.mochiCardPadding()) {
+        Column(Modifier.litCardPadding()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -104,7 +107,7 @@ internal fun TimelineCard(card: OverviewCardUi.Timeline) {
                         // 而那正是最要紧的那个数
                         if (card.headline.badge.isNotBlank()) {
                             Spacer(Modifier.width(10.dp))
-                            StatusPill(card.headline.badge, accent)
+                            LitStatusPill(card.headline.badge, accent)
                         }
                     }
                     Spacer(Modifier.height(2.dp))
@@ -313,7 +316,7 @@ private fun TimelineRow(
                 )
                 if (node.pill.isNotBlank()) {
                     Spacer(Modifier.width(8.dp))
-                    StatusPill(
+                    LitStatusPill(
                         text = node.pill,
                         color = when (node.phase) {
                             LessonPhase.Ongoing -> color

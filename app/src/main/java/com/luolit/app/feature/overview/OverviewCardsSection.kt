@@ -15,6 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.luolit.app.core.designsystem.component.LitStatusPill
+import com.luolit.app.core.designsystem.component.emph
+import com.luolit.app.core.designsystem.component.litCardPadding
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.model.RechargeTarget
@@ -38,7 +41,7 @@ internal fun BalanceCard(
         // 而不是设置首页 —— 让用户再找一层就是又一次「点了没反应」。
         Column(
             Modifier
-                .mochiCardPadding()
+                .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Card) },
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -107,7 +110,7 @@ internal fun PowerCard(
 ) {
     val scheme = MochiTheme.colorScheme
     MochiListSection(header = "寝室电费") {
-        Column(Modifier.mochiCardPadding()) {
+        Column(Modifier.litCardPadding()) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = if (card.kwh.isBlank()) "—" else card.kwh,
@@ -183,7 +186,7 @@ internal fun BathCard(card: OverviewCardUi.Bath, onOpenTarget: (OverviewTarget) 
     MochiListSection(header = "澡堂用水码") {
         Column(
             Modifier
-                .mochiCardPadding()
+                .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Bath) },
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -194,7 +197,7 @@ internal fun BathCard(card: OverviewCardUi.Bath, onOpenTarget: (OverviewTarget) 
                 )
                 Spacer(Modifier.weight(1f))
                 if (card.remaining.isNotBlank()) {
-                    StatusPill(card.remaining, scheme.primary)
+                    LitStatusPill(card.remaining, scheme.primary)
                 }
             }
             val sub = listOf(card.place, card.timeRange)
@@ -234,7 +237,7 @@ internal fun CheckinCard(card: OverviewCardUi.Checkin, onOpenTarget: (OverviewTa
     MochiListSection(header = "智能查寝") {
         Row(
             modifier = Modifier
-                .mochiCardPadding()
+                .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Checkin) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -284,7 +287,7 @@ internal fun ExamsCard(card: OverviewCardUi.Exams, onOpenTarget: (OverviewTarget
     MochiListSection(header = "考试倒计时", footer = subtitle) {
         Column(
             Modifier
-                .mochiCardPadding()
+                .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Exams) },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -299,7 +302,7 @@ internal fun ExamsCard(card: OverviewCardUi.Exams, onOpenTarget: (OverviewTarget
                         )
                         if (card.next.note.isNotBlank()) {
                             Spacer(Modifier.width(6.dp))
-                            StatusPill(card.next.note, scheme.primary)
+                            LitStatusPill(card.next.note, scheme.primary)
                         }
                     }
                     Spacer(Modifier.height(3.dp))
@@ -361,7 +364,7 @@ internal fun ExamsCard(card: OverviewCardUi.Exams, onOpenTarget: (OverviewTarget
                         )
                         if (item.note.isNotBlank()) {
                             Spacer(Modifier.width(6.dp))
-                            StatusPill(item.note, scheme.primary)
+                            LitStatusPill(item.note, scheme.primary)
                         }
                         Spacer(Modifier.width(10.dp))
                         Text(
