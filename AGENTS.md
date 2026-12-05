@@ -5,9 +5,11 @@
 - 产品功能与发版规则 → [`README.md`](README.md)
 - 分层、数据流、导航、扩展点 → [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - 命名与文件组织（含每条规则的来历） → [`docs/NAMING.md`](docs/NAMING.md)
-- **已查实的缺陷清单** → [`docs/DEFECTS.md`](docs/DEFECTS.md)
+- **已知缺陷、结构债与排查陷阱** → [`docs/DEFECTS.md`](docs/DEFECTS.md)
+- **还剩什么没做** → [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-盘点剩余工作量先看 `DEFECTS.md`，**不要信 `ROADMAP.md` 上的「完成」**。
+接手时先看 `DEFECTS.md` 的「未修与待观察」与 `ROADMAP.md` 的「剩余工作」；
+「已修索引」是历史，不用逐条读。
 
 ---
 
