@@ -26,7 +26,7 @@
 | 序列化 | kotlinx-serialization（快照 / 同步包 / 教务 JSON 校验） | 编译期生成，无反射；`org.json` 只留在「结构不稳定的爬虫字段」上 |
 | 并发 | kotlinx-coroutines（`Semaphore` 限流 + `async` 并发） | 刷新是 N 个独立请求，串行纯属浪费 |
 | 安全 | Android Keystore AES-256/GCM | cookie 与密码不落明文；Keystore 不可用时降级明文而不是丢弃会话 |
-| 验证码 | ONNX Runtime 1.32（full 版） | int8 模型含 `ConvInteger`，mobile 版缺该算子 |
+| 验证码 | ONNX Runtime 1.22（full 版） | int8 模型含 `ConvInteger`，mobile 版缺该算子；1.32 的 arm64 库 36MB，1.22 只有 18MB（APK 内 6.6MB），两者都 16KB 页对齐 |
 | 测试 | JUnit4 + Robolectric 4.18 + MockWebServer 3 | 纯 JVM 跑，不依赖真机；网络层用 MockWebServer 断言方法名与响应体 |
 
 ## 2. 分层与包职责
@@ -744,7 +744,7 @@ Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 
 `abiFilters` 按 buildType 分开：**release 只有 `arm64-v8a`，debug 额外带 `x86_64`**。
 
-原因：`onnxruntime` 的 AAR 同时带四种 ABI，全带上发布包会翻倍。但 x86_64 的 AVD 能装上只含 arm64 的包（系统不校验 ABI），直到 `System.loadLibrary("onnxruntime4j_jni")` 时才找不到对应架构的 `.so`，进程直接 `SIGSEGV`——tombstone 里只有一帧 `/memfd:exec (deleted)`、无符号，看起来像玄学崩溃，实际只是 ABI 不对。debug 多带一份 x86_64 解决，代价是 debug 包约 +17MB（54MB），release 不受影响（19.7MB）。
+原因：`onnxruntime` 的 AAR 同时带四种 ABI，全带上发布包会翻倍。但 x86_64 的 AVD 能装上只含 arm64 的包（系统不校验 ABI），直到 `System.loadLibrary("onnxruntime4j_jni")` 时才找不到对应架构的 `.so`，进程直接 `SIGSEGV`——tombstone 里只有一帧 `/memfd:exec (deleted)`、无符号，看起来像玄学崩溃，实际只是 ABI 不对。debug 多带一份 x86_64 解决，代价是 debug 包约 40MB（多一份 21.9MB 的 x86_64 库）；release 只带 arm64，约 13.4MiB。
 
 ```bash
 # 起模拟器（pixel37 = Android 17 / API 37 / x86_64）
