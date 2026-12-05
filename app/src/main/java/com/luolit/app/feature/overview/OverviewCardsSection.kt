@@ -1,6 +1,7 @@
 package com.luolit.app.feature.overview
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,13 +28,22 @@ import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
 
-/** 校园卡余额：中间一个大数字，下面一行卡号，右下角是读到时间。 */
+/**
+ * 校园卡余额：中间一个大数字，下面一行卡号，右下角是读到时间。
+ *
+ * [compact] 是「和寝室电费并排」时的半宽版本，见 [MoneyCardsRow]。
+ */
 @Composable
 internal fun BalanceCard(
     card: OverviewCardUi.Balance,
     onOpenTarget: (OverviewTarget) -> Unit,
     onOpenRecharge: (RechargeTarget) -> Unit,
+    compact: Boolean = false,
 ) {
+    if (compact) {
+        BalanceCardCompact(card, onOpenTarget, onOpenRecharge)
+        return
+    }
     val scheme = MochiTheme.colorScheme
     MochiListSection(header = "校园卡余额") {
         // 这张卡**必须点得动**：红字「登录已失效」就写在这里，用户自然想点它。
@@ -103,12 +113,21 @@ internal fun BalanceCard(
     }
 }
 
-/** 寝室电费：剩余度数 + 折合金额，下面一条预测。 */
+/**
+ * 寝室电费：剩余度数 + 折合金额，下面一条预测。
+ *
+ * [compact] 是「和校园卡余额并排」时的半宽版本，见 [MoneyCardsRow]。
+ */
 @Composable
 internal fun PowerCard(
     card: OverviewCardUi.Power,
     onOpenRecharge: (RechargeTarget) -> Unit,
+    compact: Boolean = false,
 ) {
+    if (compact) {
+        PowerCardCompact(card, onOpenRecharge)
+        return
+    }
     val scheme = MochiTheme.colorScheme
     MochiListSection(header = "寝室电费") {
         Column(Modifier.litCardPadding()) {
@@ -171,6 +190,163 @@ internal fun PowerCard(
                 )
             }
         }
+    }
+}
+
+/**
+ * 校园卡余额 + 寝室电费并排。
+ *
+ * 两张都是「还剩多少钱、怎么充」，竖着占两屏却都没有新信息，并排后一屏能同时看到。
+ * 只有**在概览顺序里相邻**时才并排（默认布局就是相邻）：用户把其中一张拖走，
+ * 说明他不希望它们绑在一起，此时退回各自占满一行。
+ *
+ * 半宽版的结构刻意做成两张卡一样：主数字 → 两行说明 → 充值按钮 → 卡片下方的读到时间，
+ * 这样并排时高度对得齐。正文放不下的一律省略号，宁可少说也不要折行把卡片撑歪。
+ */
+@Composable
+internal fun MoneyCardsRow(
+    first: OverviewCardUi,
+    second: OverviewCardUi,
+    onOpenTarget: (OverviewTarget) -> Unit,
+    onOpenRecharge: (RechargeTarget) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.weight(1f)) {
+            MoneyCell(first, onOpenTarget, onOpenRecharge)
+        }
+        Box(Modifier.weight(1f)) {
+            MoneyCell(second, onOpenTarget, onOpenRecharge)
+        }
+    }
+}
+
+@Composable
+private fun MoneyCell(
+    card: OverviewCardUi,
+    onOpenTarget: (OverviewTarget) -> Unit,
+    onOpenRecharge: (RechargeTarget) -> Unit,
+) {
+    when (card) {
+        is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget, onOpenRecharge, compact = true)
+        is OverviewCardUi.Power -> PowerCard(card, onOpenRecharge, compact = true)
+        // 调用方只会在两张「钱卡」相邻时进来；这里留空而不是抛异常，
+        // 免得以后加新卡型时因为布局判断漏了而崩在首屏
+        else -> Unit
+    }
+}
+
+@Composable
+private fun BalanceCardCompact(
+    card: OverviewCardUi.Balance,
+    onOpenTarget: (OverviewTarget) -> Unit,
+    onOpenRecharge: (RechargeTarget) -> Unit,
+) {
+    val scheme = MochiTheme.colorScheme
+    MochiListSection(
+        header = "校园卡余额",
+        // 读到时间放在卡片下方：并排时它是次要信息，塞进卡里会把两张卡挤成不一样高
+        footer = if (card.failed) null else card.staleLabel.ifBlank { null },
+    ) {
+        Column(
+            Modifier
+                .litCardPadding()
+                .tapToActivate { onOpenTarget(OverviewTarget.Card) },
+        ) {
+            MoneyHero(card.balance, "元", dimmed = card.failed, busy = card.busy)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = card.holder.ifBlank { "未绑定" },
+                style = MochiTheme.textStyles.footnote,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                // 失效时这行改说原因：红字放在卡里，用户自然会点整卡去重登
+                text = if (card.failed) "登录已失效，数字可能不准" else card.detail,
+                style = MochiTheme.textStyles.footnote,
+                color = if (card.failed) scheme.error else scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (card.canRecharge) {
+                Spacer(Modifier.height(8.dp))
+                MochiBarButton(
+                    text = "充值",
+                    onClick = { onOpenRecharge(RechargeTarget.Card) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !card.recharging,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PowerCardCompact(
+    card: OverviewCardUi.Power,
+    onOpenRecharge: (RechargeTarget) -> Unit,
+) {
+    val scheme = MochiTheme.colorScheme
+    MochiListSection(header = "寝室电费", footer = card.staleLabel.ifBlank { null }) {
+        Column(Modifier.litCardPadding()) {
+            MoneyHero(card.kwh, "度", dimmed = card.kwh.isBlank(), busy = card.busy)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                // 钱放在房间前面：半宽下房间名一定被截断，截在末尾不影响「还能用多少钱」
+                text = listOf(card.money.takeIf { it.isNotBlank() }?.let { "¥$it" }, card.room)
+                    .filterNotNull()
+                    .joinToString(" · "),
+                style = MochiTheme.textStyles.footnote,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = card.forecast,
+                style = MochiTheme.textStyles.footnote,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (card.canRecharge) {
+                Spacer(Modifier.height(8.dp))
+                MochiBarButton(
+                    text = "充值",
+                    onClick = { onOpenRecharge(RechargeTarget.Power) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !card.recharging,
+                )
+            }
+        }
+    }
+}
+
+/** 半宽卡的主数字：比整行版小一档，还是主题色粗体。 */
+@Composable
+private fun MoneyHero(amount: String, unit: String, dimmed: Boolean, busy: Boolean) {
+    val scheme = MochiTheme.colorScheme
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(
+            text = amount.ifBlank { "—" },
+            style = emph(MochiTheme.textStyles.titleLarge, FontWeight.Bold),
+            color = if (dimmed) scheme.onSurfaceVariant else scheme.primary,
+        )
+        Spacer(Modifier.width(3.dp))
+        Text(
+            text = unit,
+            style = MochiTheme.textStyles.footnote,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        if (busy) MochiActivityIndicator(size = 14.dp)
     }
 }
 
