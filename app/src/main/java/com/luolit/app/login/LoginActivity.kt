@@ -9,10 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -86,7 +83,7 @@ class LoginActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgColor)
         }
-        applyInsets(root)
+        root.applyInsets()
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -240,7 +237,10 @@ class LoginActivity : ComponentActivity() {
         lastInjectedUrl = url
 
         if (url.contains("ids.lit.edu.cn/authserver")) {
-            view.evaluateJavascript(casFillScript(ssoCredentials), null)
+            view.evaluateJavascript(
+                casFillScript(ssoCredentials, "LuolitBridge.saveFormCredentials('sso', u.value, p.value)"),
+                null,
+            )
             return
         }
         if (!url.startsWith(LitApi.BASE)) return
@@ -248,41 +248,6 @@ class LoginActivity : ComponentActivity() {
         val canAutoSubmit = creds != null && !autoDone
         Log.i(TAG, "注入教务填表/记忆脚本：$url hasCreds=${creds != null}")
         view.evaluateJavascript(fillScript(creds, canAutoSubmit), null)
-    }
-
-    private fun casFillScript(creds: SecretStore.Credentials?): String {
-        val account = JSONObject.quote(creds?.account ?: "")
-        val password = JSONObject.quote(creds?.password ?: "")
-        val hasCreds = creds != null
-        return """
-            (function(){
-              var acc=document.querySelector('#username');
-              var pwd=document.querySelector('#password');
-              if(acc&&pwd&&$hasCreds){
-                if(!acc.value){
-                  acc.value=$account;
-                  acc.dispatchEvent(new Event('input',{bubbles:true}));
-                }
-                if(!pwd.value){
-                  pwd.value=$password;
-                  pwd.dispatchEvent(new Event('input',{bubbles:true}));
-                }
-              }
-              var f=document.querySelector('#form')||document.querySelector('form');
-              if(f&&!f.__luolitBound){
-                f.__luolitBound=true;
-                var save=function(){
-                  var u=document.querySelector('#username'), p=document.querySelector('#password');
-                  if(u&&p&&u.value&&p.value) LuolitBridge.saveFormCredentials('sso', u.value, p.value);
-                };
-                f.addEventListener('submit', save, true);
-                f.addEventListener('click', function(ev){
-                  var t=ev.target&&ev.target.closest?ev.target.closest('button,input[type=submit],.btn'):null;
-                  if(t) save();
-                }, true);
-              }
-            })();
-        """.trimIndent()
     }
 
     private fun fillScript(creds: SecretStore.Credentials?, autoSubmit: Boolean): String {
@@ -638,33 +603,12 @@ class LoginActivity : ComponentActivity() {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
-    private fun applyBarAppearance(night: Boolean) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val controller: WindowInsetsController = window.insetsController ?: return
-        val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        controller.setSystemBarsAppearance(if (night) 0 else light, light)
-    }
-
-    private fun applyInsets(view: View) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        view.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(
-                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
-            )
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
-        }
-    }
-
     override fun onDestroy() {
         io.shutdownNow()
         web?.destroy()
         web = null
         super.onDestroy()
     }
-
-    private fun dp(value: Int): Int = Math.round(value * resources.displayMetrics.density)
 
     companion object {
         const val RESULT_COOKIE = "cookie"
