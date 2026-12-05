@@ -33,16 +33,6 @@
 拆的时候注意：`EXTRA_ROUTE` 与小组件的启动意图都指进这个 Activity，
 **先确认没有第二条启动路径**，再动 launcher 的归属。
 
-### U2 · 两个千行文件（P2）
-
-| 文件 | 行数 | 问题 |
-|---|---|---|
-| `feature/settings/SettingsMapper.kt` | 1108 | 二十多个 `fun`。加一行设置要在千行文件里找位置；`SettingsMapperTest` 只守副标题长度 |
-| `feature/overview/OverviewScreen.kt` | 1324 | 23 个私有 composable，改一处要滑很久 |
-
-两个文件都是「一个文件一个页面的全部编排」。拆成「卡片 / 分组各自的 builder」即可，
-不需要新模块。
-
 ### U4 · `login/` 四个 WebView Activity 各复制一份样板（P2）
 
 `CardLoginActivity` / `CardPayWebActivity` / `CheckinWebActivity` / `LoginActivity` 里，
@@ -64,7 +54,7 @@
 
 ---
 
-## 已修索引（D1–D22）
+## 已修索引（D1–D23）
 
 一行一条，只留「问题 → 根因 / 修法」。要看完整推演与真机验证数据，用编号去 `git log --grep`。
 
@@ -92,8 +82,9 @@
 | D20 | 点「导入」后界面说「已取消导入」 | Mochi 对话框**先 onClick 再 onDismissRequest**。取消回调必须幂等 |
 | D21 | `OverviewLogic` 的进度文案与时间轴布局整块零引用（P2） | 界面已改用节点列表，按比例布局是旧设计残留。删 `progressLabel` / `DayBounds` / `TimeSlot` / `TimelineLayout` / `timeSlotsOf` / `dayBoundsOf` 及对应测试 |
 | D22 | 小组件「哪天有课」与快照两份实现（P2） | `WidgetRows` 不再遍历原始 JSON，改读 `FileSnapshotStorage` 的 `TimetableData`，日期判定复用 `Week.lessonsOn` |
+| D23 | `SettingsMapper` 1108 行 / `OverviewScreen` 1324 行（P2） | 按分组拆成 `Settings*Sections.kt`、按卡片拆成 `Overview*Section.kt`；入口与页面骨架不变，调用方与测试无需改 |
 
-D1–D6、D8–D9、D15–D22 都有对应的回归测试；D7 / D10 是发布流程与本机环境，D21 是删除死代码，没有新增测试。
+D1–D6、D8–D9、D15–D22 都有对应的回归测试；D7 / D10 是发布流程与本机环境，D21 是删除死代码，D23 是纯搬移，都没有新增测试。
 
 ---
 

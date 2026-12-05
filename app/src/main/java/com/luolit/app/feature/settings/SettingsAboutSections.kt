@@ -1,0 +1,142 @@
+package com.luolit.app.feature.settings
+
+import com.luolit.app.model.DiagnosticUiState
+import com.luolit.app.model.UpdateUiState
+
+/** 设置页的关于与诊断两组。入口仍由 `SettingsMapper` 组装。 */
+
+/**
+ * 诊断：本机会话 / 凭证状态 + 日志。
+ *
+ * 这一页之前**不存在**，而 `AuthLog` 一直在写（登录、CAS 换票、滑块、探针、
+ * 解绑都有记录），全仓却只有测试读过它 —— 用户想知道「为什么又掉线了」
+ * 只能靠 adb（见 `docs/DEFECTS.md` D8）。
+ *
+ * 日志本身已经脱敏（不写密码、不写 cookie 值、学号打码），所以「整份复制」
+ * 是安全的：用户把那段文字发给开发者，比让他去装 adb 现实得多。
+ */
+internal fun diagnosticSection(
+    diagnostic: DiagnosticUiState,
+    nowMillis: Long,
+    actions: SettingsActions,
+): SettingsSectionUi {
+    val rows = buildList {
+        add(
+            SettingsRowUi.Info(
+                key = "diag-version",
+                title = "版本",
+                value = diagnostic.versionName.ifBlank { "未知" },
+            ),
+        )
+        add(
+            SettingsRowUi.Info(
+                key = "diag-edu",
+                title = "教务会话",
+                value = if (diagnostic.eduSession) "已连接" else "未连接",
+            ),
+        )
+        add(
+            SettingsRowUi.Info(
+                key = "diag-sso",
+                title = "统一身份会话",
+                value = if (diagnostic.ssoSession) "已连接" else "未连接",
+            ),
+        )
+        add(
+            SettingsRowUi.Info(
+                key = "diag-creds",
+                title = "本机凭证",
+                // 只说「有没有」，不出现学号 —— 这一页很可能被截图发给别人
+                value = when {
+                    diagnostic.eduCredential && diagnostic.ssoCredential -> "两个都存了"
+                    diagnostic.eduCredential -> "只存了教务"
+                    diagnostic.ssoCredential -> "只存了统一身份"
+                    else -> "都没存"
+                },
+            ),
+        )
+        /*
+         * 自动重登频次：这一页存在的意义就是「不用 adb 也能回答为什么掉线」。
+         * 次数摆在明面上，用户和开发者都能看出「今天已经登了 6 次」这种异常，
+         * 而不是等学校那边把账号锁了才发现。
+         */
+        add(
+            SettingsRowUi.Info(
+                key = "diag-auto-login",
+                title = "自动重登",
+                subtitle = if (diagnostic.autoLoginLastOkAt <= 0L) {
+                    "还没成功过"
+                } else {
+                    "最近 ${SettingsMapper.syncTimeLabel(diagnostic.autoLoginLastOkAt, nowMillis)}"
+                },
+                value = "今天 ${diagnostic.autoLoginToday} 次",
+            ),
+        )
+        add(
+            SettingsRowUi.Action(
+                key = "diag-view",
+                title = "查看最近记录",
+                subtitle = if (diagnostic.logLines == 0) "还没有记录" else null,
+                value = if (diagnostic.logLines == 0) null else "${diagnostic.logLines} 行",
+                onClick = actions::openDiagnosticLog,
+            ),
+        )
+        add(
+            SettingsRowUi.Action(
+                key = "diag-copy",
+                title = "复制全部日志",
+                subtitle = "发给开发者时用这个",
+                onClick = actions::copyDiagnosticLog,
+            ),
+        )
+        if (diagnostic.logLines > 0) {
+            add(
+                SettingsRowUi.Action(
+                    key = "diag-clear",
+                    title = "清空日志",
+                    subtitle = "只删记录，不动任何数据",
+                    destructive = true,
+                    onClick = actions::clearDiagnosticLog,
+                ),
+            )
+        }
+    }
+    return SettingsSectionUi(
+        key = "diagnostic",
+        header = "诊断",
+        rows = rows,
+        footer = "日志不含密码与 Cookie 内容，只记域名、状态码与耗时。清空不影响课表、成绩与登录状态。",
+    )
+}
+
+internal fun aboutSection(
+    update: UpdateUiState,
+    versionName: String,
+    actions: SettingsActions,
+): SettingsSectionUi {
+    val (title, subtitle) = when (update) {
+        UpdateUiState.Idle -> "检查更新" to null
+        UpdateUiState.Checking -> "正在检查…" to null
+        UpdateUiState.UpToDate -> "已是最新版本" to null
+        is UpdateUiState.Available -> "有新版本 ${update.info.version}" to update.info.notes.ifBlank { null }
+        is UpdateUiState.Failed -> "检查更新" to update.message
+    }
+    val rows = listOf(
+        SettingsRowUi.Action(
+            key = "about-update",
+            title = title,
+            subtitle = subtitle,
+            value = versionName.ifBlank { null },
+            onClick = {
+                // 查完再看一眼：有结果时点一下等于收起提示，避免一直挂着
+                if (update == UpdateUiState.Idle) actions.checkUpdate() else actions.dismissUpdate()
+            },
+        ),
+        SettingsRowUi.Info(
+            key = "about-app",
+            title = "洛理Lite",
+            subtitle = "课表、成绩、考试与校园卡",
+        ),
+    )
+    return SettingsSectionUi(key = "about", header = "关于", rows = rows)
+}

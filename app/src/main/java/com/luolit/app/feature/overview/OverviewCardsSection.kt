@@ -1,0 +1,378 @@
+package com.luolit.app.feature.overview
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.luolit.app.core.designsystem.icon.LitIcon
+import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.model.RechargeTarget
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiBarButton
+import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.theme.MochiTheme
+
+/** 校园卡余额：中间一个大数字，下面一行卡号，右下角是读到时间。 */
+@Composable
+internal fun BalanceCard(
+    card: OverviewCardUi.Balance,
+    onOpenTarget: (OverviewTarget) -> Unit,
+    onOpenRecharge: (RechargeTarget) -> Unit,
+) {
+    val scheme = MochiTheme.colorScheme
+    MochiListSection(header = "校园卡余额") {
+        // 这张卡**必须点得动**：红字「登录已失效」就写在这里，用户自然想点它。
+        // 落点是设置 → 账户分组页（那里有「统一身份」一行可以重新绑定），
+        // 而不是设置首页 —— 让用户再找一层就是又一次「点了没反应」。
+        Column(
+            Modifier
+                .mochiCardPadding()
+                .tapToActivate { onOpenTarget(OverviewTarget.Card) },
+        ) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = if (card.balance.isBlank()) "—" else card.balance,
+                    style = emph(MochiTheme.textStyles.largeTitle, FontWeight.Bold),
+                    // 过期但有用：数字压暗而不是抹掉，配合下面那行「上次读到…」
+                    color = if (card.failed) scheme.onSurfaceVariant else scheme.onSurface,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "元",
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                if (card.busy) MochiActivityIndicator(size = 16.dp)
+                // 充值按钮放在金额这一行的右端：它是「对这个数字做的事」，
+                // 离数字越近越清楚。放卡底会被当成整卡动作的一部分。
+                //
+                // 只在**能充的时候**出现：未绑定 / 会话失效时不画，
+                // 否则点下去必然弹「请重新登录」—— 那是在错误的地方放一个假按钮。
+                if (card.canRecharge) {
+                    MochiBarButton(
+                        text = "充值",
+                        onClick = { onOpenRecharge(RechargeTarget.Card) },
+                        enabled = !card.recharging,
+                    )
+                }
+            }
+            if (card.holder.isNotBlank() || card.detail.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = listOf(card.holder, card.detail).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val note = when {
+                card.failed -> "登录已失效，${card.staleLabel.ifBlank { "数字可能不准" }}"
+                card.staleLabel.isNotBlank() -> card.staleLabel
+                else -> ""
+            }
+            if (note.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = note,
+                    style = MochiTheme.textStyles.footnote,
+                    color = if (card.failed) scheme.error else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** 寝室电费：剩余度数 + 折合金额，下面一条预测。 */
+@Composable
+internal fun PowerCard(
+    card: OverviewCardUi.Power,
+    onOpenRecharge: (RechargeTarget) -> Unit,
+) {
+    val scheme = MochiTheme.colorScheme
+    MochiListSection(header = "寝室电费") {
+        Column(Modifier.mochiCardPadding()) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = if (card.kwh.isBlank()) "—" else card.kwh,
+                    style = emph(MochiTheme.textStyles.titleLarge, FontWeight.Bold),
+                    color = scheme.onSurface,
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = "度",
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                if (card.busy) {
+                    MochiActivityIndicator(size = 16.dp)
+                } else {
+                    if (card.money.isNotBlank()) {
+                        Text(
+                            text = "¥${card.money}",
+                            style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    // 与余额卡同一个位置、同一个名字：两处充值在界面上是同一件事，
+                    // 不该一处写成「充值」、另一处写成「去缴费」
+                    if (card.canRecharge) {
+                        Spacer(Modifier.width(8.dp))
+                        MochiBarButton(
+                            text = "充值",
+                            onClick = { onOpenRecharge(RechargeTarget.Power) },
+                            enabled = !card.recharging,
+                        )
+                    }
+                }
+            }
+            val sub = listOf(card.room, card.forecast)
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+            if (sub.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = sub,
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (card.staleLabel.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = card.staleLabel,
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 澡堂用水码。
+ *
+ * 用水码本身是这个 App 里少数「要对着念出来」的数字，所以它单独占一行、
+ * 用等宽感强的粗体大字，而不是塞进某一行的小字里。
+ *
+ * 整卡可点，落地是澡堂页 —— 要续约、退订、看别的时段空位都在那一页。
+ */
+@Composable
+internal fun BathCard(card: OverviewCardUi.Bath, onOpenTarget: (OverviewTarget) -> Unit) {
+    val scheme = MochiTheme.colorScheme
+    MochiListSection(header = "澡堂用水码") {
+        Column(
+            Modifier
+                .mochiCardPadding()
+                .tapToActivate { onOpenTarget(OverviewTarget.Bath) },
+        ) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = card.code.ifBlank { "—" },
+                    style = emph(MochiTheme.textStyles.titleLarge, FontWeight.Bold),
+                    color = scheme.primary,
+                )
+                Spacer(Modifier.weight(1f))
+                if (card.remaining.isNotBlank()) {
+                    StatusPill(card.remaining, scheme.primary)
+                }
+            }
+            val sub = listOf(card.place, card.timeRange)
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+            if (sub.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = sub,
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            card.freeTerminals?.let { free ->
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (free > 0) "这个时段还有 $free 个空位" else "这个时段已经满了",
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 智能查寝：一行状态 + 距离。
+ *
+ * 整卡可点，落地是查寝页 —— 签到、重新定位、看为什么不能签都在那一页。
+ * 卡上不给「签到」按钮：签到要核对位置，摆在首页上会让人盲点。
+ */
+@Composable
+internal fun CheckinCard(card: OverviewCardUi.Checkin, onOpenTarget: (OverviewTarget) -> Unit) {
+    val scheme = MochiTheme.colorScheme
+    MochiListSection(header = "智能查寝") {
+        Row(
+            modifier = Modifier
+                .mochiCardPadding()
+                .tapToActivate { onOpenTarget(OverviewTarget.Checkin) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 签到与否用图标表达，比一个「已签到」标签更快认
+            LitIcon(
+                name = if (card.signed) LitIcons.Success else LitIcons.Pending,
+                size = 22.dp,
+                tint = if (card.signed) scheme.primary else scheme.onSurfaceVariant,
+                filled = card.signed,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = card.statusText,
+                    style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val sub = listOf(card.signedAt, card.distance)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                if (sub.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = sub,
+                        style = MochiTheme.textStyles.footnote,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 考试倒计时卡。
+ *
+ * 第一场唱主角：左侧课程与时间地点，右侧是倒计时大字。其后最多两场压成一行小字，
+ * 够判断「紧接着还有没有别的」，详情在考试页。
+ */
+@Composable
+internal fun ExamsCard(card: OverviewCardUi.Exams, onOpenTarget: (OverviewTarget) -> Unit) {
+    val scheme = MochiTheme.colorScheme
+    val subtitle = if (card.rest.isEmpty()) null else "接下来 ${card.rest.size + 1} 场"
+    MochiListSection(header = "考试倒计时", footer = subtitle) {
+        Column(
+            Modifier
+                .mochiCardPadding()
+                .tapToActivate { onOpenTarget(OverviewTarget.Exams) },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = card.next.course,
+                            style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (card.next.note.isNotBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            StatusPill(card.next.note, scheme.primary)
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = card.next.schedule,
+                        style = MochiTheme.textStyles.footnote,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = card.next.place,
+                        style = MochiTheme.textStyles.footnote,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                // 倒计时数字是这张卡的视觉主角，用主题色粗体压在右侧
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = card.next.big,
+                        style = emph(
+                            if (card.next.running) {
+                                MochiTheme.textStyles.body
+                            } else {
+                                MochiTheme.textStyles.headlineMedium
+                            },
+                            FontWeight.Black,
+                        ),
+                        color = scheme.primary,
+                        maxLines = 1,
+                    )
+                    if (card.next.unit.isNotBlank()) {
+                        Text(
+                            text = card.next.unit,
+                            style = MochiTheme.textStyles.footnote,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (card.rest.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outlineVariant))
+                card.rest.forEach { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = item.course,
+                            style = MochiTheme.textStyles.footnote,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (item.note.isNotBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            StatusPill(item.note, scheme.primary)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = item.shortLabel,
+                            style = MochiTheme.textStyles.footnote,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
