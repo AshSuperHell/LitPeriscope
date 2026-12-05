@@ -331,9 +331,10 @@ class EduController(
                     if (cardFailed) cardResult.exceptionOrNull()?.message?.let { add(it) }
                 }.joinToString("；")
 
-                // 数据层照常：刷到的就落盘
+                // 数据层照常：刷到的就落盘。[dataChanged] 决定这次要不要传网盘
+                var dataChanged = false
                 if (snapshot != null) {
-                    withContext(Dispatchers.IO) { store.writeSnapshot(snapshot) }
+                    dataChanged = withContext(Dispatchers.IO) { store.writeSnapshot(snapshot) }
                     store.session.sessionExpired = false
                     runCatching { ClassReminderScheduler.sync(store.appContext, store) }
                 }
@@ -386,10 +387,10 @@ class EduController(
                 if (withCard && (store.session.zhydBound || store.session.cardEverBound)) power.fetch()
                 // 校园卡会话失效不自动重登：状态里已经提示去设置手动登录
                 if (!silent) clearMarkLater()
-                // 任一方刷成功都上传：云端永远是最新一份
+                // 刷到了新内容才上传一次：没变就不传，省流量也避免云端 mtime 频繁跳动
                 if (anySuccess) {
                     notify.refreshHealth()
-                    dav.uploadIfConfigured()
+                    if (dataChanged) dav.uploadIfConfigured()
                 }
                 // 两个已登录账户都失败（或压根没登录）→ WebDAV 兜底，至少能看到数据
                 if (!anySuccess) dav.fetchFallback()

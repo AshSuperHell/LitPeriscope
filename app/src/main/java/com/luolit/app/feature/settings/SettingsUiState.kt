@@ -132,7 +132,7 @@ enum class SettingsPage(val key: String, val label: String) {
     Notify("notify", "提醒"),
     /** 后台定时刷新。放在「提醒」旁边：两者都是「让数据自己更新」，但代价不同。 */
     Refresh("refresh", "自动刷新"),
-    Dav("dav", "网盘同步"),
+    Dav("dav", "WebDAV 配置"),
     About("about", "关于"),
     /** 诊断：放在最后，日常用不到，出问题时才找。 */
     Diagnostic("diagnostic", "诊断"),
@@ -143,6 +143,9 @@ enum class SettingsPage(val key: String, val label: String) {
             entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) }
     }
 }
+
+/** 状态点：首页用三个点概括教务、统一身份、WebDAV。 */
+enum class StatusDot { Ok, Expired, Missing }
 
 /**
  * 一行设置项要显示的东西。
@@ -171,6 +174,8 @@ sealed interface SettingsRowUi {
         override val title: String,
         override val subtitle: String? = null,
         val value: String? = null,
+        /** 行尾三个状态点（教务、统一身份、WebDAV）；非空时不再显示 [value]。 */
+        val statusDots: List<StatusDot> = emptyList(),
         /** 破坏性操作（解绑、退出）：标题用警示色，别和日常开关长得一样。 */
         val destructive: Boolean = false,
         val onClick: () -> Unit,
@@ -240,6 +245,8 @@ data class SettingsSectionUi(
 interface SettingsActions {
     fun setThemeMode(mode: ThemeMode)
     fun setDynamicColor(on: Boolean)
+    /** 选主题色（ARGB）。选色会顺带关掉跟随壁纸取色。 */
+    fun setThemeSeed(argb: Long)
     fun setGlass(on: Boolean)
     fun setNameMode(mode: NameMode)
 
@@ -322,15 +329,8 @@ interface SettingsActions {
      */
     fun openSsoCredentialEditor()
     fun saveSsoCredentials(account: String, password: String)
-
-    /**
-     * 清除本机存的统一身份账号密码。
-     *
-     * **没有「自动重登开关」这个动作，是有意的**（2026-12-05 撤掉）。判据是
-     * 「本机有没有凭证」——存密码就是同意用，再要一次开关只会让「存了却从不生效」
-     * 变成常态。见 `CasAutoAuth.canAttempt`。
-     */
-    fun clearSsoCredentials()
+    /** 拨「统一身份自动登录」开关：开 = 掉线自动重登，关 = 不再自动重登（密码不删）。 */
+    fun setSsoAutoLogin(on: Boolean)
 
     /**
      * 打开「保存教务账号密码」的输入 sheet。
@@ -343,18 +343,8 @@ interface SettingsActions {
      */
     fun openEduCredentialEditor()
     fun saveEduCredentials(account: String, password: String)
-
-    /** 清除本机存的教务账号密码。 */
-    fun clearEduCredentials()
-
-    /**
-     * 解绑校园卡：清掉卡、电费、澡堂、查寝与统一身份凭证。
-     *
-     * 页面负责二次确认（[SettingsRowUi.Action.destructive] 那一行），
-     * 这里只负责真的做。它比「清除统一身份凭证」重得多：那个只清密码，
-     * 余额与房号还在盘上；这个把数字一起抹掉。
-     */
-    fun unbindCard()
+    /** 拨「教务自动登录」开关：开 = 掉线自动重登，关 = 不再自动重登（密码不删）。 */
+    fun setEduAutoLogin(on: Boolean)
 
     /**
      * 清掉熔断标记，立刻再试一次统一身份自动登录。
@@ -365,7 +355,22 @@ interface SettingsActions {
      */
     fun retrySsoAutoLogin()
 
-    fun logout()
+    /**
+     * 退出教务账户：清教务的登录态、已存密码与「自动登录」开关。
+     *
+     * 课表、成绩缓存留着（退出后仍可只读浏览）。统一身份与校园卡完全不动。
+     * 与「拨关自动登录」的差别就在密码：那个只是停手，这个是真把账号退掉。
+     */
+    fun logoutEdu()
+
+    /**
+     * 退出统一身份账户：清统一身份登录态与密码，卡、电费、澡堂、查寝一起清。
+     *
+     * 那几块数字都挂在这个会话上，会话没了还留在盘上，换个人登录就会看到
+     * 上一个人的余额与房号。教务账号不受影响。
+     */
+    fun logoutSso()
+
     fun fullLogout()
 }
 

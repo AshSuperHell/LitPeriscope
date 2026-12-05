@@ -82,6 +82,7 @@ internal class WidgetColors private constructor(
             val palette = LitPalette(
                 dark = store.resolvedDarkOrNull ?: fallbackDark(store, context),
                 dynamicColor = store.dynamicColor,
+                seed = store.themeSeed,
             )
             return WidgetColors(palette.dark, palette.toMochiColorScheme())
         }

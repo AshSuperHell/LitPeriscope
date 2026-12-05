@@ -55,7 +55,8 @@ class SettingsViewModel(
     private val versionName: String,
     private val onRequestLogin: () -> Unit,
     private val onBindCard: () -> Unit,
-    private val onLogout: () -> Unit,
+    private val onLogoutEdu: () -> Unit,
+    private val onLogoutSso: () -> Unit,
     private val onFullLogout: () -> Unit,
     /**
      * 概览卡片排布：读的那条流由外壳 `TaskViewModel` 持有，写的那三个动作也归它。
@@ -87,16 +88,21 @@ class SettingsViewModel(
             container.eduAuth.ui,
         ) { edu, card, sso, eduCred -> AccountParts(edu, card, sso, eduCred) },
     ) { look, notifyParts, misc, parts ->
+        // 「登没登录」看**盘上还有没有凭证**，不看这次刷新成没成功。
+        // 以前用 parts.card.bound / parts.edu.readOnly 推导：刷新失败或正在续期时
+        // 这两个瞬态值会翻成 false，设置页就闪一下「统一身份失效」；
+        // 其实 Cookie 还在，下一次刷新又好了 —— 正是用户看到的那种「点进点出又好了」。
+        val session = container.store.session
         SettingsUiState(
             account = SettingsUiState.AccountUi(
                 name = parts.edu.snapshot?.user?.name.orEmpty(),
                 id = parts.edu.snapshot?.user?.id.orEmpty(),
-                eduLoggedIn = container.store.session.loggedIn && !parts.edu.readOnly,
-                cardLoggedIn = parts.card.bound,
-                expired = parts.edu.everExpired,
+                eduLoggedIn = session.loggedIn,
+                cardLoggedIn = session.cardBound,
+                expired = !session.loggedIn && session.sessionExpired,
                 // 有卡号/余额留在盘上但会话已判失效：说的是「数字还在、但是旧的」，
                 // 与「从没绑过」的下一步不同（一个是重绑，一个是首次绑定）
-                cardExpired = !parts.card.bound && parts.card.hasBalance,
+                cardExpired = !session.cardBound && parts.card.hasBalance,
                 readOnly = parts.edu.readOnly,
                 lastSyncAt = parts.edu.lastSyncAt,
                 sso = parts.sso,
@@ -151,6 +157,8 @@ class SettingsViewModel(
         /* 外观 */
         override fun setThemeMode(mode: ThemeMode) = container.appearance.setThemeMode(mode)
         override fun setDynamicColor(on: Boolean) = container.appearance.setDynamicColor(on)
+
+        override fun setThemeSeed(argb: Long) = container.appearance.setThemeSeed(argb)
         override fun setGlass(on: Boolean) = container.appearance.setGlass(on)
         override fun setNameMode(mode: NameMode) = container.appearance.setNameMode(mode)
         override fun editNickname(current: String) = Unit // 页面自己开 sheet
@@ -214,30 +222,17 @@ class SettingsViewModel(
         override fun openSsoCredentialEditor() = Unit // 页面自己开 sheet
         override fun saveSsoCredentials(account: String, password: String) =
             container.sso.save(account, password)
+        override fun setSsoAutoLogin(on: Boolean) = container.sso.setAutoLogin(on)
 
-        override fun clearSsoCredentials() = container.sso.clearCredentials()
         override fun openEduCredentialEditor() = Unit // 页面自己开 sheet
         override fun saveEduCredentials(account: String, password: String) =
             container.eduAuth.saveAndVerify(account, password)
-
-        override fun clearEduCredentials() = container.eduAuth.clearCredentials()
-
-        /**
-         * 解绑走 `CampusCoordinator` 而不是 `CardController`：卡、电费、澡堂、
-         * 查寝、统一身份五块要一起清，单个 controller 清不干净。
-         *
-         * 它顺带把 `autoCardRefreshOn` 写成 `false`，所以这里补一次
-         * `refresh.refresh()` 让设置页那两行跟着变 —— 否则开关还显示「开」，
-         * 而调度器已经因为没卡可刷而空转。
-         */
-        override fun unbindCard() {
-            container.campus.unbind()
-            container.refresh.refresh()
-        }
+        override fun setEduAutoLogin(on: Boolean) = container.eduAuth.setAutoLogin(on)
 
         override fun retrySsoAutoLogin() = container.campus.retryAutoLogin()
 
-        override fun logout() = onLogout()
+        override fun logoutEdu() = onLogoutEdu()
+        override fun logoutSso() = onLogoutSso()
         override fun fullLogout() = onFullLogout()
     }
 
@@ -255,7 +250,8 @@ class SettingsViewModel(
             overviewWriter: OverviewLayoutWriter,
             onRequestLogin: () -> Unit,
             onBindCard: () -> Unit,
-            onLogout: () -> Unit,
+            onLogoutEdu: () -> Unit,
+            onLogoutSso: () -> Unit,
             onFullLogout: () -> Unit,
         ) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -264,7 +260,8 @@ class SettingsViewModel(
                 versionName = versionOf(container),
                 onRequestLogin = onRequestLogin,
                 onBindCard = onBindCard,
-                onLogout = onLogout,
+                onLogoutEdu = onLogoutEdu,
+                onLogoutSso = onLogoutSso,
                 onFullLogout = onFullLogout,
                 overviewLayout = overviewLayout,
                 overviewWriter = overviewWriter,

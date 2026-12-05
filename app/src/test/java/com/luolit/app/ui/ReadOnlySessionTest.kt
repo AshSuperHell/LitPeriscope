@@ -120,7 +120,8 @@ class ReadOnlySessionTest {
         // 「退出登录」不再回初始登录页：有 WebDAV / 本地缓存时数据还能看。
         // 要连数据一起清、回到登录门的场景走「完全退出」（fullLogout）。
         val vm = expiredWithCache()
-        vm.logout()
+        vm.logoutEdu()
+        vm.logoutSso()
         assertTrue("退出后仍可浏览本地数据", container.edu.ui.value.readOnly)
         assertFalse(store.session.sessionExpired)
         // cookie 清了

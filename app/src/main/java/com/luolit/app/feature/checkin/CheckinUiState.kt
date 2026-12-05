@@ -14,7 +14,10 @@ import com.luolit.app.model.CheckinUiState as RawCheckinUiState
  * 而每一种的下一步动作都不一样（等时段 / 去官方页扫码 / 什么都不用做）。
  */
 data class CheckinUiState(
-    /** 查寝会话是否可用。 */
+    /**
+     * 本机是否有统一身份（校园卡会话、绑过卡的痕迹、Sso 凭证或 CAS 的 TGC 任一）。
+     * false 时页面显示「去绑定」；为 true 时即使这次没刷到，也显示真实原因。
+     */
     val bound: Boolean = false,
     val busy: Boolean = false,
     val locating: Boolean = false,

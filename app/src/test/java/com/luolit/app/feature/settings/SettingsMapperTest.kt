@@ -29,9 +29,10 @@ import org.junit.Test
  */
 class SettingsMapperTest {
 
-    private val noop = object : SettingsActions {
+    private val noop: SettingsActions = object : SettingsActions {
         override fun setThemeMode(mode: ThemeMode) = Unit
         override fun setDynamicColor(on: Boolean) = Unit
+        override fun setThemeSeed(argb: Long) = Unit
         override fun setGlass(on: Boolean) = Unit
         override fun setNameMode(mode: NameMode) = Unit
         override fun editNickname(current: String) = Unit
@@ -76,13 +77,13 @@ class SettingsMapperTest {
         override fun bindCard() = Unit
         override fun openSsoCredentialEditor() = Unit
         override fun saveSsoCredentials(account: String, password: String) = Unit
-        override fun clearSsoCredentials() = Unit
+        override fun setSsoAutoLogin(on: Boolean) = Unit
         override fun openEduCredentialEditor() = Unit
         override fun saveEduCredentials(account: String, password: String) = Unit
-        override fun clearEduCredentials() = Unit
-        override fun unbindCard() = Unit
+        override fun setEduAutoLogin(on: Boolean) = Unit
         override fun retrySsoAutoLogin() = Unit
-        override fun logout() = Unit
+        override fun logoutEdu() = Unit
+        override fun logoutSso() = Unit
         override fun fullLogout() = Unit
     }
 
@@ -97,6 +98,7 @@ class SettingsMapperTest {
         diagnostic: DiagnosticUiState = DiagnosticUiState(),
         versionName: String = "1.1.1",
         now: Long = NOW,
+        actions: SettingsActions = noop,
     ) = SettingsMapper.sections(
         account = account,
         appearance = appearance,
@@ -108,7 +110,7 @@ class SettingsMapperTest {
         diagnostic = diagnostic,
         versionName = versionName,
         nowMillis = now,
-        actions = noop,
+        actions = actions,
     )
 
     private fun List<SettingsSectionUi>.row(key: String): SettingsRowUi? =
@@ -141,41 +143,46 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `失效时登录行的副标题劝人重登`() {
+    fun `教务账户行自己就是登录入口`() {
+        // 不再单列一行「登录」：账户行可点，点它就去登录页。
+        // 只展示不能点的那一版，用户知道「失效了」却没有任何入口能修好。
+        var loginRequested = false
+        var cardRequested = false
+        val actions = object : SettingsActions by noop {
+            override fun requestLogin() {
+                loginRequested = true
+            }
+
+            override fun bindCard() {
+                cardRequested = true
+            }
+        }
         val rows = sections(
             account = SettingsUiState.AccountUi(eduLoggedIn = false, expired = true),
+            actions = actions,
         )
-        val login = rows.row("account-login") as SettingsRowUi.Action
-        assertEquals("标题不应再说「重新登录」——没登录着的时候「登录」才对", "登录", login.title)
-        assertNotNull("失效状态下要有副标题解释后果", login.subtitle)
+        assertNull("不该再有单独的登录行", rows.row("account-login"))
+        val edu = rows.row("account-edu") as SettingsRowUi.Action
+        assertEquals("失效的事实由账户行自己说", "登录已失效", edu.value)
+        edu.onClick()
+        assertTrue("点教务账户去登录页", loginRequested)
+        (rows.row("account-card") as SettingsRowUi.Action).onClick()
+        assertTrue("点统一身份认证去绑卡页", cardRequested)
     }
 
-    @Test
-    fun `已登录时登录行叫重新登录`() {
-        val rows = sections(account = SettingsUiState.AccountUi(eduLoggedIn = true))
-        val login = rows.row("account-login") as SettingsRowUi.Action
-        assertEquals("重新登录", login.title)
-    }
+    /* ---------------- 自动登录 ---------------- */
 
     @Test
-    fun `没存统一身份凭证时只给保存入口`() {
-        val rows = sections(account = SettingsUiState.AccountUi(cardLoggedIn = true))
-        assertEquals("未保存", rows.valuesOf("account-sso-save"))
-        assertNull("没存过就没有可清的", rows.row("account-sso-clear"))
-        assertNull("不该再有自动重登开关行", rows.row("account-sso-auto"))
-    }
-
-    @Test
-    fun `存过统一身份凭证就给清除入口`() {
+    fun `自动登录只有两个开关`() {
         val rows = sections(
             account = SettingsUiState.AccountUi(
-                cardLoggedIn = true,
-                sso = AutoLoginUiState(enabled = true),
+                edu = AutoLoginUiState(enabled = true, autoLogin = true),
+                sso = AutoLoginUiState(enabled = true, autoLogin = true),
             ),
-        )
-        assertEquals("已保存", rows.valuesOf("account-sso-save"))
-        assertNotNull("存过才给清除入口", rows.row("account-sso-clear"))
-        assertNull("不该再有自动重登开关行", rows.row("account-sso-auto"))
+        ).first { it.key == "auto-login" }.rows
+        // 用户说的是「搞成两个开关」，不是「开关 + 存凭证 + 清凭证」六行
+        assertEquals("只该有两个开关：${rows.map { it.key }}", 2, rows.size)
+        assertTrue("两行都得是开关：${rows.map { it.key }}", rows.all { it is SettingsRowUi.Toggle })
     }
 
     @Test
@@ -184,73 +191,108 @@ class SettingsMapperTest {
             account = SettingsUiState.AccountUi(
                 sso = AutoLoginUiState(
                     enabled = true,
+                    autoLogin = true,
                     blockedReason = "统一身份触发企业微信动态验证码，请手动登录",
                 ),
             ),
         )
-        // 没有开关了，「开着但没在起作用」这件事只能靠副标题说。
-        // 用户看到「已保存」会以为一切正常，而实际上自动重登已经熔断停手。
-        val save = rows.row("account-sso-save") as SettingsRowUi.Action
+        // 开关开着但实际在熔断，这件事只能由副标题说，否则「开着」会被读成一切正常
+        val auto = rows.row("account-sso-auto") as SettingsRowUi.Toggle
         assertTrue(
-            "副标题要说明被挡住了、需要手动登，实际是 ${save.subtitle}",
-            save.subtitle.orEmpty().contains("动态码"),
+            "副标题要说明被挡住了、需要手动登，实际是 ${auto.subtitle}",
+            auto.subtitle.orEmpty().contains("动态码"),
         )
-        // footer 再把「怎么办」讲完整
-        val footer = rows.first { it.key == "auto-login" }.footer.orEmpty()
-        assertTrue("footer 要说怎么恢复，实际是 $footer", footer.contains("恢复"))
-    }
-
-    /* ---------------- 教务凭证 ---------------- */
-
-    @Test
-    fun `没存凭证时只给保存入口，不给清除`() {
-        val rows = sections(account = SettingsUiState.AccountUi(eduLoggedIn = true))
-        assertEquals("未保存", rows.valuesOf("account-edu-save"))
-        assertNull("没存过就没有可清的", rows.row("account-edu-clear"))
-        // 没有开关：判据是「有没有凭证」，不是「有没有拨开关」
-        assertNull("不该再有自动重登开关行", rows.row("account-edu-auto"))
+        // 「怎么办」由重试入口承载，不再写一段 footer
+        assertNotNull("要能立刻重试", rows.row("account-sso-retry"))
     }
 
     @Test
-    fun `存过凭证就给清除入口`() {
+    fun `两个开关各管一边，开着却没凭据要说明`() {
         val rows = sections(
             account = SettingsUiState.AccountUi(
-                eduLoggedIn = true,
-                edu = AutoLoginUiState(enabled = true),
+                edu = AutoLoginUiState(enabled = false, autoLogin = true),
+                sso = AutoLoginUiState(enabled = true, autoLogin = false),
             ),
         )
-        assertEquals("已保存", rows.valuesOf("account-edu-save"))
-        assertNotNull("存过才给清除入口", rows.row("account-edu-clear"))
-        assertNull("不该再有自动重登开关行", rows.row("account-edu-auto"))
+        val edu = rows.row("account-edu-auto") as SettingsRowUi.Toggle
+        val sso = rows.row("account-sso-auto") as SettingsRowUi.Toggle
+        assertTrue("教务开关读 edu.autoLogin", edu.checked)
+        assertFalse("统一身份开关读 sso.autoLogin", sso.checked)
+        // 开着却没凭证只是空转：用户会以为会自己重登，其实什么都不会发生
+        assertEquals("未保存凭证", edu.subtitle)
+        assertNull("有凭据时不用唠叨", sso.subtitle)
     }
 
     @Test
-    fun `教务与统一身份的凭证各行其是`() {
-        // 两套账号密码、两个 Scope、两个开关。一边存了另一边没存时，
-        // 两边的 value 必须各自如实 —— 曾经这两段在界面上都不存在，
-        // 谁也不知道底层到底存没存、能不能关掉。
+    fun `没有凭据时拨开开关会打开凭证编辑`() {
+        var openedEdu = false
+        var openedSso = false
+        val actions = object : SettingsActions by noop {
+            override fun openEduCredentialEditor() {
+                openedEdu = true
+            }
+            override fun openSsoCredentialEditor() {
+                openedSso = true
+            }
+        }
+        val rows = sections(account = SettingsUiState.AccountUi(), actions = actions)
+        (rows.row("account-edu-auto") as SettingsRowUi.Toggle).onChange!!(true)
+        (rows.row("account-sso-auto") as SettingsRowUi.Toggle).onChange!!(true)
+        assertTrue("教务没存凭据，拨开就得让别人当场填", openedEdu)
+        assertTrue("统一身份同理", openedSso)
+    }
+
+    @Test
+    fun `已有凭据时拨开关不再弹编辑`() {
+        var opened = false
+        val actions = object : SettingsActions by noop {
+            override fun openEduCredentialEditor() {
+                opened = true
+            }
+        }
+        val rows = sections(
+            account = SettingsUiState.AccountUi(
+                edu = AutoLoginUiState(enabled = true, autoLogin = false),
+            ),
+            actions = actions,
+        )
+        (rows.row("account-edu-auto") as SettingsRowUi.Toggle).onChange!!(true)
+        assertFalse("已经存过凭据，拨开直接生效", opened)
+    }
+
+    @Test
+    fun `拨关开关只停自动登录，不删已存密码`() {
+        var toggled: Boolean? = null
+        var openedEditor = false
+        val actions = object : SettingsActions by noop {
+            override fun setEduAutoLogin(on: Boolean) {
+                toggled = on
+            }
+
+            override fun openEduCredentialEditor() {
+                openedEditor = true
+            }
+        }
         val rows = sections(
             account = SettingsUiState.AccountUi(
                 edu = AutoLoginUiState(enabled = true, autoLogin = true),
-                sso = AutoLoginUiState(enabled = false, autoLogin = false),
             ),
+            actions = actions,
         )
-        assertEquals("教务存过", "已保存", rows.valuesOf("account-edu-save"))
-        assertEquals("统一身份没存过", "未保存", rows.valuesOf("account-sso-save"))
-        assertNotNull("教务有清除入口", rows.row("account-edu-clear"))
-        assertNull("统一身份没有可清的", rows.row("account-sso-clear"))
+        (rows.row("account-edu-auto") as SettingsRowUi.Toggle).onChange!!(false)
+        assertEquals("只是把开关拨到关", false, toggled)
+        assertFalse("关自动登录不等于忘记密码，密码还在就不用重填", openedEditor)
     }
 
     @Test
-    fun `教务凭证的保存失败原因要显示出来`() {
+    fun `教务保存失败的原因挂在开关上`() {
         val rows = sections(
             account = SettingsUiState.AccountUi(
                 edu = AutoLoginUiState(enabled = false, error = "学号或密码不正确"),
             ),
         )
-        val row = rows.row("account-edu-error") as? SettingsRowUi.Info
-        assertNotNull("保存失败（密码错、验证码没过）必须说出来", row)
-        assertEquals("学号或密码不正确", row!!.title)
+        val auto = rows.row("account-edu-auto") as SettingsRowUi.Toggle
+        assertEquals("保存失败（密码错、验证码没过）必须说出来", "学号或密码不正确", auto.subtitle)
     }
 
     @Test
@@ -281,7 +323,7 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `通知权限缺失时不给系统说好话`() {
+    fun `通知权限缺失时给出对应入口而不是一段说明`() {
         val rows = sections(
             notify = NotifyUiState(
                 classReminderOn = true,
@@ -290,16 +332,16 @@ class SettingsMapperTest {
                 exactAlarmAllowed = false,
             ),
         )
-        val footer = rows.first { it.key == "notify" }.footer
-        assertNotNull("开关开着但系统不让发，必须说", footer)
-        assertTrue("要说清缺哪几项", footer!!.contains("通知权限"))
-        assertTrue(footer.contains("电池优化"))
-        assertTrue(footer.contains("精确闹钟"))
-        assertTrue("不能说「都能按时响」", !footer.contains("能按时响"))
+        // 不再用 footer 写长句：缺哪项就给哪一行入口，标题本身就是结论
+        assertNull(rows.first { it.key == "notify" }.footer)
+        val keys = rows.first { it.key == "notify" }.rows.map { it.key }
+        assertTrue(keys.contains("notify-perm-notification"))
+        assertTrue(keys.contains("notify-perm-battery"))
+        assertTrue(keys.contains("notify-perm-alarm"))
     }
 
     @Test
-    fun `权限齐全时明确说能响`() {
+    fun `权限齐全时不摆多余入口`() {
         val rows = sections(
             notify = NotifyUiState(
                 classReminderOn = true,
@@ -308,7 +350,9 @@ class SettingsMapperTest {
                 exactAlarmAllowed = true,
             ),
         )
-        assertTrue(rows.first { it.key == "notify" }.footer!!.contains("能按时响"))
+        assertNull(rows.first { it.key == "notify" }.footer)
+        val keys = rows.first { it.key == "notify" }.rows.map { it.key }
+        assertTrue("什么都放开了就别再摆入口：$keys", keys.none { it.startsWith("notify-perm-") })
     }
 
     @Test
@@ -396,16 +440,12 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `没配网盘时第一条就写未配置`() {
-        val rows = sections(dav = DavUiState(server = "", user = "", hasPassword = false))
-        assertEquals("未配置", (rows.row("dav-config") as SettingsRowUi.Action).value)
-        assertTrue(rows.first { it.key == "dav" }.footer!!.contains("填好后"))
-    }
-
-    @Test
-    fun `配好网盘时显示账号`() {
-        val rows = sections(dav = DavUiState(user = "me@example.com", hasPassword = true))
-        assertEquals("me@example.com", (rows.row("dav-config") as SettingsRowUi.Action).value)
+    fun `网盘配置行只给入口，不在行尾塞账号`() {
+        // 账号邮箱塞在行尾会被截成「a21472481@163.…」，还不如只留大字标题
+        val rows = sections(dav = DavUiState(server = "", user = "me@example.com", hasPassword = true))
+        val row = rows.row("dav-config") as SettingsRowUi.Action
+        assertEquals("服务器与账号", row.title)
+        assertNull(row.value)
     }
 
     @Test
@@ -422,6 +462,34 @@ class SettingsMapperTest {
             account = SettingsUiState.AccountUi(eduLoggedIn = false, readOnly = true),
         )
         assertNotNull("只读说明原来登录过，得留个退出的口子", rows.firstOrNull { it.key == "signout" })
+    }
+
+    @Test
+    fun `退出区一个账号一行，最后是完全退出`() {
+        var loggedOutEdu = false
+        var loggedOutSso = false
+        val actions = object : SettingsActions by noop {
+            override fun logoutEdu() {
+                loggedOutEdu = true
+            }
+            override fun logoutSso() {
+                loggedOutSso = true
+            }
+        }
+        val rows = sections(
+            account = SettingsUiState.AccountUi(eduLoggedIn = true, cardLoggedIn = true),
+            actions = actions,
+        )
+        val signOut = rows.first { it.key == "signout" }.rows
+        assertEquals(
+            "两个账号各一行，最后才是完全退出",
+            listOf("signout-edu", "signout-sso", "signout-all"),
+            signOut.map { it.key },
+        )
+        (signOut.first { it.key == "signout-edu" } as SettingsRowUi.Action).onClick()
+        assertTrue("点教务那行只退教务", loggedOutEdu)
+        assertFalse("不能顺手把统一身份也退了", loggedOutSso)
+        assertTrue("完全退出是破坏性操作", (signOut.last() as SettingsRowUi.Action).destructive)
     }
 
     @Test
@@ -563,13 +631,14 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `首页摘要能一眼看出自动刷新开没开`() {
+    fun `首页自动刷新入口不再写右侧小字`() {
         val state = SettingsUiState(
             refresh = RefreshUiState(eduOn = true, cardOn = true),
             versionName = "1.1.1",
         )
-        val row = home(state).first { it.key == "nav-refresh" }
-        assertEquals("教务与校园卡都开着", (row as SettingsRowUi.Action).value)
+        val row = home(state).first { it.key == "nav-refresh" } as SettingsRowUi.Action
+        assertNull(row.value)
+        assertNull(row.subtitle)
     }
 
     /* ---------------- 概览卡片编排 ---------------- */
@@ -673,23 +742,15 @@ class SettingsMapperTest {
         assertFalse("最后一张下面没有东西", last.canDown)
     }
 
-    /* ---------------- 解绑 ---------------- */
+    /* ---------------- 退出 ---------------- */
 
     @Test
-    fun `绑过卡才给解绑入口`() {
-        // `CampusCoordinator.unbind()` 写好了、能跑，却一直零调用：
-        // 用户绑过一次之后唯一的出路是「完全退出」，那会连网盘配置一起清。
-        assertNull("从没绑过的人不需要这一行", sections().row("account-card-unbind"))
-
+    fun `没有解绑校园卡这一行，退出统一身份时一起清`() {
+        // 校园卡走的就是统一身份认证，不该再摆一个「解绑校园卡」的另一套说法。
+        // 退统一身份时卡、电费、澡堂、查寝本来就一起清（见 TaskViewModel.logoutSso）。
         val bound = sections(account = SettingsUiState.AccountUi(cardLoggedIn = true))
-        val row = bound.row("account-card-unbind") as SettingsRowUi.Action
-        assertTrue("解绑是破坏性操作，标题要用警示色", row.destructive)
-        assertTrue("副标题要说明会连凭证一起清", row.subtitle.orEmpty().contains("凭证"))
-
-        val expired = sections(
-            account = SettingsUiState.AccountUi(cardLoggedIn = false, cardExpired = true),
-        )
-        assertNotNull("失效了也要能解绑，否则只能完全退出", expired.row("account-card-unbind"))
+        assertNull("没有「解绑校园卡」这个说法", bound.row("account-card-unbind"))
+        assertEquals("统一身份认证", (bound.row("account-card") as SettingsRowUi.Action).title)
     }
 
     /* ---------------- 自动重登重试 ---------------- */
@@ -751,9 +812,11 @@ class SettingsMapperTest {
         )
         assertEquals("42 行", (rows.row("diag-view") as SettingsRowUi.Action).value)
         assertNotNull(rows.row("diag-clear"))
-        // 首页摘要也要能看出「有没有东西可看」
-        assertEquals("42 行", (home(SettingsUiState(diagnostic = DiagnosticUiState(logLines = 42), versionName = "1.1.1"))
-            .first { it.key == "nav-diagnostic" } as SettingsRowUi.Action).value)
+        // 首页入口不再写右侧小字
+        assertNull(
+            (home(SettingsUiState(diagnostic = DiagnosticUiState(logLines = 42), versionName = "1.1.1"))
+                .first { it.key == "nav-diagnostic" } as SettingsRowUi.Action).value,
+        )
     }
 
     @Test
@@ -844,19 +907,20 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `首页账户入口摘要是教务状态而不是合成一句已登录`() {
-        // 教务活着、统一身份死了：入口说「已登录」就会掩盖余额是旧的
+    fun `首页账户入口用三个状态点表示教务、统一身份与网盘`() {
+        // 教务活着、统一身份死了、网盘没配：绿 / 黄 / 黄
         val rows = home(
             SettingsUiState(
                 account = SettingsUiState.AccountUi(eduLoggedIn = true, cardLoggedIn = false),
+                dav = DavUiState(server = "", user = "", hasPassword = false),
                 versionName = "1.1.1",
             ),
         )
-        val account = rows.first { it.key == "nav-account" }
-        assertEquals("已登录", (account as SettingsRowUi.Action).value)
-        assertNotNull(
-            "统一身份没登录时必须提醒，否则用户不知道余额是旧数据",
-            account.subtitle,
+        val account = rows.first { it.key == "nav-account" } as SettingsRowUi.Action
+        assertNull("一级菜单不再显示「已登录」这类文字", account.value)
+        assertEquals(
+            listOf(StatusDot.Ok, StatusDot.Missing, StatusDot.Missing),
+            account.statusDots,
         )
     }
 
@@ -894,38 +958,22 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `首页提醒入口数出开了几项`() {        val rows = home(
+    fun `首页提醒入口不再显示开了几项`() {
+        val rows = home(
             SettingsUiState(
                 notify = NotifyUiState(classReminderOn = true, powerLowAlertOn = true),
                 versionName = "1.1.1",
             ),
         )
-        assertEquals("开了 2 项", (rows.first { it.key == "nav-notify" } as SettingsRowUi.Action).value)
-    }
-
-    @Test
-    fun `首页提醒入口在全都关着时说都关着`() {
-        val rows = home(SettingsUiState(versionName = "1.1.1"))
-        assertEquals("都关着", (rows.first { it.key == "nav-notify" } as SettingsRowUi.Action).value)
-    }
-
-    @Test
-    fun `首页提醒入口把缺失的系统权限写在副标题`() {
-        val rows = home(
-            SettingsUiState(
-                notify = NotifyUiState(classReminderOn = true, notificationsAllowed = false),
-                versionName = "1.1.1",
-            ),
-        )
         val notify = rows.first { it.key == "nav-notify" } as SettingsRowUi.Action
-        assertNotNull("开着提醒但没通知权限时，首页就该说出来", notify.subtitle)
-        assertTrue("要说清缺的是通知权限", notify.subtitle!!.contains("通知权限"))
+        assertNull(notify.value)
+        assertNull(notify.subtitle)
     }
 
     @Test
-    fun `首页网盘入口未配置时说未配置`() {
+    fun `首页网盘入口不再写未配置`() {
         val rows = home(SettingsUiState(versionName = "1.1.1"))
-        assertEquals("未配置", (rows.first { it.key == "nav-dav" } as SettingsRowUi.Action).value)
+        assertNull((rows.first { it.key == "nav-dav" } as SettingsRowUi.Action).value)
     }
 
     @Test
@@ -993,7 +1041,7 @@ class SettingsMapperTest {
             NOW,
             noop,
         ).flatMap { it.rows }.first { it.key == "account-edu" }
-        assertEquals("同一个状态两处说法必须一致", flat, (paged as SettingsRowUi.Info).value)
+        assertEquals("同一个状态两处说法必须一致", flat, (paged as SettingsRowUi.Action).value)
     }
 
     private companion object {

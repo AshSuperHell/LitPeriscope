@@ -19,6 +19,21 @@ import org.robolectric.annotation.Config
 class BathServiceTest {
 
     @Test
+    fun `校园网改写用水服务时要认成网络问题而不是登录失效`() {
+        // 校园 Wi-Fi 下服务端回的就是这一句；切移动数据立刻恢复，跟 cookie/openid 无关
+        assertTrue(BathService.isNetworkGate("""{"message":"请使用微信客户端访问","success":false}"""))
+        assertTrue(
+            BathService.isNetworkGate(
+                """<div class="bdba"><p class="fl c2">失败原因：</p><p class="fr">请使用微信客户端访问</p></div>""",
+            ),
+        )
+        assertFalse(
+            "正常的业务回包不能误判成网络问题",
+            BathService.isNetworkGate("""{"result":"000000","data":{"bathroomlist":[]}}"""),
+        )
+    }
+
+    @Test
     fun `学校全天配置下 bantime 为 9-00 到 9-01 不会误切碎全天时段`() {
         val slots = BathService.computeSlots(
             orderDate = LocalDate.of(2026, 12, 3),

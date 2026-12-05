@@ -9,14 +9,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,20 +26,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
-import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.CoursePalette
+import com.luolit.app.core.model.Lesson
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
@@ -54,7 +60,7 @@ import ui.feice.mochi.theme.MochiTheme
  *  - 空闲（课上完 / 今天没课）：**下次上课**那天的课表 —— 此刻用户关心的是下一次，
  *    不是今天的流水账。
  *
- * 两支共用 [TimelineRow]，所以时间列宽、圆角、状态胶囊位置天然一致。
+ * 两支共用 [TimelineAxis]，所以时间比例、圆角、状态胶囊位置天然一致。
  */
 @Composable
 internal fun TimelineCard(card: OverviewCardUi.Timeline) {
@@ -112,7 +118,8 @@ internal fun TimelineCard(card: OverviewCardUi.Timeline) {
                         text = card.hint,
                         style = MochiTheme.textStyles.footnote,
                         color = scheme.onSurfaceVariant,
-                        maxLines = 1,
+                        // 允许两行：课程名长的会在行尾被截成「后…」，两行比删信息好
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -143,23 +150,9 @@ internal fun TimelineCard(card: OverviewCardUi.Timeline) {
                 Column {
                     Spacer(Modifier.height(14.dp))
                     PanelHeader(title = card.panelTitle, meta = card.panelMeta)
-                    Spacer(Modifier.height(12.dp))
-                    card.nodes.forEachIndexed { i, node ->
-                        when (node) {
-                            is TimelineNodeUi.Lesson -> TimelineRow(
-                                node = node,
-                                railTop = i > 0,
-                                railBottom = i < card.nodes.lastIndex,
-                                highlight = node.phase == LessonPhase.Ongoing ||
-                                    (node.phase == LessonPhase.Upcoming && card.panelTitle == "下次上课" && i == 0),
-                            )
-
-                            is TimelineNodeUi.Now -> NowRow(
-                                clock = node.clock,
-                                free = node.free,
-                                first = i == 0,
-                            )
-                        }
+                    Spacer(Modifier.height(10.dp))
+                    if (card.nodes.isNotEmpty()) {
+                        TimelineAxis(card.nodes, card.axisNowMinute)
                     }
                     if (card.moreHint.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
@@ -216,118 +209,242 @@ private fun PanelHeader(title: String, meta: String) {
     }
 }
 
-/** 时间列宽度：两支分支共用，展开后左右对齐才一致。 */
-private val TIME_COLUMN = 56.dp
+/** 单根竖轴的宽度：比原来细 1/3。 */
+private val AXIS_INSET = 17.dp
 
-/** 线路列宽度。 */
-private val RAIL_COLUMN = 22.dp
+/** 纵向时间轴的比例：每分钟多少 dp。 */
+private const val AXIS_DP_PER_MINUTE = 0.62f
 
 /**
- * 行程表的一行：时间列 + 线路 + 课程块。
+ * 今天 / 下次上课的竖向时间轴。
  *
- * 今天与下次上课两支共用这里，所以两处的行高、圆角、状态胶囊、meta 行位置天然一致
- * —— 以前它们是两套独立实现，改一处文案就漏一处。
+ * 位置与高度按真实时间比例算，空档由 [TimelineLayout] 折叠压缩，午休不会把轴拉长。
+ *
+ * 两根轴都在左侧：**左课程、右考试**，角色固定。右侧是一列卡片，
+ * 课程卡和考试卡都排在这一列里；卡片撞上时往下让，轴跟着伸长，
+ * 保证卡片不互相盖住。轴条仍按真实时间画，方便看出哪里重叠。
  */
 @Composable
-private fun TimelineRow(
-    node: TimelineNodeUi.Lesson,
-    railTop: Boolean,
-    railBottom: Boolean,
-    highlight: Boolean,
-) {
+private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
     val scheme = MochiTheme.colorScheme
-    val color = CoursePalette.tint(node.colorIndex, scheme.isDark)
-    val done = node.phase == LessonPhase.Done
-    val muted = scheme.onSurfaceVariant
+    val density = LocalDensity.current
+    val lessons = remember(nodes) { nodes.filterIsInstance<TimelineNodeUi.Lesson>() }
+    if (lessons.isEmpty()) return
+    val layout = remember(nodes) {
+        val spans = lessons.map { it.startMinute to it.endMinute }
+        TimelineLayout(timeSlotsOfSpans(dayBoundsOfSpans(spans), spans))
+    }
+    val baseHeightPx = with(density) {
+        (layout.effectiveMinutes * AXIS_DP_PER_MINUTE).dp.coerceIn(180.dp, 560.dp).toPx()
+    }
+    val gapPx = with(density) { 6.dp.toPx() }
+    val minBlockPx = with(density) { 26.dp.toPx() }
 
-    Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column(Modifier.width(TIME_COLUMN).padding(top = 4.dp)) {
-            Text(
-                text = node.startTime,
-                style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
-                // 还没到的课时间压淡；被高亮那行（上课中 / 下次首节）照常提亮
-                color = if (done) muted else scheme.onSurface,
-                maxLines = 1,
-            )
-            Text(
-                text = node.endTime,
-                style = MochiTheme.textStyles.footnote,
-                color = muted.copy(alpha = 0.7f),
-                maxLines = 1,
-            )
+    // 右侧只有一列卡片，撞上就往下让；轴随之伸长，不压缩卡片高度
+    val blocks = remember(lessons, baseHeightPx) {
+        var cursor = 0f
+        lessons.map { node ->
+            val (top, bottom) = layout.rangeOf(node.startMinute, node.endMinute)
+            val idealTop = top * baseHeightPx
+            val blockHeight = ((bottom - top) * baseHeightPx).coerceAtLeast(minBlockPx)
+            Triple(node, idealTop, blockHeight)
+        }.sortedBy { it.second }.map { (node, idealTop, blockHeight) ->
+            val top = idealTop.coerceAtLeast(cursor)
+            cursor = top + blockHeight + gapPx
+            Triple(node, top, blockHeight)
+        }
+    }
+    val finalHeightPx = maxOf(
+        baseHeightPx,
+        blocks.lastOrNull()?.let { it.second + it.third } ?: baseHeightPx,
+    ) + with(density) { 4.dp.toPx() }
+    val axisHeight = with(density) { finalHeightPx.toDp() }
+
+    val courseNodes = remember(lessons) { lessons.filter { !it.isExam } }
+    val examNodes = remember(lessons) { lessons.filter { it.isExam } }
+    val courseTrack = courseNodes.isNotEmpty()
+    val examTrack = examNodes.isNotEmpty()
+    val trackGap = 4.dp
+    val tracksWidth = AXIS_INSET * (if (courseTrack) 1 else 0) +
+        AXIS_INSET * (if (examTrack) 1 else 0) +
+        trackGap * (if (courseTrack && examTrack) 1 else 0)
+    val palette = CoursePalette.of(scheme.isDark)
+    val nowFraction = nowMinute?.let { layout.fractionOf(it) }
+
+    Box(Modifier.fillMaxWidth().height(axisHeight).clipToBounds()) {
+        fun trackX(isExam: Boolean): Dp = when {
+            courseTrack && examTrack && isExam -> AXIS_INSET + trackGap
+            else -> 0.dp
         }
 
-        // 线路：圆点锚定在课程块标题的中线上（块内边距 9dp + 首行半高约 10dp）
-        Canvas(Modifier.width(RAIL_COLUMN).fillMaxHeight()) {
-            val cx = size.width / 2f
-            val cy = 19.dp.toPx()
-            val line = color.copy(alpha = if (done) 0.45f else 0.9f)
-            if (railTop) drawLine(line, Offset(cx, 0f), Offset(cx, cy), 3.dp.toPx())
-            if (railBottom) drawLine(line, Offset(cx, cy), Offset(cx, size.height), 3.dp.toPx())
-            when (node.phase) {
-                // 上课中：明显更大的圆环，标出「此刻就在这一节」
-                LessonPhase.Ongoing -> {
-                    drawCircle(color.copy(alpha = 0.18f), 9.dp.toPx(), Offset(cx, cy))
-                    drawCircle(color, 5.dp.toPx(), Offset(cx, cy))
-                    drawCircle(scheme.surface, 2.dp.toPx(), Offset(cx, cy))
-                }
-
-                LessonPhase.Done -> {
-                    drawCircle(line, 4.dp.toPx(), Offset(cx, cy))
-                    drawCircle(scheme.surface.copy(alpha = 0.85f), 1.6.dp.toPx(), Offset(cx, cy))
-                }
-
-                LessonPhase.Upcoming -> {
-                    drawCircle(scheme.surface, 5.dp.toPx(), Offset(cx, cy))
-                    drawCircle(color.copy(alpha = 0.55f), 5.dp.toPx(), Offset(cx, cy), style = Stroke(2.dp.toPx()))
-                }
-            }
-        }
-
-        Spacer(Modifier.width(10.dp))
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(bottom = 10.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(color.copy(alpha = if (highlight) 0.13f else 0.05f))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = node.course,
-                    style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
-                    color = when {
-                        node.phase == LessonPhase.Ongoing -> color
-                        done -> muted
-                        else -> scheme.onSurface
-                    },
-                    // 课程名只占一行：两行会把时间轴撑得参差不齐
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (node.pill.isNotBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    StatusPill(
-                        text = node.pill,
-                        color = when (node.phase) {
-                            LessonPhase.Ongoing -> color
-                            LessonPhase.Done -> muted
-                            LessonPhase.Upcoming -> scheme.primary
-                        },
+        // 左侧两根 17dp 的圆头竖槽：课程在左，考试在右
+        listOf(false to courseTrack, true to examTrack).forEach { (isExam, visible) ->
+            if (!visible) return@forEach
+            Box(
+                Modifier
+                    .offset(x = trackX(isExam))
+                    .width(AXIS_INSET)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(scheme.surfaceVariant.copy(alpha = 0.7f)),
+            ) {
+                if (nowFraction != null) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(nowFraction.coerceIn(0f, 1f))
+                            .background(scheme.surface.copy(alpha = 0.85f)),
                     )
                 }
             }
-            val meta = listOf(node.sectionLabel, node.place)
+        }
+
+        lessons.forEach { node ->
+            val (top, bottom) = layout.rangeOf(node.startMinute, node.endMinute)
+            val barHeight = with(density) {
+                (baseHeightPx * (bottom - top)).toDp()
+            }.coerceAtLeast(4.dp)
+            val alpha = when (node.phase) {
+                LessonPhase.Done -> 0.38f
+                LessonPhase.Ongoing -> 1f
+                LessonPhase.Upcoming -> 0.8f
+            }
+            val base = if (node.isExam) {
+                scheme.error
+            } else {
+                palette[node.colorIndex.mod(palette.size)]
+            }
+            Box(
+                Modifier
+                    .offset(
+                        x = trackX(node.isExam) + 4.dp,
+                        y = with(density) { (top * baseHeightPx).toDp() },
+                    )
+                    .width(AXIS_INSET - 8.dp)
+                    .height(barHeight)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(base.copy(alpha = alpha)),
+            ) {
+                if (node.isExam) {
+                    Canvas(Modifier.matchParentSize()) {
+                        val step = 5.dp.toPx()
+                        var x = -size.height
+                        while (x < size.width) {
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.55f),
+                                start = Offset(x, size.height),
+                                end = Offset(x + size.height, 0f),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                            x += step
+                        }
+                    }
+                }
+            }
+        }
+
+        // 指针横穿两根轴，不压右侧卡片
+        if (nowFraction != null) {
+            Box(
+                Modifier
+                    .offset(y = with(density) { (nowFraction * baseHeightPx).toDp() })
+                    .width(tracksWidth)
+                    .height(2.dp)
+                    .background(scheme.onSurface.copy(alpha = 0.66f)),
+            )
+        }
+
+        blocks.forEach { (node, topPx, blockPx) ->
+            LessonBlock(
+                node = node,
+                compact = blockPx < with(density) { 44.dp.toPx() },
+                modifier = Modifier
+                    .offset(y = with(density) { topPx.toDp() })
+                    .padding(start = tracksWidth + 10.dp)
+                    .fillMaxWidth()
+                    .height(with(density) { blockPx.toDp() }),
+            )
+        }
+    }
+}
+
+/** 时间轴上的一个块：高度由真实时长决定，太矮时只留课程名。 */
+@Composable
+private fun LessonBlock(
+    node: TimelineNodeUi.Lesson,
+    compact: Boolean,
+    modifier: Modifier,
+) {
+    val scheme = MochiTheme.colorScheme
+    val color = if (node.isExam) {
+        scheme.error
+    } else {
+        CoursePalette.tint(node.colorIndex, scheme.isDark)
+    }
+    val done = node.phase == LessonPhase.Done
+    val muted = scheme.onSurfaceVariant
+    val background = when {
+        node.isExam -> 0.14f
+        done -> 0.05f
+        node.phase == LessonPhase.Ongoing -> 0.16f
+        else -> 0.09f
+    }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = background))
+            .then(if (node.isExam) Modifier.examStripes(color) else Modifier)
+            .padding(horizontal = 10.dp, vertical = if (compact) 2.dp else 5.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = node.course,
+                style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
+                color = when {
+                    node.isExam -> color
+                    node.phase == LessonPhase.Ongoing -> color
+                    done -> muted
+                    else -> scheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (compact) {
+                // 矮块放不下 meta 行，但开始时间必须留着 —— 高度只说明长短
+                if (node.phase == LessonPhase.Ongoing) {
+                    Spacer(Modifier.width(6.dp))
+                    StatusPill(text = node.pill, color = color)
+                } else {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = node.startTime,
+                        style = MochiTheme.textStyles.footnote,
+                        color = muted,
+                        maxLines = 1,
+                    )
+                }
+            } else if (node.pill.isNotBlank()) {
+                Spacer(Modifier.width(6.dp))
+                StatusPill(
+                    text = node.pill,
+                    color = when {
+                        node.isExam -> scheme.error
+                        node.phase == LessonPhase.Ongoing -> color
+                        node.phase == LessonPhase.Done -> muted
+                        else -> scheme.primary
+                    },
+                )
+            }
+        }
+        if (!compact) {
+            val meta = listOf("${node.startTime}–${node.endTime}", node.sectionLabel, node.place)
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")
             if (meta.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Text(
                     text = meta,
                     style = MochiTheme.textStyles.footnote,
@@ -337,73 +454,209 @@ private fun TimelineRow(
                 )
             }
             node.footer?.let { footer ->
-                Spacer(Modifier.height(3.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(5.dp).background(color, CircleShape))
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = footer,
-                        style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
-                        color = color,
-                        maxLines = 1,
-                    )
-                }
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = footer,
+                    style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
+                    color = color,
+                    maxLines = 1,
+                )
             }
         }
     }
 }
 
-/**
- * 「现在」分隔行：一条虚线 + 小圆环。
- *
- * 压成一条分隔线而不是一行大元素：以前它带 20sp 时间和 14dp 大圆环，课间时
- * 看着像又一节课。现在只负责标记位置 —— 状态已经由徽标和课程行说清楚了。
- */
-@Composable
-private fun NowRow(clock: String, free: Boolean, first: Boolean) {
-    val primary = MochiTheme.colorScheme.primary
-    Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = clock,
-            style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
-            color = primary,
-            maxLines = 1,
-            modifier = Modifier.width(TIME_COLUMN),
+/** 考试块的斜纹：红色细线斜着铺满，扫一眼就知道这不是普通课。 */
+private fun Modifier.examStripes(color: Color): Modifier = drawBehind {
+    val step = 8.dp.toPx()
+    var x = -size.height
+    while (x < size.width) {
+        drawLine(
+            color = color.copy(alpha = 0.28f),
+            start = Offset(x, size.height),
+            end = Offset(x + size.height, 0f),
+            strokeWidth = 1.dp.toPx(),
         )
-        Canvas(Modifier.width(RAIL_COLUMN).fillMaxHeight()) {
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            drawLine(
-                color = primary.copy(alpha = 0.45f),
-                start = Offset(cx, if (first) cy else 0f),
-                end = Offset(cx, size.height),
-                strokeWidth = 1.6.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
-            )
-            drawCircle(primary.copy(alpha = 0.16f), 7.dp.toPx(), Offset(cx, cy))
-            drawCircle(primary, 3.2.dp.toPx(), Offset(cx, cy), style = Stroke(2.dp.toPx()))
-        }
-        Spacer(Modifier.width(10.dp))
-        Row(
-            modifier = Modifier.weight(1f).padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "现在",
-                style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
-                color = primary,
-            )
-            if (free) {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "· FREE",
-                    style = MochiTheme.textStyles.footnote,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        x += step
     }
+}
+
+// ---------------------------------------------------------------------------
+// 时间轴几何：真实时长 + 空档折叠
+// ---------------------------------------------------------------------------
+
+/**
+ * 课表纵向时间范围（分钟）。
+ *
+ * 不写死 8:00–18:00：教务完全可能排早于 8 点或晚于 18 点的课，
+ * 硬裁剪会把课直接吃掉。这里取「课程实际最早开始 / 最晚结束」再留出余量。
+ */
+data class DayBounds(
+    val startMinute: Int,
+    val endMinute: Int,
+) {
+    val totalMinutes: Int get() = (endMinute - startMinute).coerceAtLeast(0)
+
+    fun fractionOf(minute: Int): Float =
+        if (totalMinutes <= 0) 0f
+        else ((minute - startMinute).toFloat() / totalMinutes).coerceIn(0f, 1f)
+
+    /** 整点刻度：只列出真正落在范围内的整点。 */
+    fun hourMarks(): List<Int> {
+        if (endMinute <= startMinute) return emptyList()
+        val first = ((startMinute + 59) / 60) * 60
+        val out = ArrayList<Int>()
+        var m = first
+        while (m <= endMinute) {
+            out.add(m)
+            m += 60
+        }
+        return out
+    }
+}
+
+/** 课表里的一段占位：要么是真实时长的区间，要么是被折叠的空白。 */
+data class TimeSlot(
+    val from: Int,
+    val to: Int,
+    /** 被折叠的空白段：高度固定为一小截，不按真实时长铺开。 */
+    val collapsed: Boolean,
+)
+
+/** 折叠空档的判定阈值：超过 40 分钟没课就压缩。 */
+private const val COLLAPSE_MIN_GAP = 40
+
+/**
+ * 把时间轴切成「课程区间」与「空白区间」，并标出哪些空白要被压缩。
+ *
+ * 午休 11:30–14:30 这种大空档如果按真实比例铺开，会把整张课表撑成两大片空白。
+ * 压缩后只留一小截，视觉上仍然看得出「这里有一段空」，但不占地方。
+ */
+fun timeSlotsOf(bounds: DayBounds, lessons: List<Lesson>): List<TimeSlot> =
+    timeSlotsOfSpans(bounds, lessons.map { it.startMinute to it.endMinute })
+
+/**
+ * 同 [timeSlotsOf]，但接受任意「开始-结束」区间。
+ *
+ * 概览时间轴要把课程和当天的考试混在一根轴上，不能只传 [Lesson]。
+ * 名字不能重载成 timeSlotsOf：泛型擦除后两者 JVM 签名相同。
+ */
+fun timeSlotsOfSpans(bounds: DayBounds, spans: List<Pair<Int, Int>>): List<TimeSlot> {
+    if (bounds.totalMinutes <= 0) return emptyList()
+
+    // 占用区间，裁到范围内并合并重叠
+    val busy = spans.mapNotNull { (rawFrom, rawTo) ->
+        val from = rawFrom.coerceIn(bounds.startMinute, bounds.endMinute)
+        val to = rawTo.coerceIn(bounds.startMinute, bounds.endMinute)
+        if (to > from) from to to else null
+    }.sortedBy { it.first }.fold(mutableListOf<Pair<Int, Int>>()) { acc, (from, to) ->
+        val last = acc.lastOrNull()
+        if (last != null && from <= last.second) {
+            // 与上一段重叠或相接：合并
+            acc[acc.lastIndex] = last.first to maxOf(last.second, to)
+        } else {
+            acc.add(from to to)
+        }
+        acc
+    }
+
+    val out = ArrayList<TimeSlot>()
+    var cursor = bounds.startMinute
+    for ((from, to) in busy) {
+        if (from > cursor) out.add(gapSlot(cursor, from))
+        out.add(TimeSlot(from, to, collapsed = false))
+        cursor = to
+    }
+    if (cursor < bounds.endMinute) out.add(gapSlot(cursor, bounds.endMinute))
+    return out
+}
+
+private fun gapSlot(from: Int, to: Int): TimeSlot {
+    val span = to - from
+    return TimeSlot(from, to, collapsed = span >= COLLAPSE_MIN_GAP)
+}
+
+/**
+ * 折叠空档固定占多少分钟的高度当量（仅用于换算，不是真实时间）。
+ *
+ * 取 22 而不是极小值：午休那一段要留出可见的间距，
+ * 否则上午最后一节的结束时间和下午第一节的开始时间会挤在一起。
+ */
+private const val COLLAPSED_GAP_HEIGHT_MINUTES = 22
+
+/**
+ * 时间轴布局：把分钟映射成纵向位置。
+ *
+ * 真实区间按真实时长走，被折叠的空档按固定高度当量计算，
+ * 这样午休那一段只占一点点，课程之间不会出现大片空白。
+ */
+class TimelineLayout(
+    private val slots: List<TimeSlot>,
+) {
+    /** 每段在「有效分钟坐标」里的起点。 */
+    private val starts: IntArray = IntArray(slots.size)
+    /** 整条时间轴的有效分钟总长。 */
+    val effectiveMinutes: Int
+
+    init {
+        var acc = 0
+        slots.forEachIndexed { i, slot ->
+            starts[i] = acc
+            acc += effectiveSpan(slot)
+        }
+        effectiveMinutes = acc.coerceAtLeast(1)
+    }
+
+    private fun effectiveSpan(slot: TimeSlot): Int =
+        if (slot.collapsed) COLLAPSED_GAP_HEIGHT_MINUTES else (slot.to - slot.from)
+
+    /** 某个时刻在整条轴上的 0..1 位置。 */
+    fun fractionOf(minute: Int): Float {
+        if (slots.isEmpty()) return 0f
+        val idx = slots.indexOfFirst { minute >= it.from && minute <= it.to }
+            .let { if (it >= 0) it else slots.lastIndex }
+        val slot = slots[idx]
+        val span = effectiveSpan(slot)
+        val ratio = if (slot.to <= slot.from) 0f
+        else ((minute - slot.from).toFloat() / (slot.to - slot.from)).coerceIn(0f, 1f)
+        val pos = starts[idx] + span * ratio
+        return (pos.toFloat() / effectiveMinutes).coerceIn(0f, 1f)
+    }
+
+    /** 某段区间的上下边界（0..1），用于摆课程卡。 */
+    fun rangeOf(fromMinute: Int, toMinute: Int): Pair<Float, Float> =
+        fractionOf(fromMinute) to fractionOf(toMinute)
+
+    /** 刻度是否落在折叠区里——折叠区不画刻度，避免刻度挤在一起。 */
+    fun isCollapsedAt(minute: Int): Boolean =
+        slots.any { it.collapsed && minute > it.from && minute < it.to }
+}
+
+/** 默认作息参考范围，但会被实际课程撑开。 */
+private const val DEFAULT_DAY_START = 8 * 60
+private const val DEFAULT_DAY_END = 18 * 60 + 10
+
+/** 上下各留一点边距，避免顶部/底部刻度贴边被裁。 */
+private const val TOP_PADDING_MINUTES = 15
+private const val BOTTOM_PADDING_MINUTES = 25
+
+/**
+ * 按当周课程算出纵向时间范围。
+ *
+ * 有课时以课程实际时间向外留余量；没课时退回默认作息。
+ */
+fun dayBoundsOf(lessons: List<Lesson>): DayBounds =
+    dayBoundsOfSpans(lessons.map { it.startMinute to it.endMinute })
+
+/** 同 [dayBoundsOf]，但接受任意「开始-结束」区间（课程 + 当天考试）。 */
+fun dayBoundsOfSpans(spans: List<Pair<Int, Int>>): DayBounds {
+    if (spans.isEmpty()) {
+        return DayBounds(DEFAULT_DAY_START, DEFAULT_DAY_END)
+    }
+    val earliest = spans.minOf { it.first }
+    val latest = spans.maxOf { it.second }
+    val start = (minOf(DEFAULT_DAY_START, earliest) - TOP_PADDING_MINUTES)
+        .let { if (it < 0) 0 else it }
+    val end = maxOf(DEFAULT_DAY_END, latest) + BOTTOM_PADDING_MINUTES
+    return DayBounds(start, end)
 }

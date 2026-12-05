@@ -64,7 +64,8 @@ class SignedOutStateTest {
     @Test
     fun `主动退出后下拉刷新 说的是未登录而不是已失效`() {
         val vm = seeded()
-        vm.logout()
+        vm.logoutEdu()
+        vm.logoutSso()
         assertTrue("退出后应进只读浏览", container.edu.ui.value.readOnly)
         assertFalse("主动退出不是失效", container.edu.ui.value.everExpired)
 
@@ -87,7 +88,8 @@ class SignedOutStateTest {
     fun `退出登录会一并清掉校园卡余额`() {
         // 只清 cookie 而把余额留在盘上，换个人登录就能看见上一个人的消费金额。
         val vm = seeded()
-        vm.logout()
+        vm.logoutEdu()
+        vm.logoutSso()
 
         assertTrue("卡片 cookie 要清", store.session.cardCookie.isBlank())
         assertTrue("余额不能留", store.cardBalance.isBlank())
@@ -100,7 +102,8 @@ class SignedOutStateTest {
         // 「退出登录」是这台设备不再持有任何账号，不是「只退教务」。
         // 留任何一份都会在重登时把上一个人的身份带回来。
         val vm = seeded()
-        vm.logout()
+        vm.logoutEdu()
+        vm.logoutSso()
 
         assertTrue("教务 cookie 要清", store.session.cookie.isBlank())
         assertFalse("教务不应再算已登录", store.session.loggedIn)
@@ -118,7 +121,8 @@ class SignedOutStateTest {
     fun `主动退出后重启 仍然能浏览缓存`() {
         // 同一个状态在「退出当下」能看、重启后又被打回登录门，是旧实现最割裂的一处。
         val vm = seeded()
-        vm.logout()
+        vm.logoutEdu()
+        vm.logoutSso()
 
         val againContainer = AppContainer(store)
         TaskViewModel(againContainer)

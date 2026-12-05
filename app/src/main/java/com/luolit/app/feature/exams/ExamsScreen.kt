@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,10 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.icon.LitSettingsButton
@@ -52,6 +49,10 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLargeTitleScaffold
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
+import ui.feice.mochi.picker.MochiDate
+import ui.feice.mochi.picker.MochiDateField
+import ui.feice.mochi.picker.MochiTime
+import ui.feice.mochi.picker.MochiTimeField
 import ui.feice.mochi.theme.MochiTheme
 
 /**
@@ -89,7 +90,14 @@ fun ExamsScreen(
     LaunchedEffect(draft) { formError = null }
 
     val openNew = {
-        draft = ExamDraft(term = state.currentTerm)
+        draft = ExamDraft(
+            term = state.currentTerm,
+            // 用组件库的日期/时间选择器后不再有「空着让用户手打」的状态：
+            // 给一个明天上午的默认值，改起来比从零输入快
+            date = MochiDate.today().plusDays(1).toString(),
+            startTime = "08:00",
+            endTime = "09:40",
+        )
         formError = null
         editing = true
     }
@@ -154,25 +162,38 @@ fun ExamsScreen(
                     label = "课程",
                     placeholder = "课程名",
                 )
-                MochiListTextFieldRow(
-                    value = draft.date,
-                    onValueChange = { draft = draft.copy(date = it) },
-                    label = "日期",
-                    placeholder = DATE_PLACEHOLDER,
+                MochiListRow(
+                    title = "日期",
+                    trailing = {
+                        MochiDateField(
+                            date = dateOf(draft.date),
+                            onDateChange = { draft = draft.copy(date = it.toString()) },
+                        )
+                    },
                 )
-                MochiListTextFieldRow(
-                    value = draft.startTime,
-                    onValueChange = { draft = draft.copy(startTime = it) },
-                    label = "开始",
-                    placeholder = TIME_PLACEHOLDER,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                MochiListRow(
+                    title = "开始",
+                    trailing = {
+                        MochiTimeField(
+                            time = timeOf(draft.startTime, 8, 0),
+                            onTimeChange = {
+                                draft = draft.copy(startTime = "%02d:%02d".format(it.hour, it.minute))
+                            },
+                            minuteInterval = 5,
+                        )
+                    },
                 )
-                MochiListTextFieldRow(
-                    value = draft.endTime,
-                    onValueChange = { draft = draft.copy(endTime = it) },
-                    label = "结束",
-                    placeholder = TIME_PLACEHOLDER,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                MochiListRow(
+                    title = "结束",
+                    trailing = {
+                        MochiTimeField(
+                            time = timeOf(draft.endTime, 9, 40),
+                            onTimeChange = {
+                                draft = draft.copy(endTime = "%02d:%02d".format(it.hour, it.minute))
+                            },
+                            minuteInterval = 5,
+                        )
+                    },
                 )
                 MochiListTextFieldRow(
                     value = draft.place,
@@ -404,14 +425,19 @@ private fun LazyListScope.examsItems(
 private fun termChoices(state: ExamsUiState, selected: String): List<ExamTermOptionUi> =
     termChoicesOf(state.termOptions, state.currentTerm, selected)
 
-/**
- * 占位文字要带「例」字。
- *
- * 只写 `2026-01-05` 时，灰色占位和真填的值在真机上几乎分不出来，用户会直接点保存，
- * 然后被一句「日期格式应为…」拦住 —— 他以为自己填过了。
- */
-private const val DATE_PLACEHOLDER = "例 ${ManualExam.DATE_HINT}"
-private const val TIME_PLACEHOLDER = "例 ${ManualExam.TIME_HINT}"
+/** 把草稿里的 `2026-01-05` 还原成日期选择器的值；解析不了就落回今天。 */
+private fun dateOf(text: String): MochiDate =
+    runCatching { java.time.LocalDate.parse(text) }.getOrNull()
+        ?.let { MochiDate(it.year, it.monthValue, it.dayOfMonth) }
+        ?: MochiDate.today()
+
+/** 把草稿里的 `08:00` 还原成时间选择器的值；解析不了就用调用方给的默认时刻。 */
+private fun timeOf(text: String, hour: Int, minute: Int): MochiTime {
+    val match = Regex("""(\d{1,2}):(\d{2})""").find(text) ?: return MochiTime(hour, minute)
+    val h = match.groupValues[1].toIntOrNull()?.coerceIn(0, 23) ?: hour
+    val m = match.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: minute
+    return MochiTime(h, m)
+}
 
 @Preview(name = "考试 · 浅色", showBackground = true, widthDp = 411, heightDp = 891)
 @Composable

@@ -13,7 +13,10 @@ package com.luolit.app.feature.bath
  * 点「预约」时按钮要转圈、「退订」不能跟着灰掉 —— 反过来也一样。
  */
 data class BathUiState(
-    /** 校园卡会话可用；false 时页面显示「去绑定」。 */
+    /**
+     * 本机是否有统一身份（校园卡会话、绑过卡的痕迹、Sso 凭证或 CAS 的 TGC 任一）。
+     * false 时页面显示「去绑定」；为 true 时即使这次没刷到，也显示真实原因。
+     */
     val bound: Boolean = false,
     val busy: Boolean = false,
     val ordering: Boolean = false,
@@ -119,6 +122,9 @@ interface BathActions {
 
     /** 重新拉一次浴室列表与当前订单。 */
     fun refresh()
+
+    /** 打开官方澡堂页（接口拒绝时的兜底入口）。 */
+    fun openOfficial()
 
     /** 清掉操作结果横幅。 */
     fun dismissMessage()

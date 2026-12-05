@@ -39,6 +39,14 @@ internal fun AppEventEffects(
         checkinVm.onWebResult(result.resultCode == Activity.RESULT_OK)
     }
 
+    // 官方澡堂页复用同一个 WebView 容器：共享 CookieManager，已有统一身份会话可直接进。
+    // 回来时刷新一次，官方页里刚做的预约/退订就能立刻反映到列表。
+    val bathWebLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        container.bath.refresh()
+    }
+
     // 支付页。校园卡与电费**共用这一个 launcher**：它们都是「打开后端给的
     // 支付地址 → 用户付完 → 回来拉一次余额」，差别只在标题与回来时刷哪边。
     //
@@ -62,6 +70,14 @@ internal fun AppEventEffects(
                     // 换成通用浏览器就没有这些效果，签到仍会失败。
                     "checkin" -> checkinWebLauncher.launch(
                         Intent(context, CheckinWebActivity::class.java),
+                    )
+
+                    // 澡堂官方页：同一个容器，只是换 URL / 标题，且不碰 xsfw 会话
+                    "bath" -> bathWebLauncher.launch(
+                        Intent(context, CheckinWebActivity::class.java)
+                            .putExtra(CheckinWebActivity.EXTRA_URL, event.url)
+                            .putExtra(CheckinWebActivity.EXTRA_TITLE, "官方澡堂")
+                            .putExtra(CheckinWebActivity.EXTRA_CHECKIN_MODE, false),
                     )
 
                     else -> Unit

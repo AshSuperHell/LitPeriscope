@@ -152,6 +152,11 @@ private fun buildCards(
     nowMillis: Long,
 ): List<OverviewCardUi> {
     val out = ArrayList<OverviewCardUi>(OverviewSection.entries.size)
+    val allExams = com.luolit.app.core.data.jw.ManualExam.merge(
+        snapshot?.data?.exams.orEmpty(),
+        manualExams,
+    )
+    val todayIso = today.toString()
 
     // 课程状态：**有快照才画**。
     //
@@ -159,7 +164,14 @@ private fun buildCards(
     // 本学期没有更晚的课了」—— 把「没读到数据」说成了「没有课」，是这个页面
     // 最容易骗到人的一句话。没有快照时留白更诚实，由页面给空态。
     if (snapshot != null) {
-        out += buildTimeline(lessons = lessons, weeks = weeks, today = today, nowMinute = nowMinute)
+        // 当天的考试也进时间轴：它实实在在占掉一段时间，和课排在同一根轴上
+        out += buildTimeline(
+            lessons = lessons,
+            weeks = weeks,
+            allExams = allExams,
+            today = today,
+            nowMinute = nowMinute,
+        )
     }
 
     // 校园卡：绑过卡、或者曾经读到过余额。两者都没有 = 没数据，不摆空壳
@@ -185,7 +197,7 @@ private fun buildCards(
 
     // 考试倒计时：「还没考完」的最近几场，一场都没有时整块不出现
     val exams = upcomingExams(
-        exams = com.luolit.app.core.data.jw.ManualExam.merge(snapshot?.data?.exams.orEmpty(), manualExams),
+        exams = allExams,
         today = today,
         now = nowMinute,
     )
@@ -217,13 +229,33 @@ private fun buildCards(
 private fun buildTimeline(
     lessons: List<Lesson>,
     weeks: List<Week>,
+    allExams: List<Exam>,
     today: LocalDate,
     nowMinute: Int,
 ): OverviewCardUi.Timeline {
     val headline = headlineOf(lessons, nowMinute)
     // tone 1 = 今天的课上完了，2 = 今天没课。两种都是「此刻彻底空闲」
     val free = headline.tone != 0
-    val nextDay = if (free) nextClassDay(weeks, today, nowMinute) else null
+    val todayIso = today.toString()
+    val todayExams = allExams.filter {
+        it.date == todayIso && it.startTime.isNotBlank() && it.endTime.isNotBlank()
+    }
+    val futureExams = allExams.filter {
+        it.date > todayIso && it.startTime.isNotBlank() && it.endTime.isNotBlank()
+    }
+    // 有空档但今天还有考试时，展开要看「今天」：考试是今天的事，
+    // 切到「下次上课」会把它藏掉。
+    val showToday = !free || todayExams.isNotEmpty()
+    val nextDay = if (!showToday) nextClassDay(weeks, today, nowMinute) else null
+    // 只有考试、没有课的日子也要能成为「下次安排」，否则手动加的明天考试会消失
+    val nextExamDate = if (!showToday) futureExams.minOfOrNull { it.date } else null
+    val nextDate = listOfNotNull(nextDay?.date?.toString(), nextExamDate).minOrNull()
+    val nextLessons = when {
+        nextDate == null -> emptyList()
+        nextDay?.date?.toString() == nextDate -> nextDay.lessons
+        else -> emptyList()
+    }
+    val nextExams = if (nextDate == null) emptyList() else futureExams.filter { it.date == nextDate }
     val entries = timelineOf(lessons, nowMinute)
     val hasOngoing = entries.any { it.phase == LessonPhase.Ongoing }
 
@@ -235,76 +267,115 @@ private fun buildTimeline(
             ?.let { CourseColor.indexOf(it.lesson.course) } ?: -1
     }
 
-    // 空闲时展开看的是「下次上课」，有课时看今天的时间轴。
-    // 两支共用同一套行模型，行高与胶囊位置天然一致
     val panelTitle: String
     val panelMeta: String
     val nodes: List<TimelineNodeUi>
     var moreHint = ""
-    if (free) {
-        panelTitle = "下次上课"
-        if (nextDay == null) {
-            panelMeta = "本学期没有更晚的课"
+    if (showToday) {
+        panelTitle = "今天"
+        panelMeta = buildList {
+            if (lessons.isNotEmpty()) add("${lessons.size} 节")
+            if (todayExams.isNotEmpty()) add("${todayExams.size} 场考试")
+        }.joinToString(" · ").ifBlank { "没有排课" }
+        nodes = todayNodes(lessons = lessons, exams = todayExams, now = nowMinute)
+    } else {
+        panelTitle = when {
+            nextDate == null -> "下次上课"
+            nextLessons.isEmpty() -> "下次考试"
+            else -> "下次上课"
+        }
+        if (nextDate == null) {
+            panelMeta = "本学期没有更晚的安排"
             nodes = emptyList()
         } else {
-            panelMeta = "${nextDayLabel(nextDay.date, today)} · 共 ${nextDay.lessons.size} 节"
-            // 最多铺 5 节：再多就把概览撑得很长，剩下的去课表页看
-            val shown = nextDay.lessons.take(NEXT_DAY_LIMIT)
-            nodes = shown.mapIndexed { i, lesson ->
-                lesson.toNode(
-                    phase = LessonPhase.Upcoming,
-                    pill = null,
-                    footer = null,
-                )
-            }
-            if (nextDay.lessons.size > NEXT_DAY_LIMIT) {
-                moreHint = "…还有 ${nextDay.lessons.size - NEXT_DAY_LIMIT} 节，去课表看"
-            }
-        }
-    } else {
-        panelTitle = "今天"
-        panelMeta = if (lessons.isEmpty()) "没有排课" else "${lessons.size} 节"
-        nodes = todayAxis(lessons, nowMinute).map { node ->
-            when (node) {
-                is AxisNode.LessonNode -> {
-                    val entry = node.entry
-                    val lesson = entry.lesson
-                    val pill = when (entry.phase) {
-                        LessonPhase.Ongoing -> "上课中"
-                        LessonPhase.Done -> "已结束"
-                        LessonPhase.Upcoming -> deltaLabel(lesson.startMinute, nowMinute)
-                    }
-                    lesson.toNode(
-                        phase = entry.phase,
-                        pill = pill,
-                        // 上课中那一行就是「现在」：剩余时间已经在标题徽标里，
-                        // 这里只标时刻，避免同一件事写两遍
-                        footer = if (entry.phase == LessonPhase.Ongoing) "现在 ${clockLabel(nowMinute)}" else null,
-                    )
-                }
-
-                is AxisNode.NowNode -> TimelineNodeUi.Now(
-                    clock = clockLabel(node.atMinute),
-                    free = node.free,
-                )
-            }
+            val date = LocalDate.parse(nextDate)
+            panelMeta = buildList {
+                add(nextDayLabel(date, today))
+                if (nextLessons.isNotEmpty()) add("共 ${nextLessons.size} 节")
+                if (nextExams.isNotEmpty()) add("${nextExams.size} 场考试")
+            }.joinToString(" · ")
+            // 最多铺 6 项：再多就把概览撑得很长，剩下的去课表页看
+            val all = nextLessons.map { lesson ->
+                lesson.toNode(phase = LessonPhase.Upcoming, pill = null, footer = null)
+            } + nextExams.map { it.toNode(nowMinute, upcomingOnly = true) }
+            nodes = all.sortedBy { it.startMinute }.take(NEXT_PANEL_LIMIT)
+            val hidden = all.size - NEXT_PANEL_LIMIT
+            if (hidden > 0) moreHint = "…还有 $hidden 项，去课表看"
         }
     }
 
     return OverviewCardUi.Timeline(
         headline = headline,
-        hint = if (free) nextHint(nextDay, today) else headline.detail,
+        hint = when {
+            // 空闲但今天还有考试：别让提示只指向「下次上课」，考试就在今天
+            free && todayExams.isNotEmpty() -> "今天还有 ${todayExams.size} 场考试"
+            // 下一次安排是考试日（那天没课）：把考试名和时间放在提示里
+            free && nextLessons.isEmpty() && nextExams.isNotEmpty() -> {
+                val exam = nextExams.minByOrNull { it.startMinute }!!
+                "${exam.course} · ${shortDayLabel(LocalDate.parse(exam.date), today)} ${exam.startTime}"
+            }
+            free -> nextHint(nextDay, today)
+            else -> headline.detail
+        },
         colorIndex = colorIndex,
         hasOngoing = hasOngoing,
         panelTitle = panelTitle,
         panelMeta = panelMeta,
         nodes = nodes,
         moreHint = moreHint,
+        axisNowMinute = if (showToday) nowMinute else null,
     )
 }
 
-/** 展开区最多铺几节课。 */
-private const val NEXT_DAY_LIMIT = 5
+/**
+ * 今天的时间轴：课程与考试按开始时间混排，空闲时在正确的时刻插一行「现在」。
+ *
+ * 正在进行的课/考试自己承载「此刻」，不再额外插一行 —— 否则会读成
+ * 「这节已经下课了、现在是课间」，把最要紧的事实说反。
+ */
+private fun todayNodes(
+    lessons: List<Lesson>,
+    exams: List<Exam>,
+    now: Int,
+): List<TimelineNodeUi> {
+    val events = buildList {
+        timelineOf(lessons, now).forEach { entry ->
+            val lesson = entry.lesson
+            val pill = when (entry.phase) {
+                LessonPhase.Ongoing -> "上课中"
+                LessonPhase.Done -> "已结束"
+                LessonPhase.Upcoming -> deltaLabel(lesson.startMinute, now)
+            }
+            add(
+                lesson.toNode(
+                    phase = entry.phase,
+                    pill = pill,
+                    footer = if (entry.phase == LessonPhase.Ongoing) "现在 ${clockLabel(now)}" else null,
+                ),
+            )
+        }
+        exams.forEach { add(it.toNode(now)) }
+    }.sortedBy { it.startMinute }
+
+    if (events.any { it.phase == LessonPhase.Ongoing }) return events
+
+    val free = events.none { now in it.startMinute..it.endMinute }
+    val nowNode = TimelineNodeUi.Now(clock = clockLabel(now), free = free, atMinute = now)
+    val out = ArrayList<TimelineNodeUi>(events.size + 1)
+    var placed = false
+    events.forEach { event ->
+        if (!placed && now < event.startMinute) {
+            out.add(nowNode)
+            placed = true
+        }
+        out.add(event)
+    }
+    if (!placed) out.add(nowNode)
+    return out
+}
+
+/** 展开区最多铺几项（课 + 考试）。 */
+private const val NEXT_PANEL_LIMIT = 6
 
 private fun Lesson.toNode(
     phase: LessonPhase,
@@ -313,6 +384,8 @@ private fun Lesson.toNode(
 ): TimelineNodeUi.Lesson = TimelineNodeUi.Lesson(
     startTime = startTime,
     endTime = endTime,
+    startMinute = startMinute,
+    endMinute = endMinute,
     course = course,
     sectionLabel = sectionLabel,
     place = place,
@@ -322,6 +395,35 @@ private fun Lesson.toNode(
     footer = footer,
 )
 
+/** 当天的一门考试：用警示色与斜纹画，不和课程混在一起。 */
+private fun Exam.toNode(now: Int, upcomingOnly: Boolean = false): TimelineNodeUi.Lesson {
+    val phase = when {
+        upcomingOnly -> LessonPhase.Upcoming
+        now > endMinute -> LessonPhase.Done
+        now >= startMinute -> LessonPhase.Ongoing
+        else -> LessonPhase.Upcoming
+    }
+    return TimelineNodeUi.Lesson(
+        startTime = startTime,
+        endTime = endTime,
+        startMinute = startMinute,
+        endMinute = endMinute,
+        course = "考试 · $course",
+        sectionLabel = note,
+        place = listOf(place, seat).filter { it.isNotBlank() }.joinToString(" · "),
+        phase = phase,
+        colorIndex = 0,
+        pill = when {
+            upcomingOnly -> ""
+            phase == LessonPhase.Ongoing -> "考试中"
+            phase == LessonPhase.Done -> "已结束"
+            else -> deltaLabel(startMinute, now)
+        },
+        footer = if (!upcomingOnly && phase == LessonPhase.Ongoing) "现在 ${clockLabel(now)}" else null,
+        isExam = true,
+    )
+}
+
 // ---------------------------------------------------------------------------
 // 校园卡
 // ---------------------------------------------------------------------------
@@ -330,14 +432,11 @@ private fun buildBalance(
     card: com.luolit.app.model.CardUiState,
     nowMillis: Long,
 ): OverviewCardUi.Balance {
-    // 卡号与部门各取有值的那一段，用 · 连起来；都空就留空串
-    val detail = listOf(card.cardNo, card.department)
-        .filter { it.isNotBlank() }
-        .joinToString(" · ")
     return OverviewCardUi.Balance(
         balance = card.balance,
-        holder = card.name,
-        detail = detail,
+        // 搜索/展示只保留学号：姓名与院系对「余额是多少」没有帮助，挤在一行还会被截断
+        holder = "",
+        detail = card.cardNo,
         staleLabel = card.at.takeIf { it > 0L }?.let { staleOf(it, nowMillis) }.orEmpty(),
         busy = card.busy,
         // 有数字 + 有错误 = 「过期但有用」，数字压暗显示；没数字时的空态由卡片自己说
@@ -357,13 +456,12 @@ private fun buildPower(
     power: com.luolit.app.model.PowerUiState,
     nowMillis: Long,
 ): OverviewCardUi.Power {
-    val room = listOf(power.building, power.room)
-        .filter { it.isNotBlank() }
-        .joinToString(" ")
+    val room = ""
     val forecast = when {
-        power.forecastText.isNotBlank() -> power.forecastText
+        // 卡片只显示结论：括号里的日均用量是报表语言，不该挤在概览卡上
+        power.forecastText.isNotBlank() -> power.forecastText.substringBefore("（").trim()
         power.daysLeft != null -> "预计还能用 ${power.daysLeft} 天"
-        else -> "样本还不够，多用几天就能预估"
+        else -> ""
     }
     return OverviewCardUi.Power(
         room = room,
@@ -375,6 +473,9 @@ private fun buildPower(
         // 与余额卡同理：会话失效时不给按钮，否则点下去必然失败
         canRecharge = power.canRecharge && power.error == null,
         recharging = power.recharging,
+        usage = power.recentUsage
+            .map { OverviewCardUi.PowerUsagePointUi(it.date, it.kwh) }
+            .sortedBy { it.date },
     )
 }
 

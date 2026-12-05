@@ -40,6 +40,8 @@ import java.util.concurrent.Executors
  */
 class CheckinWebActivity : ComponentActivity() {
 
+    /** true = 查寝官方页（默认）；false = 复用容器的其它官方页（如澡堂）。 */
+    private var checkinMode = true
     private var web: WebView? = null
     private var updatedCookie = false
     @Volatile private var ssoCredentials: SecretStore.Credentials? = null
@@ -56,6 +58,10 @@ class CheckinWebActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        checkinMode = intent.getBooleanExtra(EXTRA_CHECKIN_MODE, true)
+        val pageUrl = intent.getStringExtra(EXTRA_URL) ?: XsfwService.CHECKIN_PAGE_URL
+        val pageTitle = intent.getStringExtra(EXTRA_TITLE) ?: "智能查寝"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false)
@@ -88,7 +94,7 @@ class CheckinWebActivity : ComponentActivity() {
 
         bar.addView(
             TextView(this).apply {
-                text = "智能查寝"
+                text = pageTitle
                 textSize = 16f
                 setTextColor(textColor)
                 setPadding(dp(4), 0, dp(10), 0)
@@ -122,7 +128,11 @@ class CheckinWebActivity : ComponentActivity() {
 
         root.addView(
             TextView(this).apply {
-                text = "已自动放行本页定位权限；完成后点右上角「完成」即可回传登录态并刷新查寝状态"
+                text = if (checkinMode) {
+                    "已自动放行本页定位权限；完成后点右上角「完成」即可回传登录态并刷新查寝状态"
+                } else {
+                    "已用现有登录态打开官方页；完成后点右上角「完成」返回并刷新"
+                }
                 textSize = 12f
                 setTextColor(hintColor)
                 setPadding(dp(18), dp(6), dp(18), dp(6))
@@ -139,6 +149,12 @@ class CheckinWebActivity : ComponentActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             setGeolocationEnabled(true)
+            // 用水 / 澡堂这套页面在普通浏览器 UA 下会 404「请使用微信客户端访问」，
+            // 这里补上微信标识，让官方页按微信内置浏览器渲染。
+            if (!checkinMode) {
+                userAgentString = userAgentString + " MicroMessenger/8.0.50.2701(0x2800323F) " +
+                    "NetType/WIFI Language/zh_CN"
+            }
         }
         webView.addJavascriptInterface(CasBridge(), "LuolitCheckinBridge")
         CookieManager.getInstance().apply {
@@ -167,7 +183,7 @@ class CheckinWebActivity : ComponentActivity() {
                     maybeFillCas()
                     return
                 }
-                if (host.equals(XsfwService.HOST, ignoreCase = true)) {
+                if (checkinMode && host.equals(XsfwService.HOST, ignoreCase = true)) {
                     val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
                     if (XsfwService.hasSession(cookie)) {
                         updatedCookie = true
@@ -186,7 +202,7 @@ class CheckinWebActivity : ComponentActivity() {
         setContentView(root)
         applyBarAppearance(night)
 
-        if (!DeviceLocation.hasPermission(this)) {
+        if (checkinMode && !DeviceLocation.hasPermission(this)) {
             locationPermissionLauncher.launch(
                 arrayOf(
                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -196,7 +212,7 @@ class CheckinWebActivity : ComponentActivity() {
         }
 
         AuthLog.record("CheckinWeb", "open xsfw WebView")
-        webView.loadUrl(XsfwService.CHECKIN_PAGE_URL)
+        webView.loadUrl(pageUrl)
 
         io.execute {
             val loaded = runCatching { SecretStore(applicationContext).load(SecretStore.Scope.Sso) }.getOrNull()
@@ -219,10 +235,13 @@ class CheckinWebActivity : ComponentActivity() {
     }
 
     private fun finishWithResult() {
-        val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
-        if (XsfwService.hasSession(cookie)) {
-            updatedCookie = true
-            Store(applicationContext).session.xsfwCookie = cookie!!
+        // 只有查寝模式才把 xsfw 会话写回；澡堂等页面用的是同一份 ecard 会话，不需要落盘
+        if (checkinMode) {
+            val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
+            if (XsfwService.hasSession(cookie)) {
+                updatedCookie = true
+                Store(applicationContext).session.xsfwCookie = cookie!!
+            }
         }
         setResult(if (updatedCookie) RESULT_OK else RESULT_CANCELED, Intent())
         finish()
@@ -259,5 +278,16 @@ class CheckinWebActivity : ComponentActivity() {
         web?.destroy()
         web = null
         super.onDestroy()
+    }
+
+    companion object {
+        /** 要打开的官方页地址；不传则打开查寝页。 */
+        const val EXTRA_URL = "official_url"
+
+        /** 顶栏标题；不传则显示「智能查寝」。 */
+        const val EXTRA_TITLE = "official_title"
+
+        /** true（默认）= 查寝模式：申请定位、把 xsfw 会话落盘；false = 普通官方页。 */
+        const val EXTRA_CHECKIN_MODE = "official_checkin_mode"
     }
 }

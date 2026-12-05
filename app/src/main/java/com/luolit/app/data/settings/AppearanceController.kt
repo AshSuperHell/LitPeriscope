@@ -4,6 +4,7 @@ import com.luolit.app.data.Store
 import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
+import com.luolit.app.model.ThemeSeed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -92,6 +93,20 @@ class AppearanceController(
     }
 
     /**
+     * 选择主题色。
+     *
+     * 选色本身就是「不用壁纸」的表态，所以顺带把动态取色关掉 ——
+     * 否则用户点了色块、界面却仍是壁纸配色，会读成「点了没反应」。
+     */
+    fun setThemeSeed(argb: Long) {
+        store.preference.themeSeed = argb
+        store.preference.dynamicColor = false
+        touchPrefs()
+        _ui.update { it.copy(themeSeed = argb, dynamicColor = false) }
+        refreshWidget()
+    }
+
+    /**
      * 液态玻璃开关。
      *
      * 与 [setDynamicColor] 不同，这里**不调 [touchPrefs]**：玻璃是这台设备的显示偏好，
@@ -161,6 +176,7 @@ class AppearanceController(
                 },
                 themeMode = mode,
                 dynamicColor = store.preference.dynamicColor,
+                themeSeed = store.preference.themeSeed.takeIf { it != 0L } ?: ThemeSeed.LitBlue.argb,
                 glass = store.preference.glassEffect,
                 nameMode = NameMode.of(store.preference.nameMode),
                 nickname = store.preference.nickname,
