@@ -170,7 +170,12 @@ class NotifyController(
             val result = runCatching {
                 KeepAliveProbeJob.runProbe(store.appContext, store, source = "manual")
             }
-            if (!gate.isCurrent(gen)) return@launch
+            if (!gate.isCurrent(gen)) {
+                // 账号已经换了：结论丢弃，但「正在检查…」必须收回来，
+                // 否则 refreshHealth() 会一直保留 probeBusy，按钮再也点不动。
+                _ui.update { it.copy(probeBusy = false) }
+                return@launch
+            }
             onProbeFinished()
             val summary = result.getOrNull()?.summary
             _ui.update { read(probeBusy = false) }

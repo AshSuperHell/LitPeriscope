@@ -46,7 +46,10 @@ class ExamController(
         val isNew = current.none { it.id == exam.id }
         val entry = exam.copy(id = exam.id.ifBlank { ManualExam.newId() }, manual = true)
         val next = (current.filterNot { it.id == entry.id } + entry).sorted()
-        store.writeManualExams(next)
+        if (!store.writeManualExams(next)) {
+            events.toast("保存失败，请检查存储空间")
+            return
+        }
         _manual.value = next
         events.toast(if (isNew) "已添加考试" else "已保存修改")
         onChanged?.invoke()
@@ -55,7 +58,10 @@ class ExamController(
     fun delete(id: String) {
         if (id.isBlank()) return
         val next = _manual.value.filterNot { it.id == id }
-        store.writeManualExams(next)
+        if (!store.writeManualExams(next)) {
+            events.toast("删除失败，请检查存储空间")
+            return
+        }
         _manual.value = next
         events.toast("已删除这场考试")
         onChanged?.invoke()

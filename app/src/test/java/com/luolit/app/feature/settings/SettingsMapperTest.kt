@@ -321,6 +321,25 @@ class SettingsMapperTest {
     }
 
     @Test
+    fun `只开保活时不去要通知和精确闹钟`() {
+        val rows = sections(
+            notify = NotifyUiState(
+                keepAliveOn = true,
+                notificationsAllowed = false,
+                ignoringBatteryOptimizations = false,
+                exactAlarmAllowed = false,
+            ),
+        )
+        val keys = rows.first { it.key == "notify" }.rows.map { it.key }
+        assertFalse("保活不发通知：$keys", keys.contains("notify-perm-notification"))
+        assertFalse("保活不依赖精确闹钟：$keys", keys.contains("notify-perm-alarm"))
+        assertTrue("保活仍需要后台白名单：$keys", keys.contains("notify-perm-battery"))
+        val footer = rows.first { it.key == "notify" }.footer.orEmpty()
+        assertFalse("不该说缺通知权限：$footer", footer.contains("通知权限"))
+        assertFalse("不该说提醒可能不响：$footer", footer.contains("提醒可能不响"))
+    }
+
+    @Test
     fun `缺哪项权限就给哪一行的出口`() {
         val rows = sections(
             notify = NotifyUiState(

@@ -6,6 +6,7 @@ import com.luolit.app.core.data.FileSnapshotStorage
 import com.luolit.app.core.data.campus.PowerForecast
 import com.luolit.app.core.data.campus.PowerSample
 import com.luolit.app.core.data.campus.ZhydService
+import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.pref.PreferenceStore
 import com.luolit.app.core.data.session.SessionStore
 import com.luolit.app.core.data.sync.SyncCard
@@ -99,9 +100,11 @@ class Store(private val context: Context) {
             .map { it.copy(manual = true, id = it.id.ifBlank { "m${it.hashCode().toUInt()}" }) }
     }
 
-    fun writeManualExams(list: List<Exam>) {
+    /** 写入成功才返回 true；失败会让调用方保留旧列表，而不是假装已经存下。 */
+    fun writeManualExams(list: List<Exam>): Boolean =
         runCatching { examFile.writeText(json.encodeToString(examListCodec, list)) }
-    }
+            .onFailure { AuthLog.record("Store", "writeManualExams failed: ${it.message}") }
+            .isSuccess
 
     /* ---- 校园卡余额 --------------------------------------------------- */
 
