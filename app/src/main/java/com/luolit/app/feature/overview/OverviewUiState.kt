@@ -117,7 +117,7 @@ sealed interface OverviewCardUi {
     data class Balance(
         val balance: String,
         val holder: String,
-        /** 卡号 / 部门一行。 */
+        /** 卡号一行。 */
         val detail: String,
         /** 「上次读到 21:23」；没有读到过则为空串。 */
         val staleLabel: String,

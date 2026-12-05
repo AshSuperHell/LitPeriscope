@@ -433,8 +433,8 @@ private fun buildBalance(
 ): OverviewCardUi.Balance {
     return OverviewCardUi.Balance(
         balance = card.balance,
-        // 搜索/展示只保留学号：姓名与院系对「余额是多少」没有帮助，挤在一行还会被截断
-        holder = "",
+        // 半宽卡按「姓名 / 卡号」两行排；姓名空时才说「未绑定」。院系不再占位
+        holder = card.name,
         detail = card.cardNo,
         staleLabel = card.at.takeIf { it > 0L }?.let { staleOf(it) }.orEmpty(),
         busy = card.busy,

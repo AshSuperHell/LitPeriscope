@@ -90,8 +90,11 @@ private fun OverviewContent(
     modifier: Modifier,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
-    // 用电趋势弹层由电费卡点开；卡被隐藏时这里自然拿不到，不会残留一个空弹层。
+    // 两张「钱卡」各有一个半屏弹层：余额看详情并充值，电费看趋势并充值。
+    // 卡被隐藏时这里自然拿不到，不会残留一个空弹层。
+    var showBalance by rememberSaveable { mutableStateOf(false) }
     var showPowerUsage by rememberSaveable { mutableStateOf(false) }
+    val balanceCard = state.cards.filterIsInstance<OverviewCardUi.Balance>().firstOrNull()
     val powerCard = state.cards.filterIsInstance<OverviewCardUi.Power>().firstOrNull()
 
     MochiLazyLargeTitleScaffold(
@@ -121,8 +124,23 @@ private fun OverviewContent(
             state = state,
             onJumpToWeek = onJumpToWeek,
             onOpenTarget = onOpenTarget,
-            onOpenRecharge = onOpenRecharge,
+            onOpenBalance = { if (balanceCard != null) showBalance = true },
             onOpenPowerUsage = { if (powerCard != null) showPowerUsage = true },
+        )
+    }
+
+    if (showBalance && balanceCard != null) {
+        BalanceDetailSheet(
+            card = balanceCard,
+            onRecharge = {
+                showBalance = false
+                onOpenRecharge(RechargeTarget.Card)
+            },
+            onOpenSettings = {
+                showBalance = false
+                onOpenTarget(OverviewTarget.Card)
+            },
+            onDismiss = { showBalance = false },
         )
     }
 
@@ -130,6 +148,8 @@ private fun OverviewContent(
         PowerUsageSheet(
             usage = powerCard.usage,
             forecast = powerCard.forecast,
+            canRecharge = powerCard.canRecharge,
+            onRecharge = { onOpenRecharge(RechargeTarget.Power) },
             onDismiss = { showPowerUsage = false },
         )
     }
@@ -139,7 +159,7 @@ private fun LazyListScope.overviewItems(
     state: OverviewUiState,
     onJumpToWeek: (Int) -> Unit,
     onOpenTarget: (OverviewTarget) -> Unit,
-    onOpenRecharge: (RechargeTarget) -> Unit,
+    onOpenBalance: () -> Unit,
     onOpenPowerUsage: () -> Unit,
 ) {
     // 只读 / 出错先说清楚，但**不挡内容** —— 课表、余额这些离线也有用。
@@ -253,15 +273,15 @@ private fun LazyListScope.overviewItems(
         val next = cards.getOrNull(index + 1)
         if (card.isMoneyCard() && next?.isMoneyCard() == true) {
             item(key = "money-${card.section.name}-${next.section.name}") {
-                MoneyCardsRow(card, next, onOpenTarget, onOpenRecharge, onOpenPowerUsage)
+                MoneyCardsRow(card, next, onOpenBalance, onOpenPowerUsage)
             }
             index += 2
         } else {
             item(key = card.section.name) {
                 when (card) {
                     is OverviewCardUi.Timeline -> TimelineCard(card)
-                    is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget, onOpenRecharge)
-                    is OverviewCardUi.Power -> PowerCard(card, onOpenRecharge, onOpenPowerUsage)
+                    is OverviewCardUi.Balance -> BalanceCard(card, onOpenBalance)
+                    is OverviewCardUi.Power -> PowerCard(card, onOpenPowerUsage)
                     is OverviewCardUi.Bath -> BathCard(card, onOpenTarget)
                     is OverviewCardUi.Checkin -> CheckinCard(card, onOpenTarget)
                     is OverviewCardUi.Exams -> ExamsCard(card, onOpenTarget)
