@@ -44,8 +44,7 @@ import kotlinx.coroutines.flow.stateIn
  *
  * `logout()` / `fullLogout()` 要同时动所有块（清 cookie、清缓存、重置四五个
  * controller），实现还在外壳 `TaskViewModel` 里。`bindCard()` 要拉起一个 Activity，
- * 那是 `MainActivity` 的事。这里都不复制一份，而是由外面注进来 ——
- * 等 M8 外壳拆掉、界面入口统一时再收拾。
+ * 那是 `MainActivity` 的事。这里都不复制一份，而是由外面注进来。
  *
  * **登录请求必须和成绩页共用同一个计数器**：外壳曾经也有一份 `loginRequest`，
  * 设置页注的是外壳那份，而界面只监听 `gradesVm` 的 —— 点「重新登录」毫无反应也不报错。

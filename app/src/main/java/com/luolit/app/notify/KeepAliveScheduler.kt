@@ -7,7 +7,6 @@ import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.data.Store
 
@@ -109,20 +108,7 @@ object KeepAliveScheduler {
 
     private fun scheduleAt(context: Context, am: AlarmManager, store: Store, triggerAt: Long) {
         val pi = buildPendingIntent(context)
-        val mode = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms() -> {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-                "exact"
-            }
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-                "inexact-idle"
-            }
-            else -> {
-                am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-                "exact-legacy"
-            }
-        }
+        val mode = scheduleExactAlarm(am, triggerAt, pi)
         store.preference.keepAliveNextAt = triggerAt
         AuthLog.record(
             "KeepAlive",

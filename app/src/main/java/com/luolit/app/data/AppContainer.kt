@@ -32,8 +32,9 @@ import kotlinx.coroutines.SupervisorJob
  *  - 作用域是进程级的：这些 Controller 的协程本来就该活到进程结束（比如退出登录后
  *    还在飞的刷新要能被代际判断挡掉），跟某个 Activity 或 ViewModel 的生死无关。
  *
- * 迁移进行中：`TaskViewModel` 还在，仍从 [store] 直接取数；新的 Controller 逐个接管后，
- * 它会被删掉（见 `docs/ROADMAP.md` M2）。
+ * M1–M7 迁移结束后，`TaskViewModel` 是**最终**的外壳：只剩跨页共享状态、概览排布与
+ * 退出登录这类要同时动所有块的动作，不再承担各域数据编排。不要因为「它还在」就以为
+ * 迁移没做完，也不要再往它上面加转发方法。
  */
 class AppContainer(val store: Store) {
 

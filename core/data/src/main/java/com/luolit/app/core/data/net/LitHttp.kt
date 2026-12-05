@@ -108,7 +108,8 @@ object LitHttp {
      * 给尚未 suspend 化的服务用：直接阻塞当前线程。
      *
      * 这些调用点历史上就是阻塞的（`HttpURLConnection`），且都在 `Dispatchers.IO` 上，
-     * 换过来行为完全一致。M2 状态层重写后应当逐个改成 [execute]。
+     * 换过来行为完全一致。M2 没有把它们一起改掉，仍是已知技术债：
+     * 调用方必须保证自己在 IO 线程上，不能从主线程直接调。
      */
     fun blocking(request: Request): Response = blocking(client, request)
 

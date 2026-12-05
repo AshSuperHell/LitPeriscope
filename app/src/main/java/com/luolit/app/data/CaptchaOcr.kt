@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.core.graphics.scale
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -77,7 +78,7 @@ object CaptchaOcr {
 
     private fun preprocess(bitmap: Bitmap): Input {
         val width = max(1, (bitmap.width * HEIGHT.toFloat() / bitmap.height).roundToInt())
-        val scaled = Bitmap.createScaledBitmap(bitmap, width, HEIGHT, true)
+        val scaled = bitmap.scale(width, HEIGHT)
         val pixels = IntArray(width * HEIGHT)
         scaled.getPixels(pixels, 0, width, 0, 0, width, HEIGHT)
         if (scaled !== bitmap) scaled.recycle()

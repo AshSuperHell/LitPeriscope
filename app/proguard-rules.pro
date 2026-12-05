@@ -16,7 +16,9 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# ---- Room / WorkManager -----------------------------------------------------
+# ---- Room / WorkManager（历史规则，当前依赖里没有这两个库）------------------
+# 保留是因为迁移前踩过两次「release 包静默起不来」；现在项目改用 JobScheduler +
+# AlarmManager，加回 Room / WorkManager 时这两条仍然适用。
 # WorkManager 用 `Class.forName(...).newInstance()` 反射创建 Room 生成的
 # `WorkDatabase_Impl`，Java 侧没有任何静态调用点。Room 2.2.5 自带的 consumer
 # rule 只写了 `-keep class * extends androidx.room.RoomDatabase`（**不带构造器**），

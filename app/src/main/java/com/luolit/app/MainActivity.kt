@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
             // 非空 = 弹层开着，值是充哪一边
             var rechargeTarget by remember { mutableStateOf<RechargeTarget?>(null) }
             // 设置页：六条流合成一份状态。退出登录那两个动作还在外壳 TaskViewModel 里
-            // （要同时清所有块），这里注进去 —— 等 M8 拆外壳时再搬进 ViewModel。
+            // （要同时清所有块），这里以回调注进去。
             val settingsVm: SettingsViewModel = viewModel(
                 factory = SettingsViewModel.factory(
                     container = container,
@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
 
             // 一次性事件的总出口。
             //
-            // `AppEvents` 从 M2 就存在，但**一直没有任何订阅方** —— 十几个
+            // `AppEvents` 从 M2 就存在，但**曾经没有任何订阅方** —— 十几个
             // `events.toast(...)`（预约成功、签到成功、探针结果）全部被静默丢掉，
             // `OpenWeb` 更是让「打开官方查寝页」点了毫无反应。事件通道只写不读，
             // 表现出来的就是「点了没反应也不报错」，正是这个项目已经踩过两次的坑。

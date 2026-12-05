@@ -127,15 +127,15 @@ com.luolit.app
 
 | 名字 | 现状 | 何时消化 |
 |---|---|---|
-| `Store` | 名字太泛（和 `PreferenceStore`/`SessionStore`/`SecretStore` 并列时看不出层级），但引用处太多 | 未定。M2 拆完它只剩缓存门面，改名仍是大范围改动 |
+| `Store` | 名字太泛（和 `PreferenceStore`/`SessionStore`/`SecretStore` 并列时看不出层级），但引用处太多 | 未定。M2 之后它只剩缓存门面，改名仍是大范围改动 |
 | `DataService` | 名字没信息量（实际是教务数据解析） | 未定。已迁到 `core:data/jw/`，改名影响面小了，随时可做 |
 | `Xsfw*` / `Zhyd*` | 学校系统原名（学工服务 / 智慧水电），不翻译 | 长期保留 |
 
 已消化（曾在本表里）：
 
 - ~~`UiStyle` / `SeedPreset`~~ —— 连同旧渲染实现一起删除。
-- ~~`OverviewLogic` 及其配套~~ —— 已搬进 `feature/overview/`，大部分被概览页真实调用。
-  但 `progressLabel` / `timeSlotsOf` / `dayBoundsOf` 三个仍只有测试在调，见 `DEFECTS.md` U6。
+- ~~`OverviewLogic` 及其配套~~ —— 已搬进 `feature/overview/`，被概览页真实调用；
+  没人用的进度文案与按比例时间轴已在 2026-12-06 连同测试一起删除（`DEFECTS.md` D21）。
 
 ## 8. 机器检查
 

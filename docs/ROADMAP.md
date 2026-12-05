@@ -56,7 +56,6 @@ Vue 源码与 M3E 主题已删除，学校登录页保留 WebView。
 | `SettingsMapper` / `OverviewScreen` 千行（U2） | 加一行设置要在千行里找位置 |
 | `login/` 四个 WebView 样板（U4） | 改一处状态栏样式要改四遍 |
 | `CardController` / `PowerController` 对称（U5） | 换票逻辑改一处必须记得改另一处 |
-| `OverviewLogic` 3 个零引用函数（U6） | 测试在守没人用的实现，全绿是假安全感 |
 
 ### 3. 实时状态通知（本地实现，未排期）
 

@@ -132,7 +132,7 @@ Gradle 模块依赖方向是 **app → core:data → core:model**，以及 **app
 - `core:model` 不依赖 Android UI、app 或网络；
 - `core:data` 不 import `ui` 或 app 基础设施；平台能力（WebView 登录、ONNX 验证码识别）留在 app，通过端口注入；
 - 快照模型、学期代码、成绩统计与文件读写只在 `core:model` / `core:data` 有唯一实现，app 侧不再保留类型别名或转发入口，直接 import 核心模块；
-- 成绩页不直接发网络请求，经 `GradesRepository`；其他尚未迁移页面仍由 `DataService` / `TaskViewModel` 编排；
+- 成绩页不直接发网络请求，经 `GradesRepository`；其余页面的数据由 `data/` 下各域 Controller 编排，界面只消费 `StateFlow`；
 - 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`。
 - 小组件是 **Glance（Compose）** 实现：一个 `GlanceAppWidget` 用 `SizeMode.Responsive` 覆盖
   紧凑 / 单栏 / 双栏三种尺寸，布局是 Kotlin 代码 —— 没有 XML 布局、没有 `RemoteViewsService`、
@@ -264,7 +264,7 @@ OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
 ## 3. 一次刷新的数据流
 
 ```
-TaskViewModel.refresh()
+EduController.refresh()
   └─ DataService.build(cookie)            IO 线程
        ├─ LitApi.alive()                  探活，区分「登录失效」与「网络错误」
        ├─ LitApi.monthWeekMap()           校历 → 当前周次 + 学期代码
@@ -275,7 +275,7 @@ TaskViewModel.refresh()
 Store.writeSnapshot()                     filesDir/snapshot.json + 时间戳
      └─ ScheduleWidgets.refresh()         通知小组件重绘
 （手动添加的考试不在这里：独立文件 manual-exams.json，与快照各自存活）
-StateFlow<UiState> → Compose 重绘
+StateFlow<EduUiState> → Compose 重绘
 ```
 
 失败语义统一在 `ApiException.auth` 上：`auth=true` 才会清登录态并回到登录门，网络错误只提示不清数据。
