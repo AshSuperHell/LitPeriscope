@@ -1,18 +1,19 @@
 package com.luolit.app.feature.overview
 
-
-import com.luolit.app.core.model.Grades
 /**
  * 概览页里一张卡的种类。名字会写进偏好文件，**改名等于丢掉老用户的排布**。
  *
  * 顺序即默认顺序：先「此刻」——现在在上什么课、饭卡还有多少钱、下一场考试还有几天；
  * 再「整学期」——进度走到哪；最后是「这一周」与「寝室电费」这两个回头看的汇总。
  * 时钟/校园卡那张合成卡在前，考试倒计时紧跟其后。
+ *
+ * `Power` 曾经叫 `Grades`（那一格原来是「学业」卡）。旧偏好里存的仍是 `Grades`，
+ * [parse] 会把它映射回来，用户调过的顺序与显隐才不会丢。
  */
 enum class OverviewSection(val label: String) {
     Timeline("课程状态"),
     Card("校园卡余额"),
-    Grades("寝室电费"),
+    Power("寝室电费"),
     Bath("澡堂用水码"),
     Checkin("智能查寝"),
     Exams("考试倒计时"),
@@ -96,7 +97,7 @@ data class OverviewLayout(
             OverviewSection.Card,
             OverviewSection.Semester,
             OverviewSection.ThisWeek,
-            OverviewSection.Grades,
+            OverviewSection.Power,
         )
 
         private val V2_DEFAULT_ORDER = listOf(
@@ -105,8 +106,17 @@ data class OverviewLayout(
             OverviewSection.Exams,
             OverviewSection.Semester,
             OverviewSection.ThisWeek,
-            OverviewSection.Grades,
+            OverviewSection.Power,
         )
+
+        /** 电费卡改名前的枚举名；旧偏好里存的是它。 */
+        private const val LEGACY_POWER_NAME = "Grades"
+
+        private fun parseSection(raw: String): OverviewSection? {
+            val name = raw.trim()
+            if (name == LEGACY_POWER_NAME) return OverviewSection.Power
+            return OverviewSection.entries.firstOrNull { it.name == name }
+        }
 
         /**
          * 从偏好里还原。容错三条（丢脏名字、补缺失项、去重）与
@@ -117,7 +127,7 @@ data class OverviewLayout(
          */
         fun parse(order: String, hidden: String): OverviewLayout {
             val parsed = order.split(',')
-                .mapNotNull { name -> OverviewSection.entries.firstOrNull { it.name == name.trim() } }
+                .mapNotNull { parseSection(it) }
                 .distinct()
             val full = if (parsed == LEGACY_DEFAULT_ORDER || parsed == V2_DEFAULT_ORDER) {
                 OverviewSection.entries.toList()
@@ -126,7 +136,7 @@ data class OverviewLayout(
             }
 
             val hiddenSet = hidden.split(',')
-                .mapNotNull { name -> OverviewSection.entries.firstOrNull { it.name == name.trim() } }
+                .mapNotNull { parseSection(it) }
                 .toSet()
 
             val layout = OverviewLayout(order = full, hidden = hiddenSet)

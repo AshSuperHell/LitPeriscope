@@ -98,7 +98,7 @@ class DavStoreTest {
         store.preference.dynamicColor = false
         store.preference.nameMode = "nick"
         store.preference.nickname = "小洛"
-        store.preference.overviewOrder = "Semester,Timeline,Exams,Card,ThisWeek,Grades"
+        store.preference.overviewOrder = "Semester,Timeline,Exams,Card,ThisWeek,Power"
         store.preference.overviewHidden = "Card"
 
         val exported = store.preference.exportPrefs()

@@ -47,11 +47,9 @@ Vue 源码与 M3E 主题已删除，学校登录页保留 WebView。
 
 ### 2. 结构债
 
-不阻塞功能，但会持续增加改动成本。逐条的证据与拆法在 `DEFECTS.md` 的「未修与待观察」：
-
-| 项 | 先做它的理由 |
-|---|---|
-| `CardController` / `PowerController` 对称（U5） | 换票逻辑改一处必须记得改另一处 |
+暂无。2026-12-06 清完 U1–U5、U7；`CardController` / `PowerController` 的对称复核后判定
+不是缺陷（换票路径与状态机不同，同源部分已收在 `SsoRenew.kt`），理由记在
+`DEFECTS.md` 的「明确不是缺陷的」。
 
 ### 3. 实时状态通知（本地实现，未排期）
 

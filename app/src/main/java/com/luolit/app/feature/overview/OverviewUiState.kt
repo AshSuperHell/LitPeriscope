@@ -86,9 +86,8 @@ data class RefreshNotice(
  * 用 sealed 而不是「一个大 state 类 + 到处判空」：编译器保证 `when` 不漏分支，
  * 加新卡时也不会忘了在页面里补一段。
  *
- * 注意枚举名与语义的错位：[OverviewSection.Grades] 那一格现在放的是**寝室电费**。
- * 枚举名写进了偏好文件，改名等于丢掉老用户的卡片排布，所以名称保留、语义在
- * payload 与页面里各自说明（见 [OverviewSection] 的 KDoc）。
+ * [OverviewSection.Power] 对应「寝室电费」；该枚举曾叫 `Grades`，旧偏好里的名字
+ * 由 [OverviewLayout.parse] 迁移，页面上不再有成绩卡。
  */
 sealed interface OverviewCardUi {
     val section: OverviewSection
@@ -131,12 +130,7 @@ sealed interface OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Card
     }
 
-    /**
-     * 寝室电费。
-     *
-     * 落在 [OverviewSection.Grades] 这一格 —— 枚举名是历史遗留（那一格原来是「学业」），
-     * 而排布存的是枚举名，改名就把老用户的顺序打乱了。
-     */
+    /** 寝室电费。 */
     data class Power(
         /** 「3 号楼 412」，两个都没有时为空串。 */
         val room: String,
@@ -150,7 +144,7 @@ sealed interface OverviewCardUi {
         val canRecharge: Boolean = false,
         val recharging: Boolean = false,
     ) : OverviewCardUi {
-        override val section: OverviewSection get() = OverviewSection.Grades
+        override val section: OverviewSection get() = OverviewSection.Power
     }
 
     /** 澡堂用水码。只显示「当前有一条待用订单」，没有订单这张卡不出现。 */

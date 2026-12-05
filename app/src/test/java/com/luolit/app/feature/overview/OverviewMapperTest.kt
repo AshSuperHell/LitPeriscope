@@ -398,10 +398,10 @@ class OverviewMapperTest {
 
     @Test
     fun `电费读到读数才画`() {
-        assertFalse(state(power = PowerUiState()).sections().contains(OverviewSection.Grades))
+        assertFalse(state(power = PowerUiState()).sections().contains(OverviewSection.Power))
         assertTrue(
             state(power = PowerUiState(kwh = "18.6"))
-                .sections().contains(OverviewSection.Grades),
+                .sections().contains(OverviewSection.Power),
         )
     }
 
@@ -725,7 +725,7 @@ class OverviewMapperTest {
                 OverviewSection.ThisWeek,
                 OverviewSection.Timeline,
                 OverviewSection.Card,
-                OverviewSection.Grades,
+                OverviewSection.Power,
                 OverviewSection.Bath,
                 OverviewSection.Checkin,
                 OverviewSection.Exams,
