@@ -107,6 +107,8 @@ sealed interface OverviewCardUi {
         val nodes: List<TimelineNodeUi>,
         /** 超过 5 节时折叠提示的后半句，如「…还有 3 节，去课表看」；空串表示不提示。 */
         val moreHint: String = "",
+        /** 今天的时间轴才有「现在」指针；下次上课不画。 */
+        val axisNowMinute: Int? = null,
     ) : OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Timeline
     }
@@ -143,9 +145,18 @@ sealed interface OverviewCardUi {
         /** 能不能充值。没读到房间列表时为 false。 */
         val canRecharge: Boolean = false,
         val recharging: Boolean = false,
+        /** 最近每日用电，按日期从早到晚；点开卡片画折线图用。 */
+        val usage: List<PowerUsagePointUi> = emptyList(),
     ) : OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Power
     }
+
+    /** 每日用电的一个点。 */
+    data class PowerUsagePointUi(
+        /** `2026-12-05`。 */
+        val date: String,
+        val kwh: Double,
+    )
 
     /** 澡堂用水码。只显示「当前有一条待用订单」，没有订单这张卡不出现。 */
     data class Bath(
@@ -209,6 +220,9 @@ sealed interface TimelineNodeUi {
     data class Lesson(
         val startTime: String,
         val endTime: String,
+        /** 分钟坐标，用来按真实时长摆纵向位置。 */
+        val startMinute: Int = 0,
+        val endMinute: Int = 0,
         val course: String,
         val sectionLabel: String,
         val place: String,
@@ -218,12 +232,16 @@ sealed interface TimelineNodeUi {
         val pill: String,
         /** 上课中那一行的页脚「现在 10:35」；其余为 null。 */
         val footer: String?,
+        /** 当天的考试：用警示色与斜纹，不和课程混在一起。 */
+        val isExam: Boolean = false,
     ) : TimelineNodeUi
 
     /** 此刻。[free] 表示课间 / 饭点 / 今天的课上完了。 */
     data class Now(
         val clock: String,
         val free: Boolean,
+        /** 分钟坐标，用来把指针放在轴的准确位置。 */
+        val atMinute: Int = 0,
     ) : TimelineNodeUi
 }
 

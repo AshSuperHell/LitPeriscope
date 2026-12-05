@@ -162,7 +162,7 @@ class CampusCoordinator(
      * 澡堂与「卡片自动刷新」各有自己的 Controller（`BathController` / `RefreshController`），
      * 状态不在 `UiState` 上；澡堂会话与缓存由本方法直接清，刷新开关由调用方按账号策略处理。
      */
-    fun unbind() {
+    fun unbind(message: String = "已解绑校园卡") {
         AuthLog.record("CardMgr", "unbind card & power")
         card.reset()
         power.reset()
@@ -179,6 +179,6 @@ class CampusCoordinator(
         scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
         store.preference.autoCardRefreshOn = false
         sso.reset()
-        events.toast("已解绑校园卡")
+        events.toast(message)
     }
 }

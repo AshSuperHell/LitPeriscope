@@ -87,6 +87,11 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_DYNAMIC_COLOR, "on") != "off"
         set(value) = prefs.edit { putString(KEY_DYNAMIC_COLOR, if (value) "on" else "off") }
 
+    /** 不跟壁纸取色时的主题色（ARGB）。0 = 还没选过，用默认洛理蓝。 */
+    var themeSeed: Long
+        get() = num(KEY_THEME_SEED, 0L)
+        set(value) = prefs.edit { putLong(KEY_THEME_SEED, value) }
+
     /**
      * 液态玻璃（栏、控件、菜单、面板的模糊与折射）。
      *
@@ -100,16 +105,6 @@ class PreferenceStore(context: Context) {
     var glassEffect: Boolean
         get() = str(KEY_GLASS_EFFECT, "on") != "off"
         set(value) = prefs.edit { putString(KEY_GLASS_EFFECT, if (value) "on" else "off") }
-
-    /**
-     * 固定配色时的种子色（ARGB）。0 = 没设过，由界面回落到洛理蓝。
-     *
-     * 与 [dynamicColor] 的关系：动态取色开着时种子色不参与计算，用户点色块时
-     * `AppearanceController` 会同时关掉动态取色 —— 否则「点了没反应」。
-     */
-    var themeSeed: Long
-        get() = num(KEY_THEME_SEED, 0L)
-        set(value) = prefs.edit { putLong(KEY_THEME_SEED, value) }
 
     /* ---- 卡片排布 ----------------------------------------------------- */
 
@@ -207,6 +202,21 @@ class PreferenceStore(context: Context) {
     var checkinReminderLastDate: String
         get() = str(KEY_CHECKIN_REMINDER_LAST_DATE)
         set(value) = prefs.edit { putString(KEY_CHECKIN_REMINDER_LAST_DATE, value) }
+
+    /**
+     * 教务自动重登开关。
+     *
+     * 默认 `on`：第一次登录时登录页默认勾选「记住账号密码」，存下来就应该能自己续上；
+     * 用户明确关掉才不再用存下的密码重登。旧的 `"on"/"off"` 字符串格式沿用。
+     */
+    var eduAutoLoginOn: Boolean
+        get() = str(KEY_EDU_AUTO_LOGIN_ON, "on") == "on"
+        set(value) = prefs.edit { putString(KEY_EDU_AUTO_LOGIN_ON, if (value) "on" else "off") }
+
+    /** 统一身份自动重登开关，语义同 [eduAutoLoginOn]。 */
+    var ssoAutoLoginOn: Boolean
+        get() = str(KEY_SSO_AUTO_LOGIN_ON, "on") == "on"
+        set(value) = prefs.edit { putString(KEY_SSO_AUTO_LOGIN_ON, if (value) "on" else "off") }
 
     /** 最近一次自动重登被熔断的原因（`dynamic_code` / `bad_credentials`）。 */
     var ssoAutoBlockedReason: String
@@ -354,8 +364,7 @@ class PreferenceStore(context: Context) {
             remove(KEY_POWER_LOW_ALERT_ON)
             remove(KEY_KEEP_ALIVE_ON)
             remove(KEY_CHECKIN_REMINDER_ON)
-            // 自动重登已经没有开关了（判据是「有没有凭证」），但这两个 key 曾经写过盘，
-            // 换人登录时要一并清掉：留着只会让下一个读它们的人（或者未来的自己）误以为有效
+            // 自动重登开关与熔断状态：换人登录一并清掉，避免下一个账户继承上一个的开关
             remove(KEY_EDU_AUTO_LOGIN_ON)
             remove(KEY_SSO_AUTO_LOGIN_ON)
             remove(KEY_SSO_AUTO_BLOCKED)
@@ -386,8 +395,8 @@ class PreferenceStore(context: Context) {
         const val KEY_RESOLVED_DARK = "resolvedDark"
         const val KEY_THEME_LEGACY = "theme"
         const val KEY_DYNAMIC_COLOR = "dynamicColor"
-        const val KEY_GLASS_EFFECT = "glassEffect"
         const val KEY_THEME_SEED = "themeSeed"
+        const val KEY_GLASS_EFFECT = "glassEffect"
         const val KEY_OVERVIEW_ORDER = "overviewOrder"
         const val KEY_OVERVIEW_HIDDEN = "overviewHidden"
         const val KEY_NAME_MODE = "nameMode"

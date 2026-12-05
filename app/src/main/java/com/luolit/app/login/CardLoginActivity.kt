@@ -28,6 +28,7 @@ import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.CasSso
+import com.luolit.app.data.Store
 import java.util.concurrent.Executors
 
 /**
@@ -155,7 +156,11 @@ class CardLoginActivity : ComponentActivity() {
                     rememberEnabled = checked
                     if (!checked) {
                         ssoCredentials = null
-                        io.execute { runCatching { SecretStore(applicationContext).forget(SecretStore.Scope.Sso) } }
+                        io.execute {
+                            runCatching { SecretStore(applicationContext).forget(SecretStore.Scope.Sso) }
+                            // 与设置页的「统一身份自动登录」是同一件事，不能一处说不记、一处还开着
+                            Store(applicationContext).preference.ssoAutoLoginOn = false
+                        }
                     }
                 }
             },
@@ -335,7 +340,11 @@ class CardLoginActivity : ComponentActivity() {
             val creds = SecretStore.Credentials(user, password)
             ssoCredentials = creds
             io.execute {
-                runCatching { SecretStore(applicationContext).remember(SecretStore.Scope.Sso, user, password) }
+                runCatching {
+                    SecretStore(applicationContext).remember(SecretStore.Scope.Sso, user, password)
+                    // 第一次登录勾着「记住」就等于同意自动登录
+                    Store(applicationContext).preference.ssoAutoLoginOn = true
+                }
             }
         }
     }

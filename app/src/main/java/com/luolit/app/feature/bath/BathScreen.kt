@@ -158,10 +158,26 @@ private fun LazyListScope.bathItems(
             MochiListSection {
                 MochiListRow(
                     title = err,
-                    subtitle = "下拉可以重试",
+                    // 校园网把用水服务改写成「请使用微信客户端访问」，原地重试一百次也一样，
+                    // 得换网络才有用（实测切移动数据立刻恢复）
+                    subtitle = if (err.contains("校园网")) "切换移动数据后再下拉刷新" else "下拉可以重试",
                     leading = { LitIcon(LitIcons.Warning) },
                 )
             }
+        }
+    }
+
+    // 接口偶尔会以 Noauthentication 拒绝，而同一份会话读余额正常 ——
+    // 这时只能让用户去官方页操作一次，所以入口常驻在这里。
+    item(key = "bath-official") {
+        MochiListSection {
+            MochiListRow(
+                title = "打开官方澡堂页",
+                subtitle = "在官方页里查看或处理预约",
+                leading = { LitIcon(LitIcons.Bath) },
+                chevron = true,
+                onClick = actions::openOfficial,
+            )
         }
     }
 
@@ -421,6 +437,7 @@ private object PreviewBathActions : BathActions {
     override fun order() = Unit
     override fun revoke() = Unit
     override fun refresh() = Unit
+    override fun openOfficial() = Unit
     override fun dismissMessage() = Unit
 }
 

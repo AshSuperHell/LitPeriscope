@@ -118,6 +118,22 @@ private fun LazyListScope.checkinItems(
         }
     }
 
+    // 主按钮不是「打开官方页」时，再补一个常驻入口：
+    // 扫码签到、补签、异常状态处理都只能在官方页完成。
+    if (!CheckinMapper.buttonOpensOfficial(state)) {
+        item(key = "checkin-official") {
+            MochiListSection {
+                MochiListRow(
+                    title = "打开官方查寝页",
+                    subtitle = "扫码签到、补签等操作只能在这里完成",
+                    leading = { LitIcon(LitIcons.CheckinOfficial) },
+                    chevron = true,
+                    onClick = actions::openOfficial,
+                )
+            }
+        }
+    }
+
     // 今日状态：一个图标 + 一句话 + 一句解释为什么
     item(key = "checkin-status") {
         MochiListSection(header = "今日状态") {

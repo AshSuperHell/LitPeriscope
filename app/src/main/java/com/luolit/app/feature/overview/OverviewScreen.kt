@@ -7,8 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +90,9 @@ private fun OverviewContent(
     modifier: Modifier,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
+    // 用电趋势弹层由电费卡点开；卡被隐藏时这里自然拿不到，不会残留一个空弹层。
+    var showPowerUsage by rememberSaveable { mutableStateOf(false) }
+    val powerCard = state.cards.filterIsInstance<OverviewCardUi.Power>().firstOrNull()
 
     MochiLazyLargeTitleScaffold(
         title = state.greeting,
@@ -115,6 +122,15 @@ private fun OverviewContent(
             onJumpToWeek = onJumpToWeek,
             onOpenTarget = onOpenTarget,
             onOpenRecharge = onOpenRecharge,
+            onOpenPowerUsage = { if (powerCard != null) showPowerUsage = true },
+        )
+    }
+
+    if (showPowerUsage && powerCard != null) {
+        PowerUsageSheet(
+            usage = powerCard.usage,
+            forecast = powerCard.forecast,
+            onDismiss = { showPowerUsage = false },
         )
     }
 }
@@ -124,6 +140,7 @@ private fun LazyListScope.overviewItems(
     onJumpToWeek: (Int) -> Unit,
     onOpenTarget: (OverviewTarget) -> Unit,
     onOpenRecharge: (RechargeTarget) -> Unit,
+    onOpenPowerUsage: () -> Unit,
 ) {
     // 只读 / 出错先说清楚，但**不挡内容** —— 课表、余额这些离线也有用。
     //
@@ -236,7 +253,7 @@ private fun LazyListScope.overviewItems(
         val next = cards.getOrNull(index + 1)
         if (card.isMoneyCard() && next?.isMoneyCard() == true) {
             item(key = "money-${card.section.name}-${next.section.name}") {
-                MoneyCardsRow(card, next, onOpenTarget, onOpenRecharge)
+                MoneyCardsRow(card, next, onOpenTarget, onOpenRecharge, onOpenPowerUsage)
             }
             index += 2
         } else {
@@ -244,7 +261,7 @@ private fun LazyListScope.overviewItems(
                 when (card) {
                     is OverviewCardUi.Timeline -> TimelineCard(card)
                     is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget, onOpenRecharge)
-                    is OverviewCardUi.Power -> PowerCard(card, onOpenRecharge)
+                    is OverviewCardUi.Power -> PowerCard(card, onOpenRecharge, onOpenPowerUsage)
                     is OverviewCardUi.Bath -> BathCard(card, onOpenTarget)
                     is OverviewCardUi.Checkin -> CheckinCard(card, onOpenTarget)
                     is OverviewCardUi.Exams -> ExamsCard(card, onOpenTarget)

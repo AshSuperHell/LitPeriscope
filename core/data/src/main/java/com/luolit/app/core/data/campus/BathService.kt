@@ -414,6 +414,15 @@ object BathService {
         }
     }
 
+    /**
+     * 这份内容是不是「校园网出口改写」造成的，而不是真的没登录。
+     *
+     * 校园 Wi-Fi 下访问 `/waterpage`、`/bathroom` 下的接口，服务端（或出口设备）一律回
+     * 「请使用微信客户端访问」；同一账号切移动数据立刻恢复。所以它跟 cookie、openid
+     * 都无关，不能拿去触发静默换票。
+     */
+    fun isNetworkGate(body: String): Boolean = body.contains("请使用微信客户端访问")
+
     fun errorMessage(code: String, fallback: String = ""): String = when (code.trim()) {
         "WATER10007" -> "您当前已有用水码，请勿重复申请"
         "WATER10008" -> "当前浴室状态异常，不可预约"
@@ -472,6 +481,14 @@ object BathService {
         }
         return response.use { resp ->
             val code = resp.code
+            val text = resp.body.string()
+            // 校园网出口会把用水服务改写成「请使用微信客户端访问」。这是网络侧的限制，
+            // 跟会话没关系（实测同一台手机切移动数据立刻正常）。当成登录失效去换票、
+            // 重试全是白费，还会在界面上说假话，所以先单独认这一种。
+            if (isNetworkGate(text)) {
+                AuthLog.record("BathService", "post network-gate code=$code keys=${AuthLog.cookieKeys(cookie)}")
+                throw ApiException(false, "校园网无法访问用水服务，请切换移动数据")
+            }
             val noAuth = resp.header("Noauthentication").equals("true", ignoreCase = true)
             if (code in 300..399 || code == 401 || code == 403 || noAuth) {
                 AuthLog.record(
@@ -484,7 +501,6 @@ object BathService {
                 AuthLog.record("BathService", "post http-err code=$code")
                 throw ApiException(false, "浴室预约服务返回 HTTP $code")
             }
-            val text = resp.body.string()
             if (text.contains(CardApi.CAS_HOST) || !text.trimStart().startsWith("{")) {
                 AuthLog.record("BathService", "post non-json code=$code keys=${AuthLog.cookieKeys(cookie)}")
                 throw ApiException(true, "校园卡登录已失效，请重新登录")

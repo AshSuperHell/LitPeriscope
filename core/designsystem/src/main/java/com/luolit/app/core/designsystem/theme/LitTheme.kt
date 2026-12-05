@@ -2,7 +2,6 @@ package com.luolit.app.core.designsystem.theme
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
 import ui.feice.mochi.theme.MochiMaterials
 import ui.feice.mochi.theme.MochiScrollEdge
 import ui.feice.mochi.theme.MochiTheme
@@ -46,15 +45,15 @@ fun LitTheme(
     darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     glass: Boolean = true,
-    /** 固定配色（关闭动态取色）时的种子色，来自设置页的主题色预设。 */
-    seedColor: Color = LitSeedColor,
+    /** 不跟壁纸取色时使用的主题色。 */
+    seedColor: androidx.compose.ui.graphics.Color = LitSeedColor,
     content: @Composable () -> Unit,
 ) {
     val controller = remember(darkTheme, dynamicColor, seedColor) {
         ThemeController(
             colorSchemeMode = LitPalette(dark = darkTheme, dynamicColor = dynamicColor).toColorSchemeMode(),
             keyColor = seedColor,
-            paletteStyle = PaletteStyle.TonalSpot,
+            paletteStyle = PaletteStyle.Vibrant,
         )
     }
     // 与深浅无关（玻璃按背后亮度自适应），只跟开关走。

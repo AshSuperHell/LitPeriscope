@@ -10,6 +10,10 @@ package com.luolit.app.model
  * 走 `AppEvents` 的通道，不再占用状态对象里的一个字段。
  */
 data class CheckinUiState(
+    /**
+     * 本机是否有统一身份（校园卡会话、绑过卡的痕迹、Sso 凭证或 CAS 的 TGC 任一）。
+     * false 时页面显示「去绑定」；为 true 时即使这次没刷到，也显示真实原因。
+     */
     val bound: Boolean = false,
     val busy: Boolean = false,
     val locating: Boolean = false,

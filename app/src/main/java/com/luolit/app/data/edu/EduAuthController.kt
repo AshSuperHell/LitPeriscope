@@ -54,6 +54,7 @@ class EduAuthController(
 
         fun read(store: Store): AutoLoginUiState = AutoLoginUiState(
             enabled = store.session.secrets.has(SecretStore.Scope.Edu),
+            autoLogin = store.preference.eduAutoLoginOn,
         )
     }
 
@@ -66,18 +67,14 @@ class EduAuthController(
     private var retryJob: Job? = null
 
     /**
-     * 能不能自动重登：**本机存着凭证就能**。
+     * 能不能自动重登：**存了凭证，且开关没被关掉**。
      *
-     * 判据里**没有开关**（2026-12-05 撤掉）。理由：开关把「用户同不同意」和
-     * 「技术上能不能」合成一个 bool，结果是两个都不清楚 —— 用户存了密码、
-     * 界面上开关摆着，却因为默认关着而一次都不跑，等于把「保活续不下的那一档」
-     * 留成一个看不见的洞。存密码这个动作本身就是同意，再要求拨一次开关只会
-     * 让「存了却从不生效」变成常态。
-     *
+     * 开关默认 `on`，第一次登录记住密码后就能自己续；用户明确关掉才停手。
      * 这个判定必须只有一份。此前三个触发点各写了一遍 `secrets.has(...)`，
      * 加开关时若只改一处，另外两处照样绕过它。
      */
-    fun canAutoLogin(): Boolean = store.session.secrets.has(SecretStore.Scope.Edu)
+    fun canAutoLogin(): Boolean =
+        store.preference.eduAutoLoginOn && store.session.secrets.has(SecretStore.Scope.Edu)
 
     /** 验证码识别依赖 ONNX 与模型 assets，留在 app 侧；数据层只认 [CaptchaSolver] 这个口子。 */
     private fun captchaSolver(): CaptchaSolver = CaptchaSolver { jpeg ->
@@ -118,6 +115,8 @@ class EduAuthController(
                 withContext(Dispatchers.IO) {
                     store.session.cookie = session.cookie
                     store.session.sessionExpired = false
+                    // 存下密码就是同意自动重登，开关跟着打开
+                    store.preference.eduAutoLoginOn = true
                     store.clearData()
                 }
                 gate.bump()
@@ -132,15 +131,15 @@ class EduAuthController(
         }
     }
 
-    /** 清除本机存的教务账号密码。已登录的会话不受影响。 */
-    fun clearCredentials() {
-        scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Edu) }
-        _ui.value = AutoLoginUiState()
-        events.toast("已清除教务本地账号密码")
+    /** 用户拨「教务自动登录」开关。关掉不会删凭证，只是不再自动重登。 */
+    fun setAutoLogin(on: Boolean) {
+        store.preference.eduAutoLoginOn = on
+        _ui.update { it.copy(autoLogin = on) }
     }
 
     /** 刷新前的静默补登：会话失效且允许自动重登时，先登回来再刷。 */
     suspend fun autoLoginMissing() {
+        val gen = gate.current()
         val creds = if (canAutoLogin() && store.session.cookie.isBlank() && store.session.sessionExpired) {
             withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
         } else {
@@ -151,6 +150,8 @@ class EduAuthController(
                 val session = withContext(Dispatchers.IO) {
                     JwAuth.login(creds.account, creds.password, captchaSolver())
                 }
+                // 登录期间用户可能已经退出：此时写盘会把刚清掉的 cookie 恢复回来
+                if (!gate.isCurrent(gen)) return
                 withContext(Dispatchers.IO) {
                     store.session.cookie = session.cookie
                     store.session.sessionExpired = false

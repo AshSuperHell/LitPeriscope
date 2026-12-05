@@ -4,8 +4,11 @@ import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.DiagnosticUiState
+import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
+import com.luolit.app.model.ThemeMode
+import com.luolit.app.model.ThemeSeed
 import com.luolit.app.model.UpdateUiState
 import java.time.Instant
 import java.time.LocalDate
@@ -19,9 +22,6 @@ import java.time.format.DateTimeFormatter
  * **全是纯函数**，时间用毫秒参数传进来，所以能在 JVM 单测里跑 —— 设置页最容易出的错
  * 不是画错，是**说错话**（「已登录」掩盖统一身份已过期、开关开着但系统不让发通知），
  * 这类判断必须可测。
- *
- * 各分组的具体行在 `Settings*Sections.kt` 里；这里只负责组装、首页入口与时间文案，
- * 加一行设置时不必再翻千行文件。
  *
  * 页面拿到分组后只负责画，不再判断任何文案 —— 与概览页 `OverviewMapper` 同一套分工。
  */
@@ -67,9 +67,8 @@ object SettingsMapper {
     /**
      * 二级菜单：首页只列分组入口。
      *
-     * 每个入口的右侧值是该组**最能说明现状的那一句**（深浅模式当前选了什么、
-     * 统一身份还活着没有、网盘配好没有）。首页因此不只是导航，扫一眼就知道
-     * 有没有哪一项不对 —— 只有一个箭头的入口列表等于逼用户逐页点进去查。
+     * 每个入口只在右侧给一个当前值（深浅模式选了什么、账号活没活着、网盘配好没有）。
+     * **不写副标题**：一级菜单要一眼扫完，解释性小字会把八行撑成十六行。
      *
      * 退出不放进首页的分组列表：它是破坏性操作，放在「账户」页最底下
      * （见 [sectionsFor]），跟「我是谁、怎么重登」放在一起才讲得通。
@@ -85,8 +84,8 @@ object SettingsMapper {
             SettingsRowUi.Action(
                 key = "nav-${page.key}",
                 title = page.label,
-                subtitle = pageSubtitle(page, state),
                 value = pageValue(page, state),
+                statusDots = if (page == SettingsPage.Account) accountDots(state) else emptyList(),
                 onClick = { onOpenPage(page) },
             )
         }
@@ -97,7 +96,7 @@ object SettingsMapper {
                 rows = rows,
                 footer = "洛理Lite ${state.versionName}".trim().takeIf { state.versionName.isNotBlank() },
             ),
-            lifeSection(state, onOpenBath, onOpenCheckin),
+            lifeSection(onOpenBath, onOpenCheckin),
         )
     }
 
@@ -117,7 +116,6 @@ object SettingsMapper {
      * 这时整组不出现，而不是留两个点了不动的位置。
      */
     fun lifeSection(
-        state: SettingsUiState,
         onOpenBath: (() -> Unit)?,
         onOpenCheckin: (() -> Unit)?,
     ): SettingsSectionUi? {
@@ -128,13 +126,6 @@ object SettingsMapper {
                     SettingsRowUi.Action(
                         key = "life-bath",
                         title = "澡堂预约",
-                        // 只说这一页能干什么，不复述状态：状态是概览卡的事，
-                        // 两处各写一份迟早说法不一致
-                        subtitle = if (state.account.cardLoggedIn) {
-                            "预约时段、看用水码与空位"
-                        } else {
-                            "需先绑定统一身份"
-                        },
                         onClick = onOpenBath,
                     ),
                 )
@@ -144,11 +135,6 @@ object SettingsMapper {
                     SettingsRowUi.Action(
                         key = "life-checkin",
                         title = "智能查寝",
-                        subtitle = if (state.account.cardLoggedIn) {
-                            "今日签到状态、位置与一键签到"
-                        } else {
-                            "需先绑定统一身份"
-                        },
                         onClick = onOpenCheckin,
                     ),
                 )
@@ -182,58 +168,54 @@ object SettingsMapper {
         SettingsPage.Dav -> listOf(davSection(state.dav, actions))
         SettingsPage.About -> listOf(aboutSection(state.update, state.versionName, actions))
         SettingsPage.Diagnostic -> listOf(diagnosticSection(state.diagnostic, nowMillis, actions))
+    }.let { sections ->
+        // 只有一个分组、组头又和页面标题一模一样时，组头是重复的：页面标题已经说过了
+        if (sections.size == 1) {
+            sections.map { if (it.header == page.label) it.copy(header = null) else it }
+        } else {
+            sections
+        }
     }
 
-    /** 首页入口的右侧值：一眼看出这一组是否正常。 */
+    /** 首页入口的右侧值：只在有必要时给一句结论，标题够说明问题的不再补字。 */
     private fun pageValue(page: SettingsPage, state: SettingsUiState): String? = when (page) {
-        SettingsPage.Account -> when {
-            state.account.eduLoggedIn -> "已登录"
-            state.account.expired -> "登录已失效"
-            state.account.readOnly -> "只读浏览"
-            else -> "未登录"
-        }
+        SettingsPage.Account -> null
 
         SettingsPage.Appearance -> state.appearance.themeMode.label
 
         SettingsPage.Overview ->
             if (state.overview == OverviewLayout.Default) "默认" else "${state.overview.visible.size} 张在显示"
-        SettingsPage.Notify -> {
-            val on = listOf(
-                state.notify.classReminderOn,
-                state.notify.powerLowAlertOn,
-                state.notify.checkinReminderOn,
-                state.notify.keepAliveOn,
-            ).count { it }
-            if (on == 0) "都关着" else "开了 $on 项"
-        }
 
-        SettingsPage.Refresh -> state.refresh.summary
-
-        SettingsPage.Dav -> if (state.dav.configured) state.dav.user.ifBlank { "已配置" } else "未配置"
-        SettingsPage.About -> state.versionName.ifBlank { null }
-        SettingsPage.Diagnostic -> state.diagnostic.summary
+        // 以下页面不再写右侧小字：状态已经由页面内的行或状态点表达
+        SettingsPage.Notify, SettingsPage.Refresh, SettingsPage.Dav,
+        SettingsPage.About, SettingsPage.Diagnostic -> null
     }
 
-    /** 首页入口的副标题：只在**需要用户动手**时才写，平时留空保持清爽。 */
-    private fun pageSubtitle(page: SettingsPage, state: SettingsUiState): String? = when (page) {
-        // 两个账户分开判：统一身份单独过期时，账户页顶上那句「已登录」是教务的
-        SettingsPage.Account -> when {
-            !state.account.cardLoggedIn && state.account.eduLoggedIn -> "统一身份未登录，余额与电费是旧数据"
-            state.account.expired -> "登录已失效，重新登录后才会更新"
-            else -> null
-        }
+    /**
+     * 首页账户入口的三个状态点：教务、统一身份、WebDAV。
+     *
+     * 三种颜色只表达三件事：正常、失效、没有。详细原因留在账户页里，
+     * 首页不靠一行会被截断的小字来解释。
+     */
+    private fun accountDots(state: SettingsUiState): List<StatusDot> = listOf(
+        when {
+            state.account.eduLoggedIn -> StatusDot.Ok
+            state.account.expired -> StatusDot.Expired
+            else -> StatusDot.Missing
+        },
+        when {
+            state.account.cardLoggedIn -> StatusDot.Ok
+            state.account.cardExpired -> StatusDot.Expired
+            else -> StatusDot.Missing
+        },
+        when {
+            !state.dav.configured -> StatusDot.Missing
+            state.dav.tested == false -> StatusDot.Expired
+            else -> StatusDot.Ok
+        },
+    )
 
-        SettingsPage.Notify -> notifyHealthFooter(state.notify)
-        // 定时刷新不需要任何系统权限，只在真开着时提醒一句「只在应用运行时跑」——
-        // 这是它和「后台保活」最容易混淆的地方，用户会以为关屏也一直刷。
-        SettingsPage.Refresh -> if (state.refresh.eduOn || state.refresh.cardOn) {
-            "只在应用运行时生效，关掉进程后要等下次打开"
-        } else {
-            null
-        }
 
-        else -> null
-    }
 
     /* ---------------- 时间文案 ---------------- */
 

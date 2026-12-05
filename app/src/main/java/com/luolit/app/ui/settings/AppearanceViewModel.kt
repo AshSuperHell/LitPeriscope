@@ -1,6 +1,5 @@
 package com.luolit.app.ui.settings
 
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.luolit.app.data.AppContainer
@@ -29,7 +28,7 @@ class AppearanceViewModel(
 
     fun setDynamicColor(on: Boolean) = controller.setDynamicColor(on)
 
-    fun setThemeSeed(seed: Color) = controller.setThemeSeed(seed)
+    fun setThemeSeed(argb: Long) = controller.setThemeSeed(argb)
 
     fun setNameMode(mode: NameMode) = controller.setNameMode(mode)
 

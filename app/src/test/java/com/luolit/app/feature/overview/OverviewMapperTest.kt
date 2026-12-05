@@ -226,7 +226,7 @@ class OverviewMapperTest {
         val card = s.timeline()
         assertEquals("今天没有课", card.headline.title)
         assertEquals("下次上课", card.panelTitle)
-        assertEquals("本学期没有更晚的课", card.panelMeta)
+        assertEquals("本学期没有更晚的安排", card.panelMeta)
         assertTrue(card.nodes.isEmpty())
     }
 
@@ -305,8 +305,27 @@ class OverviewMapperTest {
             nowMinute = minute(8, 0),
         )
         val card = s.timeline()
-        assertEquals(5, card.nodes.size)
-        assertEquals("…还有 2 节，去课表看", card.moreHint)
+        assertEquals(6, card.nodes.size)
+        assertEquals("…还有 1 项，去课表看", card.moreHint)
+    }
+
+    @Test
+    fun `明天只有考试时也进时间轴`() {
+        // 手动加的考试曾经只出现在「考试倒计时」卡里，时间轴完全看不到它
+        val exam = Exam(
+            date = today.plusDays(1).toString(),
+            startTime = "09:00",
+            endTime = "11:00",
+            course = "高等数学",
+            place = "A101",
+        )
+        val s = state(snapshot = snapshot(), manualExams = listOf(exam))
+        val card = s.timeline()
+        assertEquals("下次考试", card.panelTitle)
+        val node = card.nodes.filterIsInstance<TimelineNodeUi.Lesson>().single()
+        assertTrue(node.isExam)
+        assertEquals("考试 · 高等数学", node.course)
+        assertTrue("折叠态要提到这场考试：${card.hint}", card.hint.contains("高等数学"))
     }
 
     @Test
@@ -381,17 +400,19 @@ class OverviewMapperTest {
     }
 
     @Test
-    fun `校园卡卡号与部门用点号连起来`() {
+    fun `校园卡只留学号，不带姓名与院系`() {
         val s = state(
             card = CardUiState(
                 bound = true,
                 balance = "1",
+                name = "陈国豪",
                 cardNo = "2026270011",
                 department = "计算机学院",
             ),
         )
         val card = s.cards.filterIsInstance<OverviewCardUi.Balance>().single()
-        assertEquals("2026270011 · 计算机学院", card.detail)
+        assertEquals("2026270011", card.detail)
+        assertEquals("", card.holder)
     }
 
     @Test
@@ -422,10 +443,10 @@ class OverviewMapperTest {
     }
 
     @Test
-    fun `电费样本不足时说明会用几天`() {
+    fun `电费没有预测时不写占位废话`() {
         val s = state(power = PowerUiState(kwh = "1"))
         assertEquals(
-            "样本还不够，多用几天就能预估",
+            "",
             s.cards.filterIsInstance<OverviewCardUi.Power>().single().forecast,
         )
     }
