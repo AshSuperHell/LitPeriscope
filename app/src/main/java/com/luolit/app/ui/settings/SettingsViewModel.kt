@@ -1,6 +1,7 @@
 package com.luolit.app.ui.settings
 
 import android.content.pm.PackageManager
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -151,6 +152,7 @@ class SettingsViewModel(
         /* 外观 */
         override fun setThemeMode(mode: ThemeMode) = container.appearance.setThemeMode(mode)
         override fun setDynamicColor(on: Boolean) = container.appearance.setDynamicColor(on)
+        override fun setThemeSeed(seed: Color) = container.appearance.setThemeSeed(seed)
         override fun setGlass(on: Boolean) = container.appearance.setGlass(on)
         override fun setNameMode(mode: NameMode) = container.appearance.setNameMode(mode)
         override fun editNickname(current: String) = Unit // 页面自己开 sheet

@@ -101,6 +101,16 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_GLASS_EFFECT, "on") != "off"
         set(value) = prefs.edit { putString(KEY_GLASS_EFFECT, if (value) "on" else "off") }
 
+    /**
+     * 固定配色时的种子色（ARGB）。0 = 没设过，由界面回落到洛理蓝。
+     *
+     * 与 [dynamicColor] 的关系：动态取色开着时种子色不参与计算，用户点色块时
+     * `AppearanceController` 会同时关掉动态取色 —— 否则「点了没反应」。
+     */
+    var themeSeed: Long
+        get() = num(KEY_THEME_SEED, 0L)
+        set(value) = prefs.edit { putLong(KEY_THEME_SEED, value) }
+
     /* ---- 卡片排布 ----------------------------------------------------- */
 
     /**
@@ -297,6 +307,7 @@ class PreferenceStore(context: Context) {
         nameMode = nameMode,
         nickname = nickname,
         dynamicColor = str(KEY_DYNAMIC_COLOR),
+        themeSeed = themeSeed,
     )
 
     /**
@@ -315,6 +326,7 @@ class PreferenceStore(context: Context) {
             // 昵称允许空串（用户清空 = 回到「同学」），但按「不带这一项」判断与其他字段一致
             if (incoming.nickname.isNotBlank()) putString(KEY_NICKNAME, incoming.nickname)
             if (incoming.dynamicColor.isNotBlank()) putString(KEY_DYNAMIC_COLOR, incoming.dynamicColor)
+            if (incoming.themeSeed != 0L) putLong(KEY_THEME_SEED, incoming.themeSeed)
         }
         prefAt = System.currentTimeMillis()
     }
@@ -375,6 +387,7 @@ class PreferenceStore(context: Context) {
         const val KEY_THEME_LEGACY = "theme"
         const val KEY_DYNAMIC_COLOR = "dynamicColor"
         const val KEY_GLASS_EFFECT = "glassEffect"
+        const val KEY_THEME_SEED = "themeSeed"
         const val KEY_OVERVIEW_ORDER = "overviewOrder"
         const val KEY_OVERVIEW_HIDDEN = "overviewHidden"
         const val KEY_NAME_MODE = "nameMode"

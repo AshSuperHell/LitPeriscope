@@ -1,5 +1,8 @@
 package com.luolit.app.data.settings
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.luolit.app.core.designsystem.theme.LitSeedColor
 import com.luolit.app.data.Store
 import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.NameMode
@@ -19,7 +22,7 @@ import kotlinx.coroutines.flow.update
  * 「这一刻到底深不深」。后者要把模式和系统当前深浅合起来算，所以 [onSystemDark]
  * 由外壳在系统切换时喂进来。
  *
- * ## 只留四个 setter，其余全删了
+ * ## 只留五个 setter，其余全删了
  *
  * 这里曾经还有 `setFontScale` / `setDockStyle` / `setAmoled` / `setScheduleViewMode` /
  * `setHideEmptyWeekend` / `setScheduleDays` / `setHaptics`。它们的共同点是**写进去以后
@@ -89,6 +92,23 @@ class AppearanceController(
         store.preference.dynamicColor = on
         touchPrefs()
         _ui.update { it.copy(dynamicColor = on) }
+    }
+
+    /**
+     * 选一个主题色。
+     *
+     * **顺手关掉动态取色**：动态取色开着时界面颜色由壁纸决定，种子色根本不参与计算。
+     * 不关的话，用户点色块看不到任何变化，会以为这一行坏了。
+     *
+     * 桌面小组件一直用固定种子色，所以这里要刷新它；与 [setGlass] 不同，主题色进同步包，
+     * 换台设备也应该是同一个颜色。
+     */
+    fun setThemeSeed(seed: Color) {
+        store.preference.themeSeed = seed.toArgb().toLong()
+        store.preference.dynamicColor = false
+        touchPrefs()
+        _ui.update { it.copy(seedColor = seed, dynamicColor = false) }
+        refreshWidget()
     }
 
     /**
@@ -162,6 +182,11 @@ class AppearanceController(
                 themeMode = mode,
                 dynamicColor = store.preference.dynamicColor,
                 glass = store.preference.glassEffect,
+                // 0 = 没设过：用品牌色，而不是把黑色当成用户的选择
+                seedColor = store.preference.themeSeed
+                    .takeIf { it != 0L }
+                    ?.let { Color(it.toInt()) }
+                    ?: LitSeedColor,
                 nameMode = NameMode.of(store.preference.nameMode),
                 nickname = store.preference.nickname,
             )

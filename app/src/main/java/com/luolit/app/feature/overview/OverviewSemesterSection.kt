@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.component.emph
 import com.luolit.app.core.designsystem.component.litCardPadding
 import com.luolit.app.core.designsystem.theme.CoursePalette
-import ui.feice.mochi.basic.MochiProgressBar
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
@@ -69,24 +68,9 @@ internal fun SemesterCard(card: OverviewCardUi.Semester, onJumpToWeek: (Int) -> 
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            MochiProgressBar(progress.percent / 100f)
-            Spacer(Modifier.height(6.dp))
-            Row {
-                Text(
-                    text = "已过 ${progress.percent}%",
-                    style = MochiTheme.textStyles.footnote,
-                    color = scheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "还有 ${(progress.total - progress.elapsedWeeks).coerceAtLeast(0)} 周",
-                    style = MochiTheme.textStyles.footnote,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
+            // 不画线性进度条：下面的每周柱状图已经是同一条时间轴的展开版，
+            // 「已过 X%」在一排柱子里一眼就能数出来，两条进度并列只是互相打架。
+            Spacer(Modifier.height(14.dp))
             // 每周课量的柱状图：高度承载信息，所以下方必须有周次刻度能对上号。
             //
             // 点击区是**整列**（顶到 BAR_AREA），不是那根竖条：最矮的一周只有约 8dp 高，
