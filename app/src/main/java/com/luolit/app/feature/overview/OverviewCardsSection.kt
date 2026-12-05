@@ -45,7 +45,6 @@ import com.luolit.app.core.designsystem.component.emph
 import com.luolit.app.core.designsystem.component.litCardPadding
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
-import com.luolit.app.model.RechargeTarget
 import kotlinx.coroutines.flow.first
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarButton
@@ -69,23 +68,21 @@ import ui.feice.mochi.theme.MochiTheme
 @Composable
 internal fun BalanceCard(
     card: OverviewCardUi.Balance,
-    onOpenTarget: (OverviewTarget) -> Unit,
-    onOpenRecharge: (RechargeTarget) -> Unit,
+    onOpenCard: () -> Unit,
     compact: Boolean = false,
 ) {
     if (compact) {
-        BalanceCardCompact(card, onOpenTarget, onOpenRecharge)
+        BalanceCardCompact(card, onOpenCard)
         return
     }
     val scheme = MochiTheme.colorScheme
     MochiListSection {
-        // 这张卡**必须点得动**：红字「登录已失效」就写在这里，用户自然想点它。
-        // 落点是设置 → 账户分组页（那里有「统一身份」一行可以重新绑定），
-        // 而不是设置首页 —— 让用户再找一层就是又一次「点了没反应」。
+        // 这张卡必须点得动：详情弹层里有余额、持卡人与卡号，
+        // 失效时也从那里给「重新登录」的出口，而不是把用户直接甩去设置页。
         Column(
             Modifier
                 .litCardPadding()
-                .tapToActivate { onOpenTarget(OverviewTarget.Card) },
+                .tapToActivate(onOpenCard),
         ) {
             LitCardTitle("校园卡余额")
             Spacer(Modifier.height(8.dp))
@@ -106,18 +103,6 @@ internal fun BalanceCard(
                 )
                 Spacer(Modifier.weight(1f))
                 if (card.busy) MochiActivityIndicator(size = 16.dp)
-                // 充值按钮放在金额这一行的右端：它是「对这个数字做的事」，
-                // 离数字越近越清楚。放卡底会被当成整卡动作的一部分。
-                //
-                // 只在**能充的时候**出现：未绑定 / 会话失效时不画，
-                // 否则点下去必然弹「请重新登录」—— 那是在错误的地方放一个假按钮。
-                if (card.canRecharge) {
-                    MochiBarButton(
-                        text = "充值",
-                        onClick = { onOpenRecharge(RechargeTarget.Card) },
-                        enabled = !card.recharging,
-                    )
-                }
             }
             if (card.holder.isNotBlank() || card.detail.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
@@ -156,12 +141,11 @@ internal fun BalanceCard(
 @Composable
 internal fun PowerCard(
     card: OverviewCardUi.Power,
-    onOpenRecharge: (RechargeTarget) -> Unit,
     onOpenUsage: () -> Unit,
     compact: Boolean = false,
 ) {
     if (compact) {
-        PowerCardCompact(card, onOpenRecharge, onOpenUsage)
+        PowerCardCompact(card, onOpenUsage)
         return
     }
     val scheme = MochiTheme.colorScheme
@@ -190,24 +174,12 @@ internal fun PowerCard(
                 Spacer(Modifier.weight(1f))
                 if (card.busy) {
                     MochiActivityIndicator(size = 16.dp)
-                } else {
-                    if (card.money.isNotBlank()) {
-                        Text(
-                            text = "¥${card.money}",
-                            style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                    // 与余额卡同一个位置、同一个名字：两处充值在界面上是同一件事，
-                    // 不该一处写成「充值」、另一处写成「去缴费」
-                    if (card.canRecharge) {
-                        Spacer(Modifier.width(8.dp))
-                        MochiBarButton(
-                            text = "充值",
-                            onClick = { onOpenRecharge(RechargeTarget.Power) },
-                            enabled = !card.recharging,
-                        )
-                    }
+                } else if (card.money.isNotBlank()) {
+                    Text(
+                        text = "¥${card.money}",
+                        style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
+                        color = scheme.onSurfaceVariant,
+                    )
                 }
             }
             val sub = listOf(card.room, card.forecast)
@@ -242,15 +214,15 @@ internal fun PowerCard(
  * 只有**在概览顺序里相邻**时才并排（默认布局就是相邻）：用户把其中一张拖走，
  * 说明他不希望它们绑在一起，此时退回各自占满一行。
  *
- * 半宽版的结构刻意做成两张卡一样：主数字 → 两行说明 → 充值按钮 → 卡片下方的读到时间，
- * 这样并排时高度对得齐。正文放不下的一律省略号，宁可少说也不要折行把卡片撑歪。
+ * 半宽版的结构刻意做成两张卡一样：主数字 → 两行说明 → 卡片下方的读到时间，
+ * 这样并排时高度对得齐。充值入口收在各自的弹层里，不再占卡片高度。
+ * 正文放不下的一律省略号，宁可少说也不要折行把卡片撑歪。
  */
 @Composable
 internal fun MoneyCardsRow(
     first: OverviewCardUi,
     second: OverviewCardUi,
-    onOpenTarget: (OverviewTarget) -> Unit,
-    onOpenRecharge: (RechargeTarget) -> Unit,
+    onOpenBalance: () -> Unit,
     onOpenPowerUsage: () -> Unit,
 ) {
     Row(
@@ -259,10 +231,10 @@ internal fun MoneyCardsRow(
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.weight(1f)) {
-            MoneyCell(first, onOpenTarget, onOpenRecharge, onOpenPowerUsage)
+            MoneyCell(first, onOpenBalance, onOpenPowerUsage)
         }
         Box(Modifier.weight(1f)) {
-            MoneyCell(second, onOpenTarget, onOpenRecharge, onOpenPowerUsage)
+            MoneyCell(second, onOpenBalance, onOpenPowerUsage)
         }
     }
 }
@@ -270,18 +242,12 @@ internal fun MoneyCardsRow(
 @Composable
 private fun MoneyCell(
     card: OverviewCardUi,
-    onOpenTarget: (OverviewTarget) -> Unit,
-    onOpenRecharge: (RechargeTarget) -> Unit,
+    onOpenBalance: () -> Unit,
     onOpenPowerUsage: () -> Unit,
 ) {
     when (card) {
-        is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget, onOpenRecharge, compact = true)
-        is OverviewCardUi.Power -> PowerCard(
-            card,
-            onOpenRecharge,
-            onOpenPowerUsage,
-            compact = true,
-        )
+        is OverviewCardUi.Balance -> BalanceCard(card, onOpenBalance, compact = true)
+        is OverviewCardUi.Power -> PowerCard(card, onOpenPowerUsage, compact = true)
         // 调用方只会在两张「钱卡」相邻时进来；这里留空而不是抛异常，
         // 免得以后加新卡型时因为布局判断漏了而崩在首屏
         else -> Unit
@@ -300,8 +266,7 @@ private fun compactStale(label: String): String? =
 @Composable
 private fun BalanceCardCompact(
     card: OverviewCardUi.Balance,
-    onOpenTarget: (OverviewTarget) -> Unit,
-    onOpenRecharge: (RechargeTarget) -> Unit,
+    onOpenCard: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
     MochiListSection(
@@ -311,7 +276,7 @@ private fun BalanceCardCompact(
         Column(
             Modifier
                 .litCardPadding()
-                .tapToActivate { onOpenTarget(OverviewTarget.Card) },
+                .tapToActivate(onOpenCard),
         ) {
             LitCardTitle("校园卡余额")
             Spacer(Modifier.height(8.dp))
@@ -333,15 +298,6 @@ private fun BalanceCardCompact(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (card.canRecharge) {
-                Spacer(Modifier.height(8.dp))
-                MochiBarButton(
-                    text = "充值",
-                    onClick = { onOpenRecharge(RechargeTarget.Card) },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !card.recharging,
-                )
-            }
         }
     }
 }
@@ -349,7 +305,6 @@ private fun BalanceCardCompact(
 @Composable
 private fun PowerCardCompact(
     card: OverviewCardUi.Power,
-    onOpenRecharge: (RechargeTarget) -> Unit,
     onOpenUsage: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
@@ -365,9 +320,10 @@ private fun PowerCardCompact(
             Spacer(Modifier.height(4.dp))
             Text(
                 // 钱放在房间前面：半宽下房间名一定被截断，截在末尾不影响「还能用多少钱」
-                text = listOf(card.money.takeIf { it.isNotBlank() }?.let { "¥$it" }, card.room)
-                    .filterNotNull()
-                    .joinToString(" · "),
+                text = listOfNotNull(
+                    card.money.takeIf { it.isNotBlank() }?.let { "¥$it" },
+                    card.room.takeIf { it.isNotBlank() },
+                ).joinToString(" · "),
                 style = MochiTheme.textStyles.footnote,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -381,15 +337,6 @@ private fun PowerCardCompact(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (card.canRecharge) {
-                Spacer(Modifier.height(8.dp))
-                MochiBarButton(
-                    text = "充值",
-                    onClick = { onOpenRecharge(RechargeTarget.Power) },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !card.recharging,
-                )
-            }
         }
     }
 }
@@ -426,10 +373,12 @@ private fun MoneyHero(amount: String, unit: String, dimmed: Boolean, busy: Boole
 internal fun PowerUsageSheet(
     usage: List<OverviewCardUi.PowerUsagePointUi>,
     forecast: String,
+    canRecharge: Boolean,
+    onRecharge: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
-    val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
+    val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
     LaunchedEffect(Unit) { sheetState.show() }
     MochiSheet(state = sheetState, onDismiss = onDismiss) {
         MochiSheetHeader(
@@ -445,7 +394,7 @@ internal fun PowerUsageSheet(
                 }
             },
         )
-        MochiSheetContent {
+        MochiSheetContent(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MochiListSection {
                 if (usage.isEmpty()) {
                     MochiListRow(
@@ -457,7 +406,7 @@ internal fun PowerUsageSheet(
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         PowerUsageChart(usage.takeLast(30))
                         if (forecast.isNotBlank()) {
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 text = forecast,
                                 style = MochiTheme.textStyles.footnote,
@@ -466,6 +415,17 @@ internal fun PowerUsageSheet(
                         }
                     }
                 }
+            }
+            // 先收起本层，再打开共用充值弹层
+            if (canRecharge) {
+                MochiBarButton(
+                    text = "充值",
+                    onClick = {
+                        onDismiss()
+                        onRecharge()
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
             }
         }
     }
@@ -516,7 +476,7 @@ private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>) {
                 Canvas(
                     Modifier
                         .width(chartW)
-                        .height(200.dp)
+                        .height(140.dp)
                         .pointerInput(points.size, colPx) {
                             detectTapGestures { offset ->
                                 selected = (offset.x / colPx).toInt()

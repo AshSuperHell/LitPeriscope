@@ -400,7 +400,7 @@ class OverviewMapperTest {
     }
 
     @Test
-    fun `校园卡只留学号，不带姓名与院系`() {
+    fun `校园卡保留姓名与学号，不带院系`() {
         val s = state(
             card = CardUiState(
                 bound = true,
@@ -412,7 +412,7 @@ class OverviewMapperTest {
         )
         val card = s.cards.filterIsInstance<OverviewCardUi.Balance>().single()
         assertEquals("2026270011", card.detail)
-        assertEquals("", card.holder)
+        assertEquals("陈国豪", card.holder)
     }
 
     @Test

@@ -15,11 +15,11 @@ package com.luolit.app.core.designsystem.money
  */
 object LitRechargeAmounts {
 
-    /** 电费快选档位（元）。电量单价低，档位比校园卡小一档。 */
-    val Power: List<String> = listOf("10", "20", "50", "100", "200")
+    /** 电费快选档位（元）。一次充得多，档位比校园卡大一档。 */
+    val Power: List<String> = listOf("40", "80", "100", "200", "400")
 
     /** 校园卡快选档位（元）。必须是整数 —— 农行那边只收整数。 */
-    val Card: List<Int> = listOf(50, 100, 200, 300, 500)
+    val Card: List<Int> = listOf(10, 20, 30, 50, 80, 100)
 
     /**
      * 把输入框里的字整理成「可以交给接口」的样子，不像金额时返回 `null`。
