@@ -372,18 +372,15 @@ object XsfwService {
         return jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
     }
 
-    fun submitSign(
-        cookie: String,
-        lngBd09: Double,
-        latBd09: Double,
-        address: String,
-    ): Pair<Boolean, String> = submitSignWithCookie(cookie, lngBd09, latBd09, address).first
-
     /**
      * 提交签到，并带回本次实际生效的 cookie（理由同 [fetchStatusWithCookie]）。
      *
      * 返回 `((是否成功, 提示文案), 生效 cookie)` —— 签到被接受后紧接着要再读一次状态
      * 做验证，那份 cookie 直接用这里的，省掉一次角色绑定。
+     *
+     * **不要再加一个只返回结果的版本**：曾经有过 `submitSign(...) = ...first`，
+     * 零调用，而且它把刷新后的 cookie 丢了 —— 谁顺手用了它，签到后的状态就会读旧会话。
+     * 那不是死代码，是陷阱（`docs/DEFECTS.md` D18）。
      */
     fun submitSignWithCookie(
         cookie: String,
