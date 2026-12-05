@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -153,8 +154,12 @@ internal fun ThisWeekCard(card: OverviewCardUi.ThisWeek, onOpenTarget: (Overview
                 card.days.forEach { day ->
                     Text(
                         text = day.weekdayChar,
-                        // Mochi 的 Text 没有 textAlign 参数，对齐方式写进 TextStyle
-                        style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
+                        // Mochi 的 Text 没有 textAlign 参数，对齐方式写进 TextStyle；
+                        // 今天那一列加粗 + 主题色，和下方主色柱、考试倒计时同一套强调
+                        style = emph(
+                            MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
+                            if (day.isToday) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
                         color = if (day.isToday) scheme.primary else scheme.onSurfaceVariant,
                         maxLines = 1,
                         modifier = Modifier.weight(1f),
@@ -168,11 +173,14 @@ internal fun ThisWeekCard(card: OverviewCardUi.ThisWeek, onOpenTarget: (Overview
                         val slot = day.slots.getOrNull(row) ?: WeekSlotUi(0, 0, "")
                         val filled = slot.count > 0
                         val tint = CoursePalette.tint(slot.colorIndex, scheme.isDark)
+                        // 浅色主题的课程色是粉彩（浅黄、浅绿），白字压上去几乎看不清；
+                        // 按色块亮度选黑/白，深色主题里则始终是白字
+                        val onTint = if (tint.luminance() > 0.5f) Color(0xFF1B1B1F) else Color.White
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(22.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(6.dp))
                                 .background(
                                     when {
                                         filled -> tint.copy(alpha = if (day.isToday) 0.95f else 0.55f)
@@ -186,8 +194,7 @@ internal fun ThisWeekCard(card: OverviewCardUi.ThisWeek, onOpenTarget: (Overview
                                 Text(
                                     text = slot.initial,
                                     style = MochiTheme.textStyles.footnote,
-                                    // 色块本身是饱和的，字必须用白/黑里对比度高的那个
-                                    color = Color.White,
+                                    color = onTint,
                                     maxLines = 1,
                                 )
                             }
