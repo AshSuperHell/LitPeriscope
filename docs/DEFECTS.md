@@ -37,7 +37,7 @@
 
 | 文件 | 行数 | 问题 |
 |---|---|---|
-| `feature/settings/SettingsMapper.kt` | 1085 | 20 个 `fun`。加一行设置要在千行文件里找位置；`SettingsMapperTest` 只守副标题长度 |
+| `feature/settings/SettingsMapper.kt` | 1108 | 二十多个 `fun`。加一行设置要在千行文件里找位置；`SettingsMapperTest` 只守副标题长度 |
 | `feature/overview/OverviewScreen.kt` | 1324 | 23 个私有 composable，改一处要滑很久 |
 
 两个文件都是「一个文件一个页面的全部编排」。拆成「卡片 / 分组各自的 builder」即可，
@@ -62,17 +62,6 @@
 `adoptInfo` / `applyProbeResult` / `canRecharge` / `fetch` 各一份。校园卡与电费的 SSO 探测逻辑
 本来是同一条路（换票路径不同），现在改一处必须记得改另一处。
 
-### U6 · `OverviewLogic` 里 3 个函数生产代码零引用（P2）
-
-`progressLabel` / `timeSlotsOf` / `dayBoundsOf` —— 只有 `OverviewLogicTest` 在调。
-**测试在守已经不被界面使用的实现，全绿给的是假安全感。**
-
-处置二选一：界面真的该用（比如时间轴本可以用 `timeSlotsOf`）就接回去；确定不用就连测试一起删。
-不要留着「有测试覆盖」的假象。
-
-> 判零引用时要先排除四类误报：`override` 实现、`vm::foo` 方法引用、
-> `@JavascriptInterface` 与反射入口、`@Preview` 里的空实现。这四类不在 Kotlin 调用图里。
-
 ### U7 · `OverviewSection.Grades` 那一格放的是「寝室电费」（P2）
 
 枚举名与语义错位：`Grades("寝室电费")`。那一格原来是「学业」卡，换成电费后名字没跟着改。
@@ -83,7 +72,7 @@
 
 ---
 
-## 已修索引（D1–D20）
+## 已修索引（D1–D21）
 
 一行一条，只留「问题 → 根因 / 修法」。要看完整推演与真机验证数据，用编号去 `git log --grep`。
 
@@ -109,8 +98,9 @@
 | D18 | 迁移后残留的零调用包装（P2） | D6 的同形复发。删 `requestDavImport` 等四个转发、`Phase.DavSetup`、`toggleDark`、`submitSign` |
 | D19 | 网盘应用密码只能存下最后一个字符 | 受控输入框 `value` 写成字面量 `""`，每次重组清空缓冲。绑 `remember` 草稿，并加源码守卫 |
 | D20 | 点「导入」后界面说「已取消导入」 | Mochi 对话框**先 onClick 再 onDismissRequest**。取消回调必须幂等 |
+| D21 | `OverviewLogic` 的进度文案与时间轴布局整块零引用（P2） | 界面已改用节点列表，按比例布局是旧设计残留。删 `progressLabel` / `DayBounds` / `TimeSlot` / `TimelineLayout` / `timeSlotsOf` / `dayBoundsOf` 及对应测试 |
 
-D1–D6、D8–D9、D15–D20 都有对应的回归测试；D7 / D10 是发布流程与本机环境，没有测试。
+D1–D6、D8–D9、D15–D20 都有对应的回归测试；D7 / D10 是发布流程与本机环境，D21 是删除死代码，都没有新增测试。
 
 ---
 

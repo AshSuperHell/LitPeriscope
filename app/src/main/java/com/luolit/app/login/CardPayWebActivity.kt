@@ -26,6 +26,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.luolit.app.core.data.card.CardApi
@@ -48,7 +49,7 @@ class CardPayWebActivity : ComponentActivity() {
             finish()
             return
         }
-        if (!canLoadInWebView(Uri.parse(initialUrl))) {
+        if (!canLoadInWebView(initialUrl.toUri())) {
             waitingForExternalReturn = savedInstanceState?.getBoolean(STATE_EXTERNAL_RETURN) ?: openExternal(this, initialUrl)
             pausedForExternal = savedInstanceState != null && waitingForExternalReturn
             if (!waitingForExternalReturn) finish()
@@ -124,7 +125,7 @@ class CardPayWebActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     super.onPageFinished(view, url)
-                    val uri = Uri.parse(url.orEmpty())
+                    val uri = url.orEmpty().toUri()
                     AuthLog.record("CardPayWeb", "finished host=${uri.host} path=${uri.path}")
                     if (isAbcHost(uri.host)) {
                         injectAbcOpenTagBridge(view)
@@ -216,7 +217,7 @@ class CardPayWebActivity : ComponentActivity() {
         @JavascriptInterface
         fun onExtInfo(rawExtInfo: String, auto: Boolean) {
             runOnUiThread {
-                val currentHost = Uri.parse(pages.lastOrNull()?.url.orEmpty()).host
+                val currentHost = pages.lastOrNull()?.url.orEmpty().toUri().host
                 if (!isAbcHost(currentHost)) return@runOnUiThread
                 val trimmed = rawExtInfo.trim()
                 if (trimmed.isBlank()) return@runOnUiThread
@@ -224,7 +225,7 @@ class CardPayWebActivity : ComponentActivity() {
                 if (auto) autoLaunchedAbc = true
 
                 val targetUrl = normalizeAbcExtInfo(trimmed)
-                val uri = Uri.parse(targetUrl)
+                val uri = targetUrl.toUri()
                 AuthLog.record(
                     "CardPayWeb",
                     "abc-extinfo auto=$auto scheme=${uri.scheme ?: "none"} host=${uri.host ?: "none"} len=${trimmed.length}",
@@ -291,7 +292,7 @@ class CardPayWebActivity : ComponentActivity() {
 
         private const val ABC_PACKAGE = "com.android.bankabc"
 
-        fun isWebUrl(url: String): Boolean = when (Uri.parse(url).scheme?.lowercase()) {
+        fun isWebUrl(url: String): Boolean = when (url.toUri().scheme?.lowercase()) {
             "http", "https" -> true
             else -> false
         }
@@ -334,7 +335,7 @@ class CardPayWebActivity : ComponentActivity() {
         }
 
         private fun openAbcTarget(context: Context, url: String): Boolean {
-            val uri = Uri.parse(url)
+            val uri = url.toUri()
             val isAbcUri = uri.scheme.equals("bankabc", ignoreCase = true) || isAbcAppLink(uri)
             if (isAbcUri) {
                 val direct = Intent(Intent.ACTION_VIEW, uri).apply {
@@ -348,7 +349,7 @@ class CardPayWebActivity : ComponentActivity() {
         }
 
         fun openExternal(context: Context, url: String): Boolean {
-            val uri = Uri.parse(url)
+            val uri = url.toUri()
             val deepLink = uri.scheme.equals("intent", ignoreCase = true)
             val intent = runCatching {
                 if (deepLink) Intent.parseUri(url, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, uri)

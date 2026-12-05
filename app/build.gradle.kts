@@ -90,7 +90,7 @@ android {
              * 进程直接 SIGSEGV（tombstone 里只有 `/memfd:exec` 一帧、无符号，
              * 看起来像玄学崩溃，其实只是 ABI 不对）。debug 多带一份 x86_64 解决。
              *
-             * 代价：debug 包 +35MB 左右。release 不受影响，仍然只有 arm64-v8a。
+             * 代价：多一份 21.9MB 的 x86_64 库，debug 包约 40MB。release 不受影响，仍然只有 arm64-v8a。
              */
             ndk {
                 abiFilters.clear()
@@ -166,7 +166,6 @@ dependencies {
 
     val composeBom = platform(libs.compose.bom)
     implementation(composeBom)
-    androidTestImplementation(composeBom)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -184,10 +183,7 @@ dependencies {
     implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
-    testImplementation(libs.compose.ui.test.junit4)
-    debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.robolectric)
-    testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
 }

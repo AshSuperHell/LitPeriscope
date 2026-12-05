@@ -1,6 +1,7 @@
 package com.luolit.app.notify
 
 import android.app.job.JobParameters
+import android.annotation.SuppressLint
 import android.app.job.JobService
 import android.content.Context
 import com.luolit.app.core.data.campus.XsfwService
@@ -27,6 +28,9 @@ import kotlinx.coroutines.withContext
  * 统一身份定期保活探针执行器（日常由 [KeepAliveReceiver] 经 `AlarmManager` 每 15 分钟触发；
  * 本 `JobService` 同时作为 30 分钟周期断链看门狗：检测到闹钟过期或停跑时立即重建闹钟链并补探一次）。
  */
+// 项目没有 WorkManager（只用 JobScheduler + AlarmManager），
+// WorkManager 的 job id 范围检查在这里是误报。
+@SuppressLint("SpecifyJobSchedulerIdRange")
 class KeepAliveProbeJob : JobService() {
 
     @Volatile

@@ -159,8 +159,8 @@ class CampusCoordinator(
     /**
      * 解绑：清掉校园卡与电费的全部本地数据、统一身份凭证、保活与自动刷新配置。
      *
-     * 澡堂状态和「卡片自动刷新」开关还挂在 `UiState` 上，由调用方一并清 ——
-     * 它们会随 M2 剩下的两块一起搬走。
+     * 澡堂与「卡片自动刷新」各有自己的 Controller（`BathController` / `RefreshController`），
+     * 状态不在 `UiState` 上；澡堂会话与缓存由本方法直接清，刷新开关由调用方按账号策略处理。
      */
     fun unbind() {
         AuthLog.record("CardMgr", "unbind card & power")

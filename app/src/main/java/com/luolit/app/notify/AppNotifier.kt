@@ -37,7 +37,6 @@ object AppNotifier {
     }
 
     fun ensureChannels(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         val channels = listOf(
             NotificationChannel(
