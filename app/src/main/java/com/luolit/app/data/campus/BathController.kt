@@ -4,11 +4,14 @@ import com.luolit.app.core.data.campus.BathService
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.data.AppEvent
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
+import com.luolit.app.data.hasCampusIdentity
 import com.luolit.app.model.BathUiState
+import java.net.URLEncoder
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +66,13 @@ class BathController(
     fun refresh() {
         val cur = _ui.value
         if (cur.busy || cur.ordering || cur.revoking) return
+        // 没有任何统一身份（校园卡会话、绑过卡的痕迹、Sso 凭证、CAS 的 TGC 都没有）时
+        // 不要发请求：withBathSession 会走 fetchOrRenew，最终只会拿到一个 auth 失败，
+        // 却把页面说成「登录已失效」。
+        if (!store.hasCampusIdentity()) {
+            _ui.update { it.copy(bound = false, error = null) }
+            return
+        }
         val gen = gate.current()
         _ui.update {
             it.copy(busy = true, error = null, message = null, messageErr = false)
@@ -77,19 +87,42 @@ class BathController(
             } catch (e: Exception) {
                 if (gen != gate.current()) return@launch
                 val auth = (e as? ApiException)?.auth == true
-                if (auth) {
-                    withContext(Dispatchers.IO) { store.session.cardCookie = "" }
-                }
+                // 澡堂自己的会话失效，不代表一卡通（ecard JSESSIONID）失效。
+                // 以前这里顺手把 cardCookie 清了，结果概览刷新一拉澡堂，
+                // 设置页的统一身份就变红 —— 下次刷新又绿，完全是误报。
                 AuthLog.record("BathMgr", "refresh failed auth=$auth msg=${e.message}")
                 _ui.update {
                     it.copy(
-                        bound = !auth && store.session.cardBound,
+                        // 失败只代表「这次没拿到」，不代表「没绑定」：
+                        // 只要本机还有统一身份（会话/凭证/TGC 任一），就保留 bound，
+                        // 让页面显示真实原因，而不是把用户赶去重新绑定。
+                        bound = store.hasCampusIdentity(),
                         busy = false,
                         error = e.message ?: "读取浴室预约信息失败",
                     )
                 }
             }
         }
+    }
+
+    /**
+     * 请外壳打开官方澡堂页。
+     *
+     * 澡堂接口偶尔会返回 `Noauthentication: true`，而同一份 ecard 会话读余额是正常的：
+     * 这种时候只能让用户在官方页里亲自操作一次。打开时会共享 CookieManager，
+     * 已有统一身份会话可直接进；页面里做的操作回来后再刷新一次即可同步。
+     */
+    fun requestOpenWeb() {
+        val openId = store.cardWaterOpenId
+        // 用水服务首页：就是 ecard 首页「用水服务」那个入口（id=16）。
+        // 不能直接用 bathroomOrderPage，那个页面在非微信环境会返回 404「请使用微信客户端访问」。
+        val base = "${CardApi.BASE}/waterpage/waterHomePage"
+        val url = if (openId.isBlank()) {
+            "$base?id=16"
+        } else {
+            "$base?openid=${URLEncoder.encode(openId, "UTF-8")}&id=16"
+        }
+        events.emit(AppEvent.OpenWeb(url, tag = "bath"))
     }
 
     fun setDefaultBathroom(code: String) {
@@ -209,11 +242,10 @@ class BathController(
                 applyOverview(overview, gen = gen, message = tip, messageErr = false, toast = tip)
             } catch (e: Exception) {
                 if (gen != gate.current()) return@launch
-                val auth = (e as? ApiException)?.auth == true
-                if (auth) withContext(Dispatchers.IO) { store.session.cardCookie = "" }
+                // 同上：澡堂失败不动一卡通凭据
                 _ui.update {
                     it.copy(
-                        bound = !auth && store.session.cardBound,
+                        bound = store.hasCampusIdentity(),
                         ordering = false,
                         message = e.message ?: "预约失败",
                         messageErr = true,
@@ -259,11 +291,9 @@ class BathController(
                 )
             } catch (e: Exception) {
                 if (gen != gate.current()) return@launch
-                val auth = (e as? ApiException)?.auth == true
-                if (auth) withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                 _ui.update {
                     it.copy(
-                        bound = !auth && store.session.cardBound,
+                        bound = store.hasCampusIdentity(),
                         revoking = false,
                         message = e.message ?: "取消预约失败",
                         messageErr = true,
@@ -438,7 +468,7 @@ class BathController(
                 null
             }
             return BathUiState(
-                bound = store.session.cardBound,
+                bound = store.hasCampusIdentity(),
                 defaultCode = store.bathDefaultCode,
                 selectedCode = store.bathDefaultCode,
                 activeOrder = cachedOrder,

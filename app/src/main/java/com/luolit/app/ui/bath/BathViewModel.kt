@@ -69,6 +69,8 @@ class BathViewModel(
 
         override fun refresh() = controller.refresh()
 
+        override fun openOfficial() = controller.requestOpenWeb()
+
         override fun dismissMessage() = controller.dismissMessage()
     }
 

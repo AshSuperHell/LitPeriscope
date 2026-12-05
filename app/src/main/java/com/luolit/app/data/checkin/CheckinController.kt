@@ -12,6 +12,7 @@ import com.luolit.app.data.DeviceLocation
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.data.XsfwWebSession
+import com.luolit.app.data.hasCampusIdentity
 import com.luolit.app.model.CheckinUiState
 import com.luolit.app.notify.KeepAliveScheduler
 import kotlin.math.roundToInt
@@ -48,7 +49,7 @@ class CheckinController(
     val ui: StateFlow<CheckinUiState> = _ui.asStateFlow()
 
     private fun initialUi(): CheckinUiState = CheckinUiState(
-        bound = store.session.xsfwBound,
+        bound = store.hasCampusIdentity(),
         kqrq = store.checkinLastDate,
         statusText = store.checkinLastStatus,
         at = store.checkinLastAt,
@@ -86,6 +87,12 @@ class CheckinController(
     fun refreshStatus(withLocation: Boolean = false) {
         val cur = _ui.value
         if (cur.busy || cur.signing) return
+        // 没有任何统一身份时不要发请求：fetchOrRenewStatus 最终只会拿到一个 auth 失败，
+        // 却把页面说成「登录已失效」。
+        if (!store.hasCampusIdentity()) {
+            _ui.update { it.copy(bound = false, error = null) }
+            return
+        }
         val gen = gate.current()
         _ui.update { it.copy(busy = true, error = null, message = null, messageErr = false) }
         scope.launch {
@@ -115,7 +122,9 @@ class CheckinController(
                 if (auth) withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                 _ui.update {
                     it.copy(
-                        bound = !auth && store.session.xsfwBound,
+                        // 失败只代表「这次没拿到」，不代表「没绑定」：
+                        // 只要本机还有统一身份，就保留 bound，让页面显示真实原因。
+                        bound = store.hasCampusIdentity(),
                         busy = false,
                         error = e.message ?: "读取查寝状态失败",
                     )
@@ -271,7 +280,7 @@ class CheckinController(
                 if (auth) withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                 _ui.update {
                     it.copy(
-                        bound = !auth && store.session.xsfwBound,
+                        bound = store.hasCampusIdentity(),
                         signing = false,
                         busy = false,
                         error = e.message ?: "签到失败",

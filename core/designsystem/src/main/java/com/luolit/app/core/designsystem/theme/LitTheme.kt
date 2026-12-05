@@ -36,13 +36,15 @@ fun LitTheme(
     darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     glass: Boolean = true,
+    /** 不跟壁纸取色时使用的主题色。 */
+    seedColor: androidx.compose.ui.graphics.Color = LitSeedColor,
     content: @Composable () -> Unit,
 ) {
-    val controller = remember(darkTheme, dynamicColor) {
+    val controller = remember(darkTheme, dynamicColor, seedColor) {
         ThemeController(
             colorSchemeMode = LitPalette(dark = darkTheme, dynamicColor = dynamicColor).toColorSchemeMode(),
-            keyColor = LitSeedColor,
-            paletteStyle = PaletteStyle.TonalSpot,
+            keyColor = seedColor,
+            paletteStyle = PaletteStyle.Vibrant,
         )
     }
     // 与深浅无关（玻璃按背后亮度自适应），只跟开关走。

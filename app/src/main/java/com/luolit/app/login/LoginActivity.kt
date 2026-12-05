@@ -29,6 +29,7 @@ import com.luolit.app.core.data.net.LitHttp
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.core.model.User
 import com.luolit.app.data.CaptchaOcr
+import com.luolit.app.data.Store
 import java.net.URLEncoder
 import java.util.concurrent.Executors
 import org.json.JSONObject
@@ -139,7 +140,12 @@ class LoginActivity : ComponentActivity() {
                 rememberEnabled = checked
                 if (!checked) {
                     credentials = null
-                    io.execute { runCatching { SecretStore(applicationContext).forget(SecretStore.Scope.Edu) } }
+                    io.execute {
+                        runCatching { SecretStore(applicationContext).forget(SecretStore.Scope.Edu) }
+                        // 取消「记住」等于关闭设置页的自动登录开关：两处说的是同一件事，
+                        // 不能出现「登录页说不记、设置页还显示开着」。
+                        Store(applicationContext).preference.eduAutoLoginOn = false
+                    }
                 }
             }
         }
@@ -432,7 +438,17 @@ class LoginActivity : ComponentActivity() {
             val creds = SecretStore.Credentials(user, password)
             if (scope == SecretStore.Scope.Edu) credentials = creds else ssoCredentials = creds
             io.execute {
-                runCatching { SecretStore(applicationContext).remember(scope, user, password) }
+                runCatching {
+                    SecretStore(applicationContext).remember(scope, user, password)
+                    // 第一次登录勾着「记住」就等于同意自动登录：把设置页的开关置开，
+                    // 否则会停在「密码存了、开关关着」——下次照样要手动输。
+                    val pref = Store(applicationContext).preference
+                    if (scope == SecretStore.Scope.Edu) {
+                        pref.eduAutoLoginOn = true
+                    } else {
+                        pref.ssoAutoLoginOn = true
+                    }
+                }
             }
         }
 

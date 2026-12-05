@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.SessionGate
@@ -15,6 +16,7 @@ import com.luolit.app.feature.settings.OverviewLayoutWriter
 import com.luolit.app.login.WebSession
 import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.ClassReminderScheduler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -126,33 +128,19 @@ open class TaskViewModel(
     open fun onLoginResult(cookie: String?) = container.edu.onLoginResult(cookie)
 
     /**
-     * 「退出登录」：**只退账号**，不回初始登录页。
+     * 「退出教务账户」：**只退教务**，统一身份与校园卡不动，也不回初始登录页。
      *
-     * 教务 / 一卡通的登录态清掉，但**本地缓存与 WebDAV 配置都留着** —— 用户说过
-     * 「有 webdav 还是能用的」：退出账号后依然可以浏览缓存、手动上传/下载、
-     * 刷新时走 WebDAV 兜底。强制回登录门等于把还能用的数据挡在门外。
+     * 课表、成绩缓存留着（退出后仍可只读浏览，与 [fullLogout] 的差别就在这里），
+     * WebDAV 配置留着。这个入口是「退出并清除教务账户」：已存密码一并抹掉，
+     * 自动登录开关关掉，否则下一次刷新会拿着存下的密码静默登回去，「退出」等于没退。
+     * （只拨开关不删密码是设置页「自动登录」那一组的事，两者不能合成一个动作。）
      *
-     * 要连本地数据一起清空、回到初始登录页，用 [fullLogout]。
+     * 要连本地数据一起清空、回到初始登录页，用 [fullLogout]；要退统一身份用 [logoutSso]。
      */
-    open fun logout() {
-        AuthLog.record("Lifecycle", "logout")
-        // **两个账号一起退**：教务 + 智慧洛理。用户点的是「退出登录」，不是「退出教务」——
-        // 留着另一个账号的 cookie 与余额，等于把上一个人的一卡通留在设备上。
-        //
-        // 清的是「登录信息」，不是「数据」：快照、手动考试、WebDAV 配置、设备偏好全留，
-        // 退出后仍能浏览缓存、手动上传下载。
+    open fun logoutEdu() {
+        AuthLog.record("Lifecycle", "logoutEdu")
         store.session.clearCookie()
-        // 校园卡与电费清一整份（含余额、房间号与电量缓存）：只清 cookie 而把数字
-        // 留在盘上的话，换个人登录仍能看到上一个人的消费余额与宿舍房号 —— [Store.clearAll]
-        // 的注释与 README 都写明了这条。
-        store.clearCard()
-        store.clearPower()
-        store.clearCheckin()
-        container.checkin.reset()
-        container.exams.reload()
-        // 主动退出登录 = 不再自动登录：两套密码一起清，否则下次开屏又静默登回去了
-        store.session.secrets.forgetAll()
-        // 姓名/学号也是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
+        // 姓名/学号是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
         store.session.userName = ""
         store.session.userId = ""
         store.session.sessionExpired = false
@@ -162,6 +150,14 @@ open class TaskViewModel(
         store.preference.resetSessionScoped()
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
+        // resetSessionScoped() 只是删掉键，而 autoLogin 的默认值是「开」——
+        // 必须显式写 false，否则退出后下一次刷新会拿存下的密码静默登回去。
+        store.preference.eduAutoLoginOn = false
+        // 退出 = 这个账号从这台设备上离开：密码也抹掉，下次要重新输。
+        // （只是拨「自动登录」开关时不清密码 —— 那是两件事。）
+        viewModelScope.launch(Dispatchers.IO) {
+            store.session.secrets.forget(SecretStore.Scope.Edu)
+        }
         // refreshHealth() 顺带同步保活任务，并让设置页重读开关与系统权限
         container.notify.refreshHealth()
         // **WebView 的 cookie 罐是另外一份会话**：不清它，下次点「登录」WebView 会带着
@@ -169,16 +165,26 @@ open class TaskViewModel(
         WebSession.clear()
         // 正在飞的刷新结果一律作废（见 [SessionGate]）
         gate.bump()
-        // 校园卡 / 电费 / 澡堂 / 统一身份四块有自己的 StateFlow，得单独清
-        container.card.reset()
-        container.power.reset()
-        container.bath.reset()
-        container.sso.reset()
         container.eduAuth.reset()
         // 阶段与只读态由教务块收尾（有缓存就留在只读浏览）
         container.edu.onLoggedOut()
-        // 定时刷新已在上面（`autoEduRefreshOn = false`）关掉并落到偏好，
-        // 设置页从偏好重读一遍就一致了 —— 不再需要跟着改一份内存副本。
+        container.refresh.refresh()
+    }
+
+    /**
+     * 「退出统一身份账户」：清统一身份登录态与密码，卡、电费、澡堂、查寝一起清。
+     *
+     * 重活都在 [CampusCoordinator.unbind]：那几块数字都挂在这个会话上，会话没了
+     * 还留在盘上，换个人登录就会看到上一个人的余额与房号。教务账号不受影响。
+     */
+    open fun logoutSso() {
+        AuthLog.record("Lifecycle", "logoutSso")
+        container.campus.unbind("已退出统一身份账户")
+        // 查寝的页面态不在 `CampusCoordinator` 手里，单独清一次
+        container.checkin.reset()
+        // 退出 = 不再自动重登。密码已随会话一起清掉（没有会话，那些数字就是别人的）
+        store.preference.ssoAutoLoginOn = false
+        gate.bump()
         container.refresh.refresh()
     }
 

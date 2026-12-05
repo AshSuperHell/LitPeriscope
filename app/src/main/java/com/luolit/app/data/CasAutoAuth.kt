@@ -117,6 +117,7 @@ internal object CasAutoAuth {
      * 「有能力」合成一个 bool，两个都表达不清 —— 存密码就是同意，撤掉。
      */
     fun canAttempt(store: Store, now: Long = System.currentTimeMillis()): Boolean {
+        if (!store.preference.ssoAutoLoginOn) return false
         if (!store.session.secrets.has(SecretStore.Scope.Sso)) return false
         if (store.preference.ssoAutoBlockedReason.isNotBlank()) return false
         val lastFail = store.preference.ssoAutoLastFailAt
@@ -141,6 +142,7 @@ internal object CasAutoAuth {
         force: Boolean = false,
     ): Result {
         if (!force && !store.session.secrets.has(SecretStore.Scope.Sso)) return Result.Skipped("no-creds")
+        if (!force && !store.preference.ssoAutoLoginOn) return Result.Skipped("disabled")
         return autoMutex.withLock {
             if (!force && store.preference.ssoAutoBlockedReason.isNotBlank()) {
                 val reason = store.preference.ssoAutoBlockedReason
@@ -267,6 +269,8 @@ internal object CasAutoAuth {
                     view?.destroy()
                     view = null
                 }
+                // 自动登录拿到的 TGC / ecard 会话同样要落盘，理由见 CasSso.obtainSessionWeb
+                if (result is Result.Success) runCatching { CookieManager.getInstance().flush() }
                 if (cont.isActive) cont.resume(result)
             }
 

@@ -37,6 +37,7 @@ class SsoController(
 
         fun read(store: Store): AutoLoginUiState = AutoLoginUiState(
             enabled = store.session.secrets.has(SecretStore.Scope.Sso),
+            autoLogin = store.preference.ssoAutoLoginOn,
             blockedReason = store.preference.ssoAutoBlockedReason,
         )
     }
@@ -59,12 +60,19 @@ class SsoController(
         }
         val gen = gate.current()
         scope.launch {
+            if (!gate.isCurrent(gen)) return@launch
             val saved = withContext(Dispatchers.IO) {
                 store.session.secrets.remember(SecretStore.Scope.Sso, user, password)
             }
-            if (!gate.isCurrent(gen)) return@launch
+            if (!gate.isCurrent(gen)) {
+                // 写入期间退出了登录：撤回刚存的凭证，别把它留在盘上
+                withContext(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
+                return@launch
+            }
             if (saved) {
                 withContext(Dispatchers.IO) {
+                    // 第一次存下密码就等于同意自动重登，开关跟着打开
+                    store.preference.ssoAutoLoginOn = true
                     store.preference.ssoAutoBlockedReason = ""
                     store.preference.ssoAutoLastFailAt = 0L
                 }
@@ -80,12 +88,10 @@ class SsoController(
         }
     }
 
-    fun clearCredentials() {
-        store.preference.ssoAutoBlockedReason = ""
-        store.preference.ssoAutoLastFailAt = 0L
-        scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
-        _ui.value = AutoLoginUiState()
-        events.toast("已清除统一身份本地账号密码")
+    /** 用户拨「统一身份自动登录」开关。关掉不会删凭证，只是不再自动重登。 */
+    fun setAutoLogin(on: Boolean) {
+        store.preference.ssoAutoLoginOn = on
+        _ui.update { it.copy(autoLogin = on) }
     }
 
     /** 诊断测试的进度由 [CampusCoordinator] 驱动，这里只负责显示。 */

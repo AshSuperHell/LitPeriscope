@@ -40,7 +40,7 @@ internal fun notifySection(
             SettingsRowUi.Toggle(
                 key = "notify-keepalive",
                 title = "统一身份后台保活",
-                subtitle = "每 15 分钟续一次会话，避免校园卡与电费掉线",
+                subtitle = "每 15 分钟续一次会话",
                 checked = notify.keepAliveOn,
                 onChange = actions::setKeepAlive,
             ),
@@ -51,7 +51,7 @@ internal fun notifySection(
                 key = "notify-probe",
                 title = if (notify.probeBusy) "正在检查…" else "立刻检查一次会话",
                 subtitle = if (notify.keepAliveLastAt > 0L) {
-                    "上次：${notify.keepAliveLastSummary.ifBlank { "已完成" }}"
+                    "上次 ${clockOf(notify.keepAliveLastAt)}"
                 } else {
                     null
                 },
@@ -67,7 +67,6 @@ internal fun notifySection(
                     SettingsRowUi.Action(
                         key = "notify-perm-notification",
                         title = "去开通知权限",
-                        subtitle = "没有它，提醒一条都发不出来",
                         onClick = actions::openNotificationSettings,
                     ),
                 )
@@ -77,7 +76,6 @@ internal fun notifySection(
                     SettingsRowUi.Action(
                         key = "notify-perm-battery",
                         title = "加入电池优化白名单",
-                        subtitle = "不然系统会在后台把提醒清掉",
                         onClick = actions::openBatterySettings,
                     ),
                 )
@@ -87,7 +85,6 @@ internal fun notifySection(
                     SettingsRowUi.Action(
                         key = "notify-perm-alarm",
                         title = "允许精确闹钟",
-                        subtitle = "没有它，提醒可能晚几分钟到几十分钟",
                         onClick = actions::openExactAlarmSettings,
                     ),
                 )
@@ -98,11 +95,15 @@ internal fun notifySection(
         key = "notify",
         header = "提醒",
         rows = rows,
-        footer = notifyHealthFooter(notify),
     )
 }
 
-/** 有没有真的开着提醒。没开时「去开权限」的行与页脚的诊断都不出现。 */
+/** 本地时间 HH:mm，只给「上次检查」这种状态用。 */
+internal fun clockOf(millis: Long): String {
+val c = java.util.Calendar.getInstance().apply { timeInMillis = millis }
+return "%02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+}
+
 internal fun NotifyUiState.anyReminderOn(): Boolean =
     classReminderOn || powerLowAlertOn || checkinReminderOn || keepAliveOn
 

@@ -28,6 +28,8 @@ class AppearanceViewModel(
 
     fun setDynamicColor(on: Boolean) = controller.setDynamicColor(on)
 
+    fun setThemeSeed(argb: Long) = controller.setThemeSeed(argb)
+
     fun setNameMode(mode: NameMode) = controller.setNameMode(mode)
 
     fun setNickname(value: String) = controller.setNickname(value)

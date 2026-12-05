@@ -9,14 +9,19 @@ import ui.feice.mochi.theme.ThemeController
 import ui.feice.mochi.theme.darkColorScheme
 import ui.feice.mochi.theme.lightColorScheme
 
-/** 洛理蓝，作为关闭动态取色时的种子色。 */
+/** 洛理蓝，作为关闭动态取色时的默认种子色。 */
 val LitSeedColor = Color(0xFF4659C7)
 
-/** 应用的配色偏好：深浅 + 是否动态取色。 */
+/** 应用的配色偏好：深浅 + 是否动态取色 + 不跟壁纸时的主题色。 */
 data class LitPalette(
     val dark: Boolean,
     val dynamicColor: Boolean,
-)
+    /** 主题色 ARGB；0 表示用默认的 [LitSeedColor]。 */
+    val seed: Long = 0L,
+) {
+    /** 实际使用的种子色。 */
+    val seedColor: Color get() = if (seed == 0L) LitSeedColor else Color(seed)
+}
 
 /**
  * 把外观偏好翻成 Mochi 的配色模式。
@@ -45,8 +50,8 @@ fun LitPalette.toColorSchemeMode(): ColorSchemeMode = when {
  * 这是刻意的取舍：桌面卡片本来就该是品牌色，跟着壁纸变反而认不出是哪个 App。
  */
 fun LitPalette.toMochiColorScheme(): MochiColorScheme =
-    if (dark) darkColorScheme(LitSeedColor, PaletteStyle.TonalSpot) else
-        lightColorScheme(LitSeedColor, PaletteStyle.TonalSpot)
+    if (dark) darkColorScheme(seedColor, PaletteStyle.Vibrant) else
+        lightColorScheme(seedColor, PaletteStyle.Vibrant)
 
 /** `Color.toArgb()` 的短名字，读「转成 Int」时比长名清楚。 */
 internal fun Color.argb(): Int = toArgb()

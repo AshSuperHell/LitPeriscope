@@ -32,9 +32,30 @@ data class AppearanceUiState(
     val themeMode: ThemeMode = ThemeMode.Light,
     /** 是否跟随 Android 12+ 壁纸动态取色（Material You）。 */
     val dynamicColor: Boolean = true,
+    /** 不跟壁纸时使用的主题色（ARGB）。见 [ThemeSeed]。 */
+    val themeSeed: Long = ThemeSeed.LitBlue.argb,
     /** 液态玻璃（栏、控件、菜单、面板的模糊与折射）。关掉省 UI 线程时间。 */
     val glass: Boolean = true,
     val nameMode: NameMode = NameMode.Real,
     /** 昵称；空串时概览回落成「同学」。 */
     val nickname: String = "",
 )
+
+/**
+ * 主题色预设：几个色相拉开、饱和度够的色系。
+ *
+ * 值会落到偏好文件与同步包里，**只追加、不改已有色号**，否则老用户存的颜色会变成另一个。
+ */
+enum class ThemeSeed(val label: String, val argb: Long) {
+    LitBlue("洛理蓝", 0xFF4659C7),
+    Lake("湖蓝", 0xFF0B84C9),
+    Jade("翠绿", 0xFF0E9F6E),
+    Violet("紫罗兰", 0xFF7C4DFF),
+    Rose("玫红", 0xFFE0427A),
+    Amber("橙", 0xFFF57C00),
+    ;
+
+    companion object {
+        fun of(argb: Long): ThemeSeed = entries.firstOrNull { it.argb == argb } ?: LitBlue
+    }
+}
