@@ -3,6 +3,7 @@ package com.luolit.app.feature.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -32,6 +34,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIconTile
 import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.core.designsystem.theme.LitSeedColors
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.NameMode
@@ -52,12 +55,15 @@ import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListDisclosure
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
+import ui.feice.mochi.picker.MochiSeedPalette
 import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.PaletteStyle
 
 /**
  * 设置页：账户、外观、提醒、网盘同步、关于、退出。
@@ -769,6 +775,29 @@ private fun SettingsRowView(row: SettingsRowUi) {
             },
         )
 
+        is SettingsRowUi.Palette -> Column {
+            // 标题行沿用普通列表行，色板直接铺在下面：一排 52dp 的色块塞不进 52dp 的行，
+            // 而且色块本身就是「这一行在调什么」的最好说明
+            MochiListRow(
+                title = row.title,
+                subtitle = row.subtitle,
+                leading = { LitIconTile(row.leadingIcon()) },
+            )
+            MochiSeedPalette(
+                selected = row.selected,
+                onSelect = row.onSelect,
+                modifier = Modifier.padding(
+                    start = MochiListDefaults.RowPadding,
+                    end = MochiListDefaults.RowPadding,
+                    bottom = 14.dp,
+                ),
+                seeds = LitSeedColors,
+                // 和 LitTheme 用同一个取色算法，色块预览才不会和选中后的实际配色对不上
+                style = PaletteStyle.TonalSpot,
+                custom = false,
+            )
+        }
+
         is SettingsRowUi.Choice -> {
             // 展开式选择，iOS 设置页的做法。用 dropdown 会跟分组卡片的 26dp 圆角打架
             // （dropdown 默认是全圆胶囊，见 MEMORY 里记的坑）。
@@ -860,6 +889,7 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "account-sso-retry" -> LitIcons.Refresh
     "account-login" -> LitIcons.Login
     "appearance-theme" -> LitIcons.Contrast
+    "appearance-seed" -> LitIcons.Brush
     "appearance-dynamic" -> LitIcons.Palette
     // 玻璃开关：用「闪」的图标表示视觉效果，和「取色」的调色板区分开
     "appearance-glass" -> LitIcons.Sparkles
@@ -927,6 +957,7 @@ private val previewState = SettingsUiState(
 private object PreviewActions : SettingsActions {
     override fun setThemeMode(mode: ThemeMode) = Unit
     override fun setDynamicColor(on: Boolean) = Unit
+    override fun setThemeSeed(seed: Color) = Unit
     override fun setGlass(on: Boolean) = Unit
     override fun setNameMode(mode: NameMode) = Unit
     override fun editNickname(current: String) = Unit

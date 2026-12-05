@@ -57,6 +57,8 @@ object LitIcons {
     const val Login = "log-in"
     const val Palette = "color-fill"
     const val Contrast = "contrast"
+    /** 主题色色板（种子色块）。和 [Palette]（单色填充）区分：这里是一整排色块。 */
+    const val Brush = "brush"
     const val Badge = "id-card"
     /** 统一身份凭证（本地存的账号密码）。 */
     const val Shield = "shield-checkmark"

@@ -34,13 +34,25 @@ internal fun appearanceSection(
             ),
         )
         add(
+            SettingsRowUi.Palette(
+                key = "appearance-seed",
+                title = "主题色",
+                // 动态取色开着时，色块点了以后颜色才会变 —— 副标题先把这件事说清楚，
+                // 而不是让用户点完发现「壁纸取色」自己关了
+                subtitle = if (appearance.dynamicColor) "选色后关闭壁纸取色" else null,
+                selected = if (appearance.dynamicColor) null else appearance.seedColor,
+                onSelect = actions::setThemeSeed,
+            ),
+        )
+        add(
             SettingsRowUi.Toggle(
                 key = "appearance-dynamic",
                 title = "跟随壁纸取色",
                 subtitle = if (appearance.dynamicColor) {
                     "配色由系统壁纸生成"
                 } else {
-                    "使用洛理蓝"
+                    // 不能写死「洛理蓝」：种子色可能是用户从色板里选的任意一个
+                    "使用所选主题色"
                 },
                 checked = appearance.dynamicColor,
                 onChange = actions::setDynamicColor,

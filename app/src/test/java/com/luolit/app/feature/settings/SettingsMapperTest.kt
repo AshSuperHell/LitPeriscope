@@ -1,5 +1,6 @@
 package com.luolit.app.feature.settings
 
+import androidx.compose.ui.graphics.Color
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewSection
 import com.luolit.app.model.AppearanceUiState
@@ -32,6 +33,7 @@ class SettingsMapperTest {
     private val noop = object : SettingsActions {
         override fun setThemeMode(mode: ThemeMode) = Unit
         override fun setDynamicColor(on: Boolean) = Unit
+        override fun setThemeSeed(seed: Color) = Unit
         override fun setGlass(on: Boolean) = Unit
         override fun setNameMode(mode: NameMode) = Unit
         override fun editNickname(current: String) = Unit
@@ -891,6 +893,25 @@ class SettingsMapperTest {
         val rows = sections(appearance = AppearanceUiState(dynamicColor = false, glass = true))
         assertTrue((rows.row("appearance-glass") as SettingsRowUi.Toggle).checked)
         assertTrue(!(rows.row("appearance-dynamic") as SettingsRowUi.Toggle).checked)
+    }
+
+    @Test
+    fun `跟随壁纸时色板不假装有选中项`() {
+        // 动态取色开着时种子色不参与计算；色板若仍高亮某个色块，
+        // 用户会以为「主题色就是它」，可屏幕上根本是壁纸色。
+        val dynamic = sections(appearance = AppearanceUiState(dynamicColor = true))
+            .row("appearance-seed") as SettingsRowUi.Palette
+        assertNull(dynamic.selected)
+        assertNotNull("要提前说明选色会关掉壁纸取色", dynamic.subtitle)
+
+        val fixed = sections(
+            appearance = AppearanceUiState(
+                dynamicColor = false,
+                seedColor = Color(0xFF2B6A5A),
+            ),
+        ).row("appearance-seed") as SettingsRowUi.Palette
+        assertEquals(Color(0xFF2B6A5A), fixed.selected)
+        assertNull("固定配色时不需要再解释", fixed.subtitle)
     }
 
     @Test

@@ -10,6 +10,7 @@ import androidx.glance.unit.ColorProvider
 import com.luolit.app.core.data.pref.PreferenceStore
 import com.luolit.app.core.designsystem.theme.CoursePalette
 import com.luolit.app.core.designsystem.theme.LitPalette
+import com.luolit.app.core.designsystem.theme.LitSeedColor
 import com.luolit.app.core.designsystem.theme.toMochiColorScheme
 import ui.feice.mochi.theme.MochiColorScheme
 
@@ -82,6 +83,9 @@ internal class WidgetColors private constructor(
             val palette = LitPalette(
                 dark = store.resolvedDarkOrNull ?: fallbackDark(store, context),
                 dynamicColor = store.dynamicColor,
+                // 小组件一直用固定种子色（拿不到壁纸色），所以这里必须读用户选的主题色，
+                // 否则界面换了色、桌面还是洛理蓝
+                seed = store.themeSeed.takeIf { it != 0L }?.let { Color(it.toInt()) } ?: LitSeedColor,
             )
             return WidgetColors(palette.dark, palette.toMochiColorScheme())
         }

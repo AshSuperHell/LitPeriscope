@@ -651,7 +651,11 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 唯一主题入口是 `:core:designsystem` 的 `LitTheme`，它只做一件事：把应用的深浅色偏好翻译成 Mochi 的 `ThemeController`。
 
 - 跟随系统时用 `ColorSchemeMode.MonetLight` / `MonetDark`（动态取色），显式浅色/深色时用 `Light` / `Dark`。
-- 种子色 `#4659C7`，`PaletteStyle.TonalSpot`。
+- 种子色默认 `#4659C7`（洛理蓝），`PaletteStyle.TonalSpot`。设置 → 外观里可换一组预设
+  （`LitSeedColors`，Mochi 的 `MochiSeedPalette` 色板）：选色会关闭动态取色，因为壁纸取色时种子色不参与计算；
+  桌面小组件一直用这枚固定种子色，换色时与界面同步刷新。
+- 标题字阶（display / headline / largeTitle / navTitle）走系统衬线体（Mochi 的 `withSerifDisplay()`，
+  中文回退到 Noto Serif CJK），正文、列表、按钮保持无衬线。只在 `LitTheme` 改这一处。
 - 颜色读 `MochiTheme.colorScheme`，字号读 `MochiTheme.textStyles`；不再有 `LocalSpacing`、`LitTypography`、`LitShapes`。
 - 图标来自 mochi-icons 的 Ionicons，不再有 Material `ImageVector` 资源，也不再有 `Icons.Default.*`。
 

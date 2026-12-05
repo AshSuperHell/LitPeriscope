@@ -1,5 +1,6 @@
 package com.luolit.app.feature.settings
 
+import androidx.compose.ui.graphics.Color
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewSection
 import com.luolit.app.model.AppearanceUiState
@@ -209,6 +210,21 @@ sealed interface SettingsRowUi {
         data class Option(val label: String, val selected: Boolean, val onSelect: () -> Unit)
     }
 
+    /**
+     * 主题色色板：一行种子色块，点一下整套配色就换。
+     *
+     * 不套用 [Choice]：文字列表看不出「换成这个颜色是什么感觉」，色块必须直接画出来。
+     * 渲染用 Mochi 的 `MochiSeedPalette`（每个色块是种子色生成的整套配色，不是单色圆点）。
+     */
+    data class Palette(
+        override val key: String,
+        override val title: String,
+        override val subtitle: String? = null,
+        /** 当前选中的种子色；null = 正在跟随壁纸取色，没有「选中」的色块。 */
+        val selected: Color?,
+        val onSelect: (Color) -> Unit,
+    ) : SettingsRowUi
+
     /** 纯展示：状态、说明，点了也不该有任何事发生。 */
     data class Info(
         override val key: String,
@@ -240,6 +256,8 @@ data class SettingsSectionUi(
 interface SettingsActions {
     fun setThemeMode(mode: ThemeMode)
     fun setDynamicColor(on: Boolean)
+    /** 选主题色；控制器会顺手关闭动态取色。 */
+    fun setThemeSeed(seed: Color)
     fun setGlass(on: Boolean)
     fun setNameMode(mode: NameMode)
 

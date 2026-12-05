@@ -2,12 +2,15 @@ package com.luolit.app.core.designsystem.theme
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import ui.feice.mochi.theme.MochiMaterials
 import ui.feice.mochi.theme.MochiScrollEdge
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.PaletteStyle
 import ui.feice.mochi.theme.ThemeController
+import ui.feice.mochi.theme.defaultTextStyles
 import ui.feice.mochi.theme.mochiGlassMaterials
+import ui.feice.mochi.theme.withSerifDisplay
 
 /**
  * 应用唯一主题入口。
@@ -30,18 +33,27 @@ import ui.feice.mochi.theme.mochiGlassMaterials
  *
  * 系统能力不足时库自己回落：Android 13 以下没有 AGSL，Android 12 只剩系统模糊 + 面色矩阵，
  * 再低画纯色。所以这里不需要按 `Build.VERSION` 分支。
+ *
+ * ## 衬线标题
+ *
+ * display / headline / largeTitle / navTitle 四级换成系统衬线体，正文、列表、按钮保持无衬线。
+ * 中文在 Android 上会回退到 Noto Serif CJK（宋体）：大标题、概览主数字、绩点这些
+ * 「一眼要认出」的字因此有了书卷气，而小字仍然是清晰的系统无衬线。
+ * 只在这一个入口改，页面里不再各自写 `fontFamily`。
  */
 @Composable
 fun LitTheme(
     darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     glass: Boolean = true,
+    /** 固定配色（关闭动态取色）时的种子色，来自设置页的主题色预设。 */
+    seedColor: Color = LitSeedColor,
     content: @Composable () -> Unit,
 ) {
-    val controller = remember(darkTheme, dynamicColor) {
+    val controller = remember(darkTheme, dynamicColor, seedColor) {
         ThemeController(
             colorSchemeMode = LitPalette(dark = darkTheme, dynamicColor = dynamicColor).toColorSchemeMode(),
-            keyColor = LitSeedColor,
+            keyColor = seedColor,
             paletteStyle = PaletteStyle.TonalSpot,
         )
     }
@@ -57,5 +69,11 @@ fun LitTheme(
         }
     }
 
-    MochiTheme(controller = controller, materials = materials, content = content)
+    MochiTheme(
+        controller = controller,
+        // 返回的是 Mochi 缓存的单例，不必 remember
+        textStyles = defaultTextStyles().withSerifDisplay(),
+        materials = materials,
+        content = content,
+    )
 }
