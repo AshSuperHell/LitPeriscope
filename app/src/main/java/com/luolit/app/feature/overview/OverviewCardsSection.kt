@@ -48,8 +48,9 @@ internal fun BalanceCard(
                 Text(
                     text = if (card.balance.isBlank()) "—" else card.balance,
                     style = emph(MochiTheme.textStyles.largeTitle, FontWeight.Bold),
-                    // 过期但有用：数字压暗而不是抹掉，配合下面那行「上次读到…」
-                    color = if (card.failed) scheme.onSurfaceVariant else scheme.onSurface,
+                    // 首页的主数字统一用主题色（和成绩页的大绩点、考试倒计时一致）；
+                    // 过期但有用：数字退回次要色而不是抹掉，配合下面那行「上次读到…」
+                    color = if (card.failed) scheme.onSurfaceVariant else scheme.primary,
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
@@ -114,15 +115,16 @@ internal fun PowerCard(
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = if (card.kwh.isBlank()) "—" else card.kwh,
-                    style = emph(MochiTheme.textStyles.titleLarge, FontWeight.Bold),
-                    color = scheme.onSurface,
+                    // 与余额卡同一个字号与颜色：两张「充钱」卡的主数字应该一样大
+                    style = emph(MochiTheme.textStyles.largeTitle, FontWeight.Bold),
+                    color = scheme.primary,
                 )
-                Spacer(Modifier.width(3.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
                     text = "度",
                     style = MochiTheme.textStyles.footnote,
                     color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    modifier = Modifier.padding(bottom = 6.dp),
                 )
                 Spacer(Modifier.weight(1f))
                 if (card.busy) {

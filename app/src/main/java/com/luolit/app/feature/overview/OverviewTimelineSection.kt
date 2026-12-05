@@ -43,6 +43,7 @@ import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.CoursePalette
 import ui.feice.mochi.list.MochiListCard
+import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
 
@@ -71,7 +72,17 @@ internal fun TimelineCard(card: OverviewCardUi.Timeline) {
         else -> CoursePalette.tint(card.colorIndex, scheme.isDark)
     }
 
-    MochiListCard {
+    // 正在上课时整张卡带一点该课的颜色：首屏第一眼就能分清「现在有课」和「现在空闲」，
+    // 不用先读标题。空闲 / 下一节保持白卡，颜色留给真正发生的事。
+    MochiListCard(
+        colors = if (card.hasOngoing) {
+            MochiListDefaults.colors(
+                container = accent.copy(alpha = if (scheme.isDark) 0.18f else 0.10f),
+            )
+        } else {
+            MochiListDefaults.colors()
+        },
+    ) {
         Column(Modifier.litCardPadding()) {
             Row(
                 modifier = Modifier
