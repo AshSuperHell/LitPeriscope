@@ -526,8 +526,9 @@ class EduController(
     fun onDavImported() {
         val restored = store.readSnapshot()
         _ui.update { current ->
-            val wasBlocked = current.phase == Phase.NeedLogin || current.phase == Phase.DavSetup
-            val unblocked = wasBlocked && restored != null
+            // 从没登录过、也没有缓存（换手机、重装）时导入成功要放行到只读态：
+            // 这正是这个入口存在的意义 —— 不用先登录教务就能把数据搬过来。
+            val unblocked = current.phase == Phase.NeedLogin && restored != null
             current.copy(
                 snapshot = restored ?: current.snapshot,
                 weekIndex = restored?.let(::weekIndexOfToday) ?: current.weekIndex,
@@ -551,12 +552,6 @@ class EduController(
     }
 
     // ------------------------------------------------------------------ 界面动作
-
-    /** 未登录时进「从网盘恢复」配置页。 */
-    fun enterDavSetup() = _ui.update { it.copy(phase = Phase.DavSetup) }
-
-    /** 从「从网盘恢复」退回首屏。 */
-    fun leaveDavSetup() = _ui.update { it.copy(phase = if (it.snapshot != null) Phase.Ready else Phase.NeedLogin) }
 
     /** 课表页切周。快照还没到（size=0）时不动，等恢复完自然会定位到本周。 */
     fun setWeek(index: Int) = _ui.update {

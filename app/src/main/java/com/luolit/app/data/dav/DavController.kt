@@ -224,11 +224,18 @@ class DavController(
                 localPrefs = store.preference.exportPrefs(),
             )
         }
+        // 本机没有可覆盖的东西（新装机、清过数据）时不弹确认 —— SyncMerge 的规则 1 就是这么
+        // 定的：这时候谈不上「覆盖」，弹一次只会让人多点一下。有冲突才挂 pendingImport 等确认。
+        if (!plan.conflicts) {
+            _ui.update { it.copy(tested = true, pendingImport = plan) }
+            confirmImport()
+            return@launch ok { it }
+        }
         ok {
             it.copy(
                 tested = true,
                 pendingImport = plan,
-                message = if (plan.conflicts) "云端有可导入的数据，确认后生效" else "已准备好导入",
+                message = "云端有可导入的数据，确认后生效",
                 messageOk = true,
             )
         }
@@ -265,11 +272,18 @@ class DavController(
         }
     }
 
-    fun cancelPendingImport() = _ui.update {
-        it.copy(pendingImport = null, message = "已取消导入，本机数据未改动", messageOk = true)
+    /**
+     * 取消这次导入。
+     *
+     * **必须幂等**：`MochiConfirmationDialog` 点任何按钮都是「先 onClick、再 onDismissRequest」，
+     * 所以用户点「导入」之后这个函数还会被调一次。不设防的话它会把刚写好的
+     * 「已导入 · …」改写成「已取消导入，本机数据未改动」—— 数据进去了，界面却说没导
+     * （真机上撞到过，见 `docs/DEFECTS.md` D15）。
+     */
+    fun cancelPendingImport() {
+        if (_ui.value.pendingImport == null) return
+        _ui.update { it.copy(pendingImport = null, message = "已取消导入，本机数据未改动", messageOk = true) }
     }
-
-    fun dismissMessage() = _ui.update { it.copy(message = null) }
 
     /**
      * 刷新失败时的静默兜底：只要云端有包就把数据补回来。

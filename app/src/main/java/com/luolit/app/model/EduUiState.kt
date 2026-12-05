@@ -2,12 +2,15 @@ package com.luolit.app.model
 
 import com.luolit.app.core.model.Snapshot
 
-/** 应用登录阶段：外壳根据它决定画登录门、网盘恢复页还是主界面。 */
+/**
+ * 应用登录阶段。
+ *
+ * **界面上已经不再按它分页**（Mochi 界面永远进主框架，未登录时各页显示自己的空态），
+ * 它现在只决定内部行为：要不要重读、刷新算不算成功、导入后能不能放行到只读。
+ */
 enum class Phase {
     Boot,
     NeedLogin,
-    /** 未登录、本机也没数据：从网盘恢复数据的配置页。 */
-    DavSetup,
     Loading,
     Ready,
     Failed,

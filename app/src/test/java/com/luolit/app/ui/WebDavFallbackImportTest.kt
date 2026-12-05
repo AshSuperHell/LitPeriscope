@@ -54,11 +54,13 @@ class WebDavFallbackImportTest {
         // 造一个「云端比本机新」的现场，走「确认导入」路径，落盘后
         // pendingImport 必须被清空（不再有确认框挂着）
         val container = AppContainer(store)
-        val vm = TaskViewModel(container)
-        vm.pendingImportForTest = bundleAt(9999L, "云端")
-        vm.davConfirmImport()
+        // 外壳负责把 `dav.onImported` 接到教务的重读上；不构造它的话数据写盘了、
+        // 界面状态也不会跟着换。
+        TaskViewModel(container)
+        container.dav.setPendingImportForTest(bundleAt(9999L, "云端"))
+        container.dav.confirmImport()
 
-        assertNull("落盘后不该再挂着待确认", vm.pendingImportForTest)
+        assertNull("落盘后不该再挂着待确认", container.dav.ui.value.pendingImport)
         assertNotNull("数据要落盘", container.edu.ui.value.snapshot)
     }
 
@@ -67,12 +69,11 @@ class WebDavFallbackImportTest {
         // 手动点「从云端下载」才该弹确认 —— 这里通过 pendingImportForTest
         // 模拟「已下载、待用户点头」的现场，验证它确实挂着待确认
         val container = AppContainer(store)
-        val vm = TaskViewModel(container)
-        vm.pendingImportForTest = bundleAt(9999L, "云端")
-        assertNotNull("手动下载要挂待确认", vm.pendingImportForTest)
+        container.dav.setPendingImportForTest(bundleAt(9999L, "云端"))
+        assertNotNull("手动下载要挂待确认", container.dav.ui.value.pendingImport)
 
         // 用户点「取消」后清掉
-        vm.davCancelImport()
-        assertNull(vm.pendingImportForTest)
+        container.dav.cancelPendingImport()
+        assertNull(container.dav.ui.value.pendingImport)
     }
 }

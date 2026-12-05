@@ -42,6 +42,9 @@ class SettingsMapperTest {
         override fun setKeepAlive(on: Boolean) = Unit
         override fun runProbeNow() = Unit
         override fun refreshNotifyHealth() = Unit
+        override fun openNotificationSettings() = Unit
+        override fun openBatterySettings() = Unit
+        override fun openExactAlarmSettings() = Unit
         override fun setEduRefreshOn(on: Boolean) = Unit
         override fun setEduRefreshMinutes(minutes: Int) = Unit
         override fun setCardRefreshOn(on: Boolean) = Unit
@@ -67,7 +70,6 @@ class SettingsMapperTest {
         override fun davDownload() = Unit
         override fun davConfirmImport() = Unit
         override fun davCancelImport() = Unit
-        override fun davDismissMessage() = Unit
         override fun checkUpdate() = Unit
         override fun dismissUpdate() = Unit
         override fun requestLogin() = Unit
@@ -314,6 +316,40 @@ class SettingsMapperTest {
         val rows = sections(notify = NotifyUiState(notificationsAllowed = false))
         // 没开任何提醒时提「通知权限缺失」是噪音：用户根本没打算要提醒
         assertNull(rows.first { it.key == "notify" }.footer)
+        val keys = rows.first { it.key == "notify" }.rows.map { it.key }
+        assertTrue("同理也不该给「去开权限」的入口：$keys", keys.none { it.startsWith("notify-perm-") })
+    }
+
+    @Test
+    fun `缺哪项权限就给哪一行的出口`() {
+        val rows = sections(
+            notify = NotifyUiState(
+                classReminderOn = true,
+                notificationsAllowed = false,
+                ignoringBatteryOptimizations = true,
+                exactAlarmAllowed = false,
+            ),
+        )
+        val notify = rows.first { it.key == "notify" }.rows
+        val keys = notify.map { it.key }
+        // 精确闹钟是允许的，就不该出现「允许精确闹钟」这一行
+        assertTrue("缺通知权限要有出口：$keys", keys.contains("notify-perm-notification"))
+        assertTrue("缺精确闹钟要有出口：$keys", keys.contains("notify-perm-alarm"))
+        assertFalse("电池优化已经放开了：$keys", keys.contains("notify-perm-battery"))
+    }
+
+    @Test
+    fun `权限齐全时不给多余的出口`() {
+        val rows = sections(
+            notify = NotifyUiState(
+                classReminderOn = true,
+                notificationsAllowed = true,
+                ignoringBatteryOptimizations = true,
+                exactAlarmAllowed = true,
+            ),
+        )
+        val keys = rows.first { it.key == "notify" }.rows.map { it.key }
+        assertTrue("什么都放开了就别再摆入口：$keys", keys.none { it.startsWith("notify-perm-") })
     }
 
     @Test
