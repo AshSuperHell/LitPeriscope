@@ -46,3 +46,31 @@ fun LitStatusPill(
         )
     }
 }
+
+/**
+ * 卡片标题胶囊：卡片叫什么的那个小标签，放在卡片**里面**。
+ *
+ * 之前每张卡上方都有一条 17sp 的分组小标题，概览一屏七八张卡就是七八条标题，
+ * 视觉上比卡片内容还抢。收进胶囊后标题只占一个角落，段落节奏交给卡片本身。
+ * 底色刻意用中性灰而不是主题色：[LitStatusPill] 的彩色胶囊表示「状态」，
+ * 两者可能同框（如考试卡的标题与「期末」），颜色分开才不会读混。
+ */
+@Composable
+fun LitCardTitle(text: String, modifier: Modifier = Modifier) {
+    val scheme = MochiTheme.colorScheme
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            // 中性灰底，不用主题色：主题色胶囊留给「期末」「正在上课」这类状态，
+            // 标题和状态在同一张卡里挨着时，两种胶囊要一眼分得开
+            .background(scheme.surfaceContainerHigh)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = text,
+            style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}

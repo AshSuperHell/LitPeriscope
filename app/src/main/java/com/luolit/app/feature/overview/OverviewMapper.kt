@@ -164,12 +164,12 @@ private fun buildCards(
 
     // 校园卡：绑过卡、或者曾经读到过余额。两者都没有 = 没数据，不摆空壳
     if (card.bound || card.hasBalance) {
-        out += buildBalance(card = card, nowMillis = nowMillis)
+        out += buildBalance(card = card)
     }
 
     // 电费：读到过读数才画
     if (power.hasData) {
-        out += buildPower(power = power, nowMillis = nowMillis)
+        out += buildPower(power = power)
     }
 
     // 澡堂：只有「手上有一个待用订单」才值得占首页一格。
@@ -328,7 +328,6 @@ private fun Lesson.toNode(
 
 private fun buildBalance(
     card: com.luolit.app.model.CardUiState,
-    nowMillis: Long,
 ): OverviewCardUi.Balance {
     // 卡号与部门各取有值的那一段，用 · 连起来；都空就留空串
     val detail = listOf(card.cardNo, card.department)
@@ -338,7 +337,7 @@ private fun buildBalance(
         balance = card.balance,
         holder = card.name,
         detail = detail,
-        staleLabel = card.at.takeIf { it > 0L }?.let { staleOf(it, nowMillis) }.orEmpty(),
+        staleLabel = card.at.takeIf { it > 0L }?.let { staleOf(it) }.orEmpty(),
         busy = card.busy,
         // 有数字 + 有错误 = 「过期但有用」，数字压暗显示；没数字时的空态由卡片自己说
         failed = card.error != null && card.hasBalance,
@@ -355,7 +354,6 @@ private fun buildBalance(
 
 private fun buildPower(
     power: com.luolit.app.model.PowerUiState,
-    nowMillis: Long,
 ): OverviewCardUi.Power {
     val room = listOf(power.building, power.room)
         .filter { it.isNotBlank() }
@@ -370,7 +368,7 @@ private fun buildPower(
         kwh = power.kwh,
         money = power.money,
         forecast = forecast,
-        staleLabel = power.at.takeIf { it > 0L }?.let { staleOf(it, nowMillis) }.orEmpty(),
+        staleLabel = power.at.takeIf { it > 0L }?.let { staleOf(it) }.orEmpty(),
         busy = power.busy,
         // 与余额卡同理：会话失效时不给按钮，否则点下去必然失败
         canRecharge = power.canRecharge && power.error == null,
@@ -555,22 +553,15 @@ private val WEEKDAY_CHARS = listOf("一", "二", "三", "四", "五", "六", "�
 /**
  * 时间戳 → 「上次读到…」里的那个时刻。
  *
- * 只给钟点会产生歧义：缓存是昨天凌晨写的，今天下午看到「上次读到 3:15」，
- * 读者没法判断是今天凌晨还是昨天 —— 而这行字存在的意义正是说明数据有多旧。
- * 所以跨天就带日期，只在同一天里才只给钟点。
+ * **始终带日期**。曾经同一天只给钟点，结果「上次读到 2:16」在今天下午看到时
+ * 分不清是今天凌晨还是更早 —— 这行字存在的意义正是说明数据有多旧，日期不是噪音。
  */
-private fun staleOf(millis: Long, nowMillis: Long): String {
+private fun staleOf(millis: Long): String {
     val time = try {
         LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault())
     } catch (e: Exception) {
         return ""
     }
-    val now = try {
-        LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), ZoneId.systemDefault())
-    } catch (e: Exception) {
-        return "上次读到 ${"%d:%02d".format(time.hour, time.minute)}"
-    }
     val clock = "%d:%02d".format(time.hour, time.minute)
-    val sameDay = time.toLocalDate() == now.toLocalDate()
-    return if (sameDay) "上次读到 $clock" else "上次读到 ${time.monthValue}月${time.dayOfMonth}日 $clock"
+    return "上次读到 ${time.monthValue}月${time.dayOfMonth}日 $clock"
 }

@@ -722,6 +722,8 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 只有跨页面重复出现的语义组件才进入 `:core:designsystem`（`LitIcon` / `LitIconTile`、
 `LitSettingsButton` 这类四处复用的入口按钮，以及 `component` 包里的 `LitStatusPill` ——
 概览的状态标、课表的「本周 / 今天 / 正在上课」、考试页的倒计时共用同一颗胶囊）。
+概览卡片不再在卡片上方挂分组小标题，标题收进卡片内的中性胶囊 `LitCardTitle`：
+彩色胶囊留给状态，灰色胶囊表示「这张卡叫什么」，同框时不会读混。
 旧的 `Controls.kt`、`PullRefresh.kt`、`Widgets.kt`、`Haptics.kt` 等自绘组件已删除，避免同一功能出现两套实现。
 
 学期筛选胶囊的文案也只有一个来源：`TermCode.chipLabel`（`26–27 秋` 这种极简写法）。

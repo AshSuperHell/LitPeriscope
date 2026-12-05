@@ -338,8 +338,9 @@ class OverviewMapperTest {
     }
 
     @Test
-    fun `校园卡同一天只给钟点`() {
-        // 缓存时刻与「现在」同一天 → 只说钟点就够，不啰嗦
+    fun `校园卡刷新时间始终带日期`() {
+        // 只给「8:30」的话，下午看到没法判断是今天凌晨还是前天的 —— 这行字
+        // 存在的意义正是说明数据有多旧，所以同一天也带日期
         val at = java.time.LocalDateTime.of(2026, 11, 6, 8, 30)
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         val now = java.time.LocalDateTime.of(2026, 11, 6, 19, 5)
@@ -349,13 +350,11 @@ class OverviewMapperTest {
             card = CardUiState(bound = true, balance = "1", at = at),
         )
         val card = s.cards.filterIsInstance<OverviewCardUi.Balance>().single()
-        assertEquals("上次读到 8:30", card.staleLabel)
+        assertEquals("上次读到 11月6日 8:30", card.staleLabel)
     }
 
     @Test
-    fun `校园卡跨天要带日期`() {
-        // 只给「3:15」的话，今天下午看到没法判断是今天凌晨还是昨天 —— 而这行字
-        // 存在的意义正是说明数据有多旧
+    fun `校园卡跨天同样带日期`() {
         val at = java.time.LocalDateTime.of(2026, 12, 4, 3, 15)
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         val now = java.time.LocalDateTime.of(2026, 12, 4, 19, 5)
@@ -364,9 +363,8 @@ class OverviewMapperTest {
             nowMillis = now,
             card = CardUiState(bound = true, balance = "1", at = at),
         )
-        // 同一天 → 不带日期
         assertEquals(
-            "上次读到 3:15",
+            "上次读到 12月4日 3:15",
             s.cards.filterIsInstance<OverviewCardUi.Balance>().single().staleLabel,
         )
 
