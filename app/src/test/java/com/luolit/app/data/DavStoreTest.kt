@@ -95,8 +95,6 @@ class DavStoreTest {
     fun `偏好导出与导入往返`() {
         val store = Store(context)
         store.preference.themeMode = "Dark"
-        store.preference.themeLight = "Everforest"
-        store.preference.themeDark = "Dracula"
         store.preference.dynamicColor = false
         store.preference.nameMode = "nick"
         store.preference.nickname = "小洛"
@@ -111,8 +109,6 @@ class DavStoreTest {
         val restored = Store(context).preference.exportPrefs()
         with(restored) {
             assertEquals("Dark", themeMode)
-            assertEquals("Everforest", themeLight)
-            assertEquals("Dracula", themeDark)
             assertEquals("off", dynamicColor)
             assertEquals("nick", nameMode)
             assertEquals("小洛", nickname)

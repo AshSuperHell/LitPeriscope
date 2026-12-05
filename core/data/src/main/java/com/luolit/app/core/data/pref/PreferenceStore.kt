@@ -61,14 +61,6 @@ class PreferenceStore(context: Context) {
             else -> null
         }
 
-    var themeLight: String
-        get() = str(KEY_THEME_LIGHT)
-        set(value) = prefs.edit { putString(KEY_THEME_LIGHT, value) }
-
-    var themeDark: String
-        get() = str(KEY_THEME_DARK)
-        set(value) = prefs.edit { putString(KEY_THEME_DARK, value) }
-
     /** 旧版唯一的 `theme` 字段，只用于一次性迁移。 */
     val legacyTheme: String?
         get() = prefs.all[KEY_THEME_LEGACY] as? String
@@ -84,9 +76,12 @@ class PreferenceStore(context: Context) {
      * `hideEmptyWeekend` / `scheduleDays` 七个偏好。它们全部满足同一个特征：**读写正常、
      * 还进同步包，但渲染层一次都没读过** —— 也就是「存着但拨了不会变」。
      *
-     * 2026-12-04 按「没有消费方的偏好不许做成开关」的约定一次清完。旧设备上残留的键
-     * **不主动清理**：没人读就无害，主动 `remove` 反而会让回滚到旧版本的用户丢设置。
-     * 老同步包里的这些字段由 `SyncPrefs` 的 `ignoreUnknownKeys` 跳过。
+     * 2026-12-04 按「没有消费方的偏好不许做成开关」的约定一次清完。
+     * `themeLight` / `themeDark`（浅色/深色分别用哪套主题）漏到了 2026-12-05 才清掉 ——
+     * 同一特征、同一结局：README 写着这个功能，而 `ThemeMode` 只有三档，渲染层从没读过。
+     *
+     * 旧设备上残留的键**不主动清理**：没人读就无害，主动 `remove` 反而会让回滚到旧版本的
+     * 用户丢设置。老同步包里的这些字段由 `SyncPrefs` 的 `ignoreUnknownKeys` 跳过。
      */
     var dynamicColor: Boolean
         get() = str(KEY_DYNAMIC_COLOR, "on") != "off"
@@ -297,8 +292,6 @@ class PreferenceStore(context: Context) {
     /** 当前设备偏好的一份快照，供打包上传。密码字段不参与同步。 */
     fun exportPrefs(): SyncPrefs = SyncPrefs(
         themeMode = themeMode,
-        themeLight = themeLight,
-        themeDark = themeDark,
         overviewOrder = overviewOrder,
         overviewHidden = overviewHidden,
         nameMode = nameMode,
@@ -316,8 +309,6 @@ class PreferenceStore(context: Context) {
         if (incoming.isEmpty) return
         prefs.edit {
             if (incoming.themeMode.isNotBlank()) putString(KEY_THEME_MODE, incoming.themeMode)
-            if (incoming.themeLight.isNotBlank()) putString(KEY_THEME_LIGHT, incoming.themeLight)
-            if (incoming.themeDark.isNotBlank()) putString(KEY_THEME_DARK, incoming.themeDark)
             if (incoming.overviewOrder.isNotBlank()) putString(KEY_OVERVIEW_ORDER, incoming.overviewOrder)
             if (incoming.overviewHidden.isNotBlank()) putString(KEY_OVERVIEW_HIDDEN, incoming.overviewHidden)
             if (incoming.nameMode.isNotBlank()) putString(KEY_NAME_MODE, incoming.nameMode)
@@ -378,8 +369,6 @@ class PreferenceStore(context: Context) {
         const val KEY_THEME_MODE = "themeMode"
         /** 界面算好的深浅结果（"dark" / "light"），只给小组件读，见 [resolvedDark]。 */
         const val KEY_RESOLVED_DARK = "resolvedDark"
-        const val KEY_THEME_LIGHT = "themeLight"
-        const val KEY_THEME_DARK = "themeDark"
         const val KEY_THEME_LEGACY = "theme"
         const val KEY_DYNAMIC_COLOR = "dynamicColor"
         const val KEY_GLASS_EFFECT = "glassEffect"
