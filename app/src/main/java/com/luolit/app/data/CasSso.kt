@@ -101,6 +101,9 @@ internal object CasSso {
                     view?.destroy()
                     view = null
                 }
+                // 隐藏 WebView 换到的 TGC / 服务端会话也要落一次盘：手动登录与电费注入
+                // 都显式 flush 过，这里不补的话，进程被杀后 cookie 可能只剩在内存里。
+                if (cookie != null) runCatching { CookieManager.getInstance().flush() }
                 if (cont.isActive) cont.resume(cookie)
             }
 

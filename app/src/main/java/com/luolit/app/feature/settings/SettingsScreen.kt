@@ -1,9 +1,9 @@
 package com.luolit.app.feature.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -34,7 +34,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIconTile
 import com.luolit.app.core.designsystem.icon.LitIcons
-import com.luolit.app.core.designsystem.theme.LitSeedColors
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.NameMode
@@ -55,15 +54,12 @@ import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
-import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListDisclosure
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
-import ui.feice.mochi.picker.MochiSeedPalette
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.PaletteStyle
 
 /**
  * 设置页：账户、外观、提醒、网盘同步、关于、退出。
@@ -201,9 +197,9 @@ private fun SettingsScaffold(
     var ssoEdit by remember { mutableStateOf(false) }
     var eduEdit by remember { mutableStateOf(false) }
     var diagOpen by remember { mutableStateOf(false) }
-    var confirmLogout by remember { mutableStateOf(false) }
+    var confirmLogoutEdu by remember { mutableStateOf(false) }
+    var confirmLogoutSso by remember { mutableStateOf(false) }
     var confirmFullLogout by remember { mutableStateOf(false) }
-    var confirmUnbind by remember { mutableStateOf(false) }
 
     // mapper 拿不到页面自己的状态（它必须是纯函数），所以「打开 sheet」这类意图
     // 由页面截下来处理，其余原样转发给 ViewModel。
@@ -215,9 +211,9 @@ private fun SettingsScaffold(
             openSso = { ssoEdit = true },
             openEdu = { eduEdit = true },
             openDiag = { diagOpen = true },
-            askLogout = { confirmLogout = true },
+            askLogoutEdu = { confirmLogoutEdu = true },
+            askLogoutSso = { confirmLogoutSso = true },
             askFullLogout = { confirmFullLogout = true },
-            askUnbind = { confirmUnbind = true },
         )
     }
 
@@ -260,7 +256,7 @@ private fun SettingsScaffold(
                 },
             )
             MochiSheetContent {
-                MochiListSection(footer = "留空则概览显示「同学」。") {
+                MochiListSection {
                     MochiListTextFieldRow(
                         value = draft,
                         onValueChange = { draft = it },
@@ -282,7 +278,7 @@ private fun SettingsScaffold(
         var davPassDraft by remember { mutableStateOf("") }
         MochiSheet(state = sheetState, onDismiss = { davEdit = false }) {
             MochiSheetHeader(
-                title = "网盘配置",
+                title = "WebDAV 配置",
                 actions = {
                     MochiButton(
                         onClick = { davEdit = false },
@@ -307,7 +303,7 @@ private fun SettingsScaffold(
                     }
                 }
                 MochiListSection(
-                    footer = "坚果云的应用密码在「账户信息 → 安全选项」里单独生成，不是登录密码。",
+                    footer = "使用应用密码，不是登录密码。",
                 ) {
                     MochiListTextFieldRow(
                         value = state.dav.server,
@@ -403,8 +399,7 @@ private fun SettingsScaffold(
             )
             MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 MochiListSection(
-                    footer = "存在本机，用 Android Keystore 加密，不上传、不同步到网盘。" +
-                        "保存时会先登录一次验证密码，错了这里会立刻提示。",
+                    footer = "用 Android Keystore 加密存在本机，不上传、不同步到网盘。",
                 ) {
                     MochiListTextFieldRow(
                         value = account,
@@ -431,7 +426,7 @@ private fun SettingsScaffold(
                     )
                 }
                 Text(
-                    text = "保存后请到上一页把「教务掉线自动重登」打开。",
+                    text = "保存时会先登录一次验证密码。",
                     style = MochiTheme.textStyles.footnote,
                     color = MochiTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -471,8 +466,7 @@ private fun SettingsScaffold(
             )
             MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 MochiListSection(
-                    footer = "存在本机，用 Android Keystore 加密，不上传、不同步到网盘。" +
-                        "只在会话失效时用它重登；遇到企业微信动态码会自动停手，等你手动登。",
+                    footer = "用 Android Keystore 加密存在本机，不上传、不同步到网盘。",
                 ) {
                     MochiListTextFieldRow(
                         value = account,
@@ -491,7 +485,7 @@ private fun SettingsScaffold(
                 // 保存成功不会自动关窗之外再提示（`SsoController` 自己会 toast），
                 // 失败信息由 account.sso.error 走列表里那一行
                 Text(
-                    text = "保存后请到上一页把「掉线自动重登」打开。",
+                    text = "遇到动态码会自动停手，需要手动登录。",
                     style = MochiTheme.textStyles.footnote,
                     color = MochiTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -525,7 +519,7 @@ private fun SettingsScaffold(
             MochiSheetContent(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (tail.isEmpty()) {
                     Text(
-                        text = "还没有记录。登录、刷新、自动重登这些动作都会留下痕迹。",
+                        text = "还没有记录。",
                         style = MochiTheme.textStyles.footnote,
                         color = MochiTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -554,25 +548,48 @@ private fun SettingsScaffold(
     }
 
     /* ---------------- 退出确认 ---------------- */
-    // 「退出登录」只退账号、保留缓存，破坏性比「完全退出」小得多，但仍然确认一次：
-    // 凭证会被清掉，要重新输密码，是不可撤销的。
+    // 两个账号分开退，各自确认一次：只退教务不该把统一身份也一起带走。
+    // 都保留本机缓存与 WebDAV 配置，破坏性比「完全退出」小得多。
     MochiConfirmationDialog(
-        visible = confirmLogout,
-        onDismissRequest = { confirmLogout = false },
-        title = "退出登录？",
-        message = "会清掉两个账号的登录信息。本机缓存的课表与成绩仍可浏览，网盘配置保留。",
+        visible = confirmLogoutEdu,
+        onDismissRequest = { confirmLogoutEdu = false },
+        title = "退出教务账户？",
+        message = "将清除教务登录信息并关闭教务自动登录。本机缓存的课表与成绩仍可浏览，" +
+            "统一身份与校园卡不受影响。",
         actions = persistentListOf(
             MochiDialogAction(
                 label = "取消",
                 role = MochiDialogActionRole.Cancel,
-                onClick = { confirmLogout = false },
+                onClick = { confirmLogoutEdu = false },
             ),
             MochiDialogAction(
                 label = "退出",
                 role = MochiDialogActionRole.Destructive,
                 onClick = {
-                    confirmLogout = false
-                    actions.logout()
+                    confirmLogoutEdu = false
+                    actions.logoutEdu()
+                },
+            ),
+        ),
+    )
+    MochiConfirmationDialog(
+        visible = confirmLogoutSso,
+        onDismissRequest = { confirmLogoutSso = false },
+        title = "退出统一身份账户？",
+        message = "将清除统一身份登录信息、密码与校园卡、寝室电费、澡堂、查寝数据。" +
+            "教务账号不受影响。",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "取消",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmLogoutSso = false },
+            ),
+            MochiDialogAction(
+                label = "退出",
+                role = MochiDialogActionRole.Destructive,
+                onClick = {
+                    confirmLogoutSso = false
+                    actions.logoutSso()
                 },
             ),
         ),
@@ -581,7 +598,7 @@ private fun SettingsScaffold(
         visible = confirmFullLogout,
         onDismissRequest = { confirmFullLogout = false },
         title = "完全退出？",
-        message = "会清空本机的课表、成绩、校园卡数据与网盘配置，回到刚装好的样子。这个操作无法撤销。",
+        message = "将清除本机的课表、成绩、校园卡数据与 WebDAV 配置，恢复为初始状态。此操作无法撤销。",
         actions = persistentListOf(
             MochiDialogAction(
                 label = "取消",
@@ -599,32 +616,6 @@ private fun SettingsScaffold(
         ),
     )
 
-    /* ---------------- 解绑确认 ---------------- */
-    // 解绑比「清除统一身份凭证」重：那个只清密码，余额与房号还在盘上；
-    // 这个把卡、电费、澡堂、查寝和凭证一起抹掉。所以必须确认，且要把
-    // 「凭证也会没」说出来 —— 否则用户以为只是断开卡，结果下次要重新输密码。
-    MochiConfirmationDialog(
-        visible = confirmUnbind,
-        onDismissRequest = { confirmUnbind = false },
-        title = "解绑校园卡？",
-        message = "会清掉本机的余额、寝室电费、澡堂用水码与统一身份凭证。" +
-            "课表、成绩和网盘配置不受影响。下次要用得重新绑定。",
-        actions = persistentListOf(
-            MochiDialogAction(
-                label = "取消",
-                role = MochiDialogActionRole.Cancel,
-                onClick = { confirmUnbind = false },
-            ),
-            MochiDialogAction(
-                label = "解绑",
-                role = MochiDialogActionRole.Destructive,
-                onClick = {
-                    confirmUnbind = false
-                    actions.unbindCard()
-                },
-            ),
-        ),
-    )
     /* ---------------- 网盘导入确认 ---------------- */
     // 这一层是迁移时丢的：download() 一直会把 pendingImport 挂上，而「确认」的入口
     // 一个都没有（接口、ViewModel 实现、预览空实现都在，就是没人调），于是
@@ -680,9 +671,9 @@ private class PageActions(
     private val openSso: () -> Unit,
     private val openEdu: () -> Unit,
     private val openDiag: () -> Unit,
-    private val askLogout: () -> Unit,
+    private val askLogoutEdu: () -> Unit,
+    private val askLogoutSso: () -> Unit,
     private val askFullLogout: () -> Unit,
-    private val askUnbind: () -> Unit,
 ) : SettingsActions by delegate {
 
     override fun editNickname(current: String) = openNickname(current)
@@ -696,12 +687,10 @@ private class PageActions(
     override fun openDiagnosticLog() = openDiag()
 
     // 退出必须确认：直接转给 delegate 会一点就退，用户没机会后悔
-    override fun logout() = askLogout()
+    override fun logoutEdu() = askLogoutEdu()
+    override fun logoutSso() = askLogoutSso()
 
     override fun fullLogout() = askFullLogout()
-
-    // 解绑同理：它连统一身份凭证一起清，比「退出登录」还重
-    override fun unbindCard() = askUnbind()
 }
 
 /**
@@ -709,6 +698,38 @@ private class PageActions(
  *
  * 四种行对应 Mochi 的四种写法，直接映射过去，不自己拼卡片。
  */
+/**
+ * 首页账户入口的三个状态点：教务、统一身份、WebDAV。
+ *
+ * 绿 = 正常，红 = 失效，黄 = 未登录 / 未配置。
+ */
+@Composable
+private fun StatusDots(dots: List<StatusDot>) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        dots.forEach { dot ->
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when (dot) {
+                            StatusDot.Ok -> StatusDotGreen
+                            StatusDot.Expired -> StatusDotRed
+                            StatusDot.Missing -> StatusDotAmber
+                        },
+                    ),
+            )
+        }
+    }
+}
+
+private val StatusDotGreen = Color(0xFF34C759)
+private val StatusDotRed = Color(0xFFFF3B30)
+private val StatusDotAmber = Color(0xFFFFB020)
+
 @Composable
 private fun SettingsRowView(row: SettingsRowUi) {
     when (row) {
@@ -732,6 +753,7 @@ private fun SettingsRowView(row: SettingsRowUi) {
             value = row.value,
             onClick = row.onClick,
             leading = { LitIconTile(row.leadingIcon()) },
+            trailing = if (row.statusDots.isEmpty()) null else ({ StatusDots(row.statusDots) }),
             destructive = row.destructive,
             chevron = true,
         )
@@ -774,29 +796,6 @@ private fun SettingsRowView(row: SettingsRowUi) {
                 }
             },
         )
-
-        is SettingsRowUi.Palette -> Column {
-            // 标题行沿用普通列表行，色板直接铺在下面：一排 52dp 的色块塞不进 52dp 的行，
-            // 而且色块本身就是「这一行在调什么」的最好说明
-            MochiListRow(
-                title = row.title,
-                subtitle = row.subtitle,
-                leading = { LitIconTile(row.leadingIcon()) },
-            )
-            MochiSeedPalette(
-                selected = row.selected,
-                onSelect = row.onSelect,
-                modifier = Modifier.padding(
-                    start = MochiListDefaults.RowPadding,
-                    end = MochiListDefaults.RowPadding,
-                    bottom = 14.dp,
-                ),
-                seeds = LitSeedColors,
-                // 和 LitTheme 用同一个取色算法，色块预览才不会和选中后的实际配色对不上
-                style = PaletteStyle.TonalSpot,
-                custom = false,
-            )
-        }
 
         is SettingsRowUi.Choice -> {
             // 展开式选择，iOS 设置页的做法。用 dropdown 会跟分组卡片的 26dp 圆角打架
@@ -877,19 +876,12 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "account-edu" -> LitIcons.School
     "account-card" -> LitIcons.Card
     "account-last-sync" -> LitIcons.Clock
-    "account-card-unbind" -> LitIcons.Unlink
-    // 教务凭证三行：钥匙、脉搏（自动重登）、叉（清除）。
-    // 不能跟着 `account-edu` 挂学校图标 —— 那样四行一个样，真机上分不清哪行是凭证。
-    "account-edu-save" -> LitIcons.Key
+    // 自动登录只有两个开关：脉搏表示「掉线了会自己再登」。
     "account-edu-auto" -> LitIcons.Heartbeat
-    "account-edu-clear" -> LitIcons.Cancel
-    "account-sso-save" -> LitIcons.Shield
     "account-sso-auto" -> LitIcons.Heartbeat
-    "account-sso-clear" -> LitIcons.Cancel
     "account-sso-retry" -> LitIcons.Refresh
-    "account-login" -> LitIcons.Login
     "appearance-theme" -> LitIcons.Contrast
-    "appearance-seed" -> LitIcons.Brush
+    "appearance-seed" -> LitIcons.Palette
     "appearance-dynamic" -> LitIcons.Palette
     // 玻璃开关：用「闪」的图标表示视觉效果，和「取色」的调色板区分开
     "appearance-glass" -> LitIcons.Sparkles
@@ -936,7 +928,8 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     // 「校园生活」两个入口：水与床，不和上面那五个分组撞形状
     "life-bath" -> LitIcons.Bath
     "life-checkin" -> LitIcons.Checkin
-    "signout-account" -> LitIcons.SignOut
+    "signout-edu" -> LitIcons.SignOut
+    "signout-sso" -> LitIcons.SignOut
     "signout-all" -> LitIcons.Warning
     else -> LitIcons.Info
 }
@@ -957,7 +950,8 @@ private val previewState = SettingsUiState(
 private object PreviewActions : SettingsActions {
     override fun setThemeMode(mode: ThemeMode) = Unit
     override fun setDynamicColor(on: Boolean) = Unit
-    override fun setThemeSeed(seed: Color) = Unit
+
+    override fun setThemeSeed(argb: Long) = Unit
     override fun setGlass(on: Boolean) = Unit
     override fun setNameMode(mode: NameMode) = Unit
     override fun editNickname(current: String) = Unit
@@ -1006,13 +1000,13 @@ private object PreviewActions : SettingsActions {
     override fun bindCard() = Unit
     override fun openSsoCredentialEditor() = Unit
     override fun saveSsoCredentials(account: String, password: String) = Unit
-    override fun clearSsoCredentials() = Unit
+    override fun setSsoAutoLogin(on: Boolean) = Unit
     override fun openEduCredentialEditor() = Unit
     override fun saveEduCredentials(account: String, password: String) = Unit
-    override fun clearEduCredentials() = Unit
-    override fun unbindCard() = Unit
+    override fun setEduAutoLogin(on: Boolean) = Unit
     override fun retrySsoAutoLogin() = Unit
-    override fun logout() = Unit
+    override fun logoutEdu() = Unit
+    override fun logoutSso() = Unit
     override fun fullLogout() = Unit
 }
 

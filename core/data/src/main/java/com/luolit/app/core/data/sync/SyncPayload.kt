@@ -109,15 +109,15 @@ data class SyncPrefs(
     val nameMode: String = "",
     val nickname: String = "",
     val dynamicColor: String = "",
-    /** 主题种子色（ARGB）。0 = 旧包没带，导入时跳过。 */
+    /** 主题色 ARGB；0 = 旧包没带。 */
     val themeSeed: Long = 0L,
 ) {
     /** 有没有任何一项偏好可导入。 */
     val isEmpty: Boolean
-        get() = themeSeed == 0L && listOf(
+        get() = listOf(
             themeMode,
             overviewOrder, overviewHidden, nameMode, nickname, dynamicColor,
-        ).all { it.isBlank() }
+        ).all { it.isBlank() } && themeSeed == 0L
 }
 
 /**

@@ -140,7 +140,8 @@ class MainActivity : ComponentActivity() {
                     // 真正的 launch 在 `LoginLaunchEffects` 里（Activity 的启动
                     // 必须在 composition 里拿 launcher，不能塞进 ViewModel）。
                     onBindCard = container.card::requestBind,
-                    onLogout = vm::logout,
+                    onLogoutEdu = vm::logoutEdu,
+                    onLogoutSso = vm::logoutSso,
                     onFullLogout = vm::fullLogout,
                 ),
             )
@@ -170,7 +171,7 @@ class MainActivity : ComponentActivity() {
                 darkTheme = appearance.dark,
                 dynamicColor = appearance.dynamicColor,
                 glass = appearance.glass,
-                seedColor = appearance.seedColor,
+                seedColor = androidx.compose.ui.graphics.Color(appearance.themeSeed),
             ) {
                 // 主题切换（含「跟随系统」时系统变深）后状态栏图标要跟着翻
                 SideEffect { applySystemBarIcons(appearance.dark) }

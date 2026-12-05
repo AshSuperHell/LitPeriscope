@@ -161,11 +161,20 @@ class CardController(
             try {
                 val info = fetchOrRenew(cookie, idsCookie)
                 if (!gate.isCurrent(gen)) return@launch
+                // 自动上传只在卡信息真的变了时触发一次，否则每次刷新都白传一份
+                val before = listOf(
+                    store.cardBalance, store.cardNo, store.cardName,
+                    store.cardDept, store.cardWaterOpenId,
+                )
                 withContext(Dispatchers.IO) { adoptInfo(info) }
                 if (!gate.isCurrent(gen)) return@launch
+                val changed = before != listOf(
+                    store.cardBalance, store.cardNo, store.cardName,
+                    store.cardDept, store.cardWaterOpenId,
+                )
                 reload()
                 runCatching { KeepAliveScheduler.sync(store.appContext, store) }
-                onUploadIfConfigured()
+                if (changed) onUploadIfConfigured()
             } catch (e: ApiException) {
                 if (!gate.isCurrent(gen)) return@launch
                 onSsoChanged()
@@ -190,10 +199,13 @@ class CardController(
      * 无 `TGC` 时退到保存过密码的自动重登，再不行就直接短路返回失效。
      */
     suspend fun fetchOrRenew(cookie: String, idsCookie: String, forceRenew: Boolean = false): CardApi.CardInfo {
+        // 换票可能横跨用户点「退出登录」：写盘前必须确认代际没变，否则会把
+        // 刚清掉的卡会话与 cardEverBound 重新写回去（退出后澡堂又显示已登录）。
+        val gen = gate.current()
         if (!forceRenew && cookie.isNotBlank()) {
             val first = runCatching { withContext(Dispatchers.IO) { CardService.fetch(cookie) } }
             first.getOrNull()?.let {
-                if (it.waterOpenId.isNotBlank()) {
+                if (gate.isCurrent(gen) && it.waterOpenId.isNotBlank()) {
                     withContext(Dispatchers.IO) { store.cardWaterOpenId = it.waterOpenId }
                 }
                 return it
@@ -209,7 +221,7 @@ class CardController(
             if (latestCookie.isNotBlank() && latestCookie != cookie) {
                 val retry = runCatching { withContext(Dispatchers.IO) { CardService.fetch(latestCookie) } }
                 retry.getOrNull()?.let {
-                    if (it.waterOpenId.isNotBlank()) {
+                    if (gate.isCurrent(gen) && it.waterOpenId.isNotBlank()) {
                         withContext(Dispatchers.IO) { store.cardWaterOpenId = it.waterOpenId }
                     }
                     return@withCardRenewLock it
@@ -236,13 +248,14 @@ class CardController(
             val finalCookie = silentCookie
                 ?: CasAutoAuth.tryAutoLoginIfEnabled(store.appContext, store, bypassCooldown = true)
                     .ecardOrThrow(store)
+            if (!gate.isCurrent(gen)) throw ApiException(false, "登录状态已变化")
             withContext(Dispatchers.IO) {
                 store.session.cardCookie = finalCookie
                 store.session.cardEverBound = true
             }
             AuthLog.record("CardMgr", "silent renew ok cookie=${AuthLog.cookieKeys(finalCookie)}")
             val info = withContext(Dispatchers.IO) { CardService.fetch(finalCookie) }
-            if (info.waterOpenId.isNotBlank()) {
+            if (gate.isCurrent(gen) && info.waterOpenId.isNotBlank()) {
                 withContext(Dispatchers.IO) { store.cardWaterOpenId = info.waterOpenId }
             }
             info

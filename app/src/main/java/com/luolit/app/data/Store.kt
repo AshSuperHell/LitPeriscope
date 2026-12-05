@@ -75,13 +75,21 @@ class Store(private val context: Context) {
         return snapshotStorage.read()
     }
 
-    fun writeSnapshot(snapshot: Snapshot) {
+    /**
+     * 写入快照，返回内容是否真的变了。
+     *
+     * `dataAt` 表示「最近一次成功读到」，即使内容没变也会更新（下拉刷新时间要准）；
+     * 但 WebDAV 自动上传只该在内容变了时触发一次，否则每次刷新都白传一份。
+     */
+    fun writeSnapshot(snapshot: Snapshot): Boolean {
+        val changed = readSnapshot() != snapshot
         snapshotStorage.write(snapshot)
         snapshotSchema = SCHEMA
         dataAt = System.currentTimeMillis()
         session.userName = snapshot.user.name
         session.userId = snapshot.user.id
         com.luolit.app.widget.ScheduleWidgets.refresh(context)
+        return changed
     }
 
     fun clearData() {

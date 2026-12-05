@@ -87,14 +87,8 @@ internal fun refreshSection(
     )
 }
 
-private fun refreshFooter(refresh: RefreshUiState): String = when {
-    !refresh.eduOn && !refresh.cardOn ->
-        "打开后不用手动下拉，数据会自己更新。"
-    // 别把「只在应用运行时」藏起来：这是它和「后台保活」最大的差别，
-    // 用户很容易以为开了就能关屏一直刷
-    else ->
-        "只在应用运行时生效。手动下拉刷新不受影响。"
-}
+internal fun refreshFooter(refresh: RefreshUiState): String? =
+    if (refresh.eduOn || refresh.cardOn) "仅应用运行时生效" else null
 
 internal fun davSection(
     dav: DavUiState,
@@ -106,19 +100,13 @@ internal fun davSection(
             SettingsRowUi.Action(
                 key = "dav-config",
                 title = "服务器与账号",
-                subtitle = if (dav.configured) null else "还没填完整，填好后才能同步",
-                value = if (dav.configured) dav.user else "未配置",
                 onClick = actions::openDavEditor,
             ),
         )
         add(
             SettingsRowUi.Action(
                 key = "dav-test",
-                title = when {
-                    dav.busy -> dav.busyLabel.ifBlank { "处理中…" }
-                    else -> "测试连接"
-                },
-                subtitle = dav.message,
+                title = if (dav.busy) dav.busyLabel.ifBlank { "处理中…" } else "测试连接",
                 value = when (dav.tested) {
                     true -> "可用"
                     false -> "不可用"
@@ -131,7 +119,6 @@ internal fun davSection(
             SettingsRowUi.Toggle(
                 key = "dav-auto-upload",
                 title = "自动上传",
-                subtitle = "数据变化后推一份到网盘",
                 checked = dav.autoUpload,
                 onChange = actions::setDavAutoUpload,
             ),
@@ -139,8 +126,7 @@ internal fun davSection(
         add(
             SettingsRowUi.Toggle(
                 key = "dav-auto-download",
-                title = "刷新失败时用网盘兜底",
-                subtitle = "教务连不上时读云端那份",
+                title = "刷新失败时读云端",
                 checked = dav.autoDownload,
                 onChange = actions::setDavAutoDownload,
             ),
@@ -157,21 +143,19 @@ internal fun davSection(
             SettingsRowUi.Action(
                 key = "dav-download",
                 title = "从网盘取回",
-                // 不说「要确认才会覆盖」了：本机没有可覆盖的数据时会直接导入，
-                // 那句话在那种情况下是假的（详见 DEFECTS D15）。
-                subtitle = "把云端那份取回本机",
                 onClick = actions::davDownload,
             ),
         )
     }
-    val footer = when {
-        dav.pendingImport != null -> "云端那份已下载，确认后才会覆盖本机数据与设置。"
-        !dav.configured -> "还没填服务器与账号密码，填好后才能同步。"
-        else -> "密码加密存在本机，不会明文出现在同步包里。"
+    val footer = if (dav.pendingImport != null) {
+        "同步包已下载，确认后将覆盖本机数据与设置。"
+    } else {
+        null
     }
     return SettingsSectionUi(
         key = "dav",
-        header = "网盘同步",
+        // 页面标题已经写着 WebDAV 配置，组头再写一遍是重复
+        header = null,
         rows = rows,
         footer = footer,
     )

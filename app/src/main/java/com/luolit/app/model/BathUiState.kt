@@ -14,7 +14,10 @@ import com.luolit.app.core.data.campus.BathService
  * [defaultCode] 分开：用户临时点开 3 号楼看看空闲位，不等于把默认浴室改掉。
  */
 data class BathUiState(
-    /** 校园卡会话是否可用；false 时页面显示「去绑定」。 */
+    /**
+     * 本机是否有统一身份（校园卡会话、绑过卡的痕迹、Sso 凭证或 CAS 的 TGC 任一）。
+     * false 时页面显示「去绑定」；为 true 时即使这次没刷到，也显示真实原因。
+     */
     val bound: Boolean = false,
     val busy: Boolean = false,
     val ordering: Boolean = false,

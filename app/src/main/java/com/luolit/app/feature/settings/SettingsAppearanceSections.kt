@@ -4,6 +4,7 @@ import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
+import com.luolit.app.model.ThemeSeed
 
 /** 设置页的外观与概览卡片两组。入口仍由 `SettingsMapper` 组装。 */
 
@@ -34,26 +35,29 @@ internal fun appearanceSection(
             ),
         )
         add(
-            SettingsRowUi.Palette(
+            SettingsRowUi.Choice(
                 key = "appearance-seed",
                 title = "主题色",
-                // 动态取色开着时，色块点了以后颜色才会变 —— 副标题先把这件事说清楚，
-                // 而不是让用户点完发现「壁纸取色」自己关了
-                subtitle = if (appearance.dynamicColor) "选色后关闭壁纸取色" else null,
-                selected = if (appearance.dynamicColor) null else appearance.seedColor,
-                onSelect = actions::setThemeSeed,
+                value = if (appearance.dynamicColor) {
+                    "跟随壁纸"
+                } else {
+                    ThemeSeed.of(appearance.themeSeed).label
+                },
+                options = ThemeSeed.entries.map { seed ->
+                    SettingsRowUi.Choice.Option(
+                        label = seed.label,
+                        selected = !appearance.dynamicColor &&
+                            ThemeSeed.of(appearance.themeSeed) == seed,
+                        onSelect = { actions.setThemeSeed(seed.argb) },
+                    )
+                },
             ),
         )
         add(
             SettingsRowUi.Toggle(
                 key = "appearance-dynamic",
                 title = "跟随壁纸取色",
-                subtitle = if (appearance.dynamicColor) {
-                    "配色由系统壁纸生成"
-                } else {
-                    // 不能写死「洛理蓝」：种子色可能是用户从色板里选的任意一个
-                    "使用所选主题色"
-                },
+                subtitle = if (appearance.dynamicColor) null else ThemeSeed.of(appearance.themeSeed).label,
                 checked = appearance.dynamicColor,
                 onChange = actions::setDynamicColor,
             ),
@@ -62,9 +66,7 @@ internal fun appearanceSection(
             SettingsRowUi.Toggle(
                 key = "appearance-glass",
                 title = "液态玻璃",
-                // 副标题都控制在 10 字上下：真机上超过约 13 个汉字会折行，
-                // 同组行高就参差不齐（见 SettingsMapperTest 的那条守卫）。
-                subtitle = if (appearance.glass) "顶栏与标签栏模糊" else "纯色顶栏，更跟手",
+                subtitle = if (appearance.glass) "顶栏模糊" else "纯色顶栏",
                 checked = appearance.glass,
                 onChange = actions::setGlass,
             ),
@@ -93,7 +95,6 @@ internal fun appearanceSection(
                 SettingsRowUi.Action(
                     key = "appearance-nickname",
                     title = "昵称",
-                    subtitle = if (appearance.nickname.isBlank()) "还没设，概览会显示「同学」" else null,
                     value = appearance.nickname.ifBlank { "未设置" },
                     // 真正的编辑在页面里用 sheet 做；这里给空实现会让人以为点了没反应，
                     // 所以由 ViewModel 提供一个「打开编辑」的意图
@@ -106,9 +107,10 @@ internal fun appearanceSection(
         key = "appearance",
         header = "外观",
         rows = rows,
-        footer = "改完立刻生效，桌面小组件也会跟着换。",
     )
 }
+
+/* ---------------- 概览卡片 ---------------- */
 
 /**
  * 概览卡片的顺序与显隐。
@@ -140,16 +142,13 @@ internal fun overviewSection(
             onMove = { up -> actions.moveOverviewSection(section, up) },
         )
     }
-    val hidden = layout.order.count { !layout.isVisible(it) }
     return SettingsSectionUi(
         key = "overview",
         header = "概览卡片",
         rows = rows + SettingsRowUi.Action(
             key = "overview-reset",
             title = "恢复默认顺序",
-            subtitle = if (hidden > 0) "顺带把藏起来的 $hidden 张放出来" else null,
             onClick = actions::resetOverview,
         ),
-        footer = "隐藏的卡片保留原来的位置，重新打开还在原处。至少留一张，最后一张不能关。",
     )
 }

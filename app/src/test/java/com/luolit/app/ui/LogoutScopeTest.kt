@@ -59,7 +59,8 @@ class LogoutScopeTest {
     @Test
     fun `退出登录只清账号 保留缓存与网盘配置且不回登录门`() {
         val vm = seeded()
-        vm.logout()
+        vm.logoutEdu()
+        vm.logoutSso()
 
         // 登录态清了（含校园卡与寝室电费）
         assertTrue(store.session.cookie.isBlank())
@@ -85,7 +86,7 @@ class LogoutScopeTest {
         store.preference.classReminderOn = true
         store.preference.keepAliveOn = true
 
-        vm.logout()
+        vm.logoutEdu()
 
         assertFalse("查寝提醒要关掉，否则每晚还会响", store.preference.checkinReminderOn)
         assertFalse("课前提醒依赖课表账号", store.preference.classReminderOn)

@@ -125,7 +125,13 @@ class OverviewViewModel(
     val ui: StateFlow<OverviewUiState> =
         merged.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
 
-    /** 下拉刷新：一次把教务、校园卡、电费三块都刷一遍。 */
+    /**
+     * 下拉刷新：一次把概览上出现的数据都刷一遍。
+     *
+     * 教务（含课表/考试/成绩）、校园卡、电费由 `edu`/`card`/`power` 负责；
+     * 澡堂用水码与查寝状态也会出现在概览卡片里，必须一起刷，否则下拉只更新一半。
+     * 查寝没有身份时不发请求（列表里也不会画那张卡），避免每次下拉都白撞一次接口。
+     */
     fun refresh() = refreshAll()
 
     companion object {
@@ -155,6 +161,11 @@ class OverviewViewModel(
                     container.edu.refresh()
                     container.card.refresh()
                     container.power.fetch()
+                    container.bath.refresh()
+                    // 概览只在「绑过且读到过状态」时画查寝卡；没身份时不必打这一次接口
+                    if (container.store.session.xsfwBound || container.store.checkinLastAt > 0L) {
+                        container.checkin.refreshStatus()
+                    }
                 },
             ) as T
         }

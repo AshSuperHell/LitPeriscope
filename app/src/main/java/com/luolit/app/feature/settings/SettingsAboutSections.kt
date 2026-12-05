@@ -85,7 +85,6 @@ internal fun diagnosticSection(
             SettingsRowUi.Action(
                 key = "diag-copy",
                 title = "复制全部日志",
-                subtitle = "发给开发者时用这个",
                 onClick = actions::copyDiagnosticLog,
             ),
         )
@@ -94,7 +93,6 @@ internal fun diagnosticSection(
                 SettingsRowUi.Action(
                     key = "diag-clear",
                     title = "清空日志",
-                    subtitle = "只删记录，不动任何数据",
                     destructive = true,
                     onClick = actions::clearDiagnosticLog,
                 ),
@@ -105,9 +103,10 @@ internal fun diagnosticSection(
         key = "diagnostic",
         header = "诊断",
         rows = rows,
-        footer = "日志不含密码与 Cookie 内容，只记域名、状态码与耗时。清空不影响课表、成绩与登录状态。",
     )
 }
+
+/* ---------------- 关于 ---------------- */
 
 internal fun aboutSection(
     update: UpdateUiState,
@@ -135,7 +134,6 @@ internal fun aboutSection(
         SettingsRowUi.Info(
             key = "about-app",
             title = "洛理Lite",
-            subtitle = "课表、成绩、考试与校园卡",
         ),
     )
     return SettingsSectionUi(key = "about", header = "关于", rows = rows)

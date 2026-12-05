@@ -1,21 +1,44 @@
 package com.luolit.app.feature.overview
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.luolit.app.core.designsystem.component.LitCardTitle
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.component.emph
@@ -23,8 +46,17 @@ import com.luolit.app.core.designsystem.component.litCardPadding
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.model.RechargeTarget
+import kotlinx.coroutines.flow.first
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarButton
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSheetContent
+import ui.feice.mochi.basic.MochiSheetDetent
+import ui.feice.mochi.basic.MochiSheetHeader
+import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
@@ -125,15 +157,20 @@ internal fun BalanceCard(
 internal fun PowerCard(
     card: OverviewCardUi.Power,
     onOpenRecharge: (RechargeTarget) -> Unit,
+    onOpenUsage: () -> Unit,
     compact: Boolean = false,
 ) {
     if (compact) {
-        PowerCardCompact(card, onOpenRecharge)
+        PowerCardCompact(card, onOpenRecharge, onOpenUsage)
         return
     }
     val scheme = MochiTheme.colorScheme
     MochiListSection {
-        Column(Modifier.litCardPadding()) {
+        Column(
+            Modifier
+                .litCardPadding()
+                .clickable(onClick = onOpenUsage),
+        ) {
             LitCardTitle("寝室电费")
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom) {
@@ -214,6 +251,7 @@ internal fun MoneyCardsRow(
     second: OverviewCardUi,
     onOpenTarget: (OverviewTarget) -> Unit,
     onOpenRecharge: (RechargeTarget) -> Unit,
+    onOpenPowerUsage: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -221,10 +259,10 @@ internal fun MoneyCardsRow(
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.weight(1f)) {
-            MoneyCell(first, onOpenTarget, onOpenRecharge)
+            MoneyCell(first, onOpenTarget, onOpenRecharge, onOpenPowerUsage)
         }
         Box(Modifier.weight(1f)) {
-            MoneyCell(second, onOpenTarget, onOpenRecharge)
+            MoneyCell(second, onOpenTarget, onOpenRecharge, onOpenPowerUsage)
         }
     }
 }
@@ -234,10 +272,16 @@ private fun MoneyCell(
     card: OverviewCardUi,
     onOpenTarget: (OverviewTarget) -> Unit,
     onOpenRecharge: (RechargeTarget) -> Unit,
+    onOpenPowerUsage: () -> Unit,
 ) {
     when (card) {
         is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget, onOpenRecharge, compact = true)
-        is OverviewCardUi.Power -> PowerCard(card, onOpenRecharge, compact = true)
+        is OverviewCardUi.Power -> PowerCard(
+            card,
+            onOpenRecharge,
+            onOpenPowerUsage,
+            compact = true,
+        )
         // 调用方只会在两张「钱卡」相邻时进来；这里留空而不是抛异常，
         // 免得以后加新卡型时因为布局判断漏了而崩在首屏
         else -> Unit
@@ -306,10 +350,15 @@ private fun BalanceCardCompact(
 private fun PowerCardCompact(
     card: OverviewCardUi.Power,
     onOpenRecharge: (RechargeTarget) -> Unit,
+    onOpenUsage: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
     MochiListSection(footer = compactStale(card.staleLabel)) {
-        Column(Modifier.litCardPadding()) {
+        Column(
+            Modifier
+                .litCardPadding()
+                .tapToActivate { onOpenUsage() },
+        ) {
             LitCardTitle("寝室电费")
             Spacer(Modifier.height(8.dp))
             MoneyHero(card.kwh, "度", dimmed = card.kwh.isBlank(), busy = card.busy)
@@ -364,6 +413,219 @@ private fun MoneyHero(amount: String, unit: String, dimmed: Boolean, busy: Boole
         )
         Spacer(Modifier.weight(1f))
         if (busy) MochiActivityIndicator(size = 14.dp)
+    }
+}
+
+/**
+ * 用电趋势弹层：点寝室电费卡打开。
+ *
+ * 数据是 [OverviewCardUi.Power.usage]（控制器已经按天聚好），这里只画。
+ * 横轴是日期、纵轴是当天度数；只画最近 30 天，再多横轴标签会挤成一团。
+ */
+@Composable
+internal fun PowerUsageSheet(
+    usage: List<OverviewCardUi.PowerUsagePointUi>,
+    forecast: String,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MochiTheme.colorScheme
+    val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
+    LaunchedEffect(Unit) { sheetState.show() }
+    MochiSheet(state = sheetState, onDismiss = onDismiss) {
+        MochiSheetHeader(
+            title = "用电趋势",
+            actions = {
+                MochiButton(
+                    onClick = onDismiss,
+                    style = MochiButtonStyle.Text,
+                    minHeight = 36.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text("完成")
+                }
+            },
+        )
+        MochiSheetContent {
+            MochiListSection {
+                if (usage.isEmpty()) {
+                    MochiListRow(
+                        title = "暂无每日用电记录",
+                        subtitle = "刷新后才会拉取每日用量",
+                        leading = { LitIcon(LitIcons.Power) },
+                    )
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        PowerUsageChart(usage.takeLast(30))
+                        if (forecast.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = forecast,
+                                style = MochiTheme.textStyles.footnote,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>) {
+    if (points.isEmpty()) return
+    val scheme = MochiTheme.colorScheme
+    val max = points.maxOf { it.kwh }.coerceAtLeast(0.1)
+    val avg = points.sumOf { it.kwh } / points.size
+    var selected by remember(points) { mutableIntStateOf(points.lastIndex) }
+    val scroll = rememberScrollState()
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val viewport = maxWidth
+        // 一屏正好 7 天：列宽必须能被视口整除。否则滑到最右时，最左边那天的
+        // 日期会被视口切成「-29」——上一版就栽在这个余数上。
+        val colW = viewport / 7
+        val chartW = maxOf(viewport, colW * points.size)
+        val colPx = with(LocalDensity.current) { colW.toPx() }
+
+        // 打开时滚到最新一天
+        LaunchedEffect(points.size, chartW) {
+            snapshotFlow { scroll.maxValue }.first { it > 0 }
+            scroll.scrollTo(scroll.maxValue)
+        }
+
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${points[selected].date.drop(5)} · %.2f 度".format(points[selected].kwh),
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.primary,
+                )
+                Text(
+                    text = if (points.size > 7) "左右滑动 · 点击查看" else "点击查看用量",
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
+                Canvas(
+                    Modifier
+                        .width(chartW)
+                        .height(200.dp)
+                        .pointerInput(points.size, colPx) {
+                            detectTapGestures { offset ->
+                                selected = (offset.x / colPx).toInt()
+                                    .coerceIn(points.indices)
+                            }
+                        },
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val labelY = h - 6.dp.toPx()
+                    val baseY = h - 24.dp.toPx()
+                    val topPad = 18.dp.toPx()
+                    val span = baseY - topPad
+                    val gridColor = scheme.onSurfaceVariant.copy(alpha = 0.12f)
+
+                    for (i in 0..4) {
+                        val y = baseY - span * i / 4f
+                        drawLine(gridColor, Offset(0f, y), Offset(w, y), 1.dp.toPx())
+                    }
+
+                    fun xAt(index: Int) = colPx * index + colPx / 2f
+                    fun yAt(kwh: Double) = baseY - (kwh / max).toFloat() * span
+
+                    val linePath = Path()
+                    val areaPath = Path()
+                    points.indices.forEach { i ->
+                        val x = xAt(i)
+                        val y = yAt(points[i].kwh)
+                        if (i == 0) {
+                            linePath.moveTo(x, y)
+                            areaPath.moveTo(x, baseY)
+                            areaPath.lineTo(x, y)
+                        } else {
+                            linePath.lineTo(x, y)
+                            areaPath.lineTo(x, y)
+                        }
+                    }
+                    areaPath.lineTo(xAt(points.lastIndex), baseY)
+                    areaPath.close()
+
+                    drawPath(areaPath, scheme.primary.copy(alpha = 0.12f))
+                    drawPath(
+                        path = linePath,
+                        color = scheme.primary,
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                    )
+
+                    // 选中的那一天：竖线 + 大圆点，读数在上方那行文字里
+                    val sx = xAt(selected)
+                    drawLine(
+                        color = scheme.primary.copy(alpha = 0.35f),
+                        start = Offset(sx, topPad - 4.dp.toPx()),
+                        end = Offset(sx, baseY),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(
+                            floatArrayOf(4.dp.toPx(), 4.dp.toPx()),
+                        ),
+                    )
+
+                    points.indices.forEach { i ->
+                        val isSelected = i == selected
+                        drawCircle(
+                            color = if (isSelected) scheme.primary else scheme.surface,
+                            radius = if (isSelected) 4.5.dp.toPx() else 3.dp.toPx(),
+                            center = Offset(xAt(i), yAt(points[i].kwh)),
+                        )
+                        if (!isSelected) {
+                            drawCircle(
+                                color = scheme.primary,
+                                radius = 3.dp.toPx(),
+                                center = Offset(xAt(i), yAt(points[i].kwh)),
+                                style = Stroke(1.5.dp.toPx()),
+                            )
+                        }
+                    }
+
+                    // 日期刻度直接画在 Canvas 上，省一层 Row；选中的那天用主色。
+                    // 首尾的刻度会顶到画布外（「11-28」被裁成「-28」），按文字宽度夹回来。
+                    val labelPaint = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        textSize = 9.5.sp.toPx()
+                    }
+                    points.forEachIndexed { i, point ->
+                        labelPaint.color = if (i == selected) {
+                            scheme.primary.toArgb()
+                        } else {
+                            scheme.onSurfaceVariant.toArgb()
+                        }
+                        val label = point.date.drop(5)
+                        val half = labelPaint.measureText(label) / 2f
+                        drawContext.canvas.nativeCanvas.drawText(
+                            label,
+                            xAt(i).coerceIn(half + 2.dp.toPx(), w - half - 2.dp.toPx()),
+                            labelY,
+                            labelPaint,
+                        )
+                    }
+                    // 选中数值只在顶部读数里出现：贴在圆点上方会压住折线，
+                    // 尤其相邻两天数值接近时完全看不清。
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "日均 %.1f 度 · 峰值 %.1f 度".format(avg, max),
+                style = MochiTheme.textStyles.footnote,
+                color = scheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
