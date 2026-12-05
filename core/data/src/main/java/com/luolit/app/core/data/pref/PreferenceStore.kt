@@ -338,6 +338,9 @@ class PreferenceStore(context: Context) {
             remove(KEY_KEEP_ALIVE_LAST_AT)
             remove(KEY_KEEP_ALIVE_NEXT_AT)
             remove(KEY_KEEP_ALIVE_LAST_SUMMARY)
+            remove(KEY_CLASS_REMINDER_ON)
+            remove(KEY_POWER_LOW_ALERT_ON)
+            remove(KEY_KEEP_ALIVE_ON)
             remove(KEY_CHECKIN_REMINDER_ON)
             // 自动重登已经没有开关了（判据是「有没有凭证」），但这两个 key 曾经写过盘，
             // 换人登录时要一并清掉：留着只会让下一个读它们的人（或者未来的自己）误以为有效

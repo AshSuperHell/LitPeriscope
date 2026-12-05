@@ -102,7 +102,11 @@ fun termChoicesOf(
 fun examsSubtitleOf(state: ExamsUiState): String = when {
     state.total == 0 -> "教务只发布公共课，专业课可以自己记"
     state.selectedTerm.isBlank() -> "共 ${state.total} 场"
-    else -> "本学期 ${state.groups.sumOf { it.exams.size }} 场 · 全部 ${state.total} 场"
+    else -> {
+        // 选了历史学期还写「本学期」会让人以为筛选没生效
+        val scope = if (state.selectedTerm == state.currentTerm) "本学期" else "该学期"
+        "$scope ${state.groups.sumOf { it.exams.size }} 场 · 全部 ${state.total} 场"
+    }
 }
 
 private fun Exam.toItem(today: LocalDate): ExamItemUi {

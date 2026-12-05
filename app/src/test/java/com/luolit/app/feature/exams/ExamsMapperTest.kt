@@ -260,7 +260,7 @@ class ExamsMapperTest {
     }
 
     @Test
-    fun `副标题在筛选后同时给出本学期与全部场数`() {
+    fun `副标题在筛选历史学期时说该学期与全部场数`() {
         val state = stateOf(
             fetched = listOf(
                 fetched("2026-07-06", "大学英语", term = "202502"),
@@ -268,7 +268,16 @@ class ExamsMapperTest {
             ),
             term = "2025-2026-S2",
         )
-        assertEquals("本学期 1 场 · 全部 2 场", examsSubtitleOf(state))
+        assertEquals("该学期 1 场 · 全部 2 场", examsSubtitleOf(state))
+    }
+
+    @Test
+    fun `筛选当前学期时仍说本学期`() {
+        val state = stateOf(
+            fetched = listOf(fetched("2027-01-05", "高等数学")),
+            term = "2026-2027-S1",
+        )
+        assertEquals("本学期 1 场 · 全部 1 场", examsSubtitleOf(state))
     }
 
     @Test

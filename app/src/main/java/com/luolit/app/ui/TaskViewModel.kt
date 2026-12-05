@@ -156,9 +156,14 @@ open class TaskViewModel(
         store.session.userName = ""
         store.session.userId = ""
         store.session.sessionExpired = false
-        // 账号都退了，定时刷新也一并停掉；凭证已清，不会再有静默登录
-        store.preference.autoEduRefreshOn = false
-        store.preference.autoCardRefreshOn = false
+        // 账号都退了，定时刷新与提醒也一并停掉；凭证已清，不会再有静默登录。
+        // resetSessionScoped() 覆盖自动刷新、课前 / 电费 / 查寝提醒与保活开关；
+        // 随后同步调度器，把已经排好的闹钟真正取消（只清偏好会留下旧 PendingIntent）。
+        store.preference.resetSessionScoped()
+        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
+        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
+        // refreshHealth() 顺带同步保活任务，并让设置页重读开关与系统权限
+        container.notify.refreshHealth()
         // **WebView 的 cookie 罐是另外一份会话**：不清它，下次点「登录」WebView 会带着
         // 旧 JSESSIONID 直接跳回内网，用户根本没机会输密码，看起来像「退出没生效」。
         WebSession.clear()

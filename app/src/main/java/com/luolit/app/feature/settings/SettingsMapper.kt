@@ -840,7 +840,7 @@ object SettingsMapper {
             // 只能自己去系统设置里翻 —— 诊断准确、动作缺失（D16）。
             // 只有真开了提醒才出现：没开提醒时去开权限是白费功夫。
             if (notify.anyReminderOn()) {
-                if (!notify.notificationsAllowed) {
+                if (notify.needsNotifications() && !notify.notificationsAllowed) {
                     add(
                         SettingsRowUi.Action(
                             key = "notify-perm-notification",
@@ -850,7 +850,7 @@ object SettingsMapper {
                         ),
                     )
                 }
-                if (!notify.ignoringBatteryOptimizations) {
+                if (notify.needsBatteryExemption() && !notify.ignoringBatteryOptimizations) {
                     add(
                         SettingsRowUi.Action(
                             key = "notify-perm-battery",
@@ -860,7 +860,7 @@ object SettingsMapper {
                         ),
                     )
                 }
-                if (!notify.exactAlarmAllowed) {
+                if (notify.needsExactAlarm() && !notify.exactAlarmAllowed) {
                     add(
                         SettingsRowUi.Action(
                             key = "notify-perm-alarm",
@@ -884,6 +884,18 @@ object SettingsMapper {
     private fun NotifyUiState.anyReminderOn(): Boolean =
         classReminderOn || powerLowAlertOn || checkinReminderOn || keepAliveOn
 
+    /** 会真正发通知的提醒。保活探针只续会话，不发任何通知。 */
+    private fun NotifyUiState.needsNotifications(): Boolean =
+        classReminderOn || powerLowAlertOn || checkinReminderOn
+
+    /** 依赖 AlarmManager 准点触发的那几项。电费提醒只在刷新时判断，不用闹钟。 */
+    private fun NotifyUiState.needsExactAlarm(): Boolean =
+        classReminderOn || checkinReminderOn
+
+    /** 需要后台唤醒的能力：提醒闹钟与被系统冻结后会断链的保活任务。 */
+    private fun NotifyUiState.needsBatteryExemption(): Boolean =
+        classReminderOn || checkinReminderOn || keepAliveOn
+
     /**
      * 「你开了」与「系统让不让」是两件事，必须分开说。
      *
@@ -891,14 +903,25 @@ object SettingsMapper {
      * 所以这里把缺的权限逐条写出来，而不是笼统一句「可能无法提醒」。
      */
     private fun notifyHealthFooter(notify: NotifyUiState): String? {
-        val missing = buildList {
-            if (!notify.notificationsAllowed) add("通知权限")
-            if (!notify.ignoringBatteryOptimizations) add("电池优化白名单")
-            if (!notify.exactAlarmAllowed) add("精确闹钟")
-        }
         if (!notify.anyReminderOn()) return null
-        if (missing.isEmpty()) return "系统限制都已放开，提醒能按时响。"
-        return "还差${missing.joinToString("、")}，提醒可能不响。点上面的行可以直接去改。"
+        val missing = buildList {
+            if (notify.needsNotifications() && !notify.notificationsAllowed) add("通知权限")
+            if (notify.needsBatteryExemption() && !notify.ignoringBatteryOptimizations) add("电池优化白名单")
+            if (notify.needsExactAlarm() && !notify.exactAlarmAllowed) add("精确闹钟")
+        }
+        if (missing.isEmpty()) {
+            return if (notify.needsNotifications()) {
+                "系统限制都已放开，提醒能按时响。"
+            } else {
+                "后台保活已开启，系统限制都已放开。"
+            }
+        }
+        val tail = "点上面的行可以直接去改。"
+        return if (notify.needsNotifications()) {
+            "还差${missing.joinToString("、")}，提醒可能不响。$tail"
+        } else {
+            "还差${missing.joinToString("、")}，后台保活可能被系统清掉。$tail"
+        }
     }
 
     /* ---------------- 网盘 ---------------- */
