@@ -253,8 +253,6 @@ class CardPayWebActivity : ComponentActivity() {
         setOnClickListener { action() }
     }
 
-    private fun dp(value: Int): Int = Math.round(value * resources.displayMetrics.density)
-
     private fun finishWithResult() {
         setResult(RESULT_OK)
         finish()
