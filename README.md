@@ -104,18 +104,19 @@
 | Compose BOM | 2026.12.00 |
 | 依赖清单 | `gradle/libs.versions.toml` |
 
-工具链（JDK / SDK / Gradle 缓存）自包含在工作区根的 `tools/`，一次性设好环境变量：
+工具链不在仓库里，用本机绝对路径。**Gradle 缓存不在默认的 `~/.gradle`**，不设 `GRADLE_USER_HOME`
+会导致 wrapper 重新下载整包依赖：
 
-```powershell
-. ..\tools\env.ps1
-.\gradlew.bat :app:assembleDebug
+```bash
+export GRADLE_USER_HOME=/w/packages/gradle
+export JAVA_HOME="/d/Software/jdks/jdk-21.0.13.1+2"
+
+./gradlew :app:assembleDebug
+# 或用本地分发（wrapper 拉不到时）
+/w/packages/gradle/gradle-9.9.3/bin/gradle.bat :app:assembleDebug
 ```
 
-wrapper 拉不到 Gradle 时，用本地分发：
-
-```powershell
-..\tools\gradle-8.13-bin\gradle-8.13\bin\gradle :app:assembleDebug
-```
+Android SDK 路径写在 `local.properties` 的 `sdk.dir`（不入库）。
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`；`assembleRelease` 走 R8 裁剪，需 `keystore.properties`（不入库，缺失时出未签名包）。
 
@@ -201,7 +202,11 @@ release 挂在 tag 上，删掉会让下载链接直接失效：
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest
 .\gradlew.bat :core:data:testDebugUnitTest
+.\gradlew.bat :app:lintDebug
 ```
+
+单测同时是命名、分层、Mochi 约定、事件总线消费方、页面入口的**可执行约束**，
+红了通常意味着违反了某条约定，而不是测试写错了。各测试守什么见 [`AGENTS.md`](AGENTS.md)。
 
 单元测试覆盖核心数据层与表现层逻辑：课表/时间轴/学期进度/每周课量/下次上课/考试倒计时/状态卡渲染、
 学期代码反推与区间、手动考试校验与合并、更新检测与版本比较、绩点口径、主题解析、成绩筛选范围、
