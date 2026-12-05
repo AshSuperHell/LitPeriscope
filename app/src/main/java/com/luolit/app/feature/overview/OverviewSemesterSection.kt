@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.luolit.app.core.designsystem.component.LitCardTitle
 import com.luolit.app.core.designsystem.component.emph
 import com.luolit.app.core.designsystem.component.litCardPadding
 import com.luolit.app.core.designsystem.theme.CoursePalette
@@ -43,8 +44,10 @@ import ui.feice.mochi.theme.MochiTheme
 internal fun SemesterCard(card: OverviewCardUi.Semester, onJumpToWeek: (Int) -> Unit) {
     val scheme = MochiTheme.colorScheme
     val progress = card.progress
-    MochiListSection(header = "学期进度") {
+    MochiListSection {
         Column(Modifier.litCardPadding()) {
+            LitCardTitle("学期进度")
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = "第 ${progress.currentNo} 周",
@@ -126,13 +129,15 @@ private val BAR_HEIGHT = 42.dp
 @Composable
 internal fun ThisWeekCard(card: OverviewCardUi.ThisWeek, onOpenTarget: (OverviewTarget) -> Unit) {
     val scheme = MochiTheme.colorScheme
-    MochiListSection(header = "这一周", footer = card.range) {
+    MochiListSection(footer = card.range) {
         Column(
             Modifier
                 .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Schedule) },
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            LitCardTitle("这一周")
+            Spacer(Modifier.height(6.dp))
             // 表头：周几的单字
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 card.days.forEach { day ->

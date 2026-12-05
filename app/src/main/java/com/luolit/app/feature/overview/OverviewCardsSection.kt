@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.luolit.app.core.designsystem.component.LitCardTitle
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.component.emph
 import com.luolit.app.core.designsystem.component.litCardPadding
@@ -45,7 +46,7 @@ internal fun BalanceCard(
         return
     }
     val scheme = MochiTheme.colorScheme
-    MochiListSection(header = "校园卡余额") {
+    MochiListSection {
         // 这张卡**必须点得动**：红字「登录已失效」就写在这里，用户自然想点它。
         // 落点是设置 → 账户分组页（那里有「统一身份」一行可以重新绑定），
         // 而不是设置首页 —— 让用户再找一层就是又一次「点了没反应」。
@@ -54,6 +55,8 @@ internal fun BalanceCard(
                 .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Card) },
         ) {
+            LitCardTitle("校园卡余额")
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = if (card.balance.isBlank()) "—" else card.balance,
@@ -129,8 +132,10 @@ internal fun PowerCard(
         return
     }
     val scheme = MochiTheme.colorScheme
-    MochiListSection(header = "寝室电费") {
+    MochiListSection {
         Column(Modifier.litCardPadding()) {
+            LitCardTitle("寝室电费")
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = if (card.kwh.isBlank()) "—" else card.kwh,
@@ -239,6 +244,15 @@ private fun MoneyCell(
     }
 }
 
+/**
+ * 半宽卡的页脚时刻。
+ *
+ * 去掉「上次读到」四个字：半宽卡片下的说明区只有一行宽，加上前缀会折成两行，
+ * 而日期 + 钟点放在卡片正下方，本身就是「这个数字是什么时候读到的」。
+ */
+private fun compactStale(label: String): String? =
+    label.removePrefix("上次读到 ").ifBlank { null }
+
 @Composable
 private fun BalanceCardCompact(
     card: OverviewCardUi.Balance,
@@ -247,15 +261,16 @@ private fun BalanceCardCompact(
 ) {
     val scheme = MochiTheme.colorScheme
     MochiListSection(
-        header = "校园卡余额",
         // 读到时间放在卡片下方：并排时它是次要信息，塞进卡里会把两张卡挤成不一样高
-        footer = if (card.failed) null else card.staleLabel.ifBlank { null },
+        footer = if (card.failed) null else compactStale(card.staleLabel),
     ) {
         Column(
             Modifier
                 .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Card) },
         ) {
+            LitCardTitle("校园卡余额")
+            Spacer(Modifier.height(8.dp))
             MoneyHero(card.balance, "元", dimmed = card.failed, busy = card.busy)
             Spacer(Modifier.height(4.dp))
             Text(
@@ -293,8 +308,10 @@ private fun PowerCardCompact(
     onOpenRecharge: (RechargeTarget) -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
-    MochiListSection(header = "寝室电费", footer = card.staleLabel.ifBlank { null }) {
+    MochiListSection(footer = compactStale(card.staleLabel)) {
         Column(Modifier.litCardPadding()) {
+            LitCardTitle("寝室电费")
+            Spacer(Modifier.height(8.dp))
             MoneyHero(card.kwh, "度", dimmed = card.kwh.isBlank(), busy = card.busy)
             Spacer(Modifier.height(4.dp))
             Text(
@@ -361,12 +378,14 @@ private fun MoneyHero(amount: String, unit: String, dimmed: Boolean, busy: Boole
 @Composable
 internal fun BathCard(card: OverviewCardUi.Bath, onOpenTarget: (OverviewTarget) -> Unit) {
     val scheme = MochiTheme.colorScheme
-    MochiListSection(header = "澡堂用水码") {
+    MochiListSection {
         Column(
             Modifier
                 .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Bath) },
         ) {
+            LitCardTitle("澡堂用水码")
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = card.code.ifBlank { "—" },
@@ -412,40 +431,43 @@ internal fun BathCard(card: OverviewCardUi.Bath, onOpenTarget: (OverviewTarget) 
 @Composable
 internal fun CheckinCard(card: OverviewCardUi.Checkin, onOpenTarget: (OverviewTarget) -> Unit) {
     val scheme = MochiTheme.colorScheme
-    MochiListSection(header = "智能查寝") {
-        Row(
-            modifier = Modifier
+    MochiListSection {
+        Column(
+            Modifier
                 .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Checkin) },
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 签到与否用图标表达，比一个「已签到」标签更快认
-            LitIcon(
-                name = if (card.signed) LitIcons.Success else LitIcons.Pending,
-                size = 22.dp,
-                tint = if (card.signed) scheme.primary else scheme.onSurfaceVariant,
-                filled = card.signed,
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = card.statusText,
-                    style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            LitCardTitle("智能查寝")
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // 签到与否用图标表达，比一个「已签到」标签更快认
+                LitIcon(
+                    name = if (card.signed) LitIcons.Success else LitIcons.Pending,
+                    size = 22.dp,
+                    tint = if (card.signed) scheme.primary else scheme.onSurfaceVariant,
+                    filled = card.signed,
                 )
-                val sub = listOf(card.signedAt, card.distance)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
-                if (sub.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = sub,
-                        style = MochiTheme.textStyles.footnote,
-                        color = scheme.onSurfaceVariant,
+                        text = card.statusText,
+                        style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val sub = listOf(card.signedAt, card.distance)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                    if (sub.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = sub,
+                            style = MochiTheme.textStyles.footnote,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -462,12 +484,14 @@ internal fun CheckinCard(card: OverviewCardUi.Checkin, onOpenTarget: (OverviewTa
 internal fun ExamsCard(card: OverviewCardUi.Exams, onOpenTarget: (OverviewTarget) -> Unit) {
     val scheme = MochiTheme.colorScheme
     val subtitle = if (card.rest.isEmpty()) null else "接下来 ${card.rest.size + 1} 场"
-    MochiListSection(header = "考试倒计时", footer = subtitle) {
+    MochiListSection(footer = subtitle) {
         Column(
             Modifier
                 .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Exams) },
         ) {
+            LitCardTitle("考试倒计时")
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
