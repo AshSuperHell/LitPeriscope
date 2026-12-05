@@ -73,9 +73,16 @@ class MochiUiConventionTest {
      * 因为它依赖 `MochiTheme` 的 `CompositionLocal`）。唯一能共享的是**配色值** ——
      * 所以小组件从 `LitPalette` / `CoursePalette` 取色，而不是从 Mochi 取组件。
      * 这个例外是语言层面绕不过去的，不是偷懒。
+     *
+     * **另一个例外：只做副作用、不画界面的 composable。** `LaunchedEffect` /
+     * `rememberLauncherForActivityResult` / 事件订阅这些没有可画的 UI，自然也不会
+     * 用到 Mochi 组件；它们不绕过设计系统，只是借 composition 拿生命周期。
+     * 这类文件以 `*Effects.kt` 命名；`RechargeSheetHost` 画的是 feature 里的
+     * `LitRechargeSheet`，自身同样没有 Mochi 组件可 import，一并列在这里。
      */
     @Test
     fun `声明了 Composable 的文件必须用到 Mochi`() {
+        val nonDrawingComposables = setOf("RechargeSheetHost.kt")
         val offenders = sourceRoots
             .filter { it.isDirectory }
             .flatMap { root ->
@@ -84,6 +91,8 @@ class MochiUiConventionTest {
                     .filter { file -> file.readLines().any { it.contains("@Composable") } }
                     // Glance 跑在 RemoteViews 上，用不了 Mochi 的组件（见上面的说明）
                     .filterNot { file -> file.readLines().any { it.contains("import androidx.glance") } }
+                    // 只挂副作用、不画界面的 composable
+                    .filterNot { file -> file.name.endsWith("Effects.kt") || file.name in nonDrawingComposables }
                     .filter { file -> file.readLines().none { it.trimStart().startsWith("import ui.feice.mochi") } }
                     .map { it.path }
             }

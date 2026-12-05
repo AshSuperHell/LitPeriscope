@@ -1,0 +1,83 @@
+package com.luolit.app.ui
+
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import com.luolit.app.data.AppContainer
+import com.luolit.app.data.AppEvent
+import com.luolit.app.login.CardPayWebActivity
+import com.luolit.app.login.CheckinWebActivity
+import com.luolit.app.ui.checkin.CheckinViewModel
+import ui.feice.mochi.basic.MochiToastState
+
+/**
+ * 一次性事件的总出口，从 `MainActivity` 里拆出来。
+ *
+ * `AppEvents` 从 M2 就存在，但**曾经没有任何订阅方** —— 十几个
+ * `events.toast(...)`（预约成功、签到成功、探针结果）全部被静默丢掉，
+ * `OpenWeb` 更是让「打开官方查寝页」点了毫无反应。事件通道只写不读，
+ * 表现出来的就是「点了没反应也不报错」，正是这个项目已经踩过两次的坑。
+ *
+ * Toast 的宿主状态由调用方创建并渲染；这里只消费事件、拉起需要结果页的 Activity。
+ */
+@Composable
+internal fun AppEventEffects(
+    container: AppContainer,
+    checkinVm: CheckinViewModel,
+    toastState: MochiToastState,
+) {
+    val context = LocalContext.current
+
+    val checkinWebLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        // 网页登录回来：可能拿到了新会话，让它重新读一次状态
+        checkinVm.onWebResult(result.resultCode == Activity.RESULT_OK)
+    }
+
+    // 支付页。校园卡与电费**共用这一个 launcher**：它们都是「打开后端给的
+    // 支付地址 → 用户付完 → 回来拉一次余额」，差别只在标题与回来时刷哪边。
+    //
+    // 回来时两边都刷：一次充值只会成功一边，但多刷一次便宜的 GET 远比
+    // 「充完电费，电费卡还是旧数字」要好。`onPayReturned()` 自己会先等
+    // 当前刷新跑完再拉，所以不会和并发冲突。
+    val payLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        container.card.onPayReturned()
+        container.power.onPayReturned()
+    }
+
+    LaunchedEffect(container) {
+        container.events.flow.collect { event ->
+            when (event) {
+                is AppEvent.Toast -> toastState.show(event.text)
+                is AppEvent.OpenWeb -> when (event.tag) {
+                    // 查寝官方页：有专门的 Activity —— 它会共享 CookieManager、
+                    // 自动放行定位权限，并在落地后把新会话写回磁盘。
+                    // 换成通用浏览器就没有这些效果，签到仍会失败。
+                    "checkin" -> checkinWebLauncher.launch(
+                        Intent(context, CheckinWebActivity::class.java),
+                    )
+
+                    else -> Unit
+                }
+                // 支付页走自己的 Activity：它要处理「跳农行 App 再回来」、
+                // 只对特定域名注入 JS 桥，还要在 `onPause` 之后正确收尾。
+                // 换成通用 WebView 就拿不到支付结果，充值会卡在首页。
+                is AppEvent.OpenPay -> payLauncher.launch(
+                    Intent(context, CardPayWebActivity::class.java)
+                        .putExtra(CardPayWebActivity.EXTRA_PAY_URL, event.url)
+                        .putExtra(
+                            CardPayWebActivity.EXTRA_TITLE,
+                            if (event.tag == "power") "寝室电费充值" else "校园卡充值 · 农行掌银",
+                        ),
+                )
+            }
+        }
+    }
+}
