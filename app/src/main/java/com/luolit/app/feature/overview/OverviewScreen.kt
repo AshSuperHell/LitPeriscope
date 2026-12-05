@@ -224,22 +224,42 @@ private fun LazyListScope.overviewItems(
     }
 
     // 逐张画：key 用区块名。上移下移是同一张卡换位置，key 让 Compose
-    // 认得出是同一条内容，滚动位置与卡片内部状态（比如展开与否）跟着走
-    state.cards.forEach { card ->
-        item(key = card.section.name) {
-            when (card) {
-                is OverviewCardUi.Timeline -> TimelineCard(card)
-                is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget, onOpenRecharge)
-                is OverviewCardUi.Power -> PowerCard(card, onOpenRecharge)
-                is OverviewCardUi.Bath -> BathCard(card, onOpenTarget)
-                is OverviewCardUi.Checkin -> CheckinCard(card, onOpenTarget)
-                is OverviewCardUi.Exams -> ExamsCard(card, onOpenTarget)
-                is OverviewCardUi.Semester -> SemesterCard(card, onJumpToWeek)
-                is OverviewCardUi.ThisWeek -> ThisWeekCard(card, onOpenTarget)
+    // 认得出是同一条内容，滚动位置与卡片内部状态（比如展开与否）跟着走。
+    //
+    // 例外是「校园卡余额 + 寝室电费」**相邻**时合成一行两列：两张都是「剩多少钱」，
+    // 竖着摆白白占掉一屏。用户把它们拖开就退回各自占满一行 —— 顺序是用户的表达，
+    // 不能为了配对擅自搬动卡片。
+    val cards = state.cards
+    var index = 0
+    while (index < cards.size) {
+        val card = cards[index]
+        val next = cards.getOrNull(index + 1)
+        if (card.isMoneyCard() && next?.isMoneyCard() == true) {
+            item(key = "money-${card.section.name}-${next.section.name}") {
+                MoneyCardsRow(card, next, onOpenTarget, onOpenRecharge)
             }
+            index += 2
+        } else {
+            item(key = card.section.name) {
+                when (card) {
+                    is OverviewCardUi.Timeline -> TimelineCard(card)
+                    is OverviewCardUi.Balance -> BalanceCard(card, onOpenTarget, onOpenRecharge)
+                    is OverviewCardUi.Power -> PowerCard(card, onOpenRecharge)
+                    is OverviewCardUi.Bath -> BathCard(card, onOpenTarget)
+                    is OverviewCardUi.Checkin -> CheckinCard(card, onOpenTarget)
+                    is OverviewCardUi.Exams -> ExamsCard(card, onOpenTarget)
+                    is OverviewCardUi.Semester -> SemesterCard(card, onJumpToWeek)
+                    is OverviewCardUi.ThisWeek -> ThisWeekCard(card, onOpenTarget)
+                }
+            }
+            index += 1
         }
     }
 }
+
+/** 概览上的两张「钱卡」：余额与电费。只有它们并排时合并成一行。 */
+private fun OverviewCardUi.isMoneyCard(): Boolean =
+    this is OverviewCardUi.Balance || this is OverviewCardUi.Power
 
 // ---------------------------------------------------------------------------
 // 共用小件
@@ -316,6 +336,16 @@ private val previewOverviewState = OverviewUiState(
             staleLabel = "上次读到 21:23",
             busy = false,
             failed = false,
+        ),
+        OverviewCardUi.Power(
+            room = "子衿学生公寓 子衿楼-222",
+            kwh = "35.81",
+            money = "20.05",
+            forecast = "预计 12-19 用完（约 13 天 · 日均 2.9 度）",
+            staleLabel = "上次读到 21:23",
+            busy = false,
+            canRecharge = true,
+            recharging = false,
         ),
         OverviewCardUi.Exams(
             next = ExamCountdownUi(
