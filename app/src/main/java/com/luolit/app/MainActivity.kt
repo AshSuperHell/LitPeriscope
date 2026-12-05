@@ -3,17 +3,14 @@ package com.luolit.app
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -22,18 +19,14 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
-import com.luolit.app.data.AppEvent
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesViewModel
-import com.luolit.app.feature.overview.LitRechargeSheet
 import com.luolit.app.feature.overview.OverviewLayout
-import com.luolit.app.login.CardLoginActivity
-import com.luolit.app.login.CardPayWebActivity
-import com.luolit.app.login.CheckinWebActivity
-import com.luolit.app.login.LoginActivity
 import com.luolit.app.model.RechargeTarget
-import com.luolit.app.model.RechargeUiState
 import com.luolit.app.model.Phase
+import com.luolit.app.ui.AppEventEffects
+import com.luolit.app.ui.LoginLaunchEffects
+import com.luolit.app.ui.RechargeSheetHost
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.bath.BathViewModel
 import com.luolit.app.ui.checkin.CheckinViewModel
@@ -60,6 +53,10 @@ import ui.feice.mochi.icons.MochiIonicons
  * 应用主入口：当前只承载新的原生 Mochi 界面。
  *
  * 学校登录页仍使用 WebView，但主界面不再依赖 WebShell、Vue 或 assets/www。
+ *
+ * 启动登录 / 绑卡、一次性事件与充值弹层各自拆到 `ui/` 下的 composable，
+ * 这里只做页面编排与状态转发 —— 以前 4 个 launcher、16 条状态流全挤在
+ * `onCreate` 里，加一个页面就要改这一处，改错没有测试能拦。
  */
 class MainActivity : ComponentActivity() {
 
@@ -90,7 +87,6 @@ class MainActivity : ComponentActivity() {
             }
             val gradesVm: GradesViewModel = viewModel(factory = GradesViewModel.Factory(repository))
             val gradesState by gradesVm.state.collectAsState()
-            val loginRequest by gradesVm.loginRequest.collectAsState()
             // 考试页：教务考次 + 手动记录，由自己的 ViewModel 合成
             val examsVm: ExamViewModel = viewModel(factory = ExamViewModel.factory(container))
             val examsState by examsVm.ui.collectAsState()
@@ -141,7 +137,7 @@ class MainActivity : ComponentActivity() {
                     onRequestLogin = gradesVm::requestLogin,
                     // 统一身份走另一条路：`CardLoginActivity` 是个带验证码的 WebView，
                     // 只能拉起 Activity 让用户自己登。这里只把「要绑卡」的意图加个计数，
-                    // 真正的 launch 在下面那个 LaunchedEffect 里（Activity 的启动
+                    // 真正的 launch 在 `LoginLaunchEffects` 里（Activity 的启动
                     // 必须在 composition 里拿 launcher，不能塞进 ViewModel）。
                     onBindCard = container.card::requestBind,
                     onLogout = vm::logout,
@@ -154,57 +150,11 @@ class MainActivity : ComponentActivity() {
             val bathState by bathVm.ui.collectAsState()
             val checkinVm: CheckinViewModel = viewModel(factory = CheckinViewModel.factory(container))
             val checkinState by checkinVm.ui.collectAsState()
-            val loginLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.StartActivityForResult(),
-            ) { result ->
-                val cookie = if (result.resultCode == RESULT_OK) {
-                    result.data?.getStringExtra(LoginActivity.RESULT_COOKIE)
-                } else {
-                    null
-                }
-                vm.onLoginResult(cookie)
-            }
-            // 「绑定校园卡」的意图计数器，与上面那条登录请求是**两套独立流程**：
-            // 教务是账号密码（`LoginActivity`），统一身份是带验证码的 SSO（`CardLoginActivity`）。
-            // 合成一个按钮会让用户以为登一次两个都有 —— 但余额卡刷不刷新只取决于这一次绑定。
-            //
-            // 用 remember 包一层：每次重组都新建 Flow 会让 collectAsState 反复重订阅。
-            val cardBindRequestFlow = remember(container) {
-                container.card.ui.map { it.bindRequest }.distinctUntilChanged()
-            }
-            val cardBindRequest by cardBindRequestFlow.collectAsState(0L)
-            val cardLoginLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.StartActivityForResult(),
-            ) { result ->
-                val cookie = if (result.resultCode == RESULT_OK) {
-                    result.data?.getStringExtra(CardLoginActivity.RESULT_COOKIE)
-                } else {
-                    // 用户中途退出：不清旧会话。一次没登成不等于原来那份失效了 ——
-                    // 清了会让余额卡从「旧数字」变成「一片空白」，比不登更糟。
-                    null
-                }
-                if (cookie != null) {
-                    // 走 CampusCoordinator 而不是 CardController：卡和电费同源，
-                    // 换 cookie 之后要一起刷，否则电费还是上一个会话的数字。
-                    container.campus.onCookie(cookie)
-                }
-            }
 
             LaunchedEffect(eduState.snapshot, eduState.phase, eduState.readOnly) {
                 repository.reloadFromStore(isLoading = eduState.phase == Phase.Loading)
             }
-            LaunchedEffect(loginRequest) {
-                if (loginRequest > 0L) {
-                    gradesVm.consumeLoginRequest()
-                    loginLauncher.launch(Intent(this@MainActivity, LoginActivity::class.java))
-                }
-            }
-            LaunchedEffect(cardBindRequest) {
-                if (cardBindRequest > 0L) {
-                    container.card.consumeBindRequest()
-                    cardLoginLauncher.launch(Intent(this@MainActivity, CardLoginActivity::class.java))
-                }
-            }
+            LoginLaunchEffects(container, vm, gradesVm)
             LaunchedEffect(systemDark) { appearanceVm.onSystemDark(systemDark) }
             LaunchedEffect(pendingRoute) {
                 val target = pendingRoute ?: return@LaunchedEffect
@@ -212,62 +162,9 @@ class MainActivity : ComponentActivity() {
                 pendingRoute = null
             }
 
-            // 一次性事件的总出口。
-            //
-            // `AppEvents` 从 M2 就存在，但**曾经没有任何订阅方** —— 十几个
-            // `events.toast(...)`（预约成功、签到成功、探针结果）全部被静默丢掉，
-            // `OpenWeb` 更是让「打开官方查寝页」点了毫无反应。事件通道只写不读，
-            // 表现出来的就是「点了没反应也不报错」，正是这个项目已经踩过两次的坑。
+            // 一次性事件的总出口：Toast 与需要结果页的 Activity（查寝 / 支付）。
             val toastState = rememberMochiToastState()
-            val checkinWebLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.StartActivityForResult(),
-            ) { result ->
-                // 网页登录回来：可能拿到了新会话，让它重新读一次状态
-                checkinVm.onWebResult(result.resultCode == RESULT_OK)
-            }
-            // 支付页。校园卡与电费**共用这一个 launcher**：它们都是「打开后端给的
-            // 支付地址 → 用户付完 → 回来拉一次余额」，差别只在标题与回来时刷哪边。
-            //
-            // 回来时两边都刷：一次充值只会成功一边，但多刷一次便宜的 GET 远比
-            // 「充完电费，电费卡还是旧数字」要好。`onPayReturned()` 自己会先等
-            // 当前刷新跑完再拉，所以不会和并发冲突。
-            val payLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.StartActivityForResult(),
-            ) {
-                container.card.onPayReturned()
-                container.power.onPayReturned()
-            }
-            LaunchedEffect(container) {
-                container.events.flow.collect { event ->
-                    when (event) {
-                        is AppEvent.Toast -> toastState.show(event.text)
-                        is AppEvent.OpenWeb -> when (event.tag) {
-                            // 查寝官方页：有专门的 Activity —— 它会共享 CookieManager、
-                            // 自动放行定位权限，并在落地后把新会话写回磁盘。
-                            // 换成通用浏览器就没有这些效果，签到仍会失败。
-                            "checkin" -> checkinWebLauncher.launch(
-                                Intent(this@MainActivity, CheckinWebActivity::class.java),
-                            )
-
-                            else -> Unit
-                        }
-                        // 支付页走自己的 Activity：它要处理「跳农行 App 再回来」、
-                        // 只对特定域名注入 JS 桥，还要在 `onPause` 之后正确收尾。
-                        // 换成通用 WebView 就拿不到支付结果，充值会卡在首页。
-                        is AppEvent.OpenPay -> payLauncher.launch(
-                            Intent(this@MainActivity, CardPayWebActivity::class.java)
-                                .putExtra(
-                                    CardPayWebActivity.EXTRA_PAY_URL,
-                                    event.url,
-                                )
-                                .putExtra(
-                                    CardPayWebActivity.EXTRA_TITLE,
-                                    if (event.tag == "power") "寝室电费充值" else "校园卡充值 · 农行掌银",
-                                ),
-                        )
-                    }
-                }
-            }
+            AppEventEffects(container, checkinVm, toastState)
 
             LitTheme(
                 darkTheme = appearance.dark,
@@ -304,8 +201,6 @@ class MainActivity : ComponentActivity() {
                             // 自己决定怎么打开，与通知、小组件进来的路径是同一条。
                             onOverviewOpenSettings = { vm.setRouteHint("settings") },
                             // 充值：卡与电费共用同一个弹层，只在这里决定是哪一个。
-                            // 房间列表来自电费状态（一个账号可能有好几个房间），
-                            // 校园卡没有这一步。
                             onOverviewOpenRecharge = { target -> rechargeTarget = target },
                             onConsumeRouteHint = vm::consumeRouteHint,
                             onGradeQuery = gradesVm::onQueryChange,
@@ -322,63 +217,14 @@ class MainActivity : ComponentActivity() {
                         )
                         MochiToastHost(state = toastState)
 
-                        // 充值弹层。`key(target)` 让它换目标时重建，
-                        // 不会把上一次充值的金额与错误带过去。
                         rechargeTarget?.let { target ->
-                            val rechargeState = when (target) {
-                                RechargeTarget.Card -> RechargeUiState(
-                                    target = target,
-                                    busy = cardState.recharging,
-                                    error = cardState.rechargeError,
-                                )
-
-                                RechargeTarget.Power -> {
-                                    val rooms = powerState.devices
-                                        .filter { it.roomId.isNotBlank() }
-                                        .map { device ->
-                                            RechargeUiState.Room(
-                                                id = device.roomId,
-                                                label = listOf(device.buildName, device.room)
-                                                    .filter { it.isNotBlank() }
-                                                    .joinToString(" ")
-                                                    .ifBlank { device.roomId },
-                                            )
-                                        }
-                                    RechargeUiState(
-                                        target = target,
-                                        busy = powerState.recharging,
-                                        error = powerState.rechargeError,
-                                        rooms = rooms,
-                                        // 只读一个房间时自动选中：让用户为一个
-                                        // 只有一种选择的选项再点一次是白费一步
-                                        selectedRoomId = rooms.singleOrNull()?.id.orEmpty(),
-                                    )
-                                }
-                            }
-                            var powerRoom by remember(target) { mutableStateOf("") }
-                            val effective = if (target == RechargeTarget.Power) {
-                                rechargeState.copy(
-                                    selectedRoomId = powerRoom.ifBlank { rechargeState.selectedRoomId },
-                                )
-                            } else {
-                                rechargeState
-                            }
-                            key(target) {
-                                LitRechargeSheet(
-                                    state = effective,
-                                    onDismiss = { rechargeTarget = null },
-                                    onSelectRoom = { powerRoom = it },
-                                    onSubmit = { amount ->
-                                        when (target) {
-                                            RechargeTarget.Card -> container.card.recharge(amount.toIntOrNull() ?: 0)
-                                            RechargeTarget.Power -> container.power.recharge(
-                                                amountRaw = amount,
-                                                roomId = effective.selectedRoomId,
-                                            )
-                                        }
-                                    },
-                                )
-                            }
+                            RechargeSheetHost(
+                                container = container,
+                                target = target,
+                                cardState = cardState,
+                                powerState = powerState,
+                                onDismiss = { rechargeTarget = null },
+                            )
                         }
                     }
                 }

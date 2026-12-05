@@ -1,6 +1,7 @@
 package com.luolit.app
 
 import java.io.File
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,19 +18,28 @@ import org.junit.Test
  * 无启动点）：**生产者接上了，消费者没接上，编译器不会拦，测试也全绿**。
  *
  * 这条测试的做法很笨也很直接：只要源码里有 `events.emit(...)` / `events.toast(...)` /
- * `events.flow`，就要求主入口（`MainActivity`）里出现 `events.flow.collect`。
- * 字数不多，但能防住「又加了一个只有写没有读的事件」。
+ * `events.flow`，就要求在源码里找到一个 `events.flow.collect`，并且那个文件同时处理了
+ * 查寝与支付事件。字数不多，但能防住「又加了一个只有写没有读的事件」。
+ *
+ * 不钉死文件名：消费方从 `MainActivity` 拆到了 `AppEventEffects.kt`，
+ * 约束是「有人收」，不是「必须写在主入口」。
  */
 class EventConsumerTest {
 
-    private val mainActivity = File("src/main/java/com/luolit/app/MainActivity.kt")
+    private val sourceRoot = File("src/main/java/com/luolit/app")
+
+    /** 订阅 `events.flow` 的文件；找不到返回 null。 */
+    private val eventConsumer: File? by lazy {
+        sourceRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .firstOrNull { it.readText().contains("events.flow.collect") }
+    }
 
     @Test
     fun `发事件的地方必须有人收`() {
-        val root = File("src/main/java/com/luolit/app")
-        assertTrue("找不到源码目录：${root.absolutePath}", root.isDirectory)
+        assertTrue("找不到源码目录：${sourceRoot.absolutePath}", sourceRoot.isDirectory)
 
-        val emitters = root.walkTopDown()
+        val emitters = sourceRoot.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .filter { it.name != "AppEvents.kt" }
             .filter { file ->
@@ -43,21 +53,14 @@ class EventConsumerTest {
         // 没有任何地方发事件时这条约束自动成立（将来事件通道若被删掉也不用改测试）
         if (emitters.isEmpty()) return
 
-        assertTrue(
-            "有人在发事件，但 MainActivity 里找不到 `events.flow.collect`：" +
+        assertNotNull(
+            "有人在发事件，但源码里找不到 `events.flow.collect`：" +
                 "事件会被静默丢掉，界面表现为「点了没反应也不报错」。\n" +
                 "发事件的文件：" + emitters.joinToString(", "),
-            mainActivity.isFile && mainActivity.readText().contains("events.flow.collect"),
+            eventConsumer,
         )
     }
 
-    /**
-     * `OpenWeb` 的每一种 tag 都要有落地。
-     *
-     * 现在是 `"checkin"` 走 `CheckinWebActivity`（共享 CookieManager、自动放行定位权限），
-     * 别的 tag 走 `else -> Unit`。新增一种 tag 却忘了接启动，就等于「打开了空气」。
-     * 这里只钉住当前唯一的那个 tag，加新 tag 时这条会提醒你同时改两处。
-     */
     /**
      * 支付事件必须有落地，且两处充值都要能走出去。
      *
@@ -68,9 +71,9 @@ class EventConsumerTest {
      */
     @Test
     fun `支付事件拉起支付页`() {
-        val text = mainActivity.readText()
+        val text = requireConsumer()
         assertTrue(
-            "MainActivity 应处理 OpenPay 事件",
+            "事件消费方应处理 OpenPay",
             text.contains("is AppEvent.OpenPay ->"),
         )
         assertTrue(
@@ -106,14 +109,20 @@ class EventConsumerTest {
 
     @Test
     fun `查寝的 OpenWeb 事件有对应页面`() {
-        val text = mainActivity.readText()
+        val text = requireConsumer()
         assertTrue(
-            "MainActivity 应处理 tag == \"checkin\" 的 OpenWeb 事件",
+            "事件消费方应处理 tag == \"checkin\" 的 OpenWeb 事件",
             text.contains("\"checkin\" ->"),
         )
         assertTrue(
             "处理 checkin 事件时应拉起 CheckinWebActivity",
             text.contains("CheckinWebActivity::class.java"),
         )
+    }
+
+    private fun requireConsumer(): String {
+        val file = eventConsumer
+        assertNotNull("找不到任何 `events.flow.collect` 订阅方", file)
+        return file!!.readText()
     }
 }

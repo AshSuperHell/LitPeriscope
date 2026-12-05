@@ -24,15 +24,6 @@
 
 ## 未修与待观察
 
-### U1 · `MainActivity` 一个文件装了 16 条状态流、4 个 launcher（P2）
-
-`MainActivity.kt` 428 行、只有一个 `fun`。16 个 `collectAsState`、4 个
-`rememberLauncherForActivityResult`（登录 / 绑卡 / 支付 / 查寝网页）全挤在一个 composable 里，
-状态与副作用混在一起。每加一个页面都要改它，改错了没有测试能拦。
-
-拆的时候注意：`EXTRA_ROUTE` 与小组件的启动意图都指进这个 Activity，
-**先确认没有第二条启动路径**，再动 launcher 的归属。
-
 ### U5 · `CardController` / `PowerController` 高度对称（P2）
 
 `adoptInfo` / `applyProbeResult` / `canRecharge` / `fetch` 各一份。校园卡与电费的 SSO 探测逻辑
@@ -48,7 +39,7 @@
 
 ---
 
-## 已修索引（D1–D24）
+## 已修索引（D1–D25）
 
 一行一条，只留「问题 → 根因 / 修法」。要看完整推演与真机验证数据，用编号去 `git log --grep`。
 
@@ -78,8 +69,9 @@
 | D22 | 小组件「哪天有课」与快照两份实现（P2） | `WidgetRows` 不再遍历原始 JSON，改读 `FileSnapshotStorage` 的 `TimetableData`，日期判定复用 `Week.lessonsOn` |
 | D23 | `SettingsMapper` 1108 行 / `OverviewScreen` 1324 行（P2） | 按分组拆成 `Settings*Sections.kt`、按卡片拆成 `Overview*Section.kt`；入口与页面骨架不变，调用方与测试无需改 |
 | D24 | 四个 WebView Activity 各复制一份样板（P2） | 系统栏/insets/dp 抽到 `WebViewChrome.kt`，CAS 填表脚本抽到 `CasFill.kt`，保存回调经参数区分 |
+| D25 | `MainActivity` 一个文件装 4 个 launcher 与全部副作用（P2） | 登录/绑卡拆到 `LoginLaunchEffects.kt`，事件与查寝/支付启动拆到 `AppEventEffects.kt`，充值弹层拆到 `RechargeSheetHost.kt`；16 条状态流仍留在入口（页面本身需要） |
 
-D1–D6、D8–D9、D15–D22 都有对应的回归测试；D7 / D10 是发布流程与本机环境，D21 / D23 / D24 是删除死代码或纯搬移，都没有新增测试。
+D1–D6、D8–D9、D15–D22 都有对应的回归测试；D7 / D10 是发布流程与本机环境，D21 / D23 / D24 是删除死代码或纯搬移，D25 保留 `EventConsumerTest` 的消费者守卫，都没有新增测试。
 
 ---
 
