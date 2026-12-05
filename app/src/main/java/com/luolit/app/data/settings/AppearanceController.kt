@@ -85,11 +85,6 @@ class AppearanceController(
         store.preference.resolvedDark = dark
     }
 
-    /** 兼容旧入口：深色开关等价于显式选 Dark / Light。 */
-    fun setDark(dark: Boolean) = setThemeMode(if (dark) ThemeMode.Dark else ThemeMode.Light)
-
-    fun toggleDark() = setDark(!_ui.value.dark)
-
     fun setDynamicColor(on: Boolean) {
         store.preference.dynamicColor = on
         touchPrefs()
