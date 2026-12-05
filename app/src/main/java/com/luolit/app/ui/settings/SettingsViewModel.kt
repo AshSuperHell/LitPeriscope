@@ -164,6 +164,9 @@ class SettingsViewModel(
         override fun setKeepAlive(on: Boolean) = container.notify.setKeepAlive(on)
         override fun runProbeNow() = container.notify.runProbeNow()
         override fun refreshNotifyHealth() = container.notify.refreshHealth()
+        override fun openNotificationSettings() = container.notify.openNotificationSettings()
+        override fun openBatterySettings() = container.notify.openBatterySettings()
+        override fun openExactAlarmSettings() = container.notify.openExactAlarmSettings()
 
         /* 自动刷新 */
         override fun setEduRefreshOn(on: Boolean) = container.refresh.setEduOn(on)
@@ -201,7 +204,6 @@ class SettingsViewModel(
         override fun davDownload() = container.dav.download()
         override fun davConfirmImport() = container.dav.confirmImport()
         override fun davCancelImport() = container.dav.cancelPendingImport()
-        override fun davDismissMessage() = container.dav.dismissMessage()
 
         /* 更新 */
         override fun checkUpdate() = container.update.check(versionName)

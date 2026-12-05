@@ -217,15 +217,6 @@ open class TaskViewModel(
     /** 成绩 Repository 等其他数据源写入快照后，重新同步只读状态。 */
     open fun reloadSnapshotFromStore() = container.edu.reloadFromStore()
 
-    /** 未登录时进「从网盘恢复」配置页。 */
-    fun requestDavImport() {
-        container.dav.dismissMessage()
-        container.edu.enterDavSetup()
-    }
-
-    /** 从「从网盘恢复」退回首屏。 */
-    fun cancelDavImport() = container.edu.leaveDavSetup()
-
     /** 测试入口：直接放入一份「已下载、待确认」的同步包。 */
     internal var pendingImportForTest: SyncBundle?
         get() = container.dav.ui.value.pendingImport?.bundle
@@ -234,17 +225,19 @@ open class TaskViewModel(
     // ------------------------------------------------------------------ WebDAV
 
     /*
-     * 只剩「从网盘恢复」这条**旧流程**的入口（未登录首屏与它的确认）。
+     * 这一整块转发（配置、测试连接、上传、下载、导入确认、以及旧的「从网盘恢复」页）
+     * 都删了。
      *
-     * 其余十一个转发（`applyDavPreset` / `setDavServer` / `testDav` / `davUpload` …）
-     * 已于 2026-12-05 删除：设置页早就直连 `container.dav`，这些方法零调用。
      * 它们曾经让「网盘同步到底接没接上」变得不可 `grep` —— 看着有十几个入口，
-     * 实际一个都没被点过（见 `docs/DEFECTS.md` D6）。
+     * 实际一个都没被点过。设置页早就直连 `container.dav`，界面点「导入」走的是
+     * `SettingsActions.davConfirmImport`（见 `docs/DEFECTS.md` D6 / D18）。
+     *
+     * 旧流程的 `requestDavImport` / `cancelDavImport` 一起删：它们切到
+     * `Phase.DavSetup`，而那个阶段从 Mochi 界面落地起就没有任何页面渲染它 ——
+     * 又一个「代码齐全、点不到」。
+     *
+     * 唯一保留的是 [pendingImportForTest]：那是测试造现场用的，不冒充界面入口。
      */
-
-    open fun davConfirmImport() = container.dav.confirmImport()
-
-    open fun davCancelImport() = container.dav.cancelPendingImport()
 
     // ------------------------------------------------------------------ 校园卡 & 寝室电费
 

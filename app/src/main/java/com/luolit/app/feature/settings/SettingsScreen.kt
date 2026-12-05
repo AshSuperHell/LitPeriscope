@@ -27,6 +27,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIconTile
 import com.luolit.app.core.designsystem.icon.LitIcons
@@ -214,6 +216,11 @@ private fun SettingsScaffold(
     }
 
     val sections = remember(state, nowMillis, pageActions) { buildSections(pageActions) }
+
+    // 用户可能刚从系统设置页回来（开了通知权限、把应用加进白名单）。不重读的话页脚
+    // 还写着「还差通知权限」—— 那是新的谎话，和 D16 原本的问题一样糟。
+    // ON_RESUME 在首次进入时也会触发一次，正好把冷启动后的状态对平。
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { actions.refreshNotifyHealth() }
 
     MochiLazyCompactTitleScaffold(
         title = title,
@@ -612,6 +619,30 @@ private fun SettingsScaffold(
             ),
         ),
     )
+    /* ---------------- 网盘导入确认 ---------------- */
+    // 这一层是迁移时丢的：download() 一直会把 pendingImport 挂上，而「确认」的入口
+    // 一个都没有（接口、ViewModel 实现、预览空实现都在，就是没人调），于是
+    // 「从网盘取回」永远停在「已准备好导入」——数据不落盘，用户还以为已经取回了。
+    // 弹层放在 Scaffold 这一层，是为了让首页和二级页都能弹出来。
+    val importPlan = state.dav.pendingImport
+    MochiConfirmationDialog(
+        visible = importPlan != null,
+        onDismissRequest = { actions.davCancelImport() },
+        title = "导入网盘数据？",
+        message = state.dav.pendingImportMessage,
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "取消",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { actions.davCancelImport() },
+            ),
+            MochiDialogAction(
+                label = "导入",
+                role = MochiDialogActionRole.Destructive,
+                onClick = { actions.davConfirmImport() },
+            ),
+        ),
+    )
 }
 
 /**
@@ -906,6 +937,9 @@ private object PreviewActions : SettingsActions {
     override fun setKeepAlive(on: Boolean) = Unit
     override fun runProbeNow() = Unit
     override fun refreshNotifyHealth() = Unit
+    override fun openNotificationSettings() = Unit
+    override fun openBatterySettings() = Unit
+    override fun openExactAlarmSettings() = Unit
     override fun setEduRefreshOn(on: Boolean) = Unit
     override fun setEduRefreshMinutes(minutes: Int) = Unit
     override fun setCardRefreshOn(on: Boolean) = Unit
@@ -935,7 +969,6 @@ private object PreviewActions : SettingsActions {
     override fun davDownload() = Unit
     override fun davConfirmImport() = Unit
     override fun davCancelImport() = Unit
-    override fun davDismissMessage() = Unit
     override fun checkUpdate() = Unit
     override fun dismissUpdate() = Unit
     override fun requestLogin() = Unit

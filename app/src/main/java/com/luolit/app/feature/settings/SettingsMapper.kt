@@ -836,6 +836,41 @@ object SettingsMapper {
                     onClick = actions::runProbeNow,
                 ),
             )
+            // 缺哪项给哪项的出口。以前页脚只是「说」，用户看到「还差通知权限」之后
+            // 只能自己去系统设置里翻 —— 诊断准确、动作缺失（D16）。
+            // 只有真开了提醒才出现：没开提醒时去开权限是白费功夫。
+            if (notify.anyReminderOn()) {
+                if (!notify.notificationsAllowed) {
+                    add(
+                        SettingsRowUi.Action(
+                            key = "notify-perm-notification",
+                            title = "去开通知权限",
+                            subtitle = "没有它，提醒一条都发不出来",
+                            onClick = actions::openNotificationSettings,
+                        ),
+                    )
+                }
+                if (!notify.ignoringBatteryOptimizations) {
+                    add(
+                        SettingsRowUi.Action(
+                            key = "notify-perm-battery",
+                            title = "加入电池优化白名单",
+                            subtitle = "不然系统会在后台把提醒清掉",
+                            onClick = actions::openBatterySettings,
+                        ),
+                    )
+                }
+                if (!notify.exactAlarmAllowed) {
+                    add(
+                        SettingsRowUi.Action(
+                            key = "notify-perm-alarm",
+                            title = "允许精确闹钟",
+                            subtitle = "没有它，提醒可能晚几分钟到几十分钟",
+                            onClick = actions::openExactAlarmSettings,
+                        ),
+                    )
+                }
+            }
         }
         return SettingsSectionUi(
             key = "notify",
@@ -844,6 +879,10 @@ object SettingsMapper {
             footer = notifyHealthFooter(notify),
         )
     }
+
+    /** 有没有真的开着提醒。没开时「去开权限」的行与页脚的诊断都不出现。 */
+    private fun NotifyUiState.anyReminderOn(): Boolean =
+        classReminderOn || powerLowAlertOn || checkinReminderOn || keepAliveOn
 
     /**
      * 「你开了」与「系统让不让」是两件事，必须分开说。
@@ -857,13 +896,9 @@ object SettingsMapper {
             if (!notify.ignoringBatteryOptimizations) add("电池优化白名单")
             if (!notify.exactAlarmAllowed) add("精确闹钟")
         }
-        val anyOn = notify.classReminderOn ||
-            notify.powerLowAlertOn ||
-            notify.checkinReminderOn ||
-            notify.keepAliveOn
-        if (!anyOn) return null
+        if (!notify.anyReminderOn()) return null
         if (missing.isEmpty()) return "系统限制都已放开，提醒能按时响。"
-        return "还差${missing.joinToString("、")}，提醒可能不响。"
+        return "还差${missing.joinToString("、")}，提醒可能不响。点上面的行可以直接去改。"
     }
 
     /* ---------------- 网盘 ---------------- */
@@ -929,7 +964,9 @@ object SettingsMapper {
                 SettingsRowUi.Action(
                     key = "dav-download",
                     title = "从网盘取回",
-                    subtitle = "取回后要确认才会覆盖本机数据",
+                    // 不说「要确认才会覆盖」了：本机没有可覆盖的数据时会直接导入，
+                    // 那句话在那种情况下是假的（详见 DEFECTS D15）。
+                    subtitle = "把云端那份取回本机",
                     onClick = actions::davDownload,
                 ),
             )

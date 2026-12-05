@@ -253,6 +253,17 @@ interface SettingsActions {
     fun runProbeNow()
     fun refreshNotifyHealth()
 
+    /**
+     * 缺系统权限时的三个出口。
+     *
+     * 页脚会说「还差通知权限 / 电池优化白名单 / 精确闹钟」，而这三条以前**没有一行能点**
+     * —— 诊断得很准，用户却只能自己去系统设置里翻（`docs/DEFECTS.md` D16）。
+     * 缺哪项就在「提醒」组里出现哪一行，点它直接跳过去。
+     */
+    fun openNotificationSettings()
+    fun openBatterySettings()
+    fun openExactAlarmSettings()
+
     /* 自动刷新：教务与校园卡各一套开关 + 间隔 */
     fun setEduRefreshOn(on: Boolean)
     fun setEduRefreshMinutes(minutes: Int)
@@ -285,7 +296,6 @@ interface SettingsActions {
     fun davDownload()
     fun davConfirmImport()
     fun davCancelImport()
-    fun davDismissMessage()
     fun checkUpdate()
     fun dismissUpdate()
     fun requestLogin()

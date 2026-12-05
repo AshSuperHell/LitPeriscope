@@ -1,5 +1,6 @@
 package com.luolit.app.data.settings
 
+import android.content.Intent
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
@@ -66,6 +67,33 @@ class NotifyController(
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         _ui.update { read(probeBusy = it.probeBusy) }
     }
+
+    /* ---------------- 系统设置快捷入口 ---------------- */
+
+    /**
+     * 跳到系统的通知 / 电池优化 / 精确闹钟页。
+     *
+     * 这三条以前只有诊断没有出口：页脚准确写着「还差通知权限」，而跳转的 Intent
+     * 工厂写好了却零调用 —— 用户被诊断出问题，却拿不到修的办法（`docs/DEFECTS.md` D16）。
+     *
+     * 用 Application context 启动必须带 `NEW_TASK`。启动失败（个别 ROM 裁掉了这个
+     * Activity）要用 toast 说出来，**不能静默** —— 静默失败正是这一条缺陷原本的形态。
+     */
+    private fun openSystem(intent: Intent, what: String) {
+        val started = runCatching {
+            store.appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+        if (!started) events.toast("这台设备打不开${what}设置页，请到系统设置里手动改")
+    }
+
+    fun openNotificationSettings() =
+        openSystem(BackgroundHealth.notificationSettingsIntent(store.appContext), "通知")
+
+    fun openBatterySettings() =
+        openSystem(BackgroundHealth.ignoreBatteryOptimizationIntent(store.appContext), "电池优化")
+
+    fun openExactAlarmSettings() =
+        openSystem(BackgroundHealth.exactAlarmSettingsIntent(store.appContext), "精确闹钟")
 
     fun setClassReminder(on: Boolean) {
         store.preference.classReminderOn = on
