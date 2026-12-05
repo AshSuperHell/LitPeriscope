@@ -3,8 +3,9 @@
 > 更新于 2026-12-06。这份文档只记**现在不对的东西**：未修的缺陷、结构性问题、排查时踩过的坑。
 > 「以后想做什么」在 [`ROADMAP.md`](./ROADMAP.md)；分层与机制在 [`ARCHITECTURE.md`](./ARCHITECTURE.md)。
 >
-> 2026-12-05 两轮排查把 P0 / P1 / P2 全部清完（D1–D20）。已修条目压缩成文末的索引表，
-> 完整修复过程（为什么会丢、怎么在真机上验的）留在 git 提交说明里，不在这里重复。
+> 2026-12-05 两轮排查把 P0 / P1 / P2 全部清完（D1–D20）；2026-12-06 又清掉了结构债
+> U1–U5、U7（D21–D26）。已修条目压缩成文末的索引表，完整修复过程（为什么会丢、
+> 怎么在真机上验的）留在 git 提交说明里，不在这里重复。
 
 ## 怎么读
 
@@ -24,22 +25,12 @@
 
 ## 未修与待观察
 
-### U5 · `CardController` / `PowerController` 高度对称（P2）
-
-`adoptInfo` / `applyProbeResult` / `canRecharge` / `fetch` 各一份。校园卡与电费的 SSO 探测逻辑
-本来是同一条路（换票路径不同），现在改一处必须记得改另一处。
-
-### U7 · `OverviewSection.Grades` 那一格放的是「寝室电费」（P2）
-
-枚举名与语义错位：`Grades("寝室电费")`。那一格原来是「学业」卡，换成电费后名字没跟着改。
-代码里有注释说明，但读代码的人第一眼会以为概览有成绩卡 —— 这次整理文档时就误写过一次。
-
-改名 `Power` 会破坏已存偏好（`overviewOrder` 存的是枚举 `name`），需要一次迁移：
-读到旧名 `Grades` 时映射成 `Power`，写回新名。不急，但改的时候别忘这条。
+暂无未修条目。原先的 U1–U5、U7 已全部清掉：U1/U2/U3/U4 是结构拆分（D22–D25），
+U7 是改名迁移（D26），U5 复核后判定不是缺陷（见下方「明确不是缺陷的」）。
 
 ---
 
-## 已修索引（D1–D25）
+## 已修索引（D1–D26）
 
 一行一条，只留「问题 → 根因 / 修法」。要看完整推演与真机验证数据，用编号去 `git log --grep`。
 
@@ -70,8 +61,9 @@
 | D23 | `SettingsMapper` 1108 行 / `OverviewScreen` 1324 行（P2） | 按分组拆成 `Settings*Sections.kt`、按卡片拆成 `Overview*Section.kt`；入口与页面骨架不变，调用方与测试无需改 |
 | D24 | 四个 WebView Activity 各复制一份样板（P2） | 系统栏/insets/dp 抽到 `WebViewChrome.kt`，CAS 填表脚本抽到 `CasFill.kt`，保存回调经参数区分 |
 | D25 | `MainActivity` 一个文件装 4 个 launcher 与全部副作用（P2） | 登录/绑卡拆到 `LoginLaunchEffects.kt`，事件与查寝/支付启动拆到 `AppEventEffects.kt`，充值弹层拆到 `RechargeSheetHost.kt`；16 条状态流仍留在入口（页面本身需要） |
+| D26 | `OverviewSection.Grades` 那一格放的是「寝室电费」（P2） | 枚举改名 `Power`，`OverviewLayout.parse` 把旧偏好里的 `Grades` 映射回来（顺序与显隐都不丢） |
 
-D1–D6、D8–D9、D15–D22 都有对应的回归测试；D7 / D10 是发布流程与本机环境，D21 / D23 / D24 是删除死代码或纯搬移，D25 保留 `EventConsumerTest` 的消费者守卫，都没有新增测试。
+D1–D6、D8–D9、D15–D22、D26 都有对应的回归测试；D7 / D10 是发布流程与本机环境，D21 / D23 / D24 是删除死代码或纯搬移，D25 保留 `EventConsumerTest` 的消费者守卫，都没有新增测试。
 
 ---
 
@@ -106,6 +98,17 @@ D1–D6、D8–D9、D15–D22 都有对应的回归测试；D7 / D10 是发布�
 **小组件不判断系统深浅不是 bug。**
 它读 `PreferenceStore.resolvedDark`（界面算好写盘的结果）。后台渲染路径上
 `configuration.uiMode` 读到的是旧值，自己判断会出「跟随系统 + 系统深色时卡片是白的」。
+
+**`CardController` / `PowerController` 长得像，但不是待合并的重复。**
+两边的 `fetch` / `adoptInfo` / `applyProbeResult` / `canRecharge` 各自独立，因为状态机与
+换票路径都不同：校园卡走 `CasSso.obtainSessionWeb`（TGC）再 `ecardOrThrow`，电费走
+`ZhydWebSession.obtain`；`Skipped` 对电费不判死。真正同源的「自动重登结果 → 异常 / 文案」
+已经收在 `data/campus/SsoRenew.kt`。强行把两条 fetch 合成一个抽象，会变成一串按类型分支的 if，
+比现在两份直白的实现更难维护。
+
+**`OverviewLayout.parse` 里的 `LEGACY_POWER_NAME` 不是死常量。**
+它只被旧偏好触发（`Grades` → `Power`），正常读写路径不再出现；删掉它，老用户的排布会在升级后
+悄悄重置。由 `OverviewLayoutTest` 的「旧偏好里的 Grades 迁成 Power」守着。
 
 ---
 

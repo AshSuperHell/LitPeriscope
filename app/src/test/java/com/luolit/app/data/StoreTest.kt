@@ -86,12 +86,12 @@ class StoreTest {
         val store = Store(context)
         assertEquals("", store.preference.overviewOrder)
 
-        store.preference.overviewOrder = "Semester,Timeline,Exams,Card,ThisWeek,Grades"
+        store.preference.overviewOrder = "Semester,Timeline,Exams,Card,ThisWeek,Power"
         store.preference.overviewHidden = "Card"
         store.clearAll()
 
         val fresh = Store(context)
-        assertEquals("Semester,Timeline,Exams,Card,ThisWeek,Grades", fresh.preference.overviewOrder)
+        assertEquals("Semester,Timeline,Exams,Card,ThisWeek,Power", fresh.preference.overviewOrder)
         assertEquals("Card", fresh.preference.overviewHidden)
     }
 

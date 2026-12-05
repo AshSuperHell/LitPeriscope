@@ -868,7 +868,7 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     // 概览卡片：每张卡给一个和自己语义对得上的图标，别八行一个样
     "overview-timeline" -> LitIcons.Clock
     "overview-card" -> LitIcons.Card
-    "overview-grades" -> LitIcons.Power
+    "overview-power" -> LitIcons.Power
     "overview-bath" -> LitIcons.Bath
     "overview-checkin" -> LitIcons.Checkin
     "overview-exams" -> LitIcons.Exams

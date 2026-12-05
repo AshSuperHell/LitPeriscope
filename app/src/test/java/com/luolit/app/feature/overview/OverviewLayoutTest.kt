@@ -30,7 +30,7 @@ class OverviewLayoutTest {
             listOf(
                 OverviewSection.Timeline,
                 OverviewSection.Card,
-                OverviewSection.Grades,
+                OverviewSection.Power,
                 OverviewSection.Bath,
                 OverviewSection.Checkin,
                 OverviewSection.Semester,
@@ -78,9 +78,9 @@ class OverviewLayoutTest {
             .withVisible(OverviewSection.ThisWeek, false)
 
         // 只剩「寝室电费」一张，它的开关该变成「固定」标
-        assertEquals(listOf(OverviewSection.Grades), onlyOne.visible)
-        assertFalse(onlyOne.canHide(OverviewSection.Grades))
-        assertEquals(onlyOne, onlyOne.withVisible(OverviewSection.Grades, false))
+        assertEquals(listOf(OverviewSection.Power), onlyOne.visible)
+        assertFalse(onlyOne.canHide(OverviewSection.Power))
+        assertEquals(onlyOne, onlyOne.withVisible(OverviewSection.Power, false))
         // 已经藏起来的仍可打开
         assertTrue(onlyOne.canHide(OverviewSection.Exams))
         assertEquals(2, onlyOne.withVisible(OverviewSection.Exams, true).visible.size)
@@ -95,11 +95,24 @@ class OverviewLayoutTest {
     fun `解析时补上没提到的区块`() {
         // 老版本只存了前四张：新增的区块要自动补到末尾并可见
         val layout = OverviewLayout.parse("Timeline,Exams,Card,Semester", "")
-        assertEquals(OverviewSection.Grades, layout.order[4])
+        assertEquals(OverviewSection.Power, layout.order[4])
         assertEquals(OverviewSection.Bath, layout.order[5])
         assertEquals(OverviewSection.Checkin, layout.order[6])
         assertEquals(OverviewSection.ThisWeek, layout.order[7])
         assertEquals(OverviewSection.entries.size, layout.visible.size)
+    }
+
+    @Test
+    fun `旧偏好里的 Grades 迁成 Power`() {
+        // 电费卡改名前的枚举名还存留在老用户的偏好里：顺序与显隐都要跟过来，
+        // 否则升级后这张卡的排布会悄悄重置。
+        val layout = OverviewLayout.parse(
+            order = "Timeline,Card,Grades,Bath,Checkin,Exams,Semester,ThisWeek",
+            hidden = "Grades",
+        )
+        assertEquals(OverviewSection.Power, layout.order[2])
+        assertFalse(layout.isVisible(OverviewSection.Power))
+        assertFalse(layout.encodeOrder().contains("Grades"))
     }
 
     @Test
@@ -110,7 +123,7 @@ class OverviewLayoutTest {
                 OverviewSection.Semester,
                 OverviewSection.Timeline,
                 OverviewSection.Card,
-                OverviewSection.Grades,
+                OverviewSection.Power,
                 OverviewSection.Bath,
                 OverviewSection.Checkin,
                 OverviewSection.Exams,
@@ -133,7 +146,7 @@ class OverviewLayoutTest {
     @Test
     fun `编码后再解析得到同一份排布`() {
         val layout = none
-            .moved(OverviewSection.Grades, up = true)
+            .moved(OverviewSection.Power, up = true)
             .withVisible(OverviewSection.Card, false)
         val decoded = OverviewLayout.parse(layout.encodeOrder(), layout.encodeHidden())
         assertEquals(layout, decoded)

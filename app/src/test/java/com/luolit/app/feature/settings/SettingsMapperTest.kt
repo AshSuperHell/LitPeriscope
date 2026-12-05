@@ -603,7 +603,7 @@ class SettingsMapperTest {
     @Test
     fun `隐藏的卡片仍留在列表里且保留原位置`() {
         // 关掉之后从列表里消失的话，用户想再打开就得翻遍整页找它
-        val layout = OverviewLayout.Default.withVisible(OverviewSection.Grades, false)
+        val layout = OverviewLayout.Default.withVisible(OverviewSection.Power, false)
         val rows = sections(overview = layout).first { it.key == "overview" }.rows
         val keys = rows.filterIsInstance<SettingsRowUi.Sortable>().map { it.key }
         assertEquals(
@@ -611,8 +611,8 @@ class SettingsMapperTest {
             OverviewSection.entries.map { "overview-${it.name.lowercase()}" },
             keys,
         )
-        assertFalse(rows.sortable("overview-grades").visible)
-        assertTrue("藏起来的卡可以再打开", rows.sortable("overview-grades").canHide)
+        assertFalse(rows.sortable("overview-power").visible)
+        assertTrue("藏起来的卡可以再打开", rows.sortable("overview-power").canHide)
     }
 
     @Test
