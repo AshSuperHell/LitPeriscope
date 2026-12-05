@@ -740,7 +740,7 @@ adb shell dumpsys gfxinfo com.luolit.lite | sed -n '5,16p'
 
 ---
 
-## 第二轮排查（2026-12-05，均未修）
+## 第二轮排查（2026-12-05，已全部修复）
 
 第一轮是「从缺陷现象倒查代码」。这一轮反过来：**从接口和偏好两端正查「谁调用我」**。
 方法是把每个 `*Actions` 接口的方法、每个 `PreferenceStore` 的键、每个 `fun` 的引用数
@@ -748,7 +748,7 @@ adb shell dumpsys gfxinfo com.luolit.lite | sed -n '5,16p'
 结果：`BathActions` 7 个、`CheckinActions` 5 个全部接好；`SettingsActions` 52 个里 4 个悬空，
 其中 2 个是用户能撞上的。
 
-### D15 · 「从网盘取回」永远无法完成（导入确认弹层在迁移时丢了）【P0】
+### ~~D15 · 「从网盘取回」永远无法完成（导入确认弹层在迁移时丢了）【P0】~~ **已修复 2026-12-05**
 
 **现象**：设置 → 网盘同步 → 点「从网盘取回」→ 下载成功、提示「已准备好导入」，
 然后**界面上没有任何按钮能让它生效**。数据不落盘，用户以为取回了，其实什么都没变。
@@ -804,7 +804,33 @@ App 的其他设置项，但容易再次被漏掉，**推荐弹层**。
 **验证**：两台设备各存一份不同数据 → A 上传 → B 改数据 → B 取回 → 出现确认 →
 点确认 → B 的课表变成 A 的；再点一次取回 → 点取消 → B 的数据不动。
 
-### D16 · 提醒健康只诊断、不给出口【P1】
+**怎么修的**（弹层方案）：
+
+- `DavUiState.pendingImportMessage` 算弹层正文：先用 `SyncMerge.freshnessLabel`
+  说「云端数据 X，比本机新/旧」，再按 `overwritesData` / `overwritesPrefs` 分开说会覆盖什么
+  —— 本机空着时说「直接写入」，不提「覆盖」。
+- `SettingsScreen` 在 Scaffold 层加一个 `MochiConfirmationDialog`（`visible = pendingImport != null`），
+  确认走 `actions.davConfirmImport()`，取消走 `davCancelImport()`。放在 Scaffold 层是为了
+  首页和二级页都能弹。
+- `download()` 顺手补了 `SyncMerge` 规则 1：**本机没有可覆盖的东西时直接导入，不弹**。
+  那条规则在注释里写了一个月，代码一直是无条件挂 `pendingImport`。
+
+**真机验证**（240705da，用本地假 WebDAV + `adb reverse` 跑通整条链路）：
+
+```
+点「从网盘取回」→ 弹层：导入网盘数据？
+  云端数据 11月15日 06:13，比本机旧（本机 12月5日 13:38）。会覆盖本机的外观与提醒设置。
+点「取消」→ 提示「已取消导入，本机数据未改动」，themeMode 仍是 System
+再取回 → 点「导入」→ themeMode 变 Dark、resolvedDark 变 dark、提示「已导入 · 外观与页面设置」
+```
+
+（过程中又撞出 **D20**，见文末。）
+
+**守卫**：`SettingsActionsWiringTest` —— 反射式解析 `SettingsActions` 的每个方法，
+扫 `feature/settings/` 下的源码，**先把 `object PreviewActions` 整块剥掉**再判断有没有调用点。
+验证过会红两次：第一次被预览空实现骗过（所以必须剥），补上剥离后立刻抓到 `davDismissMessage`。
+
+### ~~D16 · 提醒健康只诊断、不给出口【P1】~~ **已修复 2026-12-05**
 
 设置 → 提醒 的页脚会说「还差通知权限、电池优化白名单、精确闹钟，提醒可能不响」，
 但**没有任何一行能跳到对应系统页面**。而跳转的 Intent 早就写好了：
@@ -824,7 +850,43 @@ BackgroundHealth.kt:42 / :51 / :56 / :59     ← 四个工厂，全仓零调用
 Intent 工厂放在 `notify/` 里没问题，但 `feature/` 不许 import `app.data`，
 所以要么由 `SettingsActions` 转一手，要么把工厂搬到能看见的地方。
 
-### D17 · `themeLight` / `themeDark` 是死键，README 承诺了一个不存在的功能【P2】
+**怎么修的**：走 `SettingsActions` 转一手，加三个方法
+（`openNotificationSettings` / `openBatterySettings` / `openExactAlarmSettings`），
+实现放在 `NotifyController` —— 那里本来就有 `store.appContext`，也已经有 `events` 可以报错：
+
+```kotlin
+private fun openSystem(intent: Intent, what: String) {
+    val started = runCatching {
+        store.appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
+    if (!started) events.toast("这台设备打不开${what}设置页，请到系统设置里手动改")
+}
+```
+
+启动失败要**说出来**，不能静默 —— 静默失败正是这条缺陷原本的形态。
+
+`SettingsMapper` 里三行按缺失项出现，前提是 `notify.anyReminderOn()`：没开提醒时
+摆「去开权限」是白费功夫。页脚也补了一句「点上面的行可以直接去改」。
+
+**顺带接上了 `refreshNotifyHealth`**：它原本被 D18 判成冗余，其实不是 —— 用户从系统设置页
+回来时，页脚还写着「还差通知权限」就是新的谎话。`SettingsScaffold` 里
+`LifecycleEventEffect(ON_RESUME) { actions.refreshNotifyHealth() }`，首次进入也会触发一次，
+正好把冷启动后的状态对平。
+
+**真机验证**（240705da）：
+
+```
+pm revoke ... POST_NOTIFICATIONS
+→ 提醒组出现「去开通知权限 / 没有它，提醒一条都发不出来」
+→ 点它 → topResumedActivity = Settings$AppNotificationSettingsActivity
+→ 在那边打开「允许通知」→ 返回
+→ 行消失，页脚变成「系统限制都已放开，提醒能按时响。」
+```
+
+**测试**：`SettingsMapperTest` 三条 —— 缺哪项给哪项、齐全时不给多余出口、
+一个提醒都没开时连出口也不出现。
+
+### ~~D17 · `themeLight` / `themeDark` 是死键，README 承诺了一个不存在的功能【P2】~~ **已修复 2026-12-05**
 
 `README.md:86` 写着：
 
@@ -847,7 +909,13 @@ PreferenceStore.kt:64/68 / :300/301 / :319/320   ← 定义、导出、导入
 「浅色用哪套、深色用哪套」在现在的设计里没有落脚点。删的时候保留 import 的兼容分支
 （旧同步包会带这两个字段，`ignoreUnknownKeys` 能跳过，但显式忽略更清楚）。
 
-### D18 · 迁移后残留的零调用包装（D6 的同形复发）【P2】
+**怎么修的**：删干净，不留兼容分支 —— `SyncBundle` 的 `Json` 已经是
+`ignoreUnknownKeys = true`，旧包带这两个字段会被直接跳过，显式写一段忽略反而多一处要维护。
+改动落在 `PreferenceStore`（两个属性 + 两个常量 + 导出 + 导入）、`SyncPrefs`（两个字段 +
+`isEmpty` 的列表）、`DavStoreTest` 的往返用例、`README.md` 的主题那行、`ARCHITECTURE.md`
+的偏好表。`dynamicColor` 的注释里补了一句：这两个键是同一特征的漏网之鱼。
+
+### ~~D18 · 迁移后残留的零调用包装（D6 的同形复发）【P2】~~ **已修复 2026-12-05**
 
 第一轮 D6 清过一次，之后又长出四个：
 
@@ -860,6 +928,24 @@ PreferenceStore.kt:64/68 / :300/301 / :319/320   ← 定义、导出、导入
 
 **判断标准不变**：先分清「能力缺失 / 已被取代 / 纯冗余 / 旧界面残留」，
 只有后三类才删。这四条都属于「已被取代」。
+
+**怎么修的**（逐条重新判过一次，有一条改判）：
+
+| 方法 | 判定 | 处理 |
+|---|---|---|
+| `TaskViewModel.requestDavImport` / `cancelDavImport` | 旧界面残留 | 删，连带 `Phase.DavSetup` 整个枚举值与 `enterDavSetup` / `leaveDavSetup` |
+| `TaskViewModel.davConfirmImport` / `davCancelImport` | 已被取代 | 删（设置页直连 `container.dav`） |
+| `AppearanceController.toggleDark` | 纯冗余 | 删，连带只被它调用的 `setDark` |
+| `XsfwService.submitSign` | 陷阱 | 删，并在 `submitSignWithCookie` 的注释里写明「不要再加只返回结果的版本」 |
+| `SettingsUiState.refreshNotifyHealth` | **改判：能力缺失** | 保留，接上 `ON_RESUME`（见 D16） |
+
+`Phase.DavSetup` 值得单独说：它从 Mochi 界面落地起**没有任何页面渲染它**
+（`MainActivity` 只在判断 `Phase.Loading` 时用到 Phase，`NativeApp` 根本不接这个参数）。
+也就是说「未登录首屏的从网盘恢复页」在迁移时就没了，留下一个进得去、看不见的阶段。
+设置 → 网盘同步 已经覆盖同样的操作，所以整条路径删掉，而不是补一个页面。
+
+`DavSetupFlowTest` 也跟着重写：原来三条用例里有两条在测已经删除的流程，
+现在测的是「确认后进只读 / 取消不写盘 / 有数据的设备导入后仍是只读」。
 
 ### 顺带量到的结构性数字（不是缺陷，但值得知道）
 
@@ -930,6 +1016,38 @@ sheet 动画），已经输入的内容被清回空。所以「偶尔能存对�
 **守卫**：`MochiUiConventionTest.输入框的 value 不许是字面量` —— 扫源码，
 凡是 `MochiTextField(` / `MochiListTextFieldRow(` 后面 12 行内出现 `value = "` 就红。
 验证过它会红：把修复改回 `value = ""` 跑一次，`3 tests completed, 1 failed`。
+
+---
+
+### D20 · 点「导入」之后界面说「已取消导入」（Mochi 对话框的 dismiss 语义）**已修复 2026-12-05**
+
+修 D15 时在真机上撞到的，是那个弹层带出来的新问题。
+
+**现象**：点「导入」，数据确实进去了（主题从「跟随系统」变成「深色」，
+`themeMode` 落盘为 `Dark`），但「测试连接」下面那行提示写的是
+**「已取消导入，本机数据未改动」** —— 数据进了、界面说没进。
+
+**成因**：Mochi 的对话框注释写得很清楚（`MochiDialog.kt:181`）：
+
+> 点任何一个按钮：**先执行它的 onClick，再调 `onDismissRequest`**。
+
+而弹层的 `onDismissRequest` 接的是「取消」（因为点外面 / 返回键都要能取消）。
+于是点「导入」的执行顺序是：
+
+```
+onClick        → confirmImport()  → 写盘、message = "已导入 · …"
+onDismissRequest → cancelPendingImport() → message = "已取消导入，本机数据未改动"
+```
+
+**修法**：让 `cancelPendingImport()` 幂等 —— `pendingImport` 已经为空时什么都不做。
+它本来就该是这个语义（没有待确认的导入，谈何取消）。
+
+**守卫**：`DavSetupFlowTest.确认之后再收到取消不会把消息改回去` —— 模拟
+「确认完再来一次 dismiss」，断言消息仍是「已导入」。
+
+**这一条值得单独记的原因**：它不是「代码写错」，而是**框架语义与调用方假设不一致**，
+而且只在真机上、只在「确认」这一条路径上出现。单测里如果只断言数据落盘，
+这个 bug 会完整地活下来。
 
 ---
 
