@@ -50,6 +50,7 @@ Gradle 9.9.3 由 wrapper 指定；Kotlin 2.5、Compose BOM 2026.12、minSdk 26 /
 
 - debug 产物：`app/build/outputs/apk/debug/app-debug.apk`；`assembleRelease` 走 R8，需要 `keystore.properties`（不入库，缺失时出未签名包）。
 - `debug` 也刻意使用同一把正式签名 key（否则真机上 `adb install -r` 会因签名不同失败）；release 只带 `arm64-v8a`，debug 额外带 `x86_64` 供模拟器使用。
+- release 包约 13.4 MiB，大头是 ONNX Runtime（压缩后 6.6 MB）与模型（3.7 MB）；ORT 版本直接决定包体（1.32 比 1.22 多 7 MB），升级前先量，NDK strip 对它没有收益。
 - Robolectric 缓存由 `-Plit.tools.dir`（默认 `../tools`）推导；目录不存在时回退到它自己的默认缓存。
 - Gradle 缓存放在非默认位置时自行 `export GRADLE_USER_HOME=<路径>`；具体路径不写进仓库。
 - **仓库没有 CI**：编译、单测、lint 必须在本地跑。

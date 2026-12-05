@@ -143,9 +143,9 @@ android {
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
         /*
-         * 让 .so 走传统打包（压缩进 APK 安装时解压）。
-         * 默认的 uncompressed 模式会把 libonnxruntime.so 原样塞进包里（~32MB），
-         * 压缩后只有十多 MB —— 这是包体从 48MB 降到 18MB 的关键一步。
+         * 让 .so 走传统打包（压缩进 APK、安装时解压）。
+         * 默认的 uncompressed 模式会把 libonnxruntime.so 原样塞进包里（ORT 1.22 约 18MB），
+         * 压缩后 6.6MB —— 这是 release 包能压到 13.4MiB 的关键一步。
          */
         jniLibs {
             useLegacyPackaging = true
