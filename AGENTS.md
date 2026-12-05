@@ -20,18 +20,16 @@
 
 ## 构建与测试
 
-工具链不在仓库里，路径是本机绝对路径。**提交前必须编译 + 跑单测**：
+需要 **JDK 21**；Android SDK 路径写在 `local.properties` 的 `sdk.dir`（不入库，没有就自己建一行）。
+**提交前必须编译 + 跑单测**：
 
 ```bash
-export GRADLE_USER_HOME=/w/packages/gradle          # wrapper 缓存与依赖缓存都在这里，不设会重新下载
-export JAVA_HOME="/d/Software/jdks/jdk-21.0.13.1+2" # JDK 21
-
-/w/packages/gradle/gradle-9.9.3/bin/gradle.bat \
-  :app:testDebugUnitTest :core:data:testDebugUnitTest :app:lintDebug --console=plain
+./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :app:lintDebug --console=plain
 ```
 
-有网络时也可以用 `./gradlew`（wrapper 同样是 9.9.3）。`local.properties` 里的 `sdk.dir` 是
-`D:/Software/android-sdk`，不入库。
+`./gradlew` 会按 `gradle/wrapper/gradle-wrapper.properties` 拉 Gradle 9.9.3。
+如果本机把 Gradle 缓存放在非默认位置，自己 `export GRADLE_USER_HOME=<你的路径>` 指过去 ——
+**具体路径是本机的事，不写进仓库**（写在 gitignored 的 `DEVICE-SETUP.md` 里）。
 
 单测就是**约束的可执行版本** —— 改代码后这些测试红了，说明你违反了下面某条规则，不是测试写错了：
 

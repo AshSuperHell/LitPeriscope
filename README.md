@@ -104,19 +104,15 @@
 | Compose BOM | 2026.12.00 |
 | 依赖清单 | `gradle/libs.versions.toml` |
 
-工具链不在仓库里，用本机绝对路径。**Gradle 缓存不在默认的 `~/.gradle`**，不设 `GRADLE_USER_HOME`
-会导致 wrapper 重新下载整包依赖：
+装好 JDK 21，Android SDK 路径写进 `local.properties` 的 `sdk.dir`（不入库，没有就自己建一行），
+然后直接用 wrapper：
 
 ```bash
-export GRADLE_USER_HOME=/w/packages/gradle
-export JAVA_HOME="/d/Software/jdks/jdk-21.0.13.1+2"
-
 ./gradlew :app:assembleDebug
-# 或用本地分发（wrapper 拉不到时）
-/w/packages/gradle/gradle-9.9.3/bin/gradle.bat :app:assembleDebug
 ```
 
-Android SDK 路径写在 `local.properties` 的 `sdk.dir`（不入库）。
+Gradle 由 `gradle/wrapper/gradle-wrapper.properties` 指定（9.9.3），首次会自行下载。
+若本机把 Gradle 缓存放在非默认位置，`export GRADLE_USER_HOME=<你的路径>` 指过去即可。
 
 产物：`app/build/outputs/apk/debug/app-debug.apk`；`assembleRelease` 走 R8 裁剪，需 `keystore.properties`（不入库，缺失时出未签名包）。
 
