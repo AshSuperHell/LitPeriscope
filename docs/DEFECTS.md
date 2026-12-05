@@ -7,7 +7,7 @@
 > **2026-12-05 这一轮把 P0 / P1 / P2 全部清完**：D1–D6、D8、D9 已修复，
 > D7 见文末（tag 已对齐），D10 是本机环境、随 D3 一起处理了。
 >
-> **同日第二轮反向排查**（从接口与偏好两端反查「谁调用」）又查出 4 条，见文末
+> **同日第二轮反向排查**（从接口与偏好两端反查「谁调用」）又查出 5 条，见文末
 > 「第二轮排查」。其中 D15 是 P0，同样是**迁移时丢的**。
 
 **已修复的条目整段保留、标题加 `~~删除线~~`，并在开头写清「怎么修的」。**
@@ -874,6 +874,62 @@ PreferenceStore.kt:64/68 / :300/301 / :319/320   ← 定义、导出、导入
 | `OverviewLogic.kt` | 9 个函数生产代码零引用、只有测试在调 | `progressLabel` / `hourMarks` / `timeSlotsOf` / `isCollapsedAt` / `dayBoundsOf` / `termKey` / `termDisplay` / `mergeTerms` / `autoScale`。**测试在守已经不被界面使用的实现**，全绿给的是假安全感 |
 
 
+
+---
+
+### D19 · 网盘「应用密码」只能存下最后一个字符（用户报「密码保存不了」）**已修复 2026-12-05**
+
+**现象**：设置 → 网盘同步 → 服务器与账号，把坚果云应用密码输进去，界面毫无反应；
+填完点「测试连接」永远 401。用户的原话是「应用密码无法保存」。
+
+**根因：受控输入框的 `value` 写成了字面量。**
+
+```kotlin
+// SettingsScreen.kt:317（修复前）
+MochiListTextFieldRow(
+    value = "",                        // ← 常量
+    onValueChange = actions::setDavPassword,
+    secure = true,
+)
+```
+
+`MochiListTextFieldRow` 把 `value` 直接交给 `BasicTextField`（`MochiTextField.kt:363`），
+是**受控**组件：敲一个字符 → `onValueChange("a")` → 父级把 `value` 重新传回 `""`
+→ 输入缓冲区被重置。于是界面上连圆点都不出现，`davPassword` 里只有**最后那一个字符**。
+
+更麻烦的是它**有时看起来是对的**：如果连续敲键之间没有发生重组（`_ui` 更新后状态相等，
+`StateFlow` 会去重），缓冲区能自己攒着；一旦有任何别的重组（消息变化、`hasPassword` 翻转、
+sheet 动画），已经输入的内容被清回空。所以「偶尔能存对、多数时候不对」。
+
+**为什么写了 `value = ""`**：注释写的是「密码永远不回显，只有 placeholder 提示已保存」。
+但「不回显」要的是**关掉弹层后不留在屏幕上**，不是「输入时看不见自己打的字」。
+同一个文件上方 20 行的「昵称」sheet 就是正确写法（`var draft by remember`）。
+
+**怎么修的**
+
+1. sheet 里放草稿 `var davPassDraft by remember { mutableStateOf("") }`，字段绑草稿，
+   `onValueChange` 同时更新草稿与 `actions.setDavPassword`。关掉 sheet 草稿随 composition
+   丢弃，屏幕上不留明文。
+2. `DavController.setPassword` 现在会**说出失败**：`SyncSecret` 有意把加密失败降级成空串
+   （为了不把设置页打崩），代价是「输了密码但没存上」和「没输」长得一模一样。
+   现在输入非空而 `davHasPassword` 仍为 false 时，`message` 写「本机密钥库不可用」。
+
+**真机验证**（`240705da`，debug 包 + `run-as`）：
+
+```
+输入 testpass9（9 字符）
+→ 界面显示 •••••••••（9 个圆点，以前一个都不出现）
+→ shared_prefs: <string name="davPassword">UABKbGeWqcAJommXYT11xImNRzTGvqsyvQh7nZIKxAJEU4CxDQ==</string>
+→ 网盘分组页脚从「还没填服务器与账号密码」变成「密码加密存在本机」
+→ 输入 x 再退格 → davPassword 变空串
+```
+
+顺带证明了 **Keystore 加密在这台设备上是好的** —— 之前只有一条 Robolectric 测试覆盖
+加密，而它 `assumeTrue(SyncSecret.available())` 在 Robolectric 下永远跳过，等于从未被执行。
+
+**守卫**：`MochiUiConventionTest.输入框的 value 不许是字面量` —— 扫源码，
+凡是 `MochiTextField(` / `MochiListTextFieldRow(` 后面 12 行内出现 `value = "` 就红。
+验证过它会红：把修复改回 `value = ""` 跑一次，`3 tests completed, 1 failed`。
 
 ---
 
