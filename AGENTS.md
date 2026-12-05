@@ -40,6 +40,7 @@
 | `FeatureBoundaryTest` | `feature/` 不许 `import com.luolit.app.data` |
 | `EventConsumerTest` | `AppEvents` 有人 `emit(` 就必须有 `collect` |
 | `PushedPageEntryTest` | 每个推入页都要有可达入口 |
+| `SettingsActionsWiringTest` | `SettingsActions` 的每个方法在 `feature/settings/` 里都有调用点（**先剥掉 `PreviewActions`** —— 那里的 `= Unit` 会让零调用看起来像有引用） |
 | `CourseColorConsistencyTest` | 同一门课在课表页与小组件颜色一致 |
 | `SettingsMapperTest` | 设置项副标题 ≤ 14 汉字（超出会折行、撑高整组行高） |
 
@@ -80,6 +81,11 @@ Room 的 `WorkDatabase_Impl`、WorkManager 的 `InputMerger`、Glance 整套。
 5. **没有消费方的偏好不许做成开关。** 拨了不生效比没有开关更糟。
 6. **图标常量不许两个名字指同一个 Ionicons 名**（`LitIconsTest` 按指向去重）。**新增一行设置项，
    `leadingIcon()` 必须补 key** —— 按分组前缀兜底会让整组同一个图标。
+7. **「有接口、有实现、有预览空实现」三件套齐全，不等于接好了。** 判据只有一个：`grep` 到调用点。
+   `override fun xxx() = Unit` 会让 IDE 的 find usages 看起来是「有」。
+   `SettingsActionsWiringTest` 守这一条，但它会把预览块剥掉再判 —— 手写判断时也要这么做。
+8. **对话框的按钮是「先 onClick、再 onDismissRequest」。** 取消动作接在 dismiss 上时，
+   点「确定」也会走一遍取消。取消类的动作必须幂等（`pendingImport` 为空就什么都不做）。
 
 ## 提交
 
