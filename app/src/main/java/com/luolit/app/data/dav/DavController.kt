@@ -301,7 +301,11 @@ class DavController(
                     val manual = bundle.manualExams.filter { it.manual }
                     if (manual.isNotEmpty()) store.writeManualExams(manual)
                     bundle.card?.let { store.importCard(it) }
-                    store.preference.importPrefs(bundle.prefs)
+                    // 静默兜底只在本地从未改过偏好（新装机/清数据）时导入云端偏好，
+                    // 否则会把用户在设置里刚调好的概览卡片顺序/显隐静默覆盖回旧备份。
+                    if (store.preference.prefAt == 0L) {
+                        store.preference.importPrefs(bundle.prefs)
+                    }
                     store.preference.davLastSyncAt = System.currentTimeMillis()
                 }
                 val syncedAt = store.preference.davLastSyncAt

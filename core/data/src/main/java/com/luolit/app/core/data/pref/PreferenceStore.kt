@@ -130,6 +130,20 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_OVERVIEW_HIDDEN)
         set(value) = prefs.edit { putString(KEY_OVERVIEW_HIDDEN, value) }
 
+    /**
+     * 原子同步落盘概览卡片顺序、隐藏项与偏好时间戳。
+     *
+     * 用 `commit = true` 而非三次独立异步 `apply()`：用户改完卡片顺序立刻划掉进程时，
+     * 异步写盘可能还没刷完，重进就会退回旧顺序。
+     */
+    fun saveOverviewLayout(order: String, hidden: String, at: Long) {
+        prefs.edit(commit = true) {
+            putString(KEY_OVERVIEW_ORDER, order)
+            putString(KEY_OVERVIEW_HIDDEN, hidden)
+            putLong(KEY_PREF_AT, at)
+        }
+    }
+
     /** 概览首行称呼：`real` = 真实姓名，`nick` = 昵称。 */
     var nameMode: String
         get() = str(KEY_NAME_MODE, "real")

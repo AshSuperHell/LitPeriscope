@@ -15,13 +15,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesViewModel
-import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.model.RechargeTarget
 import com.luolit.app.model.Phase
 import com.luolit.app.ui.AppEventEffects
@@ -39,11 +37,6 @@ import com.luolit.app.ui.settings.SettingsViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.rememberMochiToastState
@@ -93,22 +86,9 @@ class MainActivity : ComponentActivity() {
             // 课表页：只读教务快照，「看第几周」存在容器里，与概览/小组件共用
             val scheduleVm: ScheduleViewModel = viewModel(factory = ScheduleViewModel.factory(container))
             val scheduleState by scheduleVm.ui.collectAsState()
-            // 概览页：六条数据流合成一份状态。卡片排布由 TaskViewModel 持有（设置页改完要立刻生效），
-            // 这里把那条流引过去，概览只读不写。
-            //
-            // **整条链连 `stateIn` 一起放进 `remember`**：只 remember 上游、把 `stateIn` 留在外面
-            // 的话，每次重组都会新建一个 `SharingStarted.Eagerly` 的 StateFlow 并起一条
-            // collect 协程，旧的又不会停 —— 切几次标签就攒几条。`rememberCoroutineScope()`
-            // 也换成 `viewModelScope`：它不随重组换新，流的生命周期跟 ViewModel 对齐。
-            val overviewLayout: StateFlow<OverviewLayout> = remember(vm) {
-                vm.state.map { it.overview }
-                    .distinctUntilChanged()
-                    .stateIn(
-                        scope = vm.viewModelScope,
-                        started = SharingStarted.Eagerly,
-                        initialValue = vm.state.value.overview,
-                    )
-            }
+            // 概览页：六条数据流合成一份状态。卡片排布由 TaskViewModel 持有唯一 StateFlow，
+            // 设置页改完后概览页立刻收到新排布。
+            val overviewLayout = vm.overviewLayout
             val overviewVm: OverviewViewModel =
                 viewModel(factory = OverviewViewModel.factory(container, overviewLayout))
             val overviewState by overviewVm.ui.collectAsState()
