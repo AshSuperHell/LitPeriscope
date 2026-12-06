@@ -195,8 +195,6 @@ private fun SettingsScaffold(
 ) {
     var nicknameEdit by remember { mutableStateOf<String?>(null) }
     var davEdit by remember { mutableStateOf(false) }
-    var ssoEdit by remember { mutableStateOf(false) }
-    var eduEdit by remember { mutableStateOf(false) }
     var diagOpen by remember { mutableStateOf(false) }
     var confirmLogoutEdu by remember { mutableStateOf(false) }
     var confirmLogoutSso by remember { mutableStateOf(false) }
@@ -209,8 +207,6 @@ private fun SettingsScaffold(
             delegate = actions,
             openNickname = { nicknameEdit = it },
             openDav = { davEdit = true },
-            openSso = { ssoEdit = true },
-            openEdu = { eduEdit = true },
             openDiag = { diagOpen = true },
             askLogoutEdu = { confirmLogoutEdu = true },
             askLogoutSso = { confirmLogoutSso = true },
@@ -349,152 +345,6 @@ private fun SettingsScaffold(
         }
     }
 
-    /* ---------------- 教务凭证 ---------------- */
-    // 与下面统一身份那张 sheet 是**两张、两个 Scope**。合成一张会让人以为填一次
-    // 两个账户都存上了 —— 而它们连账号都不一定是同一个。
-    //
-    // 这张 sheet 与统一身份那张有一处实质差别：**保存时会当场登录验证**。
-    // 教务是图片验证码，本地 OCR 能跑完，所以密码错了这里立刻会红；统一身份只能
-    // 存着等掉线那天才知道。`busy` 覆盖的就是这一两秒。
-    if (eduEdit) {
-        val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
-        LaunchedEffect(eduEdit) { sheetState.show() }
-        var account by remember { mutableStateOf("") }
-        var password by remember { mutableStateOf("") }
-        // 只有**点过保存**才考虑自动关窗。不能用「enabled && 没报错」判断：
-        // 本来就有凭证时 enabled 一直是 true，用户一开窗、刚输入学号就会被判定
-        // 「保存成功」而关掉，看起来像是输入框自己跑了。
-        //
-        // 还要先见过 `busy = true`：点击之后 StateFlow 的更新是异步的，LaunchedEffect
-        // 可能先跑一次那时 busy 仍是 false，于是当场就把窗关了。
-        var submitting by remember { mutableStateOf(false) }
-        var sawBusy by remember { mutableStateOf(false) }
-        LaunchedEffect(state.account.edu.busy, state.account.edu.error) {
-            if (!submitting) return@LaunchedEffect
-            if (state.account.edu.busy) {
-                sawBusy = true
-                return@LaunchedEffect
-            }
-            if (!sawBusy) return@LaunchedEffect
-            if (state.account.edu.error == null) eduEdit = false
-            submitting = false
-            sawBusy = false
-        }
-        MochiSheet(state = sheetState, onDismiss = { eduEdit = false }) {
-            MochiSheetHeader(
-                title = "教务凭证",
-                actions = {
-                    MochiButton(
-                        onClick = {
-                            submitting = true
-                            actions.saveEduCredentials(account, password)
-                        },
-                        style = MochiButtonStyle.Text,
-                        minHeight = 36.dp,
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        enabled = account.isNotBlank() && password.isNotBlank() && !state.account.edu.busy,
-                    ) {
-                        Text(if (state.account.edu.busy) "验证中…" else "保存")
-                    }
-                },
-            )
-            MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                MochiListSection(
-                    footer = "用 Android Keystore 加密存在本机，不上传、不同步到网盘。",
-                ) {
-                    MochiListTextFieldRow(
-                        value = account,
-                        onValueChange = { account = it },
-                        label = "学号",
-                        placeholder = "教务系统的账号",
-                    )
-                    MochiListTextFieldRow(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = "密码",
-                        placeholder = "教务系统的密码",
-                        secure = true,
-                    )
-                }
-                // 失败原因（密码错、验证码没过、网络不通）直接摊在这里：
-                // 列表页那一行只在一屏之下，用户在 sheet 里看不到
-                state.account.edu.error?.takeIf { it.isNotBlank() }?.let { message ->
-                    Text(
-                        text = message,
-                        style = MochiTheme.textStyles.footnote,
-                        color = MochiTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
-                Text(
-                    text = "保存时会先登录一次验证密码。",
-                    style = MochiTheme.textStyles.footnote,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-        }
-    }
-
-    /* ---------------- 统一身份凭证 ---------------- */
-    // 为什么这两格要存在：保活能续住「TGC 2 小时闲置」那道窗，但 `TGC` 有
-    // **8 小时绝对上限**，换票延长不了。隔天打开必然失效，那时只有重新输密码。
-    // 存了凭证，`CasAutoAuth` 才能自己填表过滑块把它捞回来。
-    if (ssoEdit) {
-        val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
-        LaunchedEffect(ssoEdit) { sheetState.show() }
-        // 账号密码只在这次 sheet 里，关掉即弃。密码永远不回显 ——
-        // 「有没有存过」看上面那行的 value，「明文不出现在屏幕上」是另一件事。
-        var account by remember { mutableStateOf("") }
-        var password by remember { mutableStateOf("") }
-        MochiSheet(state = sheetState, onDismiss = { ssoEdit = false }) {
-            MochiSheetHeader(
-                title = "统一身份凭证",
-                actions = {
-                    MochiButton(
-                        onClick = {
-                            actions.saveSsoCredentials(account, password)
-                            ssoEdit = false
-                        },
-                        style = MochiButtonStyle.Text,
-                        minHeight = 36.dp,
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        enabled = account.isNotBlank() && password.isNotBlank(),
-                    ) {
-                        Text("保存")
-                    }
-                },
-            )
-            MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                MochiListSection(
-                    footer = "用 Android Keystore 加密存在本机，不上传、不同步到网盘。",
-                ) {
-                    MochiListTextFieldRow(
-                        value = account,
-                        onValueChange = { account = it },
-                        label = "学号",
-                        placeholder = "统一身份认证的账号",
-                    )
-                    MochiListTextFieldRow(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = "密码",
-                        placeholder = "统一身份认证的密码",
-                        secure = true,
-                    )
-                }
-                // 保存成功不会自动关窗之外再提示（`SsoController` 自己会 toast），
-                // 失败信息由 account.sso.error 走列表里那一行
-                Text(
-                    text = "遇到动态码会自动停手，需要手动登录。",
-                    style = MochiTheme.textStyles.footnote,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-        }
-    }
-
     /* ---------------- 诊断日志 ---------------- */
     // 日志可能有几千行，整份塞进列表会把设置页撑爆；这里只给最近 200 行，
     // 而且是**新的在上** —— 用户打开这一页是为了看「刚才那一下怎么了」。
@@ -555,7 +405,7 @@ private fun SettingsScaffold(
         visible = confirmLogoutEdu,
         onDismissRequest = { confirmLogoutEdu = false },
         title = "退出教务账户？",
-        message = "将清除教务登录信息并关闭教务自动登录。本机缓存的课表与成绩仍可浏览，" +
+        message = "将清除教务登录信息与本机已保存的教务凭证。本机缓存的课表与成绩仍可浏览，" +
             "统一身份与校园卡不受影响。",
         actions = persistentListOf(
             MochiDialogAction(
@@ -704,8 +554,6 @@ private class PageActions(
     private val delegate: SettingsActions,
     private val openNickname: (String) -> Unit,
     private val openDav: () -> Unit,
-    private val openSso: () -> Unit,
-    private val openEdu: () -> Unit,
     private val openDiag: () -> Unit,
     private val askLogoutEdu: () -> Unit,
     private val askLogoutSso: () -> Unit,
@@ -715,10 +563,6 @@ private class PageActions(
     override fun editNickname(current: String) = openNickname(current)
 
     override fun openDavEditor() = openDav()
-
-    override fun openSsoCredentialEditor() = openSso()
-
-    override fun openEduCredentialEditor() = openEdu()
 
     override fun openDiagnosticLog() = openDiag()
 
@@ -912,9 +756,6 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "account-edu" -> LitIcons.School
     "account-card" -> LitIcons.Card
     "account-last-sync" -> LitIcons.Clock
-    // 自动登录只有两个开关：脉搏表示「掉线了会自己再登」。
-    "account-edu-auto" -> LitIcons.Heartbeat
-    "account-sso-auto" -> LitIcons.Heartbeat
     "account-sso-retry" -> LitIcons.Refresh
     "appearance-theme" -> LitIcons.Contrast
     "appearance-seed" -> LitIcons.Palette
@@ -1035,12 +876,6 @@ private object PreviewActions : SettingsActions {
     override fun dismissUpdate() = Unit
     override fun requestLogin() = Unit
     override fun bindCard() = Unit
-    override fun openSsoCredentialEditor() = Unit
-    override fun saveSsoCredentials(account: String, password: String) = Unit
-    override fun setSsoAutoLogin(on: Boolean) = Unit
-    override fun openEduCredentialEditor() = Unit
-    override fun saveEduCredentials(account: String, password: String) = Unit
-    override fun setEduAutoLogin(on: Boolean) = Unit
     override fun retrySsoAutoLogin() = Unit
     override fun logoutEdu() = Unit
     override fun logoutSso() = Unit

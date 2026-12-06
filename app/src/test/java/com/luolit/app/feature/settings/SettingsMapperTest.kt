@@ -76,12 +76,6 @@ class SettingsMapperTest {
         override fun dismissUpdate() = Unit
         override fun requestLogin() = Unit
         override fun bindCard() = Unit
-        override fun openSsoCredentialEditor() = Unit
-        override fun saveSsoCredentials(account: String, password: String) = Unit
-        override fun setSsoAutoLogin(on: Boolean) = Unit
-        override fun openEduCredentialEditor() = Unit
-        override fun saveEduCredentials(account: String, password: String) = Unit
-        override fun setEduAutoLogin(on: Boolean) = Unit
         override fun retrySsoAutoLogin() = Unit
         override fun logoutEdu() = Unit
         override fun logoutSso() = Unit
@@ -174,20 +168,20 @@ class SettingsMapperTest {
     /* ---------------- 自动登录 ---------------- */
 
     @Test
-    fun `自动登录只有两个开关`() {
-        val rows = sections(
+    fun `设置页不再展示两个自动登录前端开关以防误触`() {
+        val all = sections(
             account = SettingsUiState.AccountUi(
                 edu = AutoLoginUiState(enabled = true, autoLogin = true),
                 sso = AutoLoginUiState(enabled = true, autoLogin = true),
             ),
-        ).first { it.key == "auto-login" }.rows
-        // 用户说的是「搞成两个开关」，不是「开关 + 存凭证 + 清凭证」六行
-        assertEquals("只该有两个开关：${rows.map { it.key }}", 2, rows.size)
-        assertTrue("两行都得是开关：${rows.map { it.key }}", rows.all { it is SettingsRowUi.Toggle })
+        )
+        assertNull("正常态不展示自动登录开关分组", all.firstOrNull { it.key == "auto-login" })
+        assertNull("不再展示教务自动登录开关", all.row("account-edu-auto"))
+        assertNull("不再展示统一身份自动登录开关", all.row("account-sso-auto"))
     }
 
     @Test
-    fun `被动态码挡住时要说清它现在不会自己恢复`() {
+    fun `被动态码挡住时仍给出重试入口并控制副标题长度`() {
         val rows = sections(
             account = SettingsUiState.AccountUi(
                 sso = AutoLoginUiState(
@@ -197,113 +191,16 @@ class SettingsMapperTest {
                 ),
             ),
         )
-        // 开关开着但实际在熔断，这件事只能由副标题说，否则「开着」会被读成一切正常
-        val auto = rows.row("account-sso-auto") as SettingsRowUi.Toggle
+        val retry = rows.row("account-sso-retry") as? SettingsRowUi.Action
+        assertNotNull("要能立刻重试", retry)
         assertTrue(
-            "副标题要说明被挡住了、需要手动登，实际是 ${auto.subtitle}",
-            auto.subtitle.orEmpty().contains("动态码"),
+            "副标题要说明被动态码拦截，实际是 ${retry!!.subtitle}",
+            retry.subtitle.orEmpty().contains("动态码"),
         )
-        // 「怎么办」由重试入口承载，不再写一段 footer
-        assertNotNull("要能立刻重试", rows.row("account-sso-retry"))
-    }
-
-    @Test
-    fun `两个开关各管一边，开着却没凭据要说明`() {
-        val rows = sections(
-            account = SettingsUiState.AccountUi(
-                edu = AutoLoginUiState(enabled = false, autoLogin = true),
-                sso = AutoLoginUiState(enabled = true, autoLogin = false),
-            ),
-        )
-        val edu = rows.row("account-edu-auto") as SettingsRowUi.Toggle
-        val sso = rows.row("account-sso-auto") as SettingsRowUi.Toggle
-        assertTrue("教务开关读 edu.autoLogin", edu.checked)
-        assertFalse("统一身份开关读 sso.autoLogin", sso.checked)
-        // 开着却没凭证只是空转：用户会以为会自己重登，其实什么都不会发生
-        assertEquals("未保存凭证", edu.subtitle)
-        assertNull("有凭据时不用唠叨", sso.subtitle)
-    }
-
-    @Test
-    fun `没有凭据时拨开开关会打开凭证编辑`() {
-        var openedEdu = false
-        var openedSso = false
-        val actions = object : SettingsActions by noop {
-            override fun openEduCredentialEditor() {
-                openedEdu = true
-            }
-            override fun openSsoCredentialEditor() {
-                openedSso = true
-            }
-        }
-        val rows = sections(account = SettingsUiState.AccountUi(), actions = actions)
-        (rows.row("account-edu-auto") as SettingsRowUi.Toggle).onChange!!(true)
-        (rows.row("account-sso-auto") as SettingsRowUi.Toggle).onChange!!(true)
-        assertTrue("教务没存凭据，拨开就得让别人当场填", openedEdu)
-        assertTrue("统一身份同理", openedSso)
-    }
-
-    @Test
-    fun `已有凭据时拨开关不再弹编辑`() {
-        var opened = false
-        val actions = object : SettingsActions by noop {
-            override fun openEduCredentialEditor() {
-                opened = true
-            }
-        }
-        val rows = sections(
-            account = SettingsUiState.AccountUi(
-                edu = AutoLoginUiState(enabled = true, autoLogin = false),
-            ),
-            actions = actions,
-        )
-        (rows.row("account-edu-auto") as SettingsRowUi.Toggle).onChange!!(true)
-        assertFalse("已经存过凭据，拨开直接生效", opened)
-    }
-
-    @Test
-    fun `拨关开关只停自动登录，不删已存密码`() {
-        var toggled: Boolean? = null
-        var openedEditor = false
-        val actions = object : SettingsActions by noop {
-            override fun setEduAutoLogin(on: Boolean) {
-                toggled = on
-            }
-
-            override fun openEduCredentialEditor() {
-                openedEditor = true
-            }
-        }
-        val rows = sections(
-            account = SettingsUiState.AccountUi(
-                edu = AutoLoginUiState(enabled = true, autoLogin = true),
-            ),
-            actions = actions,
-        )
-        (rows.row("account-edu-auto") as SettingsRowUi.Toggle).onChange!!(false)
-        assertEquals("只是把开关拨到关", false, toggled)
-        assertFalse("关自动登录不等于忘记密码，密码还在就不用重填", openedEditor)
-    }
-
-    @Test
-    fun `教务保存失败的原因挂在开关上`() {
-        val rows = sections(
-            account = SettingsUiState.AccountUi(
-                edu = AutoLoginUiState(enabled = false, error = "学号或密码不正确"),
-            ),
-        )
-        val auto = rows.row("account-edu-auto") as SettingsRowUi.Toggle
-        assertEquals("保存失败（密码错、验证码没过）必须说出来", "学号或密码不正确", auto.subtitle)
     }
 
     @Test
     fun `副标题不超过一行能放下的长度`() {
-        // 真机实测（1440px / 411dp 宽）：副标题大约 13 个汉字就折行，而
-        // `MochiListRow` 折行后会把这一行撑高，同组的行高就参差不齐 ——
-        // 「只在会话失效时重登，平时不动」被切成「…平时不」+「动」，
-        // 最后那个「动」字单独占一行，看起来像渲染坏了。
-        //
-        // 这里拿「所有账户状态都最啰嗦的那一档」跑一遍，任何一条超长都算红。
         val rows = sections(
             account = SettingsUiState.AccountUi(
                 name = "张万昌",
@@ -312,11 +209,9 @@ class SettingsMapperTest {
                 cardLoggedIn = true,
                 lastSyncAt = NOW - 60_000L,
                 edu = AutoLoginUiState(enabled = true, autoLogin = true),
-                sso = AutoLoginUiState(enabled = true, autoLogin = true),
+                sso = AutoLoginUiState(enabled = true, autoLogin = true, blockedReason = "dynamic_code"),
             ),
         )
-        // 只查「账户」与「自动登录」两组：这两组的行高必须整齐（是同一类状态行），
-// 而提醒 / 退出那几组的副标题是**说明性长句**，折行是有意的，不在此列。
         val tooLong = rows.filter { it.key == "account" || it.key == "auto-login" }
             .flatMap { it.rows }
             .mapNotNull { row -> row.subtitle?.takeIf { it.length > 14 }?.let { "${row.key}: $it" } }
@@ -579,20 +474,13 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `分组顺序是账户自动登录外观概览卡片自动刷新提醒网盘关于诊断退出`() {
+    fun `分组顺序是账户外观概览卡片自动刷新提醒网盘关于诊断退出`() {
         val keys = sections(
             account = SettingsUiState.AccountUi(eduLoggedIn = true),
         ).map { it.key }
-        // 自动登录单独一组、紧跟账户：混在账户组里时，两套账号的登录状态会被
-        // 六行凭证配置隔开，「余额是旧的」这件事扫一眼看不出来（真机实测）
-        //
-        // 「自动刷新」单独一组、紧跟在提醒旁边，但**不能并进提醒**：
-        // 那一组的 footer 讲「还差通知权限」，而定时刷新不要任何权限。
-        //
-        // 「概览卡片」紧跟外观（都是「首页长什么样」），「诊断」垫底（日常用不到）。
         assertEquals(
             listOf(
-                "account", "auto-login", "appearance", "overview",
+                "account", "appearance", "overview",
                 "refresh", "notify", "dav", "about", "diagnostic", "signout",
             ),
             keys,
@@ -903,9 +791,26 @@ class SettingsMapperTest {
             actions = noop,
         ).map { it.key }
         assertEquals(
-            "账户页要有账户组、自动登录组和退出组",
-            listOf("account", "auto-login", "signout"),
+            "正常状态下账户页只有账户组和退出组",
+            listOf("account", "signout"),
             keys,
+        )
+
+        val blockedKeys = SettingsMapper.sectionsFor(
+            page = SettingsPage.Account,
+            state = SettingsUiState(
+                account = SettingsUiState.AccountUi(
+                    eduLoggedIn = true,
+                    sso = AutoLoginUiState(enabled = true, blockedReason = "dynamic_code"),
+                ),
+            ),
+            nowMillis = NOW,
+            actions = noop,
+        ).map { it.key }
+        assertEquals(
+            "被动态码拦截时才在账户和退出中间插入恢复组",
+            listOf("account", "auto-login", "signout"),
+            blockedKeys,
         )
     }
 

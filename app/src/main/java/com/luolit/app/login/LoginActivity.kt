@@ -16,7 +16,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -47,12 +46,12 @@ class LoginActivity : ComponentActivity() {
     private var finished = false
     @Volatile private var verifying = false
 
-    /** 设置页或登录页存下的本地凭证；教务与统一身份各存各的，绝不上传。 */
+    /** 本机已存凭证与本次登录页新输入的待落盘凭证；验证登录通过后再同步写入，避免关闭页面打断或存下错密码。 */
     @Volatile private var credentials: SecretStore.Credentials? = null
     @Volatile private var ssoCredentials: SecretStore.Credentials? = null
+    @Volatile private var pendingEduCreds: SecretStore.Credentials? = null
+    @Volatile private var pendingSsoCreds: SecretStore.Credentials? = null
     @Volatile private var credentialsLoaded = false
-    @Volatile private var rememberEnabled = true
-    private var rememberCheck: CheckBox? = null
     private var lastInjectedUrl: String? = null
     private var lastVerifiedTryUrl: String? = null
 
@@ -122,37 +121,6 @@ class LoginActivity : ComponentActivity() {
         )
         root.addView(
             bar,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-        )
-
-        val saveBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(2), dp(14), dp(6))
-            setBackgroundColor(barColor)
-        }
-        val check = CheckBox(this).apply {
-            text = "记住账号密码（仅加密存本机，不上传）"
-            textSize = 12f
-            isChecked = true
-            setTextColor(if (night) 0xFFB0B0B6.toInt() else 0xFF55555C.toInt())
-            setOnCheckedChangeListener { _, checked ->
-                rememberEnabled = checked
-                if (!checked) {
-                    credentials = null
-                    io.execute {
-                        runCatching { SecretStore(applicationContext).forget(SecretStore.Scope.Edu) }
-                        // 取消「记住」等于关闭设置页的自动登录开关：两处说的是同一件事，
-                        // 不能出现「登录页说不记、设置页还显示开着」。
-                        Store(applicationContext).preference.eduAutoLoginOn = false
-                    }
-                }
-            }
-        }
-        rememberCheck = check
-        saveBar.addView(check)
-        root.addView(
-            saveBar,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
 
@@ -262,39 +230,69 @@ class LoginActivity : ComponentActivity() {
         val shouldFill = creds != null
         return """
             (function(){
+              var lastEdu='';
+              var capture=function(){
+                var u=document.querySelector('#L_account'), p=document.querySelector('#L_pass');
+                if(!u||!p) return;
+                var uv=(u.value||'').trim(), pv=p.value||'';
+                if(!uv||!pv) return;
+                var key=uv+'\u0000'+pv;
+                if(key===lastEdu) return;
+                lastEdu=key;
+                LuolitBridge.saveFormCredentials('edu', uv, pv);
+              };
               if(!window.__luolitSaveBound){
                 window.__luolitSaveBound=true;
-                var capture=function(){
-                  var u=document.querySelector('#L_account'), p=document.querySelector('#L_pass');
-                  if(u&&p&&u.value&&p.value) LuolitBridge.saveFormCredentials('edu', u.value, p.value);
-                };
                 document.addEventListener('submit', capture, true);
+                document.addEventListener('change', capture, true);
+                document.addEventListener('keydown', function(ev){
+                  if(ev&&ev.key==='Enter') capture();
+                }, true);
                 document.addEventListener('click', function(ev){
-                  var btn=ev.target&&ev.target.closest?ev.target.closest('button[lay-filter="login"],.layui-btn'):null;
+                  var btn=ev.target&&ev.target.closest?ev.target.closest('button[lay-filter="login"],.layui-btn,button,input[type=submit],a'):null;
                   if(btn) capture();
                 }, true);
               }
-              if(!$shouldFill) return;
-              LuolitBridge.log('脚本开始执行');
+              if($shouldFill) LuolitBridge.log('脚本开始执行');
               var tries=0;
               function tick(){
                 var acc=document.querySelector('#L_account'), pwd=document.querySelector('#L_pass');
                 if(acc&&pwd){
-                  if(!acc.value){
-                    acc.value=$account;
-                    acc.dispatchEvent(new Event('input',{bubbles:true}));
+                  if($shouldFill){
+                    if(!acc.value){
+                      acc.value=$account;
+                      acc.dispatchEvent(new Event('input',{bubbles:true}));
+                    }
+                    if(!pwd.value){
+                      pwd.value=$password;
+                      pwd.dispatchEvent(new Event('input',{bubbles:true}));
+                    }
                   }
-                  if(!pwd.value){
-                    pwd.value=$password;
-                    pwd.dispatchEvent(new Event('input',{bubbles:true}));
+                  if(!acc.__luolitEduInputBound){
+                    acc.__luolitEduInputBound=true;
+                    acc.addEventListener('input', capture, true);
+                    acc.addEventListener('blur', capture, true);
                   }
-                  LuolitBridge.onFilled();
-                  if($autoSubmit) LuolitBridge.requestCaptcha();
+                  if(!pwd.__luolitEduInputBound){
+                    pwd.__luolitEduInputBound=true;
+                    pwd.addEventListener('input', capture, true);
+                    pwd.addEventListener('blur', capture, true);
+                  }
+                  capture();
+                  if($shouldFill){
+                    LuolitBridge.onFilled();
+                    if($autoSubmit) LuolitBridge.requestCaptcha();
+                  }
                   return;
                 }
-                var tab=document.querySelector('.tab[for="login-mm"]');
-                if(tab&&!tab.classList.contains('tab-selected')){ try{ tab.click(); }catch(e){} }
-                if(++tries>25){ LuolitBridge.onUnavailable('找不到登录框'); return; }
+                if($shouldFill){
+                  var tab=document.querySelector('.tab[for="login-mm"]');
+                  if(tab&&!tab.classList.contains('tab-selected')){ try{ tab.click(); }catch(e){} }
+                }
+                if(++tries>25){
+                  if($shouldFill) LuolitBridge.onUnavailable('找不到登录框');
+                  return;
+                }
                 setTimeout(tick,200);
               }
               tick();
@@ -433,22 +431,14 @@ class LoginActivity : ComponentActivity() {
         @JavascriptInterface
         fun saveFormCredentials(scopeName: String, account: String, password: String) {
             val user = account.trim()
-            if (!rememberEnabled || user.isEmpty() || password.isEmpty()) return
-            val scope = if (scopeName == "sso") SecretStore.Scope.Sso else SecretStore.Scope.Edu
+            if (user.isEmpty() || password.isEmpty()) return
             val creds = SecretStore.Credentials(user, password)
-            if (scope == SecretStore.Scope.Edu) credentials = creds else ssoCredentials = creds
-            io.execute {
-                runCatching {
-                    SecretStore(applicationContext).remember(scope, user, password)
-                    // 第一次登录勾着「记住」就等于同意自动登录：把设置页的开关置开，
-                    // 否则会停在「密码存了、开关关着」——下次照样要手动输。
-                    val pref = Store(applicationContext).preference
-                    if (scope == SecretStore.Scope.Edu) {
-                        pref.eduAutoLoginOn = true
-                    } else {
-                        pref.ssoAutoLoginOn = true
-                    }
-                }
+            if (scopeName == "sso") {
+                ssoCredentials = creds
+                pendingSsoCreds = creds
+            } else {
+                credentials = creds
+                pendingEduCreds = creds
             }
         }
 
@@ -532,6 +522,10 @@ class LoginActivity : ComponentActivity() {
                     lastErr = e.message ?: "网络请求失败"
                 }
             }
+            if (okCookie != null) {
+                // 在关闭页面前同步落盘，避免 onDestroy 的 io.shutdownNow() 把加密写入中途掐断。
+                persistVerifiedCredentials()
+            }
             runOnUiThread {
                 verifying = false
                 if (finished) return@runOnUiThread
@@ -598,6 +592,29 @@ class LoginActivity : ComponentActivity() {
                 toast("登录态还没生效：$pendingProbeApiErr")
             }
             autoDone = false
+        }
+    }
+
+    private fun persistVerifiedCredentials() {
+        val secretStore = SecretStore(applicationContext)
+        val pref = Store(applicationContext).preference
+        pendingEduCreds?.let { creds ->
+            val saved = runCatching {
+                secretStore.remember(SecretStore.Scope.Edu, creds.account, creds.password)
+            }.getOrDefault(false)
+            if (saved) pref.eduAutoLoginOn = true
+            AuthLog.record("JwLogin", "save edu creds ok=$saved")
+        }
+        pendingSsoCreds?.let { creds ->
+            val saved = runCatching {
+                secretStore.remember(SecretStore.Scope.Sso, creds.account, creds.password)
+            }.getOrDefault(false)
+            if (saved) {
+                pref.ssoAutoLoginOn = true
+                pref.ssoAutoBlockedReason = ""
+                pref.ssoAutoLastFailAt = 0L
+            }
+            AuthLog.record("JwLogin", "save sso creds ok=$saved")
         }
     }
 

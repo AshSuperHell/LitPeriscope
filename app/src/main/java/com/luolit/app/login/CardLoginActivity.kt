@@ -15,7 +15,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -57,8 +56,8 @@ class CardLoginActivity : ComponentActivity() {
     private var verifying = false
 
     @Volatile private var ssoCredentials: SecretStore.Credentials? = null
+    @Volatile private var pendingSsoCreds: SecretStore.Credentials? = null
     @Volatile private var credentialsLoaded = false
-    @Volatile private var rememberEnabled = true
     private var lastInjectedUrl: String? = null
     private val io = Executors.newSingleThreadExecutor()
 
@@ -137,36 +136,6 @@ class CardLoginActivity : ComponentActivity() {
                 setTextColor(hintColor)
                 setPadding(dp(18), dp(8), dp(18), dp(4))
             },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-        )
-
-        val saveBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), 0, dp(14), dp(6))
-            setBackgroundColor(bgColor)
-        }
-        saveBar.addView(
-            CheckBox(this).apply {
-                text = "记住账号密码（仅加密存本机，不上传）"
-                textSize = 12f
-                isChecked = true
-                setTextColor(hintColor)
-                setOnCheckedChangeListener { _, checked ->
-                    rememberEnabled = checked
-                    if (!checked) {
-                        ssoCredentials = null
-                        io.execute {
-                            runCatching { SecretStore(applicationContext).forget(SecretStore.Scope.Sso) }
-                            // 与设置页的「统一身份自动登录」是同一件事，不能一处说不记、一处还开着
-                            Store(applicationContext).preference.ssoAutoLoginOn = false
-                        }
-                    }
-                }
-            },
-        )
-        root.addView(
-            saveBar,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
 
@@ -287,6 +256,10 @@ class CardLoginActivity : ComponentActivity() {
             } catch (e: Exception) {
                 e.message ?: "网络请求失败"
             }
+            if (failure == null) {
+                // 校验余额通过后再同步落盘，既不存错密码，也不怕页面关闭掐断写入。
+                persistVerifiedSsoCredentials()
+            }
             runOnUiThread {
                 verifying = false
                 when {
@@ -332,20 +305,28 @@ class CardLoginActivity : ComponentActivity() {
         )
     }
 
+    private fun persistVerifiedSsoCredentials() {
+        val creds = pendingSsoCreds ?: return
+        val saved = runCatching {
+            SecretStore(applicationContext).remember(SecretStore.Scope.Sso, creds.account, creds.password)
+        }.getOrDefault(false)
+        if (saved) {
+            val pref = Store(applicationContext).preference
+            pref.ssoAutoLoginOn = true
+            pref.ssoAutoBlockedReason = ""
+            pref.ssoAutoLastFailAt = 0L
+        }
+        AuthLog.record("CardLogin", "save sso creds ok=$saved")
+    }
+
     private inner class CasBridge {
         @JavascriptInterface
         fun saveSso(account: String, password: String) {
             val user = account.trim()
-            if (!rememberEnabled || user.isEmpty() || password.isEmpty()) return
+            if (user.isEmpty() || password.isEmpty()) return
             val creds = SecretStore.Credentials(user, password)
             ssoCredentials = creds
-            io.execute {
-                runCatching {
-                    SecretStore(applicationContext).remember(SecretStore.Scope.Sso, user, password)
-                    // 第一次登录勾着「记住」就等于同意自动登录
-                    Store(applicationContext).preference.ssoAutoLoginOn = true
-                }
-            }
+            pendingSsoCreds = creds
         }
     }
 

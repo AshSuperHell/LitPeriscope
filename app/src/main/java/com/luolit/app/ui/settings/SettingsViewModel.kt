@@ -220,16 +220,6 @@ class SettingsViewModel(
         /* 账户 */
         override fun requestLogin() = onRequestLogin()
         override fun bindCard() = onBindCard()
-        override fun openSsoCredentialEditor() = Unit // 页面自己开 sheet
-        override fun saveSsoCredentials(account: String, password: String) =
-            container.sso.save(account, password)
-        override fun setSsoAutoLogin(on: Boolean) = container.sso.setAutoLogin(on)
-
-        override fun openEduCredentialEditor() = Unit // 页面自己开 sheet
-        override fun saveEduCredentials(account: String, password: String) =
-            container.eduAuth.saveAndVerify(account, password)
-        override fun setEduAutoLogin(on: Boolean) = container.eduAuth.setAutoLogin(on)
-
         override fun retrySsoAutoLogin() = container.campus.retryAutoLogin()
 
         override fun logoutEdu() = onLogoutEdu()
