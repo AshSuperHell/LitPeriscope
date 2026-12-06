@@ -495,7 +495,7 @@ object BathService {
                     "BathService",
                     "post auth-err code=$code noauth=$noAuth loc=${AuthLog.sanitizeUrl(resp.header("Location"))} keys=${AuthLog.cookieKeys(cookie)}",
                 )
-                throw ApiException(true, "校园卡登录已失效，请重新登录")
+                throw ApiException(true, "浴室会话已失效，请打开官方澡堂页重试")
             }
             if (code !in 200..299) {
                 AuthLog.record("BathService", "post http-err code=$code")
@@ -503,12 +503,12 @@ object BathService {
             }
             if (text.contains(CardApi.CAS_HOST) || !text.trimStart().startsWith("{")) {
                 AuthLog.record("BathService", "post non-json code=$code keys=${AuthLog.cookieKeys(cookie)}")
-                throw ApiException(true, "校园卡登录已失效，请重新登录")
+                throw ApiException(true, "浴室会话已失效，请打开官方澡堂页重试")
             }
             val root = runCatching { JSONObject(text) }.getOrNull()
             if (root != null && !root.optBoolean("success", true) && root.optString("message").contains("资源受限")) {
                 AuthLog.record("BathService", "post resource-restricted keys=${AuthLog.cookieKeys(cookie)}")
-                throw ApiException(true, "校园卡登录已失效，请重新登录")
+                throw ApiException(true, "浴室会话已失效，请打开官方澡堂页重试")
             }
             text
         }
