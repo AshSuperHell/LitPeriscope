@@ -349,7 +349,12 @@ class ScheduleMapperTest {
         )
         val lessons = state.days.flatMap { it.lessons }
         assertEquals("@XC207", lessons[0].shortPlace)
+        assertEquals("开元校区", lessons[0].campus)
         assertEquals("@XA101", lessons[1].shortPlace)
+        assertEquals("王城校区", lessons[1].campus)
+        assertEquals("", campusOf("地点待定"))
+        assertEquals("", campusOf("XC207"))
+        assertEquals("九都校区", campusOf("九都校区"))
 
         val bounds = dayBoundsOf(lessons)
         val slots = timeSlotsOf(bounds, lessons)

@@ -211,3 +211,25 @@ fun shortPlaceOf(place: String): String {
     }
     return "@$text"
 }
+
+/**
+ * 从上课地点里拆出校区名，如「开元校区 XC207」→「开元校区」、「王城校区XA101」→「王城校区」。
+ * 像「地点待定」或纯教室号没有校区前缀时返回空串，避免横屏卡片重复展示同一行。
+ */
+fun campusOf(place: String): String {
+    val text = place.trim()
+    if (text.isEmpty()) return ""
+    for (suffix in CAMPUS_SUFFIXES) {
+        val idx = text.indexOf(suffix)
+        if (idx >= 0) {
+            val campus = text.substring(0, idx + suffix.length).trim()
+            if (campus.isNotEmpty()) return campus
+        }
+    }
+    val space = text.lastIndexOf(' ')
+    if (space in 1 until text.lastIndex) {
+        val prefix = text.substring(0, space).trim()
+        if (prefix.isNotEmpty()) return prefix
+    }
+    return ""
+}

@@ -1,5 +1,6 @@
 package com.luolit.app.feature.schedule
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +73,7 @@ internal fun ScheduleWeekGridCard(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MochiTheme.colorScheme
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val allLessons = remember(days) { days.flatMap { it.lessons } }
     val bounds = remember(allLessons) { dayBoundsOf(allLessons) }
     val slots = remember(bounds, allLessons) { timeSlotsOf(bounds, allLessons) }
@@ -222,6 +225,7 @@ internal fun ScheduleWeekGridCard(
                                 GridLessonBlock(
                                     lesson = lesson,
                                     compact = days.size >= 7,
+                                    landscape = isLandscape,
                                     onClick = { onLessonClick(lesson, day) },
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -280,6 +284,7 @@ private fun GridDayHeaderCell(day: ScheduleDayUi, modifier: Modifier = Modifier)
 private fun GridLessonBlock(
     lesson: ScheduleLessonUi,
     compact: Boolean,
+    landscape: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -306,8 +311,19 @@ private fun GridLessonBlock(
             .border(width = if (lesson.ongoing) 1.5.dp else 0.75.dp, color = borderColor, shape = shape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = "${lesson.course} ${lesson.sectionLabel} ${lesson.place}" }
-            .padding(horizontal = if (compact) 4.dp else 6.dp, vertical = 4.dp),
+            .padding(
+                horizontal = when {
+                    landscape -> 8.dp
+                    compact -> 4.dp
+                    else -> 6.dp
+                },
+                vertical = if (landscape) 5.dp else 4.dp,
+            ),
     ) {
+        val metaStyle = MochiTheme.textStyles.labelSmall.copy(
+            fontSize = if (compact && !landscape) 9.sp else 10.sp,
+            lineHeight = if (compact && !landscape) 11.sp else 13.sp,
+        )
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -316,22 +332,47 @@ private fun GridLessonBlock(
                 text = lesson.course,
                 style = emph(
                     MochiTheme.textStyles.labelSmall.copy(
-                        fontSize = if (compact) 10.sp else 11.sp,
-                        lineHeight = if (compact) 13.sp else 14.sp,
+                        fontSize = if (compact && !landscape) 10.sp else 11.sp,
+                        lineHeight = if (compact && !landscape) 13.sp else 14.sp,
                     ),
                     FontWeight.SemiBold,
                 ),
                 color = titleColor,
-                maxLines = 3,
+                maxLines = if (landscape) 1 else 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (lesson.shortPlace.isNotBlank()) {
+            if (landscape) {
+                if (lesson.shortPlace.isNotBlank() && lesson.shortPlace != "@${lesson.campus}") {
+                    Text(
+                        text = lesson.shortPlace,
+                        style = metaStyle,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (lesson.teacher.isNotBlank()) {
+                    Text(
+                        text = lesson.teacher,
+                        style = metaStyle,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (lesson.campus.isNotBlank()) {
+                    Text(
+                        text = lesson.campus,
+                        style = metaStyle,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else if (lesson.shortPlace.isNotBlank()) {
                 Text(
                     text = lesson.shortPlace,
-                    style = MochiTheme.textStyles.labelSmall.copy(
-                        fontSize = if (compact) 9.sp else 10.sp,
-                        lineHeight = if (compact) 11.sp else 13.sp,
-                    ),
+                    style = metaStyle,
                     color = scheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
