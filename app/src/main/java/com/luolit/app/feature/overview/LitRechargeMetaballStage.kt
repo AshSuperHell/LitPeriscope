@@ -22,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -30,12 +29,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -49,7 +51,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import ui.feice.mochi.anim.MochiMotions
 import ui.feice.mochi.anim.mochiSpring
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.content.MochiCounterText
@@ -58,6 +59,7 @@ import ui.feice.mochi.effect.glow.rememberMochiGlowState
 import ui.feice.mochi.effect.metaball.MochiBlob
 import ui.feice.mochi.effect.metaball.MochiMetaballColors
 import ui.feice.mochi.effect.metaball.MochiMetaballFrame
+import ui.feice.mochi.effect.metaball.MochiMetaballShadow
 import ui.feice.mochi.effect.metaball.drawMochiMetaball
 import ui.feice.mochi.effect.metaball.proximityFuse
 import ui.feice.mochi.effect.metaball.rememberMochiMetaballRenderer
@@ -66,21 +68,20 @@ import ui.feice.mochi.utils.MochiHapticProfile
 import ui.feice.mochi.utils.rememberMochiHaptics
 
 /**
- * 融球拖动金额组合舞台：仿照 `mochi-compose` 官方「融球连接」实现。
+ * 融球拖动金额组合舞台：沿用原充值弹层的清爽配色（浅灰面额芯片 + 主色蓝金额胶囊），
+ * 仿照 `mochi-compose` 官方「融球连接」AGSL 着色器实现强磁吸与零掉帧吸附动效。
  *
- * - 上方两行三列摆放 `1 / 5 / 10 / 20 / 50 / 100` 六枚面额块，下方是当前累计金额胶囊；
- * - 按住任意面额块拖向金额胶囊时，该面额块交给 `drawMochiMetaball` 与目标胶囊共用一套 AGSL 融球着色器，
- *   带上按压高光（[rememberMochiGlowState]）、浮起阴影与靠近时的黏连液桥（[proximityFuse]）；
- * - 越过吸附阈值轻震提示，松手后按 [AbsorbSpring] 吸入胶囊、触发确认震动并让 [MochiCounterText] 滚轮递增，
- *   随后原槽位按 [AppearSpring] 弹性弹出新面额块，可连续组合任意金额；
- * - 轻点面额块也会触发同一套飞入融球吸入动画，兼顾单手快速连点；
- * - 拖动与动画进度仅在 `drawBehind` 与 `graphicsLayer` 阶段读取，全程零重组。
+ * 性能关键点：
+ * 1. 所有融球填充色均预合成 100% 不透明实色，走 `MochiMetaball` 快速路径（不建离屏 `saveLayer`）；
+ * 2. 面额块未进入吸附区（以及原位 `appear` 弹回）时，胶囊与活动块分别由独立渲染器绘制，
+ *    避免联合包围盒撑满整个舞台导致每帧跑上百万像素的 6-SDF 着色器；
+ * 3. 金额数字滚轮隔离在独立的 [CapsuleCounterLabel] 内，累加金额时舞台画布与 6 个面额槽零重组。
  */
 @Composable
 internal fun LitRechargeMetaballStage(
     target: RechargeTarget,
     denominations: List<Int>,
-    totalAmount: Int,
+    totalAmountProvider: () -> Int,
     maxAmount: Int?,
     enabled: Boolean,
     onAdd: (Int) -> Unit,
@@ -89,13 +90,13 @@ internal fun LitRechargeMetaballStage(
 ) {
     val cs = MochiTheme.colorScheme
     val ts = MochiTheme.textStyles
-    val shadows = MochiTheme.shadows
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val haptics = rememberMochiHaptics(MochiHapticProfile.IosLike)
-    val renderer = rememberMochiMetaballRenderer()
+    val mergedRenderer = rememberMochiMetaballRenderer()
+    val tokenRenderer = rememberMochiMetaballRenderer()
 
-    val currentTotal by rememberUpdatedState(totalAmount)
+    val currentTotalProvider by rememberUpdatedState(totalAmountProvider)
     val currentMax by rememberUpdatedState(maxAmount)
     val currentEnabled by rememberUpdatedState(enabled)
     val currentOnAdd by rememberUpdatedState(onAdd)
@@ -109,26 +110,47 @@ internal fun LitRechargeMetaballStage(
     val dragAnim = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val absorb = remember { Animatable(0f) }
     val appear = remember { Animatable(1f) }
+    val capsulePulse = remember { Animatable(0f) }
     val settleJobRef = remember { arrayOfNulls<Job>(1) }
 
     DisposableEffect(Unit) {
         onDispose { settleJobRef[0]?.cancel() }
     }
 
-    val colors = remember(cs.secondaryContainer, cs.tertiaryContainer, cs.shadow) {
-        MochiMetaballColors(a = cs.secondaryContainer, b = cs.tertiaryContainer, shadow = cs.shadow)
+    // 沿用原充值弹窗（MochiChip + 主色按钮）的原始配色，并保证 100% 不透明以走融球快速渲染路径
+    val cardBase = if (cs.isDark) cs.surfaceContainerLow else cs.surfaceContainerLowest
+    val tokenFill = remember(cardBase, cs.onSurfaceVariant, cs.isDark) {
+        lerp(cardBase, cs.onSurfaceVariant, if (cs.isDark) 0.22f else 0.10f).copy(alpha = 1f)
     }
-    val shadow = remember(shadows, density, cs.isDark) { shadows.floating.resolve(density, cs.isDark) }
+    val capsuleFill = remember(cs.primary) { cs.primary.copy(alpha = 1f) }
+    val ghostFill = remember(cardBase, cs.onSurfaceVariant, cs.isDark) {
+        lerp(cardBase, cs.onSurfaceVariant, if (cs.isDark) 0.10f else 0.045f).copy(alpha = 1f)
+    }
+    val ghostStroke = cs.outlineVariant.copy(alpha = if (cs.isDark) 0.36f else 0.45f)
+
+    val mergedColors = remember(capsuleFill, tokenFill, cs.shadow) {
+        MochiMetaballColors(a = capsuleFill, b = tokenFill, shadow = cs.shadow)
+    }
+    val capsuleOnlyColors = remember(capsuleFill, cs.shadow) {
+        MochiMetaballColors(a = capsuleFill, b = capsuleFill, shadow = cs.shadow)
+    }
+    val tokenOnlyColors = remember(tokenFill, cs.shadow) {
+        MochiMetaballColors(a = tokenFill, b = tokenFill, shadow = cs.shadow)
+    }
+
+    // 使用轻量级连续阴影（比 floating 小一半模糊半径，包围盒面积缩小约 4 倍，拖动/弹回丝滑不掉帧）
+    val capsuleShadow = remember(density, cs.isDark) {
+        MochiMetaballShadow.elevated(density, elevation = 0.5f, dark = cs.isDark)
+    }
+    val tokenShadow = remember(density, cs.isDark) {
+        MochiMetaballShadow.elevated(density, elevation = 0.6f, dark = cs.isDark)
+    }
+
     val fuseRangePx = with(density) { FuseRange.toPx() }
     val fuseMaxPx = with(density) { FuseMax.toPx() }
     val slotStrokePx = with(density) { 1.dp.toPx() }
     val tokenStyle = remember(ts.titleMedium) { emph(ts.titleMedium, FontWeight.SemiBold) }
     val amountStyle = remember(ts.titleLarge) { emph(ts.titleLarge, FontWeight.SemiBold) }
-    val amountFormat = remember { { v: Long -> "¥ $v" } }
-    val ghostFill = cs.surfaceContainerHighest.copy(alpha = if (cs.isDark) 0.35f else 0.48f)
-    val ghostStroke = cs.outlineVariant.copy(alpha = if (cs.isDark) 0.42f else 0.55f)
-    val restingFill = cs.tertiaryContainer
-    val restingStroke = cs.outlineVariant.copy(alpha = if (cs.isDark) 0.24f else 0.16f)
 
     fun currentDrag(): Offset = if (dragging.value) dragTarget.value else dragAnim.value
 
@@ -143,7 +165,7 @@ internal fun LitRechargeMetaballStage(
             computeRechargeStageGeometry(stageWPx, stageHPx, denominations.size, density)
         }
 
-        // 底层：静止面额块的底板 + 当前拖起槽位的虚影底槽
+        // 底层：静止面额芯片底板 + 当前拖起槽位的虚影底槽
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -168,24 +190,33 @@ internal fun LitRechargeMetaballStage(
                             )
                         } else {
                             drawRoundRect(
-                                color = restingFill,
+                                color = tokenFill,
                                 topLeft = rect.topLeft,
                                 size = rect.size,
                                 cornerRadius = tokenRadius,
-                            )
-                            drawRoundRect(
-                                color = restingStroke,
-                                topLeft = rect.topLeft,
-                                size = rect.size,
-                                cornerRadius = tokenRadius,
-                                style = Stroke(width = slotStrokePx),
                             )
                         }
                     }
                 },
         )
 
-        // 中层：手势捕获 + 官方 AGSL 融球渲染器（浮在静止面额块与文字之上，拖过时自然遮挡并投下浮起阴影）
+        // 静止面额块文字层（活动槽位仅在 graphicsLayer 隐藏，零重组）
+        denominations.forEachIndexed { idx, value ->
+            val rect = geometry.tokens.getOrNull(idx) ?: return@forEachIndexed
+            RestingTokenLabel(
+                value = value,
+                rect = rect,
+                idx = idx,
+                activeIndexProvider = { activeIndex.intValue },
+                maxAmount = maxAmount,
+                totalAmountProvider = totalAmountProvider,
+                style = tokenStyle,
+                textColor = cs.onSurface,
+                density = density,
+            )
+        }
+
+        // 中层：手势捕获 + 融球着色器画布（按距离动态切换分离/融合渲染，全程高帧率）
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -197,7 +228,7 @@ internal fun LitRechargeMetaballStage(
                         val hitIndex = geometry.tokens.indexOfFirst { it.contains(down.position) }
                         if (hitIndex < 0) return@awaitEachGesture
 
-                        // 正在播上一枚的回弹/弹出尾声时，允许无缝打断直接抓起下一枚，连点或连拖更跟手
+                        // 正在播上一枚的弹回/回弹尾声时，允许无缝打断直接抓起下一枚
                         if (activeIndex.intValue != -1) {
                             settleJobRef[0]?.cancel()
                             settleJobRef[0] = null
@@ -241,10 +272,10 @@ internal fun LitRechargeMetaballStage(
                             if (distSq > maxTravelSq) maxTravelSq = distSq
 
                             val nearNow = proximityFuse(geometry.capsule, b0.translate(dragTarget.value), fuseRangePx)
-                            if (nearNow > 0.5f && !crossedThreshold) {
+                            if (nearNow > SnapThreshold && !crossedThreshold) {
                                 haptics.tick()
                                 crossedThreshold = true
-                            } else if (nearNow < 0.35f) {
+                            } else if (nearNow < SnapThreshold - 0.12f) {
                                 crossedThreshold = false
                             }
                         }
@@ -255,24 +286,35 @@ internal fun LitRechargeMetaballStage(
                         val near = proximityFuse(geometry.capsule, b0.translate(finalDrag), fuseRangePx)
                         val denomination = denominations[hitIndex]
                         val limit = currentMax
-                        val wouldExceed = limit != null && currentTotal + denomination > limit
+                        val wouldExceed = limit != null && currentTotalProvider() + denomination > limit
 
                         val job = scope.launch {
                             glow.release()
                             dragAnim.snapTo(finalDrag)
                             dragging.value = false
-                            val shouldAbsorb = (isTap || near > 0.5f) && !wouldExceed
+                            val shouldAbsorb = (isTap || near > SnapThreshold) && !wouldExceed
                             if (shouldAbsorb) {
+                                // 如果拖进了磁吸区，让起点无缝承接磁吸偏移，松手直接顺滑吸进胶囊
+                                if (!isTap && near > 0f) {
+                                    val pullOffset = (geometry.capsule.center - b0.translate(finalDrag).center) *
+                                        (near * near * MagneticPullFactor)
+                                    dragAnim.snapTo(finalDrag + pullOffset)
+                                }
                                 absorb.animateTo(1f, AbsorbSpring)
                                 haptics.confirm()
                                 currentOnAdd(denomination)
+                                // 触发胶囊果冻吞咽回弹，与数字滚轮同步爆发
+                                scope.launch {
+                                    capsulePulse.snapTo(1f)
+                                    capsulePulse.animateTo(0f, GulpSpring)
+                                }
                                 dragAnim.snapTo(Offset.Zero)
                                 dragTarget.value = Offset.Zero
                                 appear.snapTo(0f)
                                 absorb.snapTo(0f)
                                 appear.animateTo(1f, AppearSpring)
                             } else {
-                                if ((isTap || near > 0.5f) && wouldExceed) {
+                                if ((isTap || near > SnapThreshold) && wouldExceed) {
                                     haptics.threshold()
                                     currentOnExceedLimit(denomination)
                                 }
@@ -291,127 +333,268 @@ internal fun LitRechargeMetaballStage(
                 }
                 .drawBehind {
                     val active = activeIndex.intValue
-                    val a = geometry.capsule
-                    val capsuleBlob = MochiBlob(a, geometry.capsuleCornerPx)
-                    val frame = if (active in geometry.tokens.indices) {
+                    val baseA = geometry.capsule
+                    val k = absorb.value
+                    val pulse = capsulePulse.value
+
+                    // 计算当前活动面额块的位置与吸附状态
+                    var activeBlob: MochiBlob? = null
+                    var near = 0f
+                    var magnetNear = 0f
+                    if (active in geometry.tokens.indices) {
                         val b0 = geometry.tokens[active]
-                        val k = absorb.value
                         val appearScale = appear.value.coerceAtLeast(0.01f)
                         val dragged = b0.translate(currentDrag())
-                        val center = dragged.center + (a.center - dragged.center) * k
-                        val targetSide = min(b0.height, a.height) * 0.72f
+                        val rawNear = if (dragging.value) proximityFuse(baseA, dragged, fuseRangePx) else 0f
+                        magnetNear = rawNear
+                        // 拖动靠近时施加非线性磁吸偏移，手感上有明显的向胶囊探头吸附的拉力
+                        val pull = if (dragging.value) rawNear * rawNear * MagneticPullFactor else 0f
+                        val pulledCenter = dragged.center + (baseA.center - dragged.center) * pull
+                        val center = pulledCenter + (baseA.center - pulledCenter) * k
+                        // 吸入时保持接近胶囊高度的饱满水滴，液桥全程厚实连续
+                        val targetSide = baseA.height * 0.92f
                         val bw = (b0.width + (targetSide - b0.width) * k) * appearScale
                         val bh = (b0.height + (targetSide - b0.height) * k) * appearScale
-                        val b = Rect(
+                        val bRect = Rect(
                             left = center.x - bw / 2f,
                             top = center.y - bh / 2f,
                             right = center.x + bw / 2f,
                             bottom = center.y + bh / 2f,
                         )
                         val maxCorner = min(bw, bh) / 2f
-                        val corner = (geometry.tokenCornerPx + (maxCorner - geometry.tokenCornerPx) * k)
+                        val morphT = maxOf(k, rawNear * 0.55f)
+                        val corner = (geometry.tokenCornerPx + (maxCorner - geometry.tokenCornerPx) * morphT)
                             .coerceAtMost(maxCorner)
-                        val near = proximityFuse(a, b, fuseRangePx)
-                        val fuseFactor = if (near > 0f) maxOf(near, k) else 0f
-                        MochiMetaballFrame(
-                            a = capsuleBlob,
-                            b = MochiBlob(b, corner),
-                            fuse = fuseMaxPx * fuseFactor,
-                        )
-                    } else {
-                        MochiMetaballFrame(
-                            a = capsuleBlob,
-                            b = capsuleBlob,
-                            fuse = 0f,
-                        )
+                        near = proximityFuse(baseA, bRect, fuseRangePx)
+                        activeBlob = MochiBlob(bRect, corner)
                     }
-                    drawMochiMetaball(renderer, frame, colors, shadow, smoothing = 1f, glow = glow)
+
+                    // 目标胶囊在靠近磁吸时微微张大迎接，吞咽瞬间叠加果冻弹跳
+                    val swellX = 1f + magnetNear * 0.045f + pulse * 0.075f
+                    val swellY = 1f + magnetNear * 0.03f + pulse * 0.045f
+                    val aw = baseA.width * swellX
+                    val ah = baseA.height * swellY
+                    val aRect = Rect(
+                        left = baseA.center.x - aw / 2f,
+                        top = baseA.center.y - ah / 2f,
+                        right = baseA.center.x + aw / 2f,
+                        bottom = baseA.center.y + ah / 2f,
+                    )
+                    val capsuleBlob = MochiBlob(aRect, ah / 2f)
+
+                    val fuseFactor = if (activeBlob != null && near > 0f) maxOf(near, k) else 0f
+                    val fusePx = fuseMaxPx * fuseFactor
+
+                    if (activeBlob != null && fusePx > 0.5f) {
+                        // 靠近/吸附阶段：胶囊与面额块紧邻，联合包围盒紧凑，合一跑完整融球拉丝着色器
+                        val frame = MochiMetaballFrame(
+                            a = capsuleBlob,
+                            b = activeBlob,
+                            fuse = fusePx,
+                        )
+                        drawMochiMetaball(mergedRenderer, frame, mergedColors, capsuleShadow, smoothing = 1f, glow = glow)
+                    } else {
+                        // 分离/弹回阶段：拆成两个紧凑单球分别绘制，避免跨全舞台包围盒跑上百万像素着色器
+                        drawMochiMetaball(
+                            mergedRenderer,
+                            MochiMetaballFrame(capsuleBlob, capsuleBlob, 0f),
+                            capsuleOnlyColors,
+                            capsuleShadow,
+                            smoothing = 1f,
+                        )
+                        if (activeBlob != null) {
+                            drawMochiMetaball(
+                                tokenRenderer,
+                                MochiMetaballFrame(activeBlob, activeBlob, 0f),
+                                tokenOnlyColors,
+                                tokenShadow,
+                                smoothing = 1f,
+                                glow = glow,
+                            )
+                        }
+                    }
                 },
         )
 
-        // 顶层：底部目标金额胶囊文字（图标 + 官方滚轮计数器）
-        Box(
-            modifier = Modifier
-                .offset {
-                    IntOffset(
-                        geometry.capsule.left.roundToInt(),
-                        geometry.capsule.top.roundToInt(),
-                    )
-                }
-                .size(
-                    width = with(density) { geometry.capsule.width.toDp() },
-                    height = with(density) { geometry.capsule.height.toDp() },
-                )
-                .zIndex(2f)
-                .semantics { contentDescription = "当前组合金额 $totalAmount 元" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LitIcon(
-                    name = if (target == RechargeTarget.Card) LitIcons.Card else LitIcons.Power,
-                    tint = cs.onSecondaryContainer,
-                    size = 20.dp,
-                    filled = true,
-                )
-                MochiCounterText(
-                    value = totalAmount.toLong(),
-                    style = amountStyle,
-                    color = cs.onSecondaryContainer,
-                    format = amountFormat,
-                )
-            }
-        }
+        // 顶层：底部主色金额胶囊文字（隔离重组域 + 跟随果冻吞咽微缩放）
+        CapsuleCounterLabel(
+            target = target,
+            capsule = geometry.capsule,
+            totalAmountProvider = totalAmountProvider,
+            pulseProvider = { capsulePulse.value },
+            amountStyle = amountStyle,
+            contentColor = cs.onPrimary,
+            density = density,
+        )
 
-        // 六枚面额块文字层：静止面额在融球层之下（0.5f），活动面额在融球层之上（3f）并跟随位移动画
-        denominations.forEachIndexed { idx, value ->
-            val rect = geometry.tokens.getOrNull(idx) ?: return@forEachIndexed
-            val exceeds = maxAmount != null && totalAmount + value > maxAmount
-            val isActive = activeIndex.intValue == idx
-            val labelColor = cs.onTertiaryContainer.copy(alpha = if (exceeds) 0.38f else 1f)
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
-                    .size(
-                        width = with(density) { rect.width.toDp() },
-                        height = with(density) { rect.height.toDp() },
-                    )
-                    .zIndex(if (isActive) 3f else 0.5f)
-                    .graphicsLayer {
-                        if (activeIndex.intValue == idx) {
-                            val k = absorb.value
-                            val d = currentDrag()
-                            val aCenter = geometry.capsule.center
-                            val appearScale = appear.value.coerceAtLeast(0.01f)
-                            val targetSide = min(rect.height, geometry.capsule.height) * 0.72f
-                            val bw = (rect.width + (targetSide - rect.width) * k) * appearScale
-                            val bh = (rect.height + (targetSide - rect.height) * k) * appearScale
-                            val s = min(bw / rect.width, bh / rect.height).coerceAtLeast(0.01f)
-                            translationX = d.x * (1f - k) + (aCenter.x - rect.center.x) * k
-                            translationY = d.y * (1f - k) + (aCenter.y - rect.center.y) * k
-                            scaleX = s
-                            scaleY = s
-                            alpha = (1f - k * 2.5f).coerceIn(0f, 1f)
-                        } else {
-                            translationX = 0f
-                            translationY = 0f
-                            scaleX = 1f
-                            scaleY = 1f
-                            alpha = 1f
-                        }
-                    }
-                    .padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "+$value",
-                    style = tokenStyle,
-                    color = labelColor,
-                    maxLines = 1,
+        // 顶层：当前活动面额块的浮起文字（压在融球着色器之上，跟随磁吸偏移与吸入缩放）
+        ActiveTokenLabel(
+            denominations = denominations,
+            geometry = geometry,
+            activeIndexProvider = { activeIndex.intValue },
+            draggingProvider = { dragging.value },
+            dragProvider = ::currentDrag,
+            absorbProvider = { absorb.value },
+            appearProvider = { appear.value },
+            fuseRangePx = fuseRangePx,
+            style = tokenStyle,
+            textColor = cs.onSurface,
+            density = density,
+        )
+    }
+}
+
+@Composable
+private fun RestingTokenLabel(
+    value: Int,
+    rect: Rect,
+    idx: Int,
+    activeIndexProvider: () -> Int,
+    maxAmount: Int?,
+    totalAmountProvider: () -> Int,
+    style: TextStyle,
+    textColor: Color,
+    density: Density,
+) {
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
+            .size(
+                width = with(density) { rect.width.toDp() },
+                height = with(density) { rect.height.toDp() },
+            )
+            .zIndex(0.5f)
+            .graphicsLayer {
+                val active = activeIndexProvider() == idx
+                val exceeds = maxAmount != null && totalAmountProvider() + value > maxAmount
+                alpha = when {
+                    active -> 0f
+                    exceeds -> 0.36f
+                    else -> 1f
+                }
+            }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "+$value",
+            style = style,
+            color = textColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ActiveTokenLabel(
+    denominations: List<Int>,
+    geometry: RechargeStageGeometry,
+    activeIndexProvider: () -> Int,
+    draggingProvider: () -> Boolean,
+    dragProvider: () -> Offset,
+    absorbProvider: () -> Float,
+    appearProvider: () -> Float,
+    fuseRangePx: Float,
+    style: TextStyle,
+    textColor: Color,
+    density: Density,
+) {
+    val active = activeIndexProvider()
+    if (active !in denominations.indices) return
+    val rect = geometry.tokens.getOrNull(active) ?: return
+    val value = denominations[active]
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
+            .size(
+                width = with(density) { rect.width.toDp() },
+                height = with(density) { rect.height.toDp() },
+            )
+            .zIndex(3f)
+            .graphicsLayer {
+                val k = absorbProvider()
+                val d = dragProvider()
+                val aCenter = geometry.capsule.center
+                val dragged = rect.translate(d)
+                val rawNear = if (draggingProvider()) proximityFuse(geometry.capsule, dragged, fuseRangePx) else 0f
+                val pull = if (draggingProvider()) rawNear * rawNear * MagneticPullFactor else 0f
+                val pulledCenter = dragged.center + (aCenter - dragged.center) * pull
+                val center = pulledCenter + (aCenter - pulledCenter) * k
+
+                val appearScale = appearProvider().coerceAtLeast(0.01f)
+                val targetSide = geometry.capsule.height * 0.92f
+                val bw = (rect.width + (targetSide - rect.width) * k) * appearScale
+                val bh = (rect.height + (targetSide - rect.height) * k) * appearScale
+                val s = min(bw / rect.width, bh / rect.height).coerceAtLeast(0.01f)
+
+                translationX = center.x - rect.center.x
+                translationY = center.y - rect.center.y
+                scaleX = s
+                scaleY = s
+                alpha = (1f - k * 2.4f).coerceIn(0f, 1f)
+            }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "+$value",
+            style = style,
+            color = textColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun CapsuleCounterLabel(
+    target: RechargeTarget,
+    capsule: Rect,
+    totalAmountProvider: () -> Int,
+    pulseProvider: () -> Float,
+    amountStyle: TextStyle,
+    contentColor: Color,
+    density: Density,
+) {
+    val totalAmount = totalAmountProvider()
+    val amountFormat = remember { { v: Long -> "¥ $v" } }
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    capsule.left.roundToInt(),
+                    capsule.top.roundToInt(),
                 )
             }
+            .size(
+                width = with(density) { capsule.width.toDp() },
+                height = with(density) { capsule.height.toDp() },
+            )
+            .zIndex(2f)
+            .graphicsLayer {
+                val p = pulseProvider()
+                val s = 1f + p * 0.055f
+                scaleX = s
+                scaleY = s
+            }
+            .semantics { contentDescription = "当前组合金额 $totalAmount 元" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LitIcon(
+                name = if (target == RechargeTarget.Card) LitIcons.Card else LitIcons.Power,
+                tint = contentColor,
+                size = 20.dp,
+                filled = true,
+            )
+            MochiCounterText(
+                value = totalAmount.toLong(),
+                style = amountStyle,
+                color = contentColor,
+                format = amountFormat,
+            )
         }
     }
 }
@@ -461,19 +644,22 @@ private fun computeRechargeStageGeometry(
     )
 }
 
-private val StageHeight = 284.dp
+private val StageHeight = 264.dp
 private val StageHorizontalPadding = 14.dp
-private val StageTopPadding = 16.dp
+private val StageTopPadding = 14.dp
 private val TokenColumnGap = 10.dp
 private val TokenRowGap = 10.dp
-private val TokenHeight = 54.dp
-private val TokenCorner = 18.dp
-private val CapsuleMaxWidth = 224.dp
-private val CapsuleHeight = 58.dp
+private val TokenHeight = 52.dp
+private val TokenCorner = 26.dp
+private val CapsuleMaxWidth = 220.dp
+private val CapsuleHeight = 56.dp
 private val CapsuleBottomPadding = 18.dp
-private val FuseRange = 52.dp
-private val FuseMax = 28.dp
+private val FuseRange = 64.dp
+private val FuseMax = 42.dp
+private const val SnapThreshold = 0.38f
+private const val MagneticPullFactor = 0.30f
 
-private val AbsorbSpring = MochiMotions.responseSpring(0.32f, 1f)
-private val AppearSpring = MochiMotions.responseSpring(0.4f, 0.62f)
-private val ReturnSpring = mochiSpring<Offset>(400, bounce = 0.25)
+private val AbsorbSpring = mochiSpring<Float>(durationMillis = 220, bounce = 0.12, visibilityThreshold = 0.015f)
+private val AppearSpring = mochiSpring<Float>(durationMillis = 360, bounce = 0.38, visibilityThreshold = 0.015f)
+private val GulpSpring = mochiSpring<Float>(durationMillis = 340, bounce = 0.52, visibilityThreshold = 0.01f)
+private val ReturnSpring = mochiSpring<Offset>(360, bounce = 0.28)
