@@ -83,7 +83,7 @@ fun LitRechargeSheet(
     }
     val statusColor = when {
         limitHint != null -> scheme.error
-        state.target == RechargeTarget.Card && totalAmount in 1 until minAmount -> scheme.primary
+        state.target == RechargeTarget.Card && totalAmount in 1 until minAmount -> scheme.error
         else -> scheme.onSurfaceVariant
     }
 
