@@ -214,6 +214,7 @@ class SettingsViewModel(
 
         /* 更新 */
         override fun checkUpdate() = container.update.check(versionName)
+        override fun downloadUpdate() = container.update.openDownload()
         override fun dismissUpdate() = container.update.dismiss()
 
         /* 账户 */

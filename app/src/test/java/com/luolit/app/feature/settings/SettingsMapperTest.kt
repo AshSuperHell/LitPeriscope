@@ -72,6 +72,7 @@ class SettingsMapperTest {
         override fun davConfirmImport() = Unit
         override fun davCancelImport() = Unit
         override fun checkUpdate() = Unit
+        override fun downloadUpdate() = Unit
         override fun dismissUpdate() = Unit
         override fun requestLogin() = Unit
         override fun bindCard() = Unit
@@ -499,17 +500,32 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `有新版本时标题写版本号`() {
+    fun `有新版本时标题写版本号且点击跳转下载`() {
         val info = UpdateInfo(
             version = "1.2.0",
             name = "1.2.0",
             notes = "修了几个问题",
-            apkUrl = null,
-            pageUrl = "",
+            apkUrl = "https://gitee.com/x.apk",
+            pageUrl = "https://gitee.com/releases",
             publishedAt = "",
         )
-        val rows = sections(update = UpdateUiState.Available(info))
-        assertEquals("有新版本 1.2.0", (rows.row("about-update") as SettingsRowUi.Action).title)
+        var downloaded = false
+        var dismissed = false
+        val actions = object : SettingsActions by noop {
+            override fun downloadUpdate() {
+                downloaded = true
+            }
+
+            override fun dismissUpdate() {
+                dismissed = true
+            }
+        }
+        val rows = sections(update = UpdateUiState.Available(info), actions = actions)
+        val row = rows.row("about-update") as SettingsRowUi.Action
+        assertEquals("有新版本 1.2.0", row.title)
+        row.onClick()
+        assertTrue("发现新版本时点这一行应跳转下载", downloaded)
+        assertFalse("不能把新版本提示直接收起", dismissed)
     }
 
     @Test

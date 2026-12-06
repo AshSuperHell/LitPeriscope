@@ -2,6 +2,8 @@ package com.luolit.app.data.settings
 
 import com.luolit.app.core.data.support.UpdateChecker
 import com.luolit.app.core.data.support.compareVersions
+import com.luolit.app.data.AppEvent
+import com.luolit.app.data.AppEvents
 import com.luolit.app.model.UpdateUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +21,7 @@ import kotlinx.coroutines.launch
  */
 class UpdateController(
     private val scope: CoroutineScope,
+    private val events: AppEvents,
 ) {
 
     private val _ui = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
@@ -45,6 +48,18 @@ class UpdateController(
                 UpdateUiState.Failed(e.message ?: "检查更新失败")
             }
         }
+    }
+
+    /**
+     * 跳转到新版本下载链接：有 APK 直链优先直链，否则回退到 Gitee Releases 页面。
+     * 之前设置页查到新版本后只改了标题、点下去只执行 `dismiss()`，导致永远进不了下载页。
+     */
+    fun openDownload() {
+        val info = (_ui.value as? UpdateUiState.Available)?.info ?: return
+        val url = info.apkUrl?.takeIf { it.isNotBlank() }
+            ?: info.pageUrl.takeIf { it.isNotBlank() }
+            ?: UpdateChecker.RELEASES_PAGE
+        events.emit(AppEvent.OpenExternal(url))
     }
 
     /** 关掉结果提示，回到什么都没查过的样子。 */

@@ -120,6 +120,19 @@ class EventConsumerTest {
         )
     }
 
+    @Test
+    fun `外部链接事件有消费方拉起浏览器`() {
+        val text = requireConsumer()
+        assertTrue(
+            "事件消费方应处理 OpenExternal（更新下载页等外部链接）",
+            text.contains("is AppEvent.OpenExternal ->"),
+        )
+        assertTrue(
+            "处理 OpenExternal 时应走 ACTION_VIEW 拉起系统浏览器",
+            text.contains("Intent.ACTION_VIEW"),
+        )
+    }
+
     private fun requireConsumer(): String {
         val file = eventConsumer
         assertNotNull("找不到任何 `events.flow.collect` 订阅方", file)

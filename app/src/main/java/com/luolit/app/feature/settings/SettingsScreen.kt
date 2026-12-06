@@ -38,6 +38,7 @@ import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
+import com.luolit.app.model.UpdateUiState
 import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
@@ -640,6 +641,41 @@ private fun SettingsScaffold(
             ),
         ),
     )
+
+    /* ---------------- 发现新版本确认 ---------------- */
+    // 检查到新版本时弹出详情并给出直接下载按钮；关掉对话框不清空 update 状态，
+    // 列表里的「有新版本」行仍然保留，点它同样可以直接跳转下载页面。
+    val availableUpdate = (state.update as? UpdateUiState.Available)?.info
+    var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(availableUpdate?.version) {
+        if (availableUpdate == null) dismissedUpdateVersion = null
+    }
+    MochiConfirmationDialog(
+        visible = availableUpdate != null && dismissedUpdateVersion != availableUpdate.version,
+        onDismissRequest = {
+            availableUpdate?.let { dismissedUpdateVersion = it.version }
+        },
+        title = availableUpdate?.let { "发现新版本 ${it.version}" } ?: "发现新版本",
+        message = availableUpdate?.notes?.ifBlank { null } ?: "将通过系统浏览器打开新版本下载页面。",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "暂不更新",
+                role = MochiDialogActionRole.Cancel,
+                onClick = {
+                    availableUpdate?.let { dismissedUpdateVersion = it.version }
+                    actions.dismissUpdate()
+                },
+            ),
+            MochiDialogAction(
+                label = "前往下载",
+                role = MochiDialogActionRole.Primary,
+                onClick = {
+                    availableUpdate?.let { dismissedUpdateVersion = it.version }
+                    actions.downloadUpdate()
+                },
+            ),
+        ),
+    )
 }
 
 /**
@@ -995,6 +1031,7 @@ private object PreviewActions : SettingsActions {
     override fun davConfirmImport() = Unit
     override fun davCancelImport() = Unit
     override fun checkUpdate() = Unit
+    override fun downloadUpdate() = Unit
     override fun dismissUpdate() = Unit
     override fun requestLogin() = Unit
     override fun bindCard() = Unit
