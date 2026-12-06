@@ -1,5 +1,7 @@
 package com.luolit.app.feature.grades
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,8 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -30,14 +33,16 @@ import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiChipGroup
+import ui.feice.mochi.basic.MochiChipDefaults
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.navigation.MochiLargeTitleScaffold
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
+import ui.feice.mochi.theme.MochiMaterialsScope
 import ui.feice.mochi.theme.MochiTheme
 
 /**
@@ -115,11 +120,17 @@ private fun GradesContent(
         // 刷新交给下拉；右上角空出来的位置给设置，四个一级页面都一样。
         actions = { LitSettingsButton(onClick = onOpenSettings) },
         searchBar = {
-            MochiSearchBar(
-                query = state.query,
-                onQueryChange = onQueryChange,
-                placeholder = "搜索课程",
-            )
+            // 搜索栏在正文纯色底上，如果继承 controlGlass 会白白实例化两块 4-pass AGSL 玻璃
+            // （搜索框本体 + 隐藏的取消圆钮），列表每滚一帧都要重跑整套离屏管线。这里局部切纯色。
+            val materials = MochiTheme.materials
+            val plainBar = remember(materials) { materials.copy(bar = null, control = null) }
+            MochiMaterialsScope(plainBar) {
+                MochiSearchBar(
+                    query = state.query,
+                    onQueryChange = onQueryChange,
+                    placeholder = "搜索课程",
+                )
+            }
         },
         onRefresh = {
             onRefresh()
@@ -201,7 +212,15 @@ private fun LazyListScope.gradesItems(
 
     if (state.termOptions.isNotEmpty()) {
         item(key = "terms") {
-            MochiChipGroup(contentPadding = PaddingValues(0.dp)) {
+            // 不用横向 MochiChipGroup：它自带 mochiScrollFadeMask（CompositingStrategy.Offscreen + DstOut），
+            // 嵌套在液态玻璃的双层 backdrop 录制里会触发频繁的离屏 FBO 同步上传。改用普通横向 Row 排原版 MochiChip。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(MochiChipDefaults.Spacing),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 MochiChip(
                     label = "全部",
                     selected = state.selectedTerm.isBlank(),
@@ -236,12 +255,19 @@ private fun LazyListScope.gradesItems(
         }
     }
 
-    items(state.terms, key = { it.key }) { term ->
-        MochiListSection(
+    // 用逐行懒加载的 mochiListSection 替代整学期巨型 MochiListSection：
+    // 每行按需组合、中间行是纯矩形（零 G2 大圆角遮罩上传），在液态玻璃 backdrop 下滚动不再掉帧。
+    state.terms.forEach { term ->
+        mochiListSection(
+            key = "term-${term.key}",
             header = term.title,
             footer = "${term.courses.size} 门课程",
         ) {
-            term.courses.forEach { course ->
+            rows(
+                count = term.courses.size,
+                key = { i -> "$i-${term.courses[i].course}" },
+            ) { i ->
+                val course = term.courses[i]
                 MochiListRow(
                     title = course.course,
                     subtitle = "绩点 ${course.gradePoint}",

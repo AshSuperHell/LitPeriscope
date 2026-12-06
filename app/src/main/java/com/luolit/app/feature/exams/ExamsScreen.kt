@@ -1,12 +1,14 @@
 package com.luolit.app.feature.exams
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,17 +24,18 @@ import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
-import com.luolit.app.core.designsystem.icon.LitSettingsButton
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.core.model.TermCode
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.basic.MochiActivityIndicator
-import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiBarGroup
+import ui.feice.mochi.basic.MochiBarGroupItem
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipDefaults
 import ui.feice.mochi.basic.MochiChipGroup
 import ui.feice.mochi.basic.MochiConfirmationDialog
 import ui.feice.mochi.basic.MochiDialogAction
@@ -49,6 +52,7 @@ import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.navigation.MochiLargeTitleScaffold
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.picker.MochiDate
@@ -78,14 +82,6 @@ fun ExamsScreen(
     var editing by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val sheetState = rememberMochiSheetState(
-        detents = listOf(MochiSheetDetent.Large),
-        initial = MochiSheetDetent.Large,
-    )
-
-    LaunchedEffect(editing) {
-        if (editing) sheetState.show() else sheetState.hide()
-    }
 
     // 校验失败的原因在用户动任何一个字段时立刻消失：留着会让人以为「改了也没用」。
     // 保存失败时草稿不变，这个 effect 不会触发，原因得以留在屏幕上。
@@ -140,7 +136,13 @@ fun ExamsScreen(
         )
     }
 
-    MochiSheet(state = sheetState, onDismiss = { editing = false }) {
+    if (editing) {
+        val sheetState = rememberMochiSheetState(
+            detents = listOf(MochiSheetDetent.Large),
+            initial = MochiSheetDetent.Large,
+        )
+        LaunchedEffect(editing) { sheetState.show() }
+        MochiSheet(state = sheetState, onDismiss = { editing = false }) {
         // 保存放在标题栏：软键盘弹起时它永远看得见、点得到，
         // 放在表单底部的话要先把键盘收起来才能存
         MochiSheetHeader(
@@ -255,6 +257,7 @@ fun ExamsScreen(
                 }
             }
         }
+        }
     }
 
     MochiConfirmationDialog(
@@ -299,12 +302,16 @@ private fun ExamsContent(
         subtitle = examsSubtitleOf(state),
         modifier = modifier,
         actions = {
-            // 刷新交给下拉 —— 右上角再放一个刷新按钮是重复入口。
-            // 加号是这一页独有的操作，留着；设置每个一级页面都有。
-            MochiBarIconButton(onClick = onAdd, contentKey = "exams-add") {
-                LitIcon(LitIcons.Add, contentDescription = "添加考试")
+            // 两个顶栏操作合进一颗 MochiBarGroup 胶囊：既贴合 iOS 26 规范，
+            // 也把顶栏的 AGSL 液态玻璃渲染节点从 2 块减到 1 块。
+            MochiBarGroup {
+                MochiBarGroupItem(onClick = onAdd, contentKey = "exams-add") {
+                    LitIcon(LitIcons.Add, contentDescription = "添加考试")
+                }
+                MochiBarGroupItem(onClick = onOpenSettings, contentKey = "settings") {
+                    LitIcon(LitIcons.Settings, contentDescription = "设置")
+                }
             }
-            LitSettingsButton(onClick = onOpenSettings)
         },
         onRefresh = {
             onRefresh()
@@ -360,7 +367,14 @@ private fun LazyListScope.examsItems(
 
     if (state.termOptions.isNotEmpty()) {
         item(key = "terms") {
-            MochiChipGroup(contentPadding = PaddingValues(0.dp)) {
+            // 同成绩页：避免 MochiChipGroup 的 Offscreen + DstOut 遮罩嵌套在玻璃 backdrop 内造成额外同步上传
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(MochiChipDefaults.Spacing),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 MochiChip(
                     label = "全部",
                     selected = state.selectedTerm.isBlank(),
@@ -396,12 +410,21 @@ private fun LazyListScope.examsItems(
         }
     }
 
-    items(state.groups, key = { "term-${it.key}" }) { group ->
-        MochiListSection(
+    // 逐行懒加载分组，避免整学期大卡片在液态玻璃双层 backdrop 里反复同步大尺寸圆角遮罩
+    state.groups.forEach { group ->
+        mochiListSection(
+            key = "term-${group.key}",
             header = group.title,
             footer = "${group.exams.size} 场",
         ) {
-            group.exams.forEach { item ->
+            rows(
+                count = group.exams.size,
+                key = { i ->
+                    val item = group.exams[i]
+                    item.id.ifBlank { "$i-${item.course}-${item.rawDate}-${item.rawStartTime}" }
+                },
+            ) { i ->
+                val item = group.exams[i]
                 val scheme = MochiTheme.colorScheme
                 MochiListRow(
                     title = if (item.note.isBlank()) item.course else "${item.course}（${item.note}）",
