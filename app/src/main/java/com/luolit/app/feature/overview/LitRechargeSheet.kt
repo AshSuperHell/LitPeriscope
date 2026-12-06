@@ -1,6 +1,9 @@
 package com.luolit.app.feature.overview
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,15 +11,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.money.LitRechargeAmounts
 import com.luolit.app.model.RechargeTarget
@@ -24,36 +28,28 @@ import com.luolit.app.model.RechargeUiState
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
-import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiChipGroup
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetDetent
 import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.utils.MochiHapticProfile
+import ui.feice.mochi.utils.rememberMochiHaptics
 
 /**
  * 充值弹层：校园卡与电费共用一份。
  *
- * ## 为什么不让两处各写一遍
+ * ## 交互设计
  *
- * 底层是两套后端（卡走农行下单、电费走智慧用电支付页），但对用户是同一个动作：
- * 「选个金额 → 确认 → 去支付」。两处各画一份的话，迟早出现「校园卡有 200 没有 300、
- * 电费能填小数但校园卡不能」这类差异，而差异本身又没有理由。
- *
- * 差异只体现在三个参数上：快选档位（[LitRechargeAmounts.Card] / `Power`）、
- * 金额规则（整数 / 两位小数）、是否需要选房间（电费要）。
- *
- * ## 金额为什么不进状态流
- *
- * 正在输入的数字属于「这次弹层」，不属应用状态。存进 `StateFlow` 会让每次按键都往
- * 上游推一次重组，而且关掉再打开会残留上一次的金额 —— 用户上次充了 500，这次打开
- * 就预填 500，手一滑就多充了。
+ * - 上方提供 `1 / 5 / 10 / 20 / 50 / 100` 六枚面额块，拖近或轻点即可经 Mochi 融球动效吸入底部金额胶囊累加；
+ * - 刚打开弹窗从 `0` 元起手，附带「撤销 / 清零」快捷操作，避免上次金额残留导致手滑多充；
+ * - 校园卡遵循农行通道 `10–500` 元整数限制，电费支持任意正整数金额组合；
+ * - 金额仍只存放在弹层本地 `remember`，不进全局状态流。
  */
 @Composable
 fun LitRechargeSheet(
@@ -62,26 +58,46 @@ fun LitRechargeSheet(
     onSelectRoom: (String) -> Unit,
     onSubmit: (amount: String) -> Unit,
 ) {
-    val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
+    val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
     LaunchedEffect(state.target) { sheetState.show() }
 
-    // 默认金额取档位中间那挡：两边最常充的都不是最大值，预填 500 会让人误以为已经选好
-    val presets = when (state.target) {
-        RechargeTarget.Card -> LitRechargeAmounts.Card.map { it.toString() }
-        RechargeTarget.Power -> LitRechargeAmounts.Power
-    }
-    var amount by remember(state.target) { mutableStateOf(presets.getOrElse(1) { presets.first() }) }
+    val scheme = MochiTheme.colorScheme
+    val haptics = rememberMochiHaptics(MochiHapticProfile.IosLike)
+    val history = remember(state.target) { mutableStateListOf<Int>() }
+    var limitHint by remember(state.target) { mutableStateOf<String?>(null) }
 
-    // 输入框里可能是用户手打的半成品（"1."、"."），只在提交时判合法性，
-    // 边打边报错会把「还没打完」当成错误
-    val normalized = LitRechargeAmounts.normalize(amount)
-    val ruleHint = when (state.target) {
-        RechargeTarget.Card -> "10–500 元整数"
-        RechargeTarget.Power -> "最多两位小数"
+    val totalAmount = history.sum()
+    val minAmount = if (state.target == RechargeTarget.Card) LitRechargeAmounts.CardMin else 1
+    val maxAmount = if (state.target == RechargeTarget.Card) LitRechargeAmounts.CardMax else LitRechargeAmounts.PowerMax
+    val amountValid = totalAmount in minAmount..maxAmount
+
+    val statusText = when {
+        limitHint != null -> limitHint!!
+        totalAmount == 0 -> "拖动或轻点面额融进金额栏"
+        state.target == RechargeTarget.Card && totalAmount < minAmount ->
+            "还差 ${minAmount - totalAmount} 元起充"
+        else -> "已组合 ${history.size} 笔"
+    }
+    val statusColor = when {
+        limitHint != null -> scheme.error
+        state.target == RechargeTarget.Card && totalAmount in 1 until minAmount -> scheme.primary
+        else -> scheme.onSurfaceVariant
     }
 
     MochiSheet(state = sheetState, onDismiss = onDismiss) {
-        MochiSheetHeader(title = "${state.target.label}充值")
+        MochiSheetHeader(
+            title = "${state.target.label}充值",
+            actions = {
+                MochiButton(
+                    onClick = onDismiss,
+                    style = MochiButtonStyle.Text,
+                    minHeight = 36.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text("关闭")
+                }
+            },
+        )
         MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.rooms.size > 1) {
                 MochiListSection(header = "充到哪个房间") {
@@ -95,73 +111,125 @@ fun LitRechargeSheet(
                 }
             }
 
-            MochiListSection(
-                header = "金额",
-                footer = when {
-                    state.error != null -> null
-                    state.target == RechargeTarget.Card -> "农行通道只收整数，充值后到账可能有几分钟延迟。"
-                    else -> "电费按金额充，到账后剩余度数会在下次刷新时更新。"
-                },
-            ) {
-                MochiChipGroup(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    presets.forEach { preset ->
-                        MochiChip(
-                            label = preset,
-                            selected = amount == preset,
-                            onClick = { amount = preset },
+            MochiListCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    LitRechargeMetaballStage(
+                        target = state.target,
+                        denominations = LitRechargeAmounts.Denominations,
+                        totalAmount = totalAmount,
+                        maxAmount = maxAmount,
+                        enabled = !state.busy,
+                        onAdd = { value ->
+                            history.add(value)
+                            limitHint = null
+                        },
+                        onExceedLimit = {
+                            limitHint = if (state.target == RechargeTarget.Card) {
+                                "校园卡单次最高 $maxAmount 元"
+                            } else {
+                                "单次金额上限 $maxAmount 元"
+                            }
+                        },
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                            .height(1.dp)
+                            .background(scheme.outlineVariant.copy(alpha = 0.4f)),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = statusText,
+                            style = MochiTheme.textStyles.footnote,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                        MochiButton(
+                            onClick = {
+                                if (history.isNotEmpty()) {
+                                    history.removeAt(history.lastIndex)
+                                    limitHint = null
+                                    haptics.tick()
+                                }
+                            },
+                            style = MochiButtonStyle.Text,
+                            enabled = history.isNotEmpty() && !state.busy,
+                            minHeight = 36.dp,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                        ) {
+                            Text("撤销")
+                        }
+                        MochiButton(
+                            onClick = {
+                                if (history.isNotEmpty()) {
+                                    history.clear()
+                                    limitHint = null
+                                    haptics.tick()
+                                }
+                            },
+                            style = MochiButtonStyle.Text,
+                            enabled = history.isNotEmpty() && !state.busy,
+                            minHeight = 36.dp,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                        ) {
+                            Text("清零")
+                        }
                     }
                 }
-                MochiListTextFieldRow(
-                    value = amount,
-                    onValueChange = { amount = it },
-                    label = "金额",
-                    placeholder = ruleHint,
-                    // 金额键盘：手机默认给数字，不用切到符号页
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (state.target == RechargeTarget.Card) {
-                            KeyboardType.Number
-                        } else {
-                            KeyboardType.Decimal
-                        },
-                    ),
-                )
             }
 
-            // 错误单独占一行、用错误色，而不是塞进输入框的 placeholder ——
-            // 「下单失败」「金额不对」是两回事，混在一起用户分不清该改哪里
-            state.error?.let { message ->
+            if (state.error == null) {
+                Text(
+                    text = if (state.target == RechargeTarget.Card) {
+                        "农行通道支持 ${LitRechargeAmounts.CardMin}–${LitRechargeAmounts.CardMax} 元整数，充值后到账可能有几分钟延迟。"
+                    } else {
+                        "电费按组合金额下单，到账后剩余度数会在下次刷新时更新。"
+                    },
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            } else {
                 MochiListSection {
                     Text(
-                        text = message,
+                        text = state.error,
                         style = MochiTheme.textStyles.footnote,
-                        color = MochiTheme.colorScheme.error,
+                        color = scheme.error,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     )
                 }
             }
 
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                 MochiButton(
-                    onClick = { normalized?.let(onSubmit) },
+                    onClick = {
+                        if (amountValid) onSubmit(totalAmount.toString())
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     style = MochiButtonStyle.Filled,
-                    enabled = state.canSubmit && normalized != null,
+                    enabled = state.canSubmit && amountValid,
                     minHeight = 48.dp,
                 ) {
                     if (state.busy) {
                         MochiActivityIndicator(size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("正在下单…")
+                    } else if (totalAmount > 0) {
+                        Text("去支付 ¥$totalAmount")
                     } else {
                         Text("去支付")
                     }
                 }
             }
-            // 留一点底部空隙，按钮不贴着弹层下沿
             Spacer(Modifier.height(8.dp))
         }
     }

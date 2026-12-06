@@ -15,6 +15,16 @@ package com.luolit.app.core.designsystem.money
  */
 object LitRechargeAmounts {
 
+    /** 融球拖动充值面额（元）：校园卡与电费共用，自由拖入组合目标金额。 */
+    val Denominations: List<Int> = listOf(1, 5, 10, 20, 50, 100)
+
+    /** 校园卡农行通道允许的金额范围（与后端校验保持一致，用于前端交互引导）。 */
+    const val CardMin: Int = 10
+    const val CardMax: Int = 500
+
+    /** 电费单次组合上限（元），避免无限累加导致数字溢出。 */
+    const val PowerMax: Int = 9999
+
     /** 电费快选档位（元）。一次充得多，档位比校园卡大一档。 */
     val Power: List<String> = listOf("40", "80", "100", "200", "400")
 
