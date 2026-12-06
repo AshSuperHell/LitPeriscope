@@ -424,6 +424,28 @@ class SettingsMapperTest {
     }
 
     @Test
+    fun `更新日志解析会剥离 Markdown 标记并区分标题与列表`() {
+        val blocks = parseReleaseNoteBlocks(
+            """
+            ## ✨ 新功能
+            - **融球充值**：支持 `+1 / +5` 拖动组合
+              - 附带说明
+            ---
+            详见 [发布页](https://gitee.com/demo)
+            """.trimIndent(),
+        )
+        assertEquals(
+            listOf(
+                ReleaseNoteBlock("✨ 新功能", heading = true),
+                ReleaseNoteBlock("• 融球充值：支持 +1 / +5 拖动组合", heading = false),
+                ReleaseNoteBlock("  ◦ 附带说明", heading = false),
+                ReleaseNoteBlock("详见 发布页", heading = false),
+            ),
+            blocks,
+        )
+    }
+
+    @Test
     fun `检查失败时把原因写在副标题`() {
         val rows = sections(update = UpdateUiState.Failed("网络不通"))
         val row = rows.row("about-update") as SettingsRowUi.Action
