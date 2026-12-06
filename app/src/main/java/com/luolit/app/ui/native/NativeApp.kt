@@ -24,12 +24,13 @@ import com.luolit.app.feature.overview.OverviewTarget
 import com.luolit.app.feature.overview.OverviewUiState
 import com.luolit.app.model.RechargeTarget
 import com.luolit.app.feature.schedule.ScheduleScreen
+import com.luolit.app.feature.schedule.ScheduleUiState
+import com.luolit.app.feature.schedule.ScheduleViewMode
 import com.luolit.app.feature.settings.SettingsActions
 import com.luolit.app.feature.settings.SettingsHomeScreen
 import com.luolit.app.feature.settings.SettingsPage
 import com.luolit.app.feature.settings.SettingsPageScreen
 import com.luolit.app.feature.settings.SettingsUiState
-import com.luolit.app.feature.schedule.ScheduleUiState
 import com.luolit.app.ui.UiState
 import kotlinx.collections.immutable.toPersistentList
 import ui.feice.mochi.basic.MochiTabItem
@@ -121,6 +122,7 @@ fun NativeApp(
     onExamSave: (ExamDraft) -> Unit,
     onExamDelete: (String) -> Unit,
     onScheduleWeek: (Int) -> Unit,
+    onScheduleViewMode: (ScheduleViewMode) -> Unit,
     onScheduleBackToThisWeek: () -> Unit,
     onScheduleRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -220,6 +222,11 @@ fun NativeApp(
         //
         // 如果以后 Mochi 优化了这条遮罩路径，把这一行删掉即可恢复圆角。
         corners = MochiScreenCorners.None,
+        // 关掉最外层整窗 backdrop 叠录：开启液态玻璃时，默认 windowGlass=true 会让
+        // MochiNavHost 每帧再录一整屏（和内层 MochiTabScaffold、MochiTitleScaffold 叠成
+        // 三层全屏离屏录制）。关掉后从页面打开的下拉菜单 / 弹窗会自动回退到页面已录好的
+        // backdrop（见 MochiBackdrop.overlayBackdropSource），效果不丢且少一层整屏录制。
+        windowGlass = false,
     ) { route ->
         when {
             // 分组页优先匹配：它是 "setting/xxx"，也是以 "setting" 开头的
@@ -289,6 +296,7 @@ fun NativeApp(
                     NativeDestination.Schedule -> ScheduleScreen(
                         state = scheduleState,
                         onWeekSelected = onScheduleWeek,
+                        onViewModeSelected = onScheduleViewMode,
                         onBackToThisWeek = onScheduleBackToThisWeek,
                         onRefresh = onScheduleRefresh,
                         onOpenSettings = { nav.push(SettingsRoute) },

@@ -214,6 +214,7 @@ class MainActivity : ComponentActivity() {
                             onExamSave = examsVm::save,
                             onExamDelete = examsVm::delete,
                             onScheduleWeek = scheduleVm::selectWeek,
+                            onScheduleViewMode = scheduleVm::selectViewMode,
                             onScheduleBackToThisWeek = scheduleVm::backToThisWeek,
                             onScheduleRefresh = scheduleVm::refresh,
                         )
