@@ -304,6 +304,8 @@ interface SettingsActions {
     fun davConfirmImport()
     fun davCancelImport()
     fun checkUpdate()
+    /** 打开新版本下载链接（有 APK 直链优先直链，否则跳 Gitee Releases 页）。 */
+    fun downloadUpdate()
     fun dismissUpdate()
     fun requestLogin()
 

@@ -117,7 +117,8 @@ internal fun aboutSection(
         UpdateUiState.Idle -> "检查更新" to null
         UpdateUiState.Checking -> "正在检查…" to null
         UpdateUiState.UpToDate -> "已是最新版本" to null
-        is UpdateUiState.Available -> "有新版本 ${update.info.version}" to update.info.notes.ifBlank { null }
+        // 副标题保持简洁（≤ 14 字），完整更新说明放进弹出的更新确认对话框里
+        is UpdateUiState.Available -> "有新版本 ${update.info.version}" to "点此前往下载"
         is UpdateUiState.Failed -> "检查更新" to update.message
     }
     val rows = listOf(
@@ -127,8 +128,15 @@ internal fun aboutSection(
             subtitle = subtitle,
             value = versionName.ifBlank { null },
             onClick = {
-                // 查完再看一眼：有结果时点一下等于收起提示，避免一直挂着
-                if (update == UpdateUiState.Idle) actions.checkUpdate() else actions.dismissUpdate()
+                when (update) {
+                    UpdateUiState.Checking -> Unit
+                    // 查到新版本后点这一行直接跳下载，而不是把提示收起
+                    is UpdateUiState.Available -> actions.downloadUpdate()
+                    UpdateUiState.Idle,
+                    UpdateUiState.UpToDate,
+                    is UpdateUiState.Failed,
+                    -> actions.checkUpdate()
+                }
             },
         ),
         SettingsRowUi.Info(

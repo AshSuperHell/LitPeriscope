@@ -85,7 +85,7 @@ class AppContainer(val store: Store) {
     }
 
     /** 检查更新：与账号、教务、网盘都无关的独立一块。 */
-    val update: UpdateController by lazy { UpdateController(appScope) }
+    val update: UpdateController by lazy { UpdateController(appScope, events) }
 
     /**
      * 后台定时刷新的开关与间隔（教务 / 校园卡）。

@@ -57,4 +57,7 @@ sealed interface AppEvent {
      * [tag] 只是给日志与调试看的，不要拿它做分支。
      */
     data class OpenPay(val url: String, val tag: String = "") : AppEvent
+
+    /** 调起系统浏览器打开外部链接（如新版本 APK 直链或 Gitee Releases 下载页）。 */
+    data class OpenExternal(val url: String) : AppEvent
 }
