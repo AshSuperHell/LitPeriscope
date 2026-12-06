@@ -40,7 +40,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -127,10 +126,6 @@ internal fun LitRechargeMetaballStage(
         lerp(cardBase, cs.onSurfaceVariant, if (cs.isDark) 0.22f else 0.10f).copy(alpha = 1f)
     }
     val capsuleFill = remember(cs.primary) { cs.primary.copy(alpha = 1f) }
-    val ghostFill = remember(cardBase, cs.onSurfaceVariant, cs.isDark) {
-        lerp(cardBase, cs.onSurfaceVariant, if (cs.isDark) 0.10f else 0.045f).copy(alpha = 1f)
-    }
-    val ghostStroke = cs.outlineVariant.copy(alpha = if (cs.isDark) 0.36f else 0.45f)
     val softShadowColor = remember(cs.shadow, cs.isDark) {
         cs.shadow.copy(alpha = if (cs.isDark) 0.26f else 0.10f)
     }
@@ -144,7 +139,6 @@ internal fun LitRechargeMetaballStage(
 
     val fuseRangePx = with(density) { FuseRange.toPx() }
     val fuseMaxPx = with(density) { FuseMax.toPx() }
-    val slotStrokePx = with(density) { 1.dp.toPx() }
     val softShadowOffsetY = with(density) { 3.dp.toPx() }
     val tokenStyle = remember(ts.titleMedium) { emph(ts.titleMedium, FontWeight.SemiBold) }
     val amountStyle = remember(ts.titleLarge) { emph(ts.titleLarge, FontWeight.SemiBold) }
@@ -162,7 +156,7 @@ internal fun LitRechargeMetaballStage(
             computeRechargeStageGeometry(stageWPx, stageHPx, denominations.size, density)
         }
 
-        // 底层：静止面额芯片底板 + 当前拖起槽位的虚影底槽
+        // 底层：只画静止面额芯片底板；拖走的槽位完全留白不留印迹
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -171,21 +165,7 @@ internal fun LitRechargeMetaballStage(
                     val active = activeIndex.intValue
                     val tokenRadius = CornerRadius(geometry.tokenCornerPx, geometry.tokenCornerPx)
                     geometry.tokens.forEachIndexed { idx, rect ->
-                        if (idx == active) {
-                            drawRoundRect(
-                                color = ghostFill,
-                                topLeft = rect.topLeft,
-                                size = rect.size,
-                                cornerRadius = tokenRadius,
-                            )
-                            drawRoundRect(
-                                color = ghostStroke,
-                                topLeft = rect.topLeft,
-                                size = rect.size,
-                                cornerRadius = tokenRadius,
-                                style = Stroke(width = slotStrokePx),
-                            )
-                        } else {
+                        if (idx != active) {
                             drawRoundRect(
                                 color = tokenFill,
                                 topLeft = rect.topLeft,
