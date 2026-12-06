@@ -39,6 +39,8 @@ import ui.feice.mochi.navigation.MochiScreenCorners
 import ui.feice.mochi.navigation.MochiTabScaffold
 import ui.feice.mochi.navigation.rememberMochiNavigator
 import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
+import ui.feice.mochi.theme.MochiMaterialsScope
+import ui.feice.mochi.theme.MochiTheme
 
 /** 导航栈的根路由：标签栏那一页。名字只在本文件里有意义。 */
 private const val TabsRoute = "tabs"
@@ -283,42 +285,54 @@ fun NativeApp(
                 items = items,
                 state = tabState,
             ) { index ->
-                when (NativeDestination.entries[index]) {
-                    NativeDestination.Overview -> OverviewScreen(
-                        state = overviewState,
-                        onRefresh = onOverviewRefresh,
-                        onJumpToWeek = onOverviewJumpToWeek,
-                        onOpenTarget = onOverviewOpenTarget,
-                        onOpenSettings = { nav.push(SettingsRoute) },
-                        onOpenRecharge = onOverviewOpenRecharge,
-                    )
+                // 外层 MochiTabScaffold 已经持有完整的液态玻璃（底部悬浮标签栏 + 按压玻璃泡透镜），
+                // 并把整页录成 backdrop 供下拉菜单 / 弹窗 / 弹层取样。
+                // 内层标签页若再开启 control 玻璃，每个 MochiLazyLargeTitleScaffold 会重复叠录
+                // 第二层全屏 barBackdrop + fadeLayer + 顶栏按钮 4-pass AGSL，真机实测会把四页的
+                // Sync 耗时统一从 0.3ms 拖到 4.0ms（总帧耗 10.6ms，跌破 120Hz 8.3ms 预算）。
+                // 这里只关掉内层重复的 bar/control 玻璃，保留底部玻璃栏和所有浮层玻璃。
+                val outerMaterials = MochiTheme.materials
+                val tabContentMaterials = remember(outerMaterials) {
+                    outerMaterials.copy(bar = null, control = null)
+                }
+                MochiMaterialsScope(tabContentMaterials) {
+                    when (NativeDestination.entries[index]) {
+                        NativeDestination.Overview -> OverviewScreen(
+                            state = overviewState,
+                            onRefresh = onOverviewRefresh,
+                            onJumpToWeek = onOverviewJumpToWeek,
+                            onOpenTarget = onOverviewOpenTarget,
+                            onOpenSettings = { nav.push(SettingsRoute) },
+                            onOpenRecharge = onOverviewOpenRecharge,
+                        )
 
-                    NativeDestination.Schedule -> ScheduleScreen(
-                        state = scheduleState,
-                        onWeekSelected = onScheduleWeek,
-                        onViewModeSelected = onScheduleViewMode,
-                        onBackToThisWeek = onScheduleBackToThisWeek,
-                        onRefresh = onScheduleRefresh,
-                        onOpenSettings = { nav.push(SettingsRoute) },
-                    )
+                        NativeDestination.Schedule -> ScheduleScreen(
+                            state = scheduleState,
+                            onWeekSelected = onScheduleWeek,
+                            onViewModeSelected = onScheduleViewMode,
+                            onBackToThisWeek = onScheduleBackToThisWeek,
+                            onRefresh = onScheduleRefresh,
+                            onOpenSettings = { nav.push(SettingsRoute) },
+                        )
 
-                    NativeDestination.Exams -> ExamsScreen(
-                        state = examsState,
-                        onTermSelected = onExamTerm,
-                        onRefresh = onExamRefresh,
-                        onSave = onExamSave,
-                        onDelete = onExamDelete,
-                        onOpenSettings = { nav.push(SettingsRoute) },
-                    )
+                        NativeDestination.Exams -> ExamsScreen(
+                            state = examsState,
+                            onTermSelected = onExamTerm,
+                            onRefresh = onExamRefresh,
+                            onSave = onExamSave,
+                            onDelete = onExamDelete,
+                            onOpenSettings = { nav.push(SettingsRoute) },
+                        )
 
-                    NativeDestination.Grades -> GradesScreen(
-                        state = gradesState,
-                        onQueryChange = onGradeQuery,
-                        onTermSelected = onGradeTerm,
-                        onRefresh = onGradeRefresh,
-                        onLogin = onGradeLogin,
-                        onOpenSettings = { nav.push(SettingsRoute) },
-                    )
+                        NativeDestination.Grades -> GradesScreen(
+                            state = gradesState,
+                            onQueryChange = onGradeQuery,
+                            onTermSelected = onGradeTerm,
+                            onRefresh = onGradeRefresh,
+                            onLogin = onGradeLogin,
+                            onOpenSettings = { nav.push(SettingsRoute) },
+                        )
+                    }
                 }
             }
         }
