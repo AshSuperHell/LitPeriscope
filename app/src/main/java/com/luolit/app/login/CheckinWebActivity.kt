@@ -45,6 +45,7 @@ class CheckinWebActivity : ComponentActivity() {
     private var web: WebView? = null
     private var updatedCookie = false
     @Volatile private var ssoCredentials: SecretStore.Credentials? = null
+    @Volatile private var pendingSsoCreds: SecretStore.Credentials? = null
     @Volatile private var credentialsLoaded = false
     private var lastInjectedUrl: String? = null
     private val io = Executors.newSingleThreadExecutor()
@@ -183,6 +184,7 @@ class CheckinWebActivity : ComponentActivity() {
                     maybeFillCas()
                     return
                 }
+                flushPendingSsoIfNeeded()
                 if (checkinMode && host.equals(XsfwService.HOST, ignoreCase = true)) {
                     val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
                     if (XsfwService.hasSession(cookie)) {
@@ -260,6 +262,23 @@ class CheckinWebActivity : ComponentActivity() {
         )
     }
 
+    private fun flushPendingSsoIfNeeded() {
+        val creds = pendingSsoCreds ?: return
+        pendingSsoCreds = null
+        io.execute {
+            val saved = runCatching {
+                SecretStore(applicationContext).remember(SecretStore.Scope.Sso, creds.account, creds.password)
+            }.getOrDefault(false)
+            if (saved) {
+                val pref = Store(applicationContext).preference
+                pref.ssoAutoLoginOn = true
+                pref.ssoAutoBlockedReason = ""
+                pref.ssoAutoLastFailAt = 0L
+            }
+            AuthLog.record("CheckinWeb", "save sso creds ok=$saved")
+        }
+    }
+
     private inner class CasBridge {
         @JavascriptInterface
         fun saveSso(account: String, password: String) {
@@ -267,14 +286,13 @@ class CheckinWebActivity : ComponentActivity() {
             if (user.isEmpty() || password.isEmpty()) return
             val creds = SecretStore.Credentials(user, password)
             ssoCredentials = creds
-            io.execute {
-                runCatching { SecretStore(applicationContext).remember(SecretStore.Scope.Sso, user, password) }
-            }
+            pendingSsoCreds = creds
         }
     }
 
     override fun onDestroy() {
-        io.shutdownNow()
+        // 用 shutdown() 而非 shutdownNow()，确保离开 CAS 页触发的加密落盘执行完毕。
+        io.shutdown()
         web?.destroy()
         web = null
         super.onDestroy()

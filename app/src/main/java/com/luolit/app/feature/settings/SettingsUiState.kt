@@ -320,35 +320,6 @@ interface SettingsActions {
     fun bindCard()
 
     /**
-     * 打开「保存统一身份凭证」的输入 sheet。
-     *
-     * 与 [bindCard] 是**互补的两条路**，不是替代关系：
-     *  - [bindCard] 让人在 WebView 里手动登一次，拿到 `TGC`。这是唯一能拿到初始会话的方式；
-     *  - 这一条把账号密码存进 Keystore，供 `CasAutoAuth` 在 `TGC` 八小时到期后自己重登。
-     *
-     * 只让人手动登、不存密码的话，隔天打开必然是「登录已失效」，而用户会以为
-     * 这应用就得天天重登 —— 那正是保活做了这么多却仍然不够的地方。
-     */
-    fun openSsoCredentialEditor()
-    fun saveSsoCredentials(account: String, password: String)
-    /** 拨「统一身份自动登录」开关：开 = 掉线自动重登，关 = 不再自动重登（密码不删）。 */
-    fun setSsoAutoLogin(on: Boolean)
-
-    /**
-     * 打开「保存教务账号密码」的输入 sheet。
-     *
-     * 和 [openSsoCredentialEditor] 是**两个入口**，不能合成一个：两套账号密码不同、
-     * 存的位置不同（`Scope.Edu` / `Scope.Sso`），合起来用户会以为填一次两个都存上了。
-     *
-     * 与统一身份那条还有一个实质差别：教务保存时会**当场登一次验证**（图片验证码本地
-     * 识别），密码错了立刻就在 sheet 里报出来；统一身份只能存着等下次用。
-     */
-    fun openEduCredentialEditor()
-    fun saveEduCredentials(account: String, password: String)
-    /** 拨「教务自动登录」开关：开 = 掉线自动重登，关 = 不再自动重登（密码不删）。 */
-    fun setEduAutoLogin(on: Boolean)
-
-    /**
      * 清掉熔断标记，立刻再试一次统一身份自动登录。
      *
      * 存在的理由：被企业微信动态码挡住之后 `canAttempt` 会永久返回 false，

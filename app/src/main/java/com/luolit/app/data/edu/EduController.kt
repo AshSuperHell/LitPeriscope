@@ -91,7 +91,8 @@ class EduController(
         val now = System.currentTimeMillis()
         val cardAgeMin = if (store.cardAt > 0L) (now - store.cardAt) / 60_000 else -1L
         val powerAgeMin = if (store.powerAt > 0L) (now - store.powerAt) / 60_000 else -1L
-        val idsKeys = AuthLog.cookieKeys(CasSso.readIdsCookie())
+        val idsCookie = CasSso.readIdsCookie()
+        val idsKeys = AuthLog.cookieKeys(idsCookie)
         AuthLog.record(
             "Restore",
             "cardBound=${store.session.cardBound} cardEver=${store.session.cardEverBound} zhydBound=${store.session.zhydBound} " +
@@ -129,14 +130,20 @@ class EduController(
             }
         }
         if (willRefresh) refresh(silent = true)
-        // 上次是被服务端判失效（不是用户主动退出）：允许自动重登就静默重登一次。
-        // 判定统一走 [EduAuthController.canAutoLogin]（开关 + 凭证），不在这里重写一遍 ——
-        // 三处判定各写一份的话，新加的开关只有一处生效，另外两处照样绕过去。
-        if (!willRefresh && expired) auth.retryWithAuto()
-        // 校园卡：绑过就顺手更新一次，但只在放了大半天没更新时才拉 ——
-        // 每次启动都请求一次，就为了看一眼余额，没必要。
+        // 会话丢失但本机仍存有教务凭证（未主动退出）：启动时静默补登一次。
+        if (!willRefresh && !loggedIn && auth.canAutoLogin()) auth.retryWithAuto()
+        // 校园卡：绑过且数据陈旧或会话已清空时顺手更新/静默续登一次，
         // 已经在 refresh 里一起刷过时不要再来一次：两个请求打的是同一个页面。
-        if (!willRefresh && store.session.cardBound && System.currentTimeMillis() - store.cardAt > CARD_STALE_MS) onCardStale()
+        val cardCanRenew = store.session.cardEverBound &&
+            (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store))
+        if (!willRefresh &&
+            (
+                (store.session.cardBound && System.currentTimeMillis() - store.cardAt > CARD_STALE_MS) ||
+                    (!store.session.cardBound && cardCanRenew)
+                )
+        ) {
+            onCardStale()
+        }
         // 电费同理：有电费会话就刷新它；从没取过但绑过统一身份时也试一次
         // （第一次拿不到会话会写回错误，不会把校园卡判失效）
         if (!willRefresh &&

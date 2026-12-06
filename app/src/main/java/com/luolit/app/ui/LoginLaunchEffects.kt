@@ -42,6 +42,11 @@ internal fun LoginLaunchEffects(
         } else {
             null
         }
+        if (cookie != null) {
+            // 登录页刚落盘了最新凭证，先刷新内存状态再触发数据拉取。
+            container.eduAuth.reset()
+            container.sso.reload()
+        }
         vm.onLoginResult(cookie)
     }
 
@@ -64,6 +69,7 @@ internal fun LoginLaunchEffects(
         if (cookie != null) {
             // 走 CampusCoordinator 而不是 CardController：卡和电费同源，
             // 换 cookie 之后要一起刷，否则电费还是上一个会话的数字。
+            container.sso.reload()
             container.campus.onCookie(cookie)
         }
     }

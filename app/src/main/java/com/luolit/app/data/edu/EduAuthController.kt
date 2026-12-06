@@ -52,10 +52,13 @@ class EduAuthController(
 
     companion object {
 
-        fun read(store: Store): AutoLoginUiState = AutoLoginUiState(
-            enabled = store.session.secrets.has(SecretStore.Scope.Edu),
-            autoLogin = store.preference.eduAutoLoginOn,
-        )
+        fun read(store: Store): AutoLoginUiState {
+            val hasCreds = store.session.secrets.has(SecretStore.Scope.Edu)
+            return AutoLoginUiState(
+                enabled = hasCreds,
+                autoLogin = hasCreds,
+            )
+        }
     }
 
     /** 自动登录成功换了新会话：教务那块重置阶段（回 Loading）并补一次静默刷新。 */
@@ -67,14 +70,13 @@ class EduAuthController(
     private var retryJob: Job? = null
 
     /**
-     * 能不能自动重登：**存了凭证，且开关没被关掉**。
+     * 能不能自动重登：**只要本机存了教务凭证就能自动重登**。
      *
-     * 开关默认 `on`，第一次登录记住密码后就能自己续；用户明确关掉才停手。
-     * 这个判定必须只有一份。此前三个触发点各写了一遍 `secrets.has(...)`，
-     * 加开关时若只改一处，另外两处照样绕过它。
+     * 登录成功后会自动加密保存凭证；用户主动退出登录时会清除凭证，
+     * 不再依赖前端防误触已移除的开关位，避免旧配置把自动登录卡死在关闭态。
      */
     fun canAutoLogin(): Boolean =
-        store.preference.eduAutoLoginOn && store.session.secrets.has(SecretStore.Scope.Edu)
+        store.session.secrets.has(SecretStore.Scope.Edu)
 
     /** 验证码识别依赖 ONNX 与模型 assets，留在 app 侧；数据层只认 [CaptchaSolver] 这个口子。 */
     private fun captchaSolver(): CaptchaSolver = CaptchaSolver { jpeg ->
@@ -137,10 +139,10 @@ class EduAuthController(
         _ui.update { it.copy(autoLogin = on) }
     }
 
-    /** 刷新前的静默补登：会话失效且允许自动重登时，先登回来再刷。 */
+    /** 刷新前的静默补登：没有有效会话且本机存有凭证时，先登回来再刷。 */
     suspend fun autoLoginMissing() {
         val gen = gate.current()
-        val creds = if (canAutoLogin() && store.session.cookie.isBlank() && store.session.sessionExpired) {
+        val creds = if (canAutoLogin() && store.session.cookie.isBlank()) {
             withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
         } else {
             null

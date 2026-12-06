@@ -105,11 +105,10 @@ internal object CasAutoAuth {
     /**
      * 现在能不能试着自动重登。
      *
-     * **判据是「开关开着」「有凭证」「没被熔断」三件事。**
-     * 关掉开关只停止自动续期，已保存的密码不删；重新打开就能继续用。
+     * **判据是「本机有凭证」且「没被熔断 / 没在冷却期」。**
+     * 登录成功即自动落盘凭证，退出或解绑会清除凭证；不再受旧的前端开关位阻挡。
      */
     fun canAttempt(store: Store, now: Long = System.currentTimeMillis()): Boolean {
-        if (!store.preference.ssoAutoLoginOn) return false
         if (!store.session.secrets.has(SecretStore.Scope.Sso)) return false
         if (store.preference.ssoAutoBlockedReason.isNotBlank()) return false
         val lastFail = store.preference.ssoAutoLastFailAt
@@ -134,7 +133,6 @@ internal object CasAutoAuth {
         force: Boolean = false,
     ): Result {
         if (!force && !store.session.secrets.has(SecretStore.Scope.Sso)) return Result.Skipped("no-creds")
-        if (!force && !store.preference.ssoAutoLoginOn) return Result.Skipped("disabled")
         return autoMutex.withLock {
             if (!force && store.preference.ssoAutoBlockedReason.isNotBlank()) {
                 val reason = store.preference.ssoAutoBlockedReason

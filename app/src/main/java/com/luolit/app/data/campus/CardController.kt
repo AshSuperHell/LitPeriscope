@@ -141,7 +141,9 @@ class CardController(
     /* ---------------- 余额 ---------------- */
 
     fun refresh() {
-        if (!store.session.cardBound) {
+        val canRenew = store.session.cardEverBound &&
+            (CasSso.hasTgc(CasSso.readIdsCookie()) || CasAutoAuth.canAttempt(store))
+        if (!store.session.cardBound && !canRenew) {
             // **不在这里拉起绑定页**。原来这里 requestBind()，把「下拉刷新」和
             // 「弹出一个 WebView 登录页」绑在一起了：没绑卡的人每次下拉都被打断。
             // 绑定是用户主动动作，入口在设置 → 账户 → 统一身份（见 SettingsMapper）。

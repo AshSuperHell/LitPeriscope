@@ -35,11 +35,14 @@ class SsoController(
 
     companion object {
 
-        fun read(store: Store): AutoLoginUiState = AutoLoginUiState(
-            enabled = store.session.secrets.has(SecretStore.Scope.Sso),
-            autoLogin = store.preference.ssoAutoLoginOn,
-            blockedReason = store.preference.ssoAutoBlockedReason,
-        )
+        fun read(store: Store): AutoLoginUiState {
+            val hasCreds = store.session.secrets.has(SecretStore.Scope.Sso)
+            return AutoLoginUiState(
+                enabled = hasCreds,
+                autoLogin = hasCreds,
+                blockedReason = store.preference.ssoAutoBlockedReason,
+            )
+        }
     }
 
     /** 重读磁盘。诊断测试的进行状态只在内存里，不能被一次重读抹掉。 */
