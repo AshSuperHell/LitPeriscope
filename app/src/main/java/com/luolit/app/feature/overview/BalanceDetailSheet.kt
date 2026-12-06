@@ -101,12 +101,15 @@ internal fun BalanceDetailSheet(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
             } else if (card.canRecharge) {
-                MochiBarButton(
-                    text = "充值",
+                MochiButton(
                     onClick = onRecharge,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    style = MochiButtonStyle.Filled,
                     enabled = !card.recharging,
-                )
+                    minHeight = 48.dp,
+                ) {
+                    Text("充值")
+                }
             }
             // 留一点底部空隙，按钮不贴着弹层下沿
             Spacer(Modifier.height(8.dp))
