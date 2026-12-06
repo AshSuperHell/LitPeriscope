@@ -3,7 +3,9 @@ package com.luolit.app.feature.overview
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -61,8 +63,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import ui.feice.mochi.anim.mochiSpring
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glow.MochiGlowDefaults
-import ui.feice.mochi.effect.glow.rememberMochiGlowState
 import ui.feice.mochi.effect.metaball.MochiBlob
 import ui.feice.mochi.effect.metaball.MochiMetaballColors
 import ui.feice.mochi.effect.metaball.MochiMetaballFrame
@@ -101,7 +101,6 @@ internal fun LitRechargeMetaballStage(
     val scope = rememberCoroutineScope()
     val haptics = rememberMochiHaptics(MochiHapticProfile.IosLike)
     val mergedRenderer = rememberMochiMetaballRenderer()
-    val tokenRenderer = rememberMochiMetaballRenderer()
 
     val currentTotalProvider by rememberUpdatedState(totalAmountProvider)
     val currentMax by rememberUpdatedState(maxAmount)
@@ -109,8 +108,6 @@ internal fun LitRechargeMetaballStage(
     val currentOnAdd by rememberUpdatedState(onAdd)
     val currentOnExceedLimit by rememberUpdatedState(onExceedLimit)
 
-    val pointerState = remember { mutableStateOf(Offset.Zero) }
-    val glow = rememberMochiGlowState(pointer = { pointerState.value })
     val activeIndex = remember { mutableIntStateOf(-1) }
     val dragging = remember { mutableStateOf(false) }
     val dragTarget = remember { mutableStateOf(Offset.Zero) }
@@ -134,28 +131,21 @@ internal fun LitRechargeMetaballStage(
         lerp(cardBase, cs.onSurfaceVariant, if (cs.isDark) 0.10f else 0.045f).copy(alpha = 1f)
     }
     val ghostStroke = cs.outlineVariant.copy(alpha = if (cs.isDark) 0.36f else 0.45f)
+    val softShadowColor = remember(cs.shadow, cs.isDark) {
+        cs.shadow.copy(alpha = if (cs.isDark) 0.26f else 0.10f)
+    }
+    val capsuleShadowColor = remember(cs.primary, cs.isDark) {
+        cs.primary.copy(alpha = if (cs.isDark) 0.28f else 0.20f)
+    }
 
     val mergedColors = remember(capsuleFill, tokenFill, cs.shadow) {
         MochiMetaballColors(a = capsuleFill, b = tokenFill, shadow = cs.shadow)
-    }
-    val capsuleOnlyColors = remember(capsuleFill, cs.shadow) {
-        MochiMetaballColors(a = capsuleFill, b = capsuleFill, shadow = cs.shadow)
-    }
-    val tokenOnlyColors = remember(tokenFill, cs.shadow) {
-        MochiMetaballColors(a = tokenFill, b = tokenFill, shadow = cs.shadow)
-    }
-
-    // 使用轻量级连续阴影（比 floating 小一半模糊半径，包围盒面积缩小约 4 倍，拖动/弹回丝滑不掉帧）
-    val capsuleShadow = remember(density, cs.isDark) {
-        MochiMetaballShadow.elevated(density, elevation = 0.5f, dark = cs.isDark)
-    }
-    val tokenShadow = remember(density, cs.isDark) {
-        MochiMetaballShadow.elevated(density, elevation = 0.6f, dark = cs.isDark)
     }
 
     val fuseRangePx = with(density) { FuseRange.toPx() }
     val fuseMaxPx = with(density) { FuseMax.toPx() }
     val slotStrokePx = with(density) { 1.dp.toPx() }
+    val softShadowOffsetY = with(density) { 3.dp.toPx() }
     val tokenStyle = remember(ts.titleMedium) { emph(ts.titleMedium, FontWeight.SemiBold) }
     val amountStyle = remember(ts.titleLarge) { emph(ts.titleLarge, FontWeight.SemiBold) }
 
@@ -247,16 +237,11 @@ internal fun LitRechargeMetaballStage(
                         activeIndex.intValue = hitIndex
                         dragTarget.value = Offset.Zero
                         dragging.value = true
-                        pointerState.value = down.position
                         scope.launch {
                             dragAnim.stop()
                             dragAnim.snapTo(Offset.Zero)
                             absorb.snapTo(0f)
                             appear.snapTo(1f)
-                            glow.press(
-                                radius = MochiGlowDefaults.radius(b0.size, this@pointerInput),
-                                intensity = MochiGlowDefaults.SurfaceIntensity,
-                            )
                         }
 
                         var last = down.position
@@ -271,7 +256,6 @@ internal fun LitRechargeMetaballStage(
                             val delta = change.position - last
                             dragTarget.value += delta
                             last = change.position
-                            pointerState.value = change.position
                             change.consume()
 
                             val totalTravel = change.position - down.position
@@ -296,7 +280,6 @@ internal fun LitRechargeMetaballStage(
                         val wouldExceed = limit != null && currentTotalProvider() + denomination > limit
 
                         val job = scope.launch {
-                            glow.release()
                             dragAnim.snapTo(finalDrag)
                             dragging.value = false
                             val shouldAbsorb = (isTap || near > SnapThreshold) && !wouldExceed
@@ -307,10 +290,10 @@ internal fun LitRechargeMetaballStage(
                                         (near * near * MagneticPullFactor)
                                     dragAnim.snapTo(finalDrag + pullOffset)
                                 }
-                                absorb.animateTo(1f, AbsorbSpring)
+                                absorb.animateTo(1f, AbsorbTween)
                                 haptics.confirm()
                                 currentOnAdd(denomination)
-                                // 触发胶囊果冻吞咽回弹，与数字滚轮同步爆发
+                                // 触发胶囊果冻吞咽回弹，与数字滚动同步爆发
                                 scope.launch {
                                     capsulePulse.snapTo(1f)
                                     capsulePulse.animateTo(0f, GulpSpring)
@@ -392,31 +375,51 @@ internal fun LitRechargeMetaballStage(
                     val fuseFactor = if (activeBlob != null && near > 0f) maxOf(near, k) else 0f
                     val fusePx = fuseMaxPx * fuseFactor
 
+                    // 底部胶囊轻量色影（原生 drawRoundRect 零着色器开销）
+                    drawRoundRect(
+                        color = capsuleShadowColor,
+                        topLeft = Offset(aRect.left + 4f, aRect.top + softShadowOffsetY),
+                        size = Size((aRect.width - 8f).coerceAtLeast(1f), aRect.height),
+                        cornerRadius = CornerRadius(ah / 2f, ah / 2f),
+                    )
+
                     if (activeBlob != null && fusePx > 0.5f) {
-                        // 靠近/吸附阶段：胶囊与面额块紧邻，联合包围盒紧凑，合一跑完整融球拉丝着色器
+                        // 靠近/吸附阶段：用 MochiMetaballShadow.None 将 AGSL 包围盒缩到最紧凑（像素数降 75%），
+                        // 只画紧邻的胶囊 + 液桥 + 面额球，兼顾灵动拉丝与 120fps 帧率
                         val frame = MochiMetaballFrame(
                             a = capsuleBlob,
                             b = activeBlob,
                             fuse = fusePx,
                         )
-                        drawMochiMetaball(mergedRenderer, frame, mergedColors, capsuleShadow, smoothing = 1f, glow = glow)
-                    } else {
-                        // 分离/弹回阶段：拆成两个紧凑单球分别绘制，避免跨全舞台包围盒跑上百万像素着色器
                         drawMochiMetaball(
                             mergedRenderer,
-                            MochiMetaballFrame(capsuleBlob, capsuleBlob, 0f),
-                            capsuleOnlyColors,
-                            capsuleShadow,
+                            frame,
+                            mergedColors,
+                            MochiMetaballShadow.None,
                             smoothing = 1f,
                         )
+                    } else {
+                        // 分离 / 弹回 / 吞咽果冻回弹阶段：纯硬件 drawRoundRect（< 0.2ms），彻底消除 20ms 着色器掉帧
+                        drawRoundRect(
+                            color = capsuleFill,
+                            topLeft = aRect.topLeft,
+                            size = aRect.size,
+                            cornerRadius = CornerRadius(ah / 2f, ah / 2f),
+                        )
                         if (activeBlob != null) {
-                            drawMochiMetaball(
-                                tokenRenderer,
-                                MochiMetaballFrame(activeBlob, activeBlob, 0f),
-                                tokenOnlyColors,
-                                tokenShadow,
-                                smoothing = 1f,
-                                glow = glow,
+                            val bRect = activeBlob.rect
+                            val cr = CornerRadius(activeBlob.cornerRadius, activeBlob.cornerRadius)
+                            drawRoundRect(
+                                color = softShadowColor,
+                                topLeft = Offset(bRect.left, bRect.top + softShadowOffsetY),
+                                size = bRect.size,
+                                cornerRadius = cr,
+                            )
+                            drawRoundRect(
+                                color = tokenFill,
+                                topLeft = bRect.topLeft,
+                                size = bRect.size,
+                                cornerRadius = cr,
                             )
                         }
                     }
@@ -710,13 +713,13 @@ private val CapsuleMaxWidth = 220.dp
 private val CapsuleHeight = 56.dp
 private val CapsuleBottomPadding = 18.dp
 private val FuseRange = 64.dp
-private val FuseMax = 42.dp
+private val FuseMax = 36.dp
 private const val SnapThreshold = 0.38f
 private const val MagneticPullFactor = 0.30f
 
-private val AbsorbSpring = mochiSpring<Float>(durationMillis = 220, bounce = 0.12, visibilityThreshold = 0.015f)
-private val AppearSpring = mochiSpring<Float>(durationMillis = 360, bounce = 0.38, visibilityThreshold = 0.015f)
-private val GulpSpring = mochiSpring<Float>(durationMillis = 340, bounce = 0.52, visibilityThreshold = 0.01f)
-private val ReturnSpring = mochiSpring<Offset>(360, bounce = 0.28)
-private val AmountRollSpring = mochiSpring<IntOffset>(durationMillis = 240, bounce = 0.18)
-private val AmountFadeSpring = mochiSpring<Float>(durationMillis = 180, bounce = 0.0)
+private val AbsorbTween = tween<Float>(durationMillis = 165, easing = FastOutSlowInEasing)
+private val AppearSpring = mochiSpring<Float>(durationMillis = 340, bounce = 0.35, visibilityThreshold = 0.015f)
+private val GulpSpring = mochiSpring<Float>(durationMillis = 300, bounce = 0.45, visibilityThreshold = 0.01f)
+private val ReturnSpring = mochiSpring<Offset>(340, bounce = 0.26)
+private val AmountRollSpring = mochiSpring<IntOffset>(durationMillis = 220, bounce = 0.16)
+private val AmountFadeSpring = mochiSpring<Float>(durationMillis = 160, bounce = 0.0)
