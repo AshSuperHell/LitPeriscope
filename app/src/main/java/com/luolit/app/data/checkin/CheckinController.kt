@@ -48,12 +48,18 @@ class CheckinController(
     private val _ui = MutableStateFlow(initialUi())
     val ui: StateFlow<CheckinUiState> = _ui.asStateFlow()
 
-    private fun initialUi(): CheckinUiState = CheckinUiState(
-        bound = store.hasCampusIdentity(),
-        kqrq = store.checkinLastDate,
-        statusText = store.checkinLastStatus,
-        at = store.checkinLastAt,
-    )
+    private fun initialUi(): CheckinUiState {
+        val status = store.checkinLastStatus
+        val at = store.checkinLastAt
+        return CheckinUiState(
+            bound = store.hasCampusIdentity(),
+            loaded = at > 0L || status.isNotBlank(),
+            hasQd = status.contains("已签到"),
+            kqrq = store.checkinLastDate,
+            statusText = status,
+            at = at,
+        )
+    }
 
     /** 退出登录 / 完全退出时把这一块清回初始值。 */
     fun reset() {

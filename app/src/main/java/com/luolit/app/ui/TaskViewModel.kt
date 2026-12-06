@@ -18,8 +18,12 @@ import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.ClassReminderScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -79,6 +83,16 @@ open class TaskViewModel(
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    /** 概览卡片排布的唯一状态流，由首页与设置页共用，避免 Activity 重建重复起流。 */
+    val overviewLayout: StateFlow<OverviewLayout> = _state
+        .map { it.overview }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = _state.value.overview,
+        )
 
     private val autoRefreshScheduler = AutoRefreshScheduler(
         store = store,
@@ -282,16 +296,6 @@ open class TaskViewModel(
     // 于是定时刷新整整一代版本没有跑过（见 `docs/DEFECTS.md` D1）。
     // **不要再加回来**：配置的唯一事实来源是偏好，不需要中间层。
 
-    /**
-     * 记录「设备偏好变过」。
-     *
-     * 每次改排布 / 定时刷新都调一次，给同步包标 `prefAt`。它不参与自动合并
-     * （偏好没有可靠的合并规则），只让界面能说清「云端那份设置是什么时候的」。
-     */
-    private fun touchPrefs() {
-        store.preference.prefAt = System.currentTimeMillis()
-    }
-
     // ------------------------------------------------------------------ 路由与页面排布
 
     /** 外部拉起指定页面（小组件点击、通知点击）。 */
@@ -329,9 +333,11 @@ open class TaskViewModel(
     private fun updateOverview(block: (OverviewLayout) -> OverviewLayout) {
         val next = block(_state.value.overview)
         if (next == _state.value.overview) return
-        store.preference.overviewOrder = next.encodeOrder()
-        touchPrefs()
-        store.preference.overviewHidden = next.encodeHidden()
+        store.preference.saveOverviewLayout(
+            order = next.encodeOrder(),
+            hidden = next.encodeHidden(),
+            at = System.currentTimeMillis(),
+        )
         _state.update { it.copy(overview = next) }
     }
 
