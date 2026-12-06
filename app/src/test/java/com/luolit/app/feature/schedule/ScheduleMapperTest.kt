@@ -302,4 +302,65 @@ class ScheduleMapperTest {
         assertTrue(state.isLoading)
         assertTrue(state.isRefreshing)
     }
+
+    @Test
+    fun `周视图智能 5 或 7 列按周末是否有课决定`() {
+        val weekdayOnly = stateOf(snapshot(weeks = listOf(week(2, listOf(lesson(0), lesson(4))))))
+        assertEquals("周末无课时收起为 5 列", 5, weekdayOnly.visibleGridDays.size)
+        assertEquals(listOf(1, 2, 3, 4, 5), weekdayOnly.visibleGridDays.map { it.weekday })
+
+        val withWeekend = stateOf(snapshot(weeks = listOf(week(2, listOf(lesson(0), lesson(5))))))
+        assertEquals("周六有课时展开为 7 列", 7, withWeekend.visibleGridDays.size)
+    }
+
+    @Test
+    fun `视图模式解析与状态透传`() {
+        assertEquals(ScheduleViewMode.Week, ScheduleViewMode.of("week"))
+        assertEquals(ScheduleViewMode.Day, ScheduleViewMode.of("day"))
+        assertEquals(ScheduleViewMode.Week, ScheduleViewMode.of("unknown"))
+
+        val dayState = scheduleUiStateOf(
+            snapshot = snapshot(weeks = listOf(week(2, listOf(lesson(0))))),
+            weekIndex = 0,
+            viewMode = ScheduleViewMode.Day,
+            today = monday,
+            nowMinute = 9 * 60,
+        )
+        assertEquals(ScheduleViewMode.Day, dayState.viewMode)
+        assertEquals("9月", dayState.monthLabel)
+        assertEquals("一", dayState.days[0].shortWeekday)
+        assertEquals("7", dayState.days[0].dayOfMonth)
+    }
+
+    @Test
+    fun `周网格时间轴压缩午休大空档并正确精简教室名`() {
+        val state = stateOf(
+            snapshot = snapshot(
+                weeks = listOf(
+                    week(
+                        2,
+                        listOf(
+                            lesson(0, course = "早课", start = "08:00", end = "09:40", place = "开元校区 XC207"),
+                            lesson(0, course = "下午课", start = "14:30", end = "16:10", startSection = 5, endSection = 6, place = "王城校区XA101"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val lessons = state.days.flatMap { it.lessons }
+        assertEquals("@XC207", lessons[0].shortPlace)
+        assertEquals("@XA101", lessons[1].shortPlace)
+
+        val bounds = dayBoundsOf(lessons)
+        val slots = timeSlotsOf(bounds, lessons)
+        assertTrue("上午与下午之间超过 40 分钟的空档应被压缩", slots.any { it.collapsed })
+
+        val timeline = ScheduleGridTimeline(slots)
+        assertTrue(timeline.fractionOf(lessons[0].startMinute) < timeline.fractionOf(lessons[1].startMinute))
+
+        val marks = timeMarksOf(lessons, timeline, totalHeightDp = 500f)
+        assertEquals(2, marks.size)
+        assertEquals("08:00", marks[0].startTime)
+        assertEquals("14:30", marks[1].startTime)
+    }
 }

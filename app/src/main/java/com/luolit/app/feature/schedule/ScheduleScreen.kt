@@ -1,6 +1,7 @@
 package com.luolit.app.feature.schedule
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,10 +15,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,6 +41,7 @@ import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.icon.LitSettingsButton
 import com.luolit.app.core.designsystem.theme.CoursePalette
 import com.luolit.app.core.designsystem.theme.LitTheme
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -47,6 +50,8 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiDropdown
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiItem
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
@@ -56,18 +61,17 @@ import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
 /**
- * 原生课表页：按天分组，每天一条纵向时间轴。
+ * 原生课表页：支持「周（智能 5/7 列课表网格）」与「日（顶部日期条 + 单日长条时间轴）」一键切换。
  *
- * 形态沿用重构前的旧界面（周次切换 + 按天卡片 + 紧凑时间轴），组件全部换成 Mochi。
- * 刻意**不做** 7 列网格：那套要按分钟比例摆卡片、处理自动缩放与刻度碰撞，
- * 成本是这套的四五倍，而手机横屏看课表不是主要场景。
- *
+ * 顶部控制行左侧放 Mochi 原生分段选择器（周 / 日），右侧保留周次下拉；
+ * 两种视图的课程块点击后均弹出同一套 Mochi 底部课程详情弹层。
  * 数据与判定都在 [scheduleUiStateOf]，这里只负责画与转发意图。
  */
 @Composable
 fun ScheduleScreen(
     state: ScheduleUiState,
     onWeekSelected: (Int) -> Unit,
+    onViewModeSelected: (ScheduleViewMode) -> Unit,
     onBackToThisWeek: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -86,6 +90,7 @@ fun ScheduleScreen(
         else -> ScheduleContent(
             state = state,
             onWeekSelected = onWeekSelected,
+            onViewModeSelected = onViewModeSelected,
             onBackToThisWeek = onBackToThisWeek,
             onRefresh = onRefresh,
             onOpenSettings = onOpenSettings,
@@ -98,12 +103,25 @@ fun ScheduleScreen(
 private fun ScheduleContent(
     state: ScheduleUiState,
     onWeekSelected: (Int) -> Unit,
+    onViewModeSelected: (ScheduleViewMode) -> Unit,
     onBackToThisWeek: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
+    var selectedLesson by remember { mutableStateOf<SelectedLesson?>(null) }
+
+    // 日视图选中哪一天：切到包含「今天」的周时自动落到今天，否则默认周一（下标 0）
+    val defaultDayIndex = remember(state.weekIndex, state.days) {
+        state.days.indexOfFirst { it.isToday }.takeIf { it >= 0 } ?: 0
+    }
+    var selectedDayIndex by remember(state.weekIndex) { mutableIntStateOf(defaultDayIndex) }
+    LaunchedEffect(state.days.size) {
+        if (state.days.isNotEmpty() && selectedDayIndex !in state.days.indices) {
+            selectedDayIndex = defaultDayIndex.coerceIn(0, state.days.lastIndex)
+        }
+    }
 
     MochiLazyLargeTitleScaffold(
         title = "课表",
@@ -145,16 +163,32 @@ private fun ScheduleContent(
 
         scheduleItems(
             state = state,
+            selectedDayIndex = selectedDayIndex,
+            onSelectDay = { selectedDayIndex = it },
             onWeekSelected = onWeekSelected,
+            onViewModeSelected = onViewModeSelected,
             onBackToThisWeek = onBackToThisWeek,
+            onLessonClick = { lesson, day -> selectedLesson = SelectedLesson(lesson, day) },
+        )
+    }
+
+    selectedLesson?.let { detail ->
+        ScheduleLessonDetailSheet(
+            selected = detail,
+            weekNo = state.weeks.getOrNull(state.weekIndex)?.no,
+            onDismiss = { selectedLesson = null },
         )
     }
 }
 
 private fun LazyListScope.scheduleItems(
     state: ScheduleUiState,
+    selectedDayIndex: Int,
+    onSelectDay: (Int) -> Unit,
     onWeekSelected: (Int) -> Unit,
+    onViewModeSelected: (ScheduleViewMode) -> Unit,
     onBackToThisWeek: () -> Unit,
+    onLessonClick: (ScheduleLessonUi, ScheduleDayUi) -> Unit,
 ) {
     if (state.readOnly) {
         item(key = "read-only") {
@@ -180,47 +214,67 @@ private fun LazyListScope.scheduleItems(
         }
     }
 
-    // 周次切换固定在列表里而不是悬浮：它只在顶部出现一次，
-    // 滚动时跟着走不影响使用，还能省掉一层浮层遮挡
+    // 顶部控制行：左侧周/日切换（MochiSegmentedControl），右侧周次下拉选择（MochiDropdown）
     item(key = "week-picker") {
-        // 间距交给 Mochi 的 contentSpacing，这里不再叠一层：横向由列表项自己给 16dp
-        WeekPicker(state = state, onWeekSelected = onWeekSelected, onBackToThisWeek = onBackToThisWeek)
+        ScheduleControlRow(
+            state = state,
+            onWeekSelected = onWeekSelected,
+            onViewModeSelected = onViewModeSelected,
+            onBackToThisWeek = onBackToThisWeek,
+        )
     }
 
-    if (state.days.all { it.isEmpty }) {
-        item(key = "empty-week") {
-            MochiEmptyState(
-                title = "这一周没有排课",
-                message = emptyWeekMessage(state),
-                icon = { LitIcon(LitIcons.Today, size = 44.dp) },
-            )
+    when (state.viewMode) {
+        ScheduleViewMode.Week -> {
+            if (state.days.all { it.isEmpty }) {
+                item(key = "empty-week") {
+                    MochiEmptyState(
+                        title = "这一周没有排课",
+                        message = emptyWeekMessage(state),
+                        icon = { LitIcon(LitIcons.Today, size = 44.dp) },
+                    )
+                }
+                return
+            }
+            item(key = "week-grid") {
+                ScheduleWeekGridCard(
+                    days = state.visibleGridDays,
+                    monthLabel = state.monthLabel,
+                    nowMinute = state.nowMinute,
+                    onLessonClick = onLessonClick,
+                )
+            }
         }
-        return
-    }
 
-    items(state.days, key = { "day-${it.date}" }) { day ->
-        DayCard(day = day)
+        ScheduleViewMode.Day -> {
+            if (state.days.isEmpty()) return
+            val safeIndex = selectedDayIndex.coerceIn(0, state.days.lastIndex)
+            item(key = "day-strip") {
+                ScheduleDayStripCard(
+                    days = state.days,
+                    selectedIndex = safeIndex,
+                    onSelectDay = onSelectDay,
+                )
+            }
+            val currentDay = state.days[safeIndex]
+            item(key = "day-card-${currentDay.date}") {
+                DayCard(
+                    day = currentDay,
+                    onLessonClick = { lesson -> onLessonClick(lesson, currentDay) },
+                )
+            }
+        }
     }
 }
 
 /**
- * 周次入口：一个下拉 + 一个「回到本周」。
- *
- * 旧界面这里是一整排胶囊，但一学期 18~20 周，胶囊横排根本放不下，
- * 只能横向滚动，找第 15 周要滑很久。下拉一次能看到全部周次和日期范围。
- *
- * **下拉外面不套 `MochiListSection`**：两个形状叠在一起必然要对圆角。
- * 下拉按钮自己就是一块有底色的面板，再包一层白卡片只能露出四角的一小条白边
- * （真机上看着像按钮没对齐）。直接铺在页面底色上，边界只出现一次。
- *
- * 圆角统一到 26dp（`MochiListDefaults.sectionCorner`）：Mochi 下拉默认是
- * 10000dp 的全圆胶囊，但这里放的是**两行**字，全圆角会把它鼓成一只椭圆药丸，
- * 跟下面方正的日期卡片完全是两种语言。
+ * 顶部控制行：左侧「周 / 日」Mochi 分段切换器，右侧周次下拉选择器，下方按需展示「回到本周」。
  */
 @Composable
-private fun WeekPicker(
+private fun ScheduleControlRow(
     state: ScheduleUiState,
     onWeekSelected: (Int) -> Unit,
+    onViewModeSelected: (ScheduleViewMode) -> Unit,
     onBackToThisWeek: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -236,51 +290,66 @@ private fun WeekPicker(
             )
         }.toPersistentList()
     }
+    val modeLabels = remember { persistentListOf("周", "日") }
+    val modeBehavior = remember {
+        MochiSegmentedDefaults.behavior(height = 48.dp, segmentPadding = 16.dp)
+    }
 
     Column(Modifier.fillMaxWidth()) {
-        MochiDropdown(
-            expanded = expanded,
-            onExpandedChange = { expanded = it },
-            items = items,
-            onItemClick = { index ->
-                expanded = false
-                onWeekSelected(index)
-            },
-            selectedIndex = state.weekIndex,
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            buttonPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            // 默认是 10000dp（两端全圆的胶囊）。这个按钮里放的是**两行**文字，
-            // 全圆角会让它鼓成一只椭圆药丸，跟下面方正的日期卡片完全不是一套语言；
-            // 改成和 Mochi 列表卡片同款圆角，形状就统一了。
-            buttonCornerRadius = DROPDOWN_CORNER,
-            buttonContent = {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = current?.let { "第 ${it.no} 周" } ?: "选择周次",
-                            style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
-                        )
-                        if (current != null && current.badge.isNotBlank()) {
-                            Spacer(Modifier.width(8.dp))
-                            WeekBadge(current.badge, highlighted = current.badge == "本周")
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MochiSegmentedControl(
+                selectedIndex = if (state.viewMode == ScheduleViewMode.Week) 0 else 1,
+                onSelect = { idx ->
+                    onViewModeSelected(if (idx == 0) ScheduleViewMode.Week else ScheduleViewMode.Day)
+                },
+                items = modeLabels,
+                behavior = modeBehavior,
+            )
+
+            MochiDropdown(
+                expanded = expanded,
+                onExpandedChange = { expanded = it },
+                items = items,
+                onItemClick = { index ->
+                    expanded = false
+                    onWeekSelected(index)
+                },
+                selectedIndex = state.weekIndex,
+                modifier = Modifier.weight(1f),
+                buttonPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                // 与 Mochi 列表卡片同款圆角，避免两行文字被全圆角鼓成椭圆药丸
+                buttonCornerRadius = DROPDOWN_CORNER,
+                buttonContent = {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = current?.let { "第 ${it.no} 周" } ?: "选择周次",
+                                style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
+                                maxLines = 1,
+                            )
+                            if (current != null && current.badge.isNotBlank()) {
+                                Spacer(Modifier.width(6.dp))
+                                WeekBadge(current.badge, highlighted = current.badge == "本周")
+                            }
                         }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = current?.range ?: "共 ${state.weeks.size} 个教学周",
+                            style = MochiTheme.textStyles.footnote,
+                            color = MochiTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = current?.range ?: "共 ${state.weeks.size} 个教学周",
-                        style = MochiTheme.textStyles.footnote,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            },
-        )
+                },
+            )
+        }
         if (!state.isCurrentWeek) {
             Spacer(Modifier.height(SECTION_GAP))
-            // 不用 `MochiListButton`：它是固定胶囊形（圆角 10000dp），
-            // 和上面 26dp 的周次按钮摆在一起像两套设计。这里用可点击的列表行，
-            // 圆角跟着 `MochiListSection` 走，两块形状就是一套。
             MochiListSection {
                 MochiListRow(
                     title = "回到本周",
@@ -293,9 +362,12 @@ private fun WeekPicker(
     }
 }
 
-/** 一天一张卡：日期头 + 时间轴。今天那张带一点主色，不描边（描边会和卡片阴影打架）。 */
+/** 一天一张卡：日期头 + 长条时间轴。 */
 @Composable
-private fun DayCard(day: ScheduleDayUi) {
+private fun DayCard(
+    day: ScheduleDayUi,
+    onLessonClick: (ScheduleLessonUi) -> Unit,
+) {
     val scheme = MochiTheme.colorScheme
     MochiListCard {
         Column(Modifier.fillMaxWidth().litCardPadding()) {
@@ -326,21 +398,30 @@ private fun DayCard(day: ScheduleDayUi) {
             }
 
             if (day.isEmpty) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "没有课",
-                    style = MochiTheme.textStyles.footnote,
-                    color = scheme.onSurfaceVariant,
-                )
+                Spacer(Modifier.height(16.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LitIcon(
+                        LitIcons.Schedule,
+                        size = 28.dp,
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    )
+                    Text(
+                        text = "这一天没有课",
+                        style = MochiTheme.textStyles.footnote,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
                 return@Column
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             day.lessons.forEachIndexed { i, lesson ->
                 if (i > 0) {
                     Spacer(Modifier.height(8.dp))
-                    // 上午最后一节到下午第一节之间插一条「下午」分隔：
-                    // 不看时间也能一眼看出半天过去了
                     if (lesson.startSection >= AFTERNOON_START_SECTION &&
                         day.lessons[i - 1].startSection < AFTERNOON_START_SECTION
                     ) {
@@ -348,7 +429,7 @@ private fun DayCard(day: ScheduleDayUi) {
                         Spacer(Modifier.height(8.dp))
                     }
                 }
-                LessonRow(lesson = lesson)
+                LessonRow(lesson = lesson, onClick = { onLessonClick(lesson) })
             }
         }
     }
@@ -356,10 +437,11 @@ private fun DayCard(day: ScheduleDayUi) {
 
 /** 一节课：左侧时间列 + 竖条 + 右侧课程块。 */
 @Composable
-private fun LessonRow(lesson: ScheduleLessonUi) {
+private fun LessonRow(
+    lesson: ScheduleLessonUi,
+    onClick: () -> Unit,
+) {
     val scheme = MochiTheme.colorScheme
-    // 时间竖条跟着右侧卡片走高度：用 IntrinsicSize.Min 而不是给个固定高度，
-    // 否则卡片矮的时候竖条会长出来一截（旧界面踩过）
     Row(
         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
         verticalAlignment = Alignment.Top,
@@ -388,12 +470,20 @@ private fun LessonRow(lesson: ScheduleLessonUi) {
                 .background(courseColor(lesson.colorIndex, lesson.ongoing)),
         )
         Spacer(Modifier.width(8.dp))
-        LessonBlock(lesson = lesson, modifier = Modifier.weight(1f))
+        LessonBlock(
+            lesson = lesson,
+            onClick = onClick,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 @Composable
-private fun LessonBlock(lesson: ScheduleLessonUi, modifier: Modifier = Modifier) {
+private fun LessonBlock(
+    lesson: ScheduleLessonUi,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val scheme = MochiTheme.colorScheme
     val base = CoursePalette.tint(lesson.colorIndex, scheme.isDark)
     val shape = RoundedCornerShape(10.dp)
@@ -401,13 +491,13 @@ private fun LessonBlock(lesson: ScheduleLessonUi, modifier: Modifier = Modifier)
         modifier = modifier
             .clip(shape)
             .background(if (lesson.done) scheme.surfaceContainerLow else base.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = lesson.course,
                 style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
-                // 上完的课整块压淡：列表里一眼就能看出哪些已经过了
                 color = if (lesson.done) scheme.onSurfaceVariant else scheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -474,29 +564,15 @@ private fun SectionRule(label: String) {
     }
 }
 
-/**
- * 第几节起算下午。
- *
- * 按节次而不是按时间：午休边界因校区而异（有的 11:40 下课，有的 12:10），
- * 但「第 5 节开始是下午」在所有课表里都一样。
- */
+/** 第几节起算下午。 */
 private const val AFTERNOON_START_SECTION = 5
 
 /** 区块之间的竖向间距，和 `MochiListDefaults.sectionSpacing` 保持一致。 */
-private val SECTION_GAP = 28.dp
+private val SECTION_GAP = 16.dp
 
 /** 周次按钮的圆角：与 Mochi 列表卡片的 `sectionCorner`（26dp）同值。 */
 private val DROPDOWN_CORNER = 26.dp
 
-/**
- * 课程色。
- *
- * 色板在 [CoursePalette]（`core:designsystem`）—— 桌面小组件用同一份，
- * 否则同一门课在桌面和 App 里会是两种颜色。
- *
- * 已下课的课降透明度显示：一眼能分出「上完了」和「还要上」，
- * 但又不至于让整列看起来是灰的。
- */
 @Composable
 private fun courseColor(index: Int, ongoing: Boolean): Color {
     val tint = CoursePalette.tint(index, MochiTheme.colorScheme.isDark)
@@ -510,13 +586,29 @@ fun scheduleSubtitleOf(state: ScheduleUiState): String = when {
     else -> "第 ${state.weeks[state.weekIndex].no} 周 · ${state.lessonCount} 节"
 }
 
-@Preview(name = "课表 · 浅色", showBackground = true, widthDp = 411, heightDp = 891)
+@Preview(name = "课表 · 周视图浅色", showBackground = true, widthDp = 411, heightDp = 891)
 @Composable
-private fun ScheduleScreenPreview() {
+private fun ScheduleScreenWeekPreview() {
     LitTheme(darkTheme = false, dynamicColor = false) {
         ScheduleScreen(
             state = previewScheduleState,
             onWeekSelected = {},
+            onViewModeSelected = {},
+            onBackToThisWeek = {},
+            onRefresh = {},
+            onOpenSettings = {},
+        )
+    }
+}
+
+@Preview(name = "课表 · 日视图浅色", showBackground = true, widthDp = 411, heightDp = 891)
+@Composable
+private fun ScheduleScreenDayPreview() {
+    LitTheme(darkTheme = false, dynamicColor = false) {
+        ScheduleScreen(
+            state = previewScheduleState.copy(viewMode = ScheduleViewMode.Day),
+            onWeekSelected = {},
+            onViewModeSelected = {},
             onBackToThisWeek = {},
             onRefresh = {},
             onOpenSettings = {},
@@ -531,6 +623,7 @@ private fun ScheduleScreenDarkPreview() {
         ScheduleScreen(
             state = previewScheduleState,
             onWeekSelected = {},
+            onViewModeSelected = {},
             onBackToThisWeek = {},
             onRefresh = {},
             onOpenSettings = {},
@@ -546,8 +639,11 @@ private val previewScheduleState = ScheduleUiState(
     ),
     weekIndex = 1,
     weekRange = "9月7日 – 9月13日",
+    monthLabel = "9月",
     lessonCount = 4,
     isCurrentWeek = true,
+    viewMode = ScheduleViewMode.Week,
+    nowMinute = 10 * 60 + 20,
     days = listOf(
         ScheduleDayUi(
             date = "2026-09-07",
@@ -555,9 +651,41 @@ private val previewScheduleState = ScheduleUiState(
             weekdayLabel = "周一",
             dateLabel = "9月7日",
             isToday = true,
+            shortWeekday = "一",
+            dayOfMonth = "7",
             lessons = listOf(
-                ScheduleLessonUi("编译原理", "张老师", "开元校区 XD415", "09:00", "10:40", "01-02 节", 1, ongoing = true, done = false, colorIndex = 1),
-                ScheduleLessonUi("高等数学", "李老师", "开元校区 XA107", "14:30", "16:10", "05-06 节", 5, ongoing = false, done = false, colorIndex = 3),
+                ScheduleLessonUi(
+                    course = "算法设计与分析",
+                    teacher = "王伟静",
+                    place = "开元校区 XC207",
+                    startTime = "10:00",
+                    endTime = "11:40",
+                    sectionLabel = "03-04 节",
+                    startSection = 3,
+                    ongoing = true,
+                    done = false,
+                    colorIndex = 1,
+                    startMinute = 600,
+                    endMinute = 700,
+                    shortPlace = "@XC207",
+                    weekNumber = 2,
+                ),
+                ScheduleLessonUi(
+                    course = "计算机网络",
+                    teacher = "张一民",
+                    place = "开元校区 XD414",
+                    startTime = "14:30",
+                    endTime = "16:10",
+                    sectionLabel = "05-06 节",
+                    startSection = 5,
+                    ongoing = false,
+                    done = false,
+                    colorIndex = 3,
+                    startMinute = 870,
+                    endMinute = 970,
+                    shortPlace = "@XD414",
+                    weekNumber = 2,
+                ),
             ),
         ),
         ScheduleDayUi(
@@ -566,7 +694,31 @@ private val previewScheduleState = ScheduleUiState(
             weekdayLabel = "周二",
             dateLabel = "9月8日",
             isToday = false,
-            lessons = emptyList(),
+            shortWeekday = "二",
+            dayOfMonth = "8",
+            lessons = listOf(
+                ScheduleLessonUi(
+                    course = "Python核心编程",
+                    teacher = "刁文广",
+                    place = "开元校区 XD514",
+                    startTime = "08:00",
+                    endTime = "09:40",
+                    sectionLabel = "01-02 节",
+                    startSection = 1,
+                    ongoing = false,
+                    done = false,
+                    colorIndex = 4,
+                    startMinute = 480,
+                    endMinute = 580,
+                    shortPlace = "@XD514",
+                    weekNumber = 2,
+                ),
+            ),
         ),
+        ScheduleDayUi("2026-09-09", 3, "周三", "9月9日", false, emptyList(), "三", "9"),
+        ScheduleDayUi("2026-09-10", 4, "周四", "9月10日", false, emptyList(), "四", "10"),
+        ScheduleDayUi("2026-09-11", 5, "周五", "9月11日", false, emptyList(), "五", "11"),
+        ScheduleDayUi("2026-09-12", 6, "周六", "9月12日", false, emptyList(), "六", "12"),
+        ScheduleDayUi("2026-09-13", 7, "周日", "9月13日", false, emptyList(), "日", "13"),
     ),
 )

@@ -18,6 +18,7 @@ import java.time.LocalDate
 fun scheduleUiStateOf(
     snapshot: Snapshot?,
     weekIndex: Int,
+    viewMode: ScheduleViewMode = ScheduleViewMode.Week,
     isLoading: Boolean = false,
     isRefreshing: Boolean = false,
     readOnly: Boolean = false,
@@ -33,6 +34,8 @@ fun scheduleUiStateOf(
             isRefreshing = isRefreshing,
             readOnly = readOnly,
             termLabel = data?.term?.label.orEmpty(),
+            viewMode = viewMode,
+            nowMinute = nowMinute,
             error = error,
         )
     }
@@ -52,22 +55,29 @@ fun scheduleUiStateOf(
         weeks = weeks.map { w -> w.toWeekUi(currentNo = currentNo, todayIso = todayIso) },
         weekIndex = index,
         weekRange = week.rangeLabel(),
+        monthLabel = week.monthLabel(),
         days = week.days.map { day ->
             val lessons = week.lessonsOn(day.date)
             val isToday = day.date == todayIso
+            val parsedDate = runCatching { LocalDate.parse(day.date) }.getOrNull()
+            val label = weekdayLabel(day.weekday)
             ScheduleDayUi(
                 date = day.date,
                 weekday = day.weekday,
-                weekdayLabel = weekdayLabel(day.weekday),
-                dateLabel = runCatching { LocalDate.parse(day.date).mdLabel() }.getOrDefault(day.date),
+                weekdayLabel = label,
+                dateLabel = parsedDate?.mdLabel() ?: day.date,
                 isToday = isToday,
                 lessons = lessons.map { lesson ->
                     lesson.toLessonUi(isToday = isToday, nowMinute = nowMinute)
                 },
+                shortWeekday = label.removePrefix("周"),
+                dayOfMonth = parsedDate?.dayOfMonth?.toString().orEmpty(),
             )
         },
         lessonCount = week.lessons.size,
         isCurrentWeek = week.no == currentNo,
+        viewMode = viewMode,
+        nowMinute = nowMinute,
         error = error,
     )
 }
@@ -112,6 +122,12 @@ private fun Week.rangeLabel(): String {
     return "$from – $to"
 }
 
+private fun Week.monthLabel(): String {
+    val iso = monday.ifBlank { days.firstOrNull()?.date.orEmpty() }
+    val month = runCatching { LocalDate.parse(iso).monthValue }.getOrNull() ?: return ""
+    return "${month}月"
+}
+
 private fun Lesson.toLessonUi(isToday: Boolean, nowMinute: Int): ScheduleLessonUi {
     val ongoing = isToday && nowMinute >= startMinute && nowMinute < endMinute
     val done = isToday && nowMinute >= endMinute
@@ -126,6 +142,10 @@ private fun Lesson.toLessonUi(isToday: Boolean, nowMinute: Int): ScheduleLessonU
         ongoing = ongoing,
         done = done,
         colorIndex = courseColorIndex(course),
+        startMinute = startMinute,
+        endMinute = endMinute,
+        shortPlace = shortPlaceOf(place),
+        weekNumber = weekNumber,
     )
 }
 

@@ -106,6 +106,11 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_GLASS_EFFECT, "on") != "off"
         set(value) = prefs.edit { putString(KEY_GLASS_EFFECT, if (value) "on" else "off") }
 
+    /** 课表视图模式：`week` = 整周课表网格，`day` = 单日长条时间轴。由课表页分段切换器直接消费。 */
+    var scheduleViewMode: String
+        get() = str(KEY_SCHEDULE_VIEW_MODE, "week")
+        set(value) = prefs.edit { putString(KEY_SCHEDULE_VIEW_MODE, value) }
+
     /* ---- 卡片排布 ----------------------------------------------------- */
 
     /**
@@ -397,6 +402,7 @@ class PreferenceStore(context: Context) {
         const val KEY_DYNAMIC_COLOR = "dynamicColor"
         const val KEY_THEME_SEED = "themeSeed"
         const val KEY_GLASS_EFFECT = "glassEffect"
+        const val KEY_SCHEDULE_VIEW_MODE = "scheduleViewMode"
         const val KEY_OVERVIEW_ORDER = "overviewOrder"
         const val KEY_OVERVIEW_HIDDEN = "overviewHidden"
         const val KEY_NAME_MODE = "nameMode"

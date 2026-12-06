@@ -3,12 +3,15 @@ package com.luolit.app.ui.schedule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.luolit.app.core.data.pref.PreferenceStore
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.edu.EduController
 import com.luolit.app.feature.schedule.ScheduleUiState
+import com.luolit.app.feature.schedule.ScheduleViewMode
 import com.luolit.app.feature.schedule.scheduleUiStateOf
 import com.luolit.app.model.Phase
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -28,7 +31,10 @@ import kotlinx.coroutines.flow.stateIn
  */
 class ScheduleViewModel(
     private val edu: EduController,
+    private val preference: PreferenceStore,
 ) : ViewModel() {
+
+    private val viewMode = MutableStateFlow(ScheduleViewMode.of(preference.scheduleViewMode))
 
     /**
      * 每隔一段推一次的「现在」。
@@ -50,11 +56,13 @@ class ScheduleViewModel(
 
     val ui: StateFlow<ScheduleUiState> = combine(
         edu.ui,
+        viewMode,
         clock,
-    ) { eduState, _ ->
+    ) { eduState, mode, _ ->
         scheduleUiStateOf(
             snapshot = eduState.snapshot,
             weekIndex = eduState.weekIndex,
+            viewMode = mode,
             // 快照还没到才算「加载中」：有缓存时首屏就该立刻有内容
             isLoading = eduState.phase == Phase.Loading && eduState.snapshot == null,
             isRefreshing = eduState.refreshing,
@@ -69,6 +77,12 @@ class ScheduleViewModel(
 
     fun selectWeek(index: Int) = edu.setWeek(index)
 
+    fun selectViewMode(mode: ScheduleViewMode) {
+        if (viewMode.value == mode) return
+        viewMode.value = mode
+        preference.scheduleViewMode = mode.key
+    }
+
     fun backToThisWeek() = edu.jumpToToday()
 
     /** 课表与考试同在教务日历里，刷新走同一块。 */
@@ -80,7 +94,7 @@ class ScheduleViewModel(
         fun factory(container: AppContainer) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ScheduleViewModel(container.edu) as T
+                ScheduleViewModel(container.edu, container.store.preference) as T
         }
     }
 }

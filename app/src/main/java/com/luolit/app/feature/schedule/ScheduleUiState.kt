@@ -1,11 +1,26 @@
 package com.luolit.app.feature.schedule
 
 /**
- * 课表页的不可变 UI 状态。
+ * 课表展示模式。
  *
- * 只有一种形态：**按天分组 + 每天一条时间轴**。重构前的旧界面还有一套 7 列网格
- * （横屏/平板用），但那一套要按分钟比例摆卡片、要处理自动缩放和刻度碰撞，
- * 维护成本是竖屏这套的四五倍，而手机横屏看课表本来就不是主要场景 —— 这里不做。
+ * - [Week]：整周课表网格（智能 5/7 列，周末无课自动收起为 5 列，按真实时间压缩空档排布）。
+ * - [Day]：单日长条时间轴（顶部周一至周日日期条 + 下方所选单日的长条卡片）。
+ */
+enum class ScheduleViewMode(val key: String) {
+    Week("week"),
+    Day("day"),
+    ;
+
+    companion object {
+        fun of(key: String?): ScheduleViewMode = when (key?.trim()?.lowercase()) {
+            "day" -> Day
+            else -> Week
+        }
+    }
+}
+
+/**
+ * 课表页的不可变 UI 状态。
  *
  * 页面不需要知道 Lesson 是教务哪次请求来的，也不用管周次的边界，
  * 那些都在 [scheduleUiStateOf] 里算完了。
@@ -23,14 +38,31 @@ data class ScheduleUiState(
     val weekIndex: Int = 0,
     /** 当前这一周的日期范围，如「9月1日 – 9月7日」。 */
     val weekRange: String = "",
+    /** 当前这一周的月份标签，如「12月」（周网格左上角显示）。 */
+    val monthLabel: String = "",
     /** 这一周的每一天。整周没课时也保留 7 天，让用户看清是放假而不是数据丢了。 */
     val days: List<ScheduleDayUi> = emptyList(),
     /** 这一周共有几节课。 */
     val lessonCount: Int = 0,
     /** 是否是「本周」（判断要不要显示「回到本周」）。 */
     val isCurrentWeek: Boolean = false,
+    /** 当前展示模式（整周网格 / 单日长条）。 */
+    val viewMode: ScheduleViewMode = ScheduleViewMode.Week,
+    /** 此刻的分钟数（0..1439），用于在周网格的「今天」列画当前时刻线；< 0 表示不画。 */
+    val nowMinute: Int = -1,
     val error: String? = null,
-)
+) {
+    /**
+     * 周网格实际展示的列：智能 5/7 列。
+     * 周六或周日有课时展开为 7 列；周末均无课时自动收起为 5 列（周一至周五），格子更宽更易读。
+     */
+    val visibleGridDays: List<ScheduleDayUi>
+        get() {
+            if (days.size <= 5) return days
+            val hasWeekendLessons = days.any { it.weekday >= 6 && it.lessons.isNotEmpty() }
+            return if (hasWeekendLessons) days else days.take(5)
+        }
+}
 
 /** 周次下拉里的一项。 */
 data class ScheduleWeekUi(
@@ -55,6 +87,10 @@ data class ScheduleDayUi(
     val dateLabel: String,
     val isToday: Boolean,
     val lessons: List<ScheduleLessonUi>,
+    /** 「一」..「日」，用于周网格表头与日视图日期条。 */
+    val shortWeekday: String = weekdayLabel.removePrefix("周"),
+    /** 当月第几天，如「7」，用于周网格表头与日视图日期条。 */
+    val dayOfMonth: String = "",
 ) {
     val isEmpty: Boolean get() = lessons.isEmpty()
 }
@@ -63,7 +99,7 @@ data class ScheduleDayUi(
  * 一节课。
  *
  * 展示要用的都在这儿算好，页面不碰 [com.luolit.app.core.model.Lesson] 的格式细节：
- * 时间怎么显示、节次怎么写、教室要不要拆两行、算不算「正在上」。
+ * 时间怎么显示、节次怎么写、教室怎么精简、算不算「正在上」。
  */
 data class ScheduleLessonUi(
     val course: String,
@@ -75,7 +111,7 @@ data class ScheduleLessonUi(
     val endTime: String,
     /** 「01-02 节」 */
     val sectionLabel: String,
-    /** 页面里的第几节起（用于午休分界判断）。 */
+    /** 页面里的第几节起（用于午休分界与时间轴刻度）。 */
     val startSection: Int,
     /** 这一天里它是不是正在上。 */
     val ongoing: Boolean,
@@ -83,4 +119,12 @@ data class ScheduleLessonUi(
     val done: Boolean,
     /** 课程色的稳定下标，页面据此取色。 */
     val colorIndex: Int,
+    /** 开始时刻（从 00:00 起的分钟数）。 */
+    val startMinute: Int = 0,
+    /** 结束时刻（从 00:00 起的分钟数）。 */
+    val endMinute: Int = 0,
+    /** 网格紧凑卡片用的精简地点，如「@XC207」。 */
+    val shortPlace: String = "",
+    /** 所属教学周序号（0 表示未知）。 */
+    val weekNumber: Int = 0,
 )
