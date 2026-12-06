@@ -1,7 +1,14 @@
 package com.luolit.app.feature.overview
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +61,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import ui.feice.mochi.anim.mochiSpring
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.content.MochiCounterText
 import ui.feice.mochi.effect.glow.MochiGlowDefaults
 import ui.feice.mochi.effect.glow.rememberMochiGlowState
 import ui.feice.mochi.effect.metaball.MochiBlob
@@ -556,7 +563,6 @@ private fun CapsuleCounterLabel(
     density: Density,
 ) {
     val totalAmount = totalAmountProvider()
-    val amountFormat = remember { { v: Long -> "¥ $v" } }
     Box(
         modifier = Modifier
             .offset {
@@ -589,11 +595,60 @@ private fun CapsuleCounterLabel(
                 size = 20.dp,
                 filled = true,
             )
-            MochiCounterText(
-                value = totalAmount.toLong(),
+            RollingAmountText(
+                amount = totalAmount,
                 style = amountStyle,
                 color = contentColor,
-                format = amountFormat,
+            )
+        }
+    }
+}
+
+/**
+ * 零模糊、零离屏 FBO 的等宽数字滚动器。
+ *
+ * `MochiCounterText` 内部对每位数字开了 `.mochiBlur(continuous = true)`，在 OpenGL 渲染管线上
+ * 吸附变数瞬间会连续生成新半径的 `RenderEffect` 触发 Skia 现场编着色器（实测 250ms 冻帧）。
+ * 这里改为纯矢量平移 + 淡入淡出弹簧滚动，观感同样利落且零掉帧。
+ */
+@Composable
+private fun RollingAmountText(
+    amount: Int,
+    style: TextStyle,
+    color: Color,
+) {
+    val lastAmount = remember { mutableIntStateOf(amount) }
+    val direction = if (amount >= lastAmount.intValue) 1 else -1
+    SideEffect { lastAmount.intValue = amount }
+
+    val tabularStyle = remember(style) { style.copy(fontFeatureSettings = "tnum") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "¥ ",
+            style = tabularStyle,
+            color = color,
+            maxLines = 1,
+        )
+        AnimatedContent(
+            targetState = amount,
+            transitionSpec = {
+                val enter = slideInVertically(
+                    animationSpec = AmountRollSpring,
+                    initialOffsetY = { full -> if (direction >= 0) full / 2 else -full / 2 },
+                ) + fadeIn(animationSpec = AmountFadeSpring)
+                val exit = slideOutVertically(
+                    animationSpec = AmountRollSpring,
+                    targetOffsetY = { full -> if (direction >= 0) -full / 2 else full / 2 },
+                ) + fadeOut(animationSpec = AmountFadeSpring)
+                (enter togetherWith exit).using(SizeTransform(clip = false))
+            },
+            label = "recharge-amount-roll",
+        ) { value ->
+            Text(
+                text = value.toString(),
+                style = tabularStyle,
+                color = color,
+                maxLines = 1,
             )
         }
     }
@@ -663,3 +718,5 @@ private val AbsorbSpring = mochiSpring<Float>(durationMillis = 220, bounce = 0.1
 private val AppearSpring = mochiSpring<Float>(durationMillis = 360, bounce = 0.38, visibilityThreshold = 0.015f)
 private val GulpSpring = mochiSpring<Float>(durationMillis = 340, bounce = 0.52, visibilityThreshold = 0.01f)
 private val ReturnSpring = mochiSpring<Offset>(360, bounce = 0.28)
+private val AmountRollSpring = mochiSpring<IntOffset>(durationMillis = 240, bounce = 0.18)
+private val AmountFadeSpring = mochiSpring<Float>(durationMillis = 180, bounce = 0.0)

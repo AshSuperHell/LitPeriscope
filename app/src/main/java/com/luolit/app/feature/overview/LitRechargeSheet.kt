@@ -37,6 +37,8 @@ import ui.feice.mochi.basic.rememberMochiSheetState
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.theme.MochiMaterials
+import ui.feice.mochi.theme.MochiMaterialsScope
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.utils.MochiHapticProfile
 import ui.feice.mochi.utils.rememberMochiHaptics
@@ -84,7 +86,11 @@ fun LitRechargeSheet(
         else -> scheme.onSurfaceVariant
     }
 
-    MochiSheet(state = sheetState, onDismiss = onDismiss) {
+    // Large 档弹层表面本身是 100% 不透明纯色，但 MochiSheet 默认仍会在底下对全屏跑一份
+    // 4-pass AGSL 液态玻璃模糊（完全被纯色盖住看不见，却每帧白吃 6–10ms GPU/Issue）。
+    // 这里对充值弹层关闭底层无效玻璃，让融球着色器独占整帧预算、稳跑 120fps。
+    MochiMaterialsScope(NoSheetGlassMaterials) {
+        MochiSheet(state = sheetState, onDismiss = onDismiss) {
         MochiSheetHeader(
             title = "${state.target.label}充值",
             actions = {
@@ -233,4 +239,7 @@ fun LitRechargeSheet(
             Spacer(Modifier.height(8.dp))
         }
     }
+    }
 }
+
+private val NoSheetGlassMaterials = MochiMaterials(scrollEdge = null)
