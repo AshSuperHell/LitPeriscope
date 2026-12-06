@@ -116,7 +116,7 @@ fun LitRechargeSheet(
                     LitRechargeMetaballStage(
                         target = state.target,
                         denominations = LitRechargeAmounts.Denominations,
-                        totalAmount = totalAmount,
+                        totalAmountProvider = { history.sum() },
                         maxAmount = maxAmount,
                         enabled = !state.busy,
                         onAdd = { value ->
