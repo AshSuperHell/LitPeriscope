@@ -145,6 +145,7 @@ private fun Lesson.toLessonUi(isToday: Boolean, nowMinute: Int): ScheduleLessonU
         startMinute = startMinute,
         endMinute = endMinute,
         shortPlace = shortPlaceOf(place),
+        campus = campusOf(place),
         weekNumber = weekNumber,
     )
 }

@@ -125,6 +125,8 @@ data class ScheduleLessonUi(
     val endMinute: Int = 0,
     /** 网格紧凑卡片用的精简地点，如「@XC207」。 */
     val shortPlace: String = "",
+    /** 从上课地点拆出的校区名，如「开元校区」；拆不出来时为空串。 */
+    val campus: String = "",
     /** 所属教学周序号（0 表示未知）。 */
     val weekNumber: Int = 0,
 )
