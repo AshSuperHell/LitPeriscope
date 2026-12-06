@@ -15,16 +15,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * 学校统一身份认证（CAS）的共享静默换票工具。
- *
- * 校园卡（`ecard.lit.edu.cn`）、寝室电费（`zhyd.sec.lit.edu.cn`）与智能查寝（`xsfw.sec.lit.edu.cn`）
- * 都挂在 `ids.lit.edu.cn` 后面：子站 `JSESSIONID` 过期很快（实测 30 分钟闲置超时），
- * 但 CAS 域下的 `TGC` 约有 2 小时闲置 / 8 小时绝对上限。
- * 只要 `TGC` 活着，就可以通过无界面 WebView（[obtainSessionWeb]）串行静默换回一张
- * 子站新会话，全程**不提交账号密码，也不会触发企业微信动态码**。
- *
- * 说明：学校 CAS 校验浏览器环境与指纹，纯 HTTP `HttpURLConnection` 重定向换票实测 100%
- * 被判无效，因此统一走 WebView 静默换票，并用 [webMutex] 串行化避免并发踩踏 `CookieManager`。
+ * CAS 静默换票。子站会话约 30 分钟闲置超时，TGC 约 8 小时绝对有效期，故用无界面 WebView 换票。
+ * 学校 CAS 校验浏览器指纹，纯 HTTP 换票实测 100% 无效；并发会踩踏 CookieManager，故串行。
  */
 internal object CasSso {
 

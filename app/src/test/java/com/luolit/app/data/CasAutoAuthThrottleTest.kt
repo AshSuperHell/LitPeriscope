@@ -50,16 +50,16 @@ class CasAutoAuthThrottleTest {
     /* ---------------- 日上限 ---------------- */
 
     @Test
-    fun `当天用满额度就停手`() {
+    fun `当天失败满额度就停手`() {
         val today = "2026-12-05"
-        assertTrue(CasAutoAuth.dailyCapReached(today, CasAutoAuth.MAX_LOGINS_PER_DAY, today))
-        assertTrue(CasAutoAuth.dailyCapReached(today, CasAutoAuth.MAX_LOGINS_PER_DAY + 3, today))
+        assertTrue(CasAutoAuth.dailyCapReached(today, CasAutoAuth.MAX_FAILED_LOGINS_PER_DAY, today))
+        assertTrue(CasAutoAuth.dailyCapReached(today, CasAutoAuth.MAX_FAILED_LOGINS_PER_DAY + 3, today))
     }
 
     @Test
     fun `没满还能试`() {
         val today = "2026-12-05"
-        assertFalse(CasAutoAuth.dailyCapReached(today, CasAutoAuth.MAX_LOGINS_PER_DAY - 1, today))
+        assertFalse(CasAutoAuth.dailyCapReached(today, CasAutoAuth.MAX_FAILED_LOGINS_PER_DAY - 1, today))
         assertFalse(CasAutoAuth.dailyCapReached(today, 0, today))
     }
 
@@ -73,10 +73,8 @@ class CasAutoAuthThrottleTest {
     }
 
     @Test
-    fun `上限是 8 次`() {
-        // 正常一天 TGC 到期 2~3 次，8 次留足重试余量，同时把「成功却立刻掉线」
-        // 那种死循环压到不可能。改这个数要同时想清楚探针频率（15 分钟一轮）
-        assertTrue(CasAutoAuth.MAX_LOGINS_PER_DAY == 8)
+    fun `失败上限是 8 次`() {
+        assertTrue(CasAutoAuth.MAX_FAILED_LOGINS_PER_DAY == 8)
         assertTrue(CasAutoAuth.MIN_OK_GAP_MS == 20 * 60_000L)
     }
 }

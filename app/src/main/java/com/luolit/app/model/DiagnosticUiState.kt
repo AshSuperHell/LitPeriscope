@@ -19,7 +19,7 @@ data class DiagnosticUiState(
     val eduCredential: Boolean = false,
     /** 本机存了统一身份账号密码。 */
     val ssoCredential: Boolean = false,
-    /** 今天真正发起过几次统一身份自动重登（失败也算）。 */
+    /** 今天失败的统一身份自动重登次数；成功不计数。 */
     val autoLoginToday: Int = 0,
     /** 最近一次自动重登**成功**的时刻；0 表示还没成功过。 */
     val autoLoginLastOkAt: Long = 0L,

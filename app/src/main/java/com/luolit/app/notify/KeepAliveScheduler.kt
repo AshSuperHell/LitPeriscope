@@ -11,19 +11,15 @@ import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.data.Store
 
 /**
- * 统一身份定期保活探针调度器（基于 [AlarmManager] 链式唤醒 + [JobScheduler] 看门狗兜底）。
- *
- * 相较于 `JobScheduler.setPeriodic` 在国产 ROM 息屏下容易被合并延迟 ~90 分钟，
- * `AlarmManager` 配合精确闹钟权限可在非系统断网期间更准时地每 15 分钟唤醒探活，
- * 尽量保住校园卡 / 电费 / 查寝子站 30 分钟的闲置会话窗口；
- * 同时保留一个 30 分钟周期 `JobScheduler` 看门狗，在单发闹钟被系统冻结或强杀断链时自动拉起。
+ * `JobScheduler.setPeriodic` 在国产 ROM 息屏下可能被合并延迟，故用 AlarmManager 每 15 分钟
+ * 链式唤醒；同时保留一条 15 分钟周期 Job 作为独立第二路，链断了也能继续探。
  */
 object KeepAliveScheduler {
 
     const val REQUEST_CODE = 4102
     const val WATCHDOG_JOB_ID = 4101
     const val INTERVAL_MS = 15 * 60_000L
-    const val WATCHDOG_INTERVAL_MS = 30 * 60_000L
+    const val WATCHDOG_INTERVAL_MS = 15 * 60_000L
     private const val STALE_GRACE_MS = 60_000L
 
     fun isScheduled(context: Context): Boolean {

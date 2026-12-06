@@ -69,7 +69,7 @@ internal fun diagnosticSection(
                 } else {
                     "最近 ${SettingsMapper.syncTimeLabel(diagnostic.autoLoginLastOkAt, nowMillis)}"
                 },
-                value = "今天 ${diagnostic.autoLoginToday} 次",
+                value = "今天失败 ${diagnostic.autoLoginToday} 次",
             ),
         )
         add(

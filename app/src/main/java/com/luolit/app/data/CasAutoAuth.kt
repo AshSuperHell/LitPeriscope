@@ -42,7 +42,7 @@ import org.json.JSONObject
  * 熔断只管「明确的坏消息」（动态码、密码错）。但还有一种更隐蔽的消耗：
  * **登录成功、会话却没粘住** —— 学校那边刚发完票就把它踢了，于是每 15 分钟的探针
  * 各登一次，一天 96 次，每次都真解一遍滑块。这条路上没有任何「坏消息」可以触发熔断，
- * 所以靠 [MIN_OK_GAP_MS]（两次成功之间至少隔 20 分钟）和 [MAX_LOGINS_PER_DAY]
+ * 所以靠 [MIN_OK_GAP_MS]（两次成功之间至少隔 20 分钟）和 [MAX_FAILED_LOGINS_PER_DAY]
  * （每天最多 8 次）兜底。两者都**不写 blockedReason** —— 那是「等用户处理」，
  * 这两个只是「先别试了」，第二天自己恢复。
  *
@@ -77,22 +77,18 @@ internal object CasAutoAuth {
     internal const val MIN_OK_GAP_MS = 20 * 60_000L
 
     /**
-     * 每天真正发起 CAS 登录的次数上限。
-     *
-     * 取 8 是因为正常一天最多也就 TGC 到期 2~3 次；8 次留了足够的余量给
-     * 「网络抖动导致失败重试」，同时把「成功却立刻掉线」那种死循环压到不可能。
-     * 超了不写 [Store.ssoAutoBlockedReason] —— 那个语义是「等用户处理」，
-     * 这个只是「今天先别试了」，第二天自己恢复。
+     * 每天**失败**的自动重登次数上限。成功不占额度：
+     * 「登录成功但会话没粘住」会反复重登，按次计数几小时就烧光，之后一整天判失效。
      */
-    internal const val MAX_LOGINS_PER_DAY = 8
+    internal const val MAX_FAILED_LOGINS_PER_DAY = 8
 
     /** 距上次成功不足 [MIN_OK_GAP_MS] 就算太近。时钟回拨（差值为负）不算。 */
     internal fun withinOkGap(now: Long, lastOkAt: Long): Boolean =
         lastOkAt > 0L && now - lastOkAt in 0 until MIN_OK_GAP_MS
 
-    /** 今天的额度用完了没有。换天（[countDay] != [today]）自然恢复。 */
+    /** 今天的失败额度用完了没有。换天（[countDay] != [today]）自然恢复。 */
     internal fun dailyCapReached(countDay: String, count: Int, today: String): Boolean =
-        countDay == today && count >= MAX_LOGINS_PER_DAY
+        countDay == today && count >= MAX_FAILED_LOGINS_PER_DAY
 
     private const val WEB_VIEWPORT_W = 1080
     private const val WEB_VIEWPORT_H = 1920
@@ -103,18 +99,14 @@ internal object CasAutoAuth {
         data class DynamicCodeRequired(val message: String) : Result
         data class BadCredentials(val message: String) : Result
         data class Failed(val message: String) : Result
-        data class Skipped(val reason: String) : Result
+        data class Skipped(val reason: String, val transient: Boolean = false) : Result
     }
 
     /**
      * 现在能不能试着自动重登。
      *
-     * **判据只有「有凭证」和「没被熔断」两件事，没有用户开关。**
-     *
-     * 曾经这里有 `ssoAutoLoginOn`，默认 `off`，理由是「要不要拿你的密码去自动登，
-     * 得你明确同意」。实际效果是：用户存了凭证、界面摆着开关，自动重登却一次都不跑，
-     * 而「隔天必须重新输密码」这个洞只有用户自己撞上才看得见。开关把「同意」和
-     * 「有能力」合成一个 bool，两个都表达不清 —— 存密码就是同意，撤掉。
+     * **判据是「开关开着」「有凭证」「没被熔断」三件事。**
+     * 关掉开关只停止自动续期，已保存的密码不删；重新打开就能继续用。
      */
     fun canAttempt(store: Store, now: Long = System.currentTimeMillis()): Boolean {
         if (!store.preference.ssoAutoLoginOn) return false
@@ -178,59 +170,69 @@ internal object CasAutoAuth {
                 val lastFail = store.preference.ssoAutoLastFailAt
                 if (!bypassCooldown && lastFail > 0L && now - lastFail < FAIL_COOLDOWN_MS) {
                     AuthLog.record("CasAuto", "skip cooldown")
-                    return@withLock Result.Skipped("cooldown")
+                    return@withLock Result.Skipped("cooldown", transient = true)
                 }
                 if (bypassCooldown && shouldSkipBurst(now, lastFail)) {
                     AuthLog.record("CasAuto", "skip burst-dedup")
-                    return@withLock Result.Skipped("burst-dedup")
+                    return@withLock Result.Skipped("burst-dedup", transient = true)
                 }
             }
 
             /*
-             * 节流：日上限对所有人（包括用户点「立即重试」）都生效 —— 那是对学校风控
-             * 的承诺，不该被一个按钮绕过去；而「距上次成功太近」只挡自动路径，
-             * 用户明确要求重试时放行。
+             * 失败额度对所有人（包括「立即重试」）生效，那是对学校风控的承诺；
+             * 「距上次成功太近」只挡自动路径，用户明确要求重试时放行。
              */
             val today = LocalDate.now().toString()
             if (dailyCapReached(store.preference.ssoAutoLoginDay, store.preference.ssoAutoLoginCount, today)) {
                 AuthLog.record(
                     "CasAuto",
-                    "skip daily-cap count=${store.preference.ssoAutoLoginCount} force=$force",
+                    "skip daily-cap failures=${store.preference.ssoAutoLoginCount} force=$force",
                 )
-                return@withLock Result.Skipped("今天自动重登已达上限（$MAX_LOGINS_PER_DAY 次），请手动登录")
+                return@withLock Result.Skipped(
+                    "今天自动重登失败已达上限（$MAX_FAILED_LOGINS_PER_DAY 次），请手动登录",
+                    transient = true,
+                )
             }
             if (!force && withinOkGap(now, store.preference.ssoAutoLastOkAt)) {
                 val gapMin = (now - store.preference.ssoAutoLastOkAt) / 60_000
                 AuthLog.record("CasAuto", "skip recent-ok gapMin=$gapMin")
-                return@withLock Result.Skipped("recent-ok")
+                return@withLock Result.Skipped("recent-ok", transient = true)
             }
 
             val creds = store.session.secrets.load(SecretStore.Scope.Sso) ?: return@withLock Result.Skipped("no-creds")
-            // 计数在**发起之前**加：撞风控的是「发起」这个动作，失败也算一次。
-            store.preference.ssoAutoLoginCount =
-                if (store.preference.ssoAutoLoginDay == today) store.preference.ssoAutoLoginCount + 1 else 1
-            store.preference.ssoAutoLoginDay = today
-            AuthLog.record("CasAuto", "start timeoutMs=$timeoutMs force=$force todayCount=${store.preference.ssoAutoLoginCount}")
+            // 额度只统计失败：成功却「会话没粘住」时会在几小时内烧光，之后整天判失效。
+            AuthLog.record(
+                "CasAuto",
+                "start timeoutMs=$timeoutMs force=$force failuresToday=${currentFailures(store, today)}",
+            )
             val res = login(context.applicationContext, creds.account, creds.password, timeoutMs)
             when (res) {
                 is Result.Success -> {
                     store.preference.ssoAutoBlockedReason = ""
                     store.preference.ssoAutoLastFailAt = 0L
                     store.preference.ssoAutoLastOkAt = System.currentTimeMillis()
+                    store.preference.ssoAutoLoginDay = today
+                    store.preference.ssoAutoLoginCount = 0
                     store.session.cardCookie = res.ecardCookie
                     store.session.cardEverBound = true
-                    AuthLog.record("CasAuto", "ok cookie=${AuthLog.cookieKeys(res.ecardCookie)}")
+                    AuthLog.record(
+                        "CasAuto",
+                        "ok cookie=${AuthLog.cookieKeys(res.ecardCookie)} tgc=${CasSso.hasTgc(CasSso.readIdsCookie())}",
+                    )
                     runCatching { KeepAliveScheduler.sync(context.applicationContext, store) }
                 }
                 is Result.DynamicCodeRequired -> {
+                    recordFailure(store, today)
                     store.preference.ssoAutoBlockedReason = BLOCKED_DYNAMIC_CODE
                     AuthLog.record("CasAuto", "stopped reason=dynamic_code")
                 }
                 is Result.BadCredentials -> {
+                    recordFailure(store, today)
                     store.preference.ssoAutoBlockedReason = BLOCKED_BAD_CREDENTIALS
                     AuthLog.record("CasAuto", "stopped reason=bad_credentials msg=${res.message}")
                 }
                 is Result.Failed -> {
+                    recordFailure(store, today)
                     store.preference.ssoAutoLastFailAt = System.currentTimeMillis()
                     AuthLog.record("CasAuto", "failed msg=${res.message}")
                 }
@@ -238,6 +240,14 @@ internal object CasAutoAuth {
             }
             res
         }
+    }
+
+    private fun currentFailures(store: Store, today: String): Int =
+        if (store.preference.ssoAutoLoginDay == today) store.preference.ssoAutoLoginCount else 0
+
+    private fun recordFailure(store: Store, today: String) {
+        store.preference.ssoAutoLoginCount = currentFailures(store, today) + 1
+        store.preference.ssoAutoLoginDay = today
     }
 
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
