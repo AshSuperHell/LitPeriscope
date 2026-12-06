@@ -460,6 +460,18 @@ internal object CasAutoAuth {
               window.__luolitRefreshClicked = false;
 
               function startFlow() {
+                // 页面默认停在「微信登录」二维码，账号表单和滑块都在隐藏容器里；先切到「账号登录」。
+                var tabs = document.querySelectorAll('.category ul li');
+                var accountTab = null;
+                for (var i = 0; i < tabs.length; i++) {
+                  var tabText = tabs[i].textContent || '';
+                  if (tabText.indexOf('账号') >= 0 || tabText.indexOf('密码') >= 0) { accountTab = tabs[i]; break; }
+                }
+                if (!accountTab && tabs.length > 1) accountTab = tabs[1];
+                if (accountTab && accountTab.className.indexOf('active') < 0) {
+                  accountTab.click();
+                  LuolitCasAutoBridge.onLog('switch account tab');
+                }
                 u.value = $accJson;
                 u.dispatchEvent(new Event('input', {bubbles: true}));
                 p.value = $pwdJson;
