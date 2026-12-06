@@ -66,7 +66,7 @@ internal fun appearanceSection(
             SettingsRowUi.Toggle(
                 key = "appearance-glass",
                 title = "液态玻璃",
-                subtitle = if (appearance.glass) "顶栏模糊" else "纯色顶栏",
+                subtitle = if (appearance.glass) "栏与浮层玻璃" else "纯色界面",
                 checked = appearance.glass,
                 onChange = actions::setGlass,
             ),
