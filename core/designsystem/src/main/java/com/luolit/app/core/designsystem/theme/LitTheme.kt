@@ -2,8 +2,9 @@ package com.luolit.app.core.designsystem.theme
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import ui.feice.mochi.theme.MochiGlass
+import ui.feice.mochi.theme.MochiGlassStyle
 import ui.feice.mochi.theme.MochiMaterials
-import ui.feice.mochi.theme.MochiScrollEdge
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.PaletteStyle
 import ui.feice.mochi.theme.ThemeController
@@ -56,13 +57,22 @@ fun LitTheme(
             paletteStyle = PaletteStyle.Vibrant,
         )
     }
-    // 与深浅无关（玻璃按背后亮度自适应），只跟开关走。
-    //
-    // 关掉时 `scrollEdge = null` 而不是留 `Default`：`Default` 是 Frosted —— 顶栏
-    // 照样每帧模糊一次，那才是开销最大的那一处。null 等于 SolidFade，不模糊。
+    // 液态玻璃性能优化（基于 mochi-compose 0.3.0 源码分析）：
+    //  1. `adaptive = false`：默认 adaptive=true 会让底栏每 50ms、顶栏玻璃每 250ms 调一次
+    //     `PixelCopy.request` 回读窗口位图。库只在页面转场时暂停它，列表滚动期间并未暂停，
+    //     会高频阻塞 RenderThread 等 GPU 管线 flush；而本应用是统一主题底色，玻璃深浅直接跟随
+    //     主题即可，关掉后可彻底消除滚动期的 PixelCopy 卡顿。
+    //  2. `scrollEdge = null`：`MochiScrollEdge.Default` 滚动时每帧对整个滚动容器额外跑一遍
+    //     全屏 GraphicsLayer 录制 + ClipOp.Difference + 高斯模糊 + 双 pass AGSL 遮罩，且结果
+    //     还会被顶栏玻璃按钮再跑一遍 AGSL 金字塔模糊，形成双重离屏渲染。设为 null 后顶栏改用
+    //     零离屏层的柔和渐隐，底栏、顶栏控件、下拉菜单和弹窗仍保留完整 AGSL 液态玻璃。
     val materials = remember(glass) {
         if (glass) {
-            mochiGlassMaterials(scrollEdge = MochiScrollEdge.Default)
+            mochiGlassMaterials(
+                glass = LitRegularGlass,
+                menu = LitThickGlass,
+                scrollEdge = null,
+            )
         } else {
             MochiMaterials(scrollEdge = null)
         }
@@ -76,3 +86,13 @@ fun LitTheme(
         content = content,
     )
 }
+
+private val LitRegularGlass = MochiGlass(
+    style = MochiGlassStyle.Regular,
+    adaptive = false,
+)
+
+private val LitThickGlass = MochiGlass(
+    style = MochiGlassStyle.Thick,
+    adaptive = false,
+)
