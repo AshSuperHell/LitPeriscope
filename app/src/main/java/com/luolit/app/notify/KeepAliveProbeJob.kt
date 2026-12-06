@@ -24,12 +24,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/**
- * 统一身份定期保活探针执行器（日常由 [KeepAliveReceiver] 经 `AlarmManager` 每 15 分钟触发；
- * 本 `JobService` 同时作为 30 分钟周期断链看门狗：检测到闹钟过期或停跑时立即重建闹钟链并补探一次）。
- */
-// 项目没有 WorkManager（只用 JobScheduler + AlarmManager），
-// WorkManager 的 job id 范围检查在这里是误报。
+/** 15 分钟周期探针，兼作闹钟链的第二路：链断了也照常探活并重建链。 */
+// 项目没有 WorkManager，job id 范围检查在这里是误报。
 @SuppressLint("SpecifyJobSchedulerIdRange")
 class KeepAliveProbeJob : JobService() {
 
@@ -48,14 +44,16 @@ class KeepAliveProbeJob : JobService() {
         val stale = KeepAliveScheduler.isAlarmStale(appContext, store, now)
         val sinceLastMin = if (store.preference.keepAliveLastAt > 0L) (now - store.preference.keepAliveLastAt) / 60_000 else -1L
         val overdueMin = if (store.preference.keepAliveNextAt > 0L) (now - store.preference.keepAliveNextAt) / 60_000 else -1L
-        if (!stale && sinceLastMin in 0..24) {
+        // 周期任务本身就是第二路探针：只有另一路 5 分钟内刚跑过才跳过，否则一定补探。
+        if (sinceLastMin in 0..4) {
+            if (stale) KeepAliveScheduler.scheduleNext(appContext, store)
             return false
         }
+        if (stale) KeepAliveScheduler.scheduleNext(appContext, store)
         AuthLog.record(
             "KeepAlive",
-            "watchdog revive stale=$stale overdueMin=$overdueMin sinceLastMin=$sinceLastMin",
+            "periodic probe stale=$stale overdueMin=$overdueMin sinceLastMin=$sinceLastMin",
         )
-        KeepAliveScheduler.scheduleNext(appContext, store)
         watchdogJob?.cancel()
         watchdogJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
@@ -70,7 +68,7 @@ class KeepAliveProbeJob : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         watchdogJob?.cancel()
         watchdogJob = null
-        AuthLog.record("KeepAlive", "watchdog stopped by system")
+        AuthLog.record("KeepAlive", "periodic probe stopped by system")
         return false
     }
 
@@ -183,7 +181,7 @@ class KeepAliveProbeJob : JobService() {
                     return@withCardRenewLock "renewed"
                 }
 
-                when (CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
+                when (val res = CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
                     is CasAutoAuth.Result.Success -> {
                         val fresh = withContext(Dispatchers.IO) { store.session.cardCookie }
                         val fetchRes = runCatching { withContext(Dispatchers.IO) { CardService.fetch(fresh) } }
@@ -203,11 +201,14 @@ class KeepAliveProbeJob : JobService() {
                         withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                         "auto-failed"
                     }
-                    is CasAutoAuth.Result.Skipped -> {
-                        if (existing.isNotBlank() || latest.isNotBlank()) {
+                    is CasAutoAuth.Result.Skipped -> when {
+                        // 额度/冷却只是「这轮先不登」，不是会话真死了；保留 cookie 给下一轮。
+                        res.transient -> "deferred"
+                        existing.isNotBlank() || latest.isNotBlank() -> {
                             withContext(Dispatchers.IO) { store.session.cardCookie = "" }
                             if (hasTgc) "renew-failed" else "expired"
-                        } else {
+                        }
+                        else -> {
                             if (store.preference.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) "need-2fa" else "skip"
                         }
                     }
@@ -253,7 +254,7 @@ class KeepAliveProbeJob : JobService() {
                 var renewed = if (hasTgc) ZhydWebSession.obtain(context) else null
                 var viaAuto = false
                 if (renewed.isNullOrBlank()) {
-                    when (CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
+                    when (val res = CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
                         is CasAutoAuth.Result.Success -> {
                             renewed = ZhydWebSession.obtain(context)
                             viaAuto = true
@@ -271,6 +272,7 @@ class KeepAliveProbeJob : JobService() {
                             return@withPowerRenewLock "auto-failed"
                         }
                         is CasAutoAuth.Result.Skipped -> {
+                            if (res.transient) return@withPowerRenewLock "deferred"
                             return@withPowerRenewLock if (existing.isNotBlank() || latest.isNotBlank()) {
                                 withContext(Dispatchers.IO) { store.session.zhydCookie = "" }
                                 if (hasTgc) "renew-failed" else "expired"
@@ -334,7 +336,7 @@ class KeepAliveProbeJob : JobService() {
                 var renewed = if (hasTgc) XsfwWebSession.obtain(context) else null
                 var viaAuto = false
                 if (renewed.isNullOrBlank()) {
-                    when (CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
+                    when (val res = CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
                         is CasAutoAuth.Result.Success -> {
                             renewed = XsfwWebSession.obtain(context)
                             viaAuto = true
@@ -352,6 +354,7 @@ class KeepAliveProbeJob : JobService() {
                             return@withXsfwRenewLock "auto-failed"
                         }
                         is CasAutoAuth.Result.Skipped -> {
+                            if (res.transient) return@withXsfwRenewLock "deferred"
                             return@withXsfwRenewLock if (existing.isNotBlank() || latest.isNotBlank()) {
                                 withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                                 if (hasTgc) "renew-failed" else "expired"
@@ -434,6 +437,7 @@ class KeepAliveProbeJob : JobService() {
             "need-2fa" -> "需动态码"
             "bad-creds" -> "密码有误"
             "auto-failed" -> "重登失败"
+            "deferred" -> "稍后重试"
             "expired" -> "已失效"
             "renew-failed" -> "续签失败"
             "net-err" -> "网络异常"

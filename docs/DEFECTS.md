@@ -47,7 +47,7 @@ U7 是改名迁移（D26），U5 复核后判定不是缺陷（见下方「明�
 | D9 | `AutoRefreshScheduler` 的注释在说谎 | 随 D1 一起改正 |
 | D10 | `local.properties` 的 lint Error | 本机环境问题，仓库无需改动 |
 | D11 | 同一张卡充完第一次，第二次点充值静默失效 | `payRequest` 被 `recharge()` 当门禁读，清零方 `consumePayRequest()` 零调用。接上清零 |
-| D12 | 自动重登没有节流，成功也可能一天登 96 次 | 成功分支也加最小间隔 20 分钟 + 日上限 8 次。熔断挡不住「成功但没效果」 |
+| D12 | 自动重登没有节流，成功也可能一天登 96 次 | 成功分支加最小间隔 20 分钟；失败日上限 8 次。2026-12-06 起额度只统计失败，成功不再占用 |
 | D13 | release 包起不来：R8 删掉了 Room 的构造器 | `WorkDatabase_Impl` 由反射创建，Java 侧无静态调用点。补 keep 规则 |
 | D14 | release 包的桌面小组件永远停在加载占位 | 同上，Glance 整套被 R8 删掉。补 `-keep class androidx.glance.**` |
 | D15 | 「从网盘取回」永远无法完成（P0） | 迁到原生设置页时，导入确认弹层没搬，留下三个空壳。补 `MochiConfirmationDialog` |
@@ -84,7 +84,7 @@ D1–D6、D8–D9、D15–D22、D26 都有对应的回归测试；D7 / D10 是�
 
 **保活是独立链路，不属于定时刷新。**
 `keepAliveOn` 有界面（设置 → 提醒 → 后台保活）、有 `KeepAliveScheduler` 全套、
-有 `KeepAliveProbeJob` 看门狗。它和 `AutoRefreshScheduler` 只共用
+有 15 分钟 `KeepAliveProbeJob` 周期探针。它和 `AutoRefreshScheduler` 只共用
 「`checkDue` 里顺手 `KeepAliveScheduler.sync` 一下」这一根线。
 
 **`reloadSnapshotFromStore` 不是死代码。**

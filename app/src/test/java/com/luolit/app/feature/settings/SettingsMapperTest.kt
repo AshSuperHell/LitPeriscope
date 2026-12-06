@@ -834,8 +834,7 @@ class SettingsMapperTest {
         // 「今天已经登了 6 次」这种异常一眼可见，而不是等学校把账号锁了才发现。
         val never = sections(diagnostic = DiagnosticUiState(autoLoginToday = 0))
         val neverRow = never.row("diag-auto-login") as SettingsRowUi.Info
-        assertEquals("今天 0 次", neverRow.value)
-        // 「今天 0 次」和「一次都没成功过」是两件事，后者才说明自动重登根本没跑通过
+        assertEquals("今天失败 0 次", neverRow.value)
         assertEquals("还没成功过", neverRow.subtitle)
 
         val rows = sections(
@@ -845,8 +844,7 @@ class SettingsMapperTest {
             ),
         )
         val row = rows.row("diag-auto-login") as SettingsRowUi.Info
-        assertEquals("今天 6 次", row.value)
-        // 必须带日期口径：凌晨看到「3:15」却不知道是哪天的 3:15，是这个项目修过的旧问题
+        assertEquals("今天失败 6 次", row.value)
         assertEquals("最近 今天 16:00", row.subtitle)
     }
 
