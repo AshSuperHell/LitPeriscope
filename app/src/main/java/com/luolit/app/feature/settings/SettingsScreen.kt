@@ -4,13 +4,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -492,40 +499,158 @@ private fun SettingsScaffold(
         ),
     )
 
-    /* ---------------- 发现新版本确认 ---------------- */
-    // 检查到新版本时弹出详情并给出直接下载按钮；关掉对话框不清空 update 状态，
-    // 列表里的「有新版本」行仍然保留，点它同样可以直接跳转下载页面。
+    /* ---------------- 发现新版本 ---------------- */
+    // 更新日志往往较长，使用普通 MochiConfirmationDialog 会把底部操作按钮直接顶出屏幕外。
+    // 改用底部 MochiSheet：中间区域独立滚动并清洗 Markdown 标记，底部固定「暂不更新 / 前往下载」按钮。
     val availableUpdate = (state.update as? UpdateUiState.Available)?.info
     var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(availableUpdate?.version) {
         if (availableUpdate == null) dismissedUpdateVersion = null
     }
-    MochiConfirmationDialog(
-        visible = availableUpdate != null && dismissedUpdateVersion != availableUpdate.version,
-        onDismissRequest = {
-            availableUpdate?.let { dismissedUpdateVersion = it.version }
-        },
-        title = availableUpdate?.let { "发现新版本 ${it.version}" } ?: "发现新版本",
-        message = availableUpdate?.notes?.ifBlank { null } ?: "将通过系统浏览器打开新版本下载页面。",
-        actions = persistentListOf(
-            MochiDialogAction(
-                label = "暂不更新",
-                role = MochiDialogActionRole.Cancel,
-                onClick = {
-                    availableUpdate?.let { dismissedUpdateVersion = it.version }
-                    actions.dismissUpdate()
+    if (availableUpdate != null && dismissedUpdateVersion != availableUpdate.version) {
+        val updateSheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
+        LaunchedEffect(availableUpdate.version) { updateSheetState.show() }
+        val blocks = remember(availableUpdate.notes) {
+            parseReleaseNoteBlocks(availableUpdate.notes)
+        }
+        val scheme = MochiTheme.colorScheme
+        MochiSheet(
+            state = updateSheetState,
+            onDismiss = { dismissedUpdateVersion = availableUpdate.version },
+        ) {
+            MochiSheetHeader(
+                title = "发现新版本 ${availableUpdate.version}",
+                actions = {
+                    MochiButton(
+                        onClick = { dismissedUpdateVersion = availableUpdate.version },
+                        style = MochiButtonStyle.Text,
+                        minHeight = 36.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) {
+                        Text("关闭")
+                    }
                 },
-            ),
-            MochiDialogAction(
-                label = "前往下载",
-                role = MochiDialogActionRole.Primary,
-                onClick = {
-                    availableUpdate?.let { dismissedUpdateVersion = it.version }
-                    actions.downloadUpdate()
-                },
-            ),
-        ),
-    )
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (blocks.isEmpty()) {
+                    Text(
+                        text = "将通过系统浏览器打开新版本下载页面。",
+                        style = MochiTheme.textStyles.body,
+                        color = scheme.onSurfaceVariant,
+                    )
+                } else {
+                    blocks.forEachIndexed { index, block ->
+                        Text(
+                            text = block.text,
+                            style = if (block.heading) {
+                                MochiTheme.textStyles.body.copy(fontWeight = FontWeight.SemiBold)
+                            } else {
+                                MochiTheme.textStyles.footnote
+                            },
+                            color = if (block.heading) scheme.onSurface else scheme.onSurfaceVariant,
+                            modifier = if (block.heading && index > 0) {
+                                Modifier.padding(top = 6.dp)
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(scheme.outlineVariant.copy(alpha = 0.4f)),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MochiButton(
+                    onClick = {
+                        dismissedUpdateVersion = availableUpdate.version
+                        actions.dismissUpdate()
+                    },
+                    style = MochiButtonStyle.Tonal,
+                    minHeight = 46.dp,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("暂不更新")
+                }
+                MochiButton(
+                    onClick = {
+                        dismissedUpdateVersion = availableUpdate.version
+                        actions.downloadUpdate()
+                    },
+                    style = MochiButtonStyle.Filled,
+                    minHeight = 46.dp,
+                    modifier = Modifier.weight(1.4f),
+                ) {
+                    Text("前往下载")
+                }
+            }
+        }
+    }
+}
+
+internal data class ReleaseNoteBlock(
+    val text: String,
+    val heading: Boolean = false,
+)
+
+/**
+ * 把 Gitee Release 的 Markdown 更新说明清洗成可读的纯文本段落，
+ * 去掉 `##`、`**`、`` ` `` 与分割线等原始标记，方便在更新弹窗里直接阅读。
+ */
+internal fun parseReleaseNoteBlocks(raw: String?): List<ReleaseNoteBlock> {
+    if (raw.isNullOrBlank()) return emptyList()
+    val headingRegex = Regex("""^#{1,6}\s+""")
+    val ruleRegex = Regex("""^[-*_]{3,}$""")
+    val bulletRegex = Regex("""^(\s*)[-*+]\s+""")
+    val linkRegex = Regex("""\[([^\]]+)]\([^)]+\)""")
+    val boldRegex = Regex("""\*\*(.+?)\*\*|__(.+?)__""")
+    val codeRegex = Regex("""`([^`]+)`""")
+
+    fun cleanInline(line: String): String = line
+        .replace(linkRegex, "$1")
+        .replace(boldRegex) { m -> m.groupValues[1].ifEmpty { m.groupValues[2] } }
+        .replace(codeRegex, "$1")
+        .trim()
+
+    return buildList {
+        raw.replace("\r\n", "\n").lineSequence().forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || ruleRegex.matches(trimmed)) return@forEach
+            when {
+                headingRegex.containsMatchIn(trimmed) -> {
+                    val title = cleanInline(trimmed.replaceFirst(headingRegex, ""))
+                    if (title.isNotEmpty()) add(ReleaseNoteBlock(title, heading = true))
+                }
+                bulletRegex.containsMatchIn(line) -> {
+                    val match = bulletRegex.find(line)!!
+                    val indent = match.groupValues[1].length
+                    val prefix = if (indent >= 2) "  ◦ " else "• "
+                    val body = cleanInline(line.substring(match.range.last + 1))
+                    if (body.isNotEmpty()) add(ReleaseNoteBlock(prefix + body, heading = false))
+                }
+                else -> {
+                    val body = cleanInline(trimmed)
+                    if (body.isNotEmpty()) add(ReleaseNoteBlock(body, heading = false))
+                }
+            }
+        }
+    }
 }
 
 /**
