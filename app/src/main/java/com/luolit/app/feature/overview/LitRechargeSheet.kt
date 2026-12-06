@@ -27,6 +27,7 @@ import com.luolit.app.model.RechargeTarget
 import com.luolit.app.model.RechargeUiState
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonDefaults
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
@@ -215,14 +216,32 @@ fun LitRechargeSheet(
                 }
             }
 
+            val payColors = MochiButtonDefaults.colors(MochiButtonStyle.Filled).let { base ->
+                remember(base, scheme.primary, scheme.onPrimary) {
+                    base.copy(
+                        disabledContainer = scheme.primary.copy(alpha = 0.55f),
+                        disabledContent = scheme.onPrimary.copy(alpha = 0.85f),
+                    )
+                }
+            }
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                 MochiButton(
                     onClick = {
-                        if (amountValid) onSubmit(totalAmount.toString())
+                        if (amountValid) {
+                            onSubmit(totalAmount.toString())
+                        } else {
+                            haptics.threshold()
+                            limitHint = if (totalAmount == 0) {
+                                "请先拖动或轻点面额组合金额"
+                            } else {
+                                "校园卡单次需满 $minAmount 元才能支付"
+                            }
+                        }
                     },
                     modifier = Modifier.fillMaxWidth(),
                     style = MochiButtonStyle.Filled,
-                    enabled = state.canSubmit && amountValid,
+                    colors = payColors,
+                    enabled = state.canSubmit,
                     minHeight = 48.dp,
                 ) {
                     if (state.busy) {

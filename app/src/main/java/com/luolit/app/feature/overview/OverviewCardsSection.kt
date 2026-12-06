@@ -47,7 +47,6 @@ import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import kotlinx.coroutines.flow.first
 import ui.feice.mochi.basic.MochiActivityIndicator
-import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiSheet
@@ -418,14 +417,17 @@ internal fun PowerUsageSheet(
             }
             // 先收起本层，再打开共用充值弹层
             if (canRecharge) {
-                MochiBarButton(
-                    text = "充值",
+                MochiButton(
                     onClick = {
                         onDismiss()
                         onRecharge()
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
+                    style = MochiButtonStyle.Filled,
+                    minHeight = 48.dp,
+                ) {
+                    Text("充值")
+                }
             }
         }
     }
