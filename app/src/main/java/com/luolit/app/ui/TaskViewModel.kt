@@ -339,18 +339,25 @@ open class TaskViewModel(
             at = System.currentTimeMillis(),
         )
         _state.update { it.copy(overview = next) }
+        container.dav.scheduleAutoUpload()
     }
 
     // ------------------------------------------------------------------ 网盘导入后的界面重读
 
     /**
-     * 网盘导入完成：磁盘上的快照、手动考试、校园卡、偏好全换了，整份重读。
+     * 网盘导入完成：磁盘上的快照、手动考试、校园卡、电费、澡堂、查寝、偏好全换了，整份重读。
      */
     private fun reloadAfterDavImport() {
         container.edu.onDavImported()
         container.exams.reload()
         container.card.reload()
+        container.power.reload()
+        container.bath.reload()
+        container.checkin.reload()
         container.appearance.reload()
+        container.refresh.refresh()
+        container.notify.reload()
+        container.reloadScheduleViewMode()
         applyStoredLayout()
     }
 
@@ -359,7 +366,13 @@ open class TaskViewModel(
         container.edu.onDavFallback()
         container.exams.reload()
         container.card.reload()
+        container.power.reload()
+        container.bath.reload()
+        container.checkin.reload()
         container.appearance.reload()
+        container.refresh.refresh()
+        container.notify.reload()
+        container.reloadScheduleViewMode()
         applyStoredLayout()
     }
 

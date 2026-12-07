@@ -1,5 +1,7 @@
 package com.luolit.app.core.data.sync
 
+import com.luolit.app.core.data.campus.PowerSample
+import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Snapshot
 import java.time.LocalDateTime
@@ -54,16 +56,27 @@ data class SyncBundle(
     val manualExams: List<Exam> = emptyList(),
     /** 校园卡余额与读取时间；**没有 cookie**。 */
     val card: SyncCard? = null,
+    /** 寝室电费展示、每日用电、预测采样与房间列表；**没有 cookie**。 */
+    val power: SyncPower? = null,
+    /** 澡堂默认浴室与当日预约记录；**没有 cookie**。 */
+    val bath: SyncBath? = null,
+    /** 智能查寝最近状态；**没有 cookie**。 */
+    val checkin: SyncCheckin? = null,
     val prefs: SyncPrefs = SyncPrefs(),
 ) {
     /**
      * 一份什么都没有的包没有上传价值。
      *
-     * 只看**数据**（快照 / 手动考试 / 余额）：偏好单独一项时也算「有内容」——
+     * 只看**数据**（快照 / 手动考试 / 余额 / 电费 / 澡堂 / 查寝）：偏好单独一项时也算「有内容」——
      * 用户在新设备上还没登录教务，但想先把主题和页面排布同步过去，这是合理的。
      */
     val hasData: Boolean
-        get() = snapshot != null || manualExams.isNotEmpty() || card != null
+        get() = snapshot != null ||
+            manualExams.isNotEmpty() ||
+            card != null ||
+            (power != null && !power.isEmpty) ||
+            (bath != null && !bath.isEmpty) ||
+            (checkin != null && !checkin.isEmpty)
 
     /** 整包都是空的（连偏好都没有）才叫空。 */
     val isEmpty: Boolean
@@ -99,25 +112,120 @@ data class SyncCard(
     val at: Long = 0L,
 )
 
+/** 同步包里的寝室电费缓存：楼栋房号、读数、每日耗电明细、预测采样与房间列表；不含任何凭据。 */
+@Serializable
+data class SyncPower(
+    val building: String = "",
+    val room: String = "",
+    val kwh: String = "",
+    val money: String = "",
+    val subsidy: String = "",
+    val subsidyMoney: String = "",
+    val at: Long = 0L,
+    val dailyAt: Long = 0L,
+    val dailyRoom: String = "",
+    val daily: List<ZhydService.DailyUsage> = emptyList(),
+    val history: List<PowerSample> = emptyList(),
+    val devices: List<ZhydService.PowerDevice> = emptyList(),
+) {
+    val isEmpty: Boolean
+        get() = building.isBlank() &&
+            room.isBlank() &&
+            kwh.isBlank() &&
+            money.isBlank() &&
+            subsidy.isBlank() &&
+            subsidyMoney.isBlank() &&
+            daily.isEmpty() &&
+            history.isEmpty() &&
+            devices.isEmpty()
+}
+
+/** 同步包里的澡堂偏好与当前预约缓存；不含任何凭据。 */
+@Serializable
+data class SyncBath(
+    val defaultCode: String = "",
+    val lastCode: String = "",
+    val activeCode: String = "",
+    val activeRoom: String = "",
+    val activeRoomCode: String = "",
+    val activeSlot: String = "",
+    val activeDate: String = "",
+    val activeOrderNo: String = "",
+    val lastAt: Long = 0L,
+) {
+    val isEmpty: Boolean
+        get() = defaultCode.isBlank() &&
+            lastCode.isBlank() &&
+            activeCode.isBlank() &&
+            activeRoom.isBlank() &&
+            activeOrderNo.isBlank()
+}
+
+/** 同步包里的智能查寝最近记录；不含任何凭据。 */
+@Serializable
+data class SyncCheckin(
+    val lastDate: String = "",
+    val lastStatus: String = "",
+    val lastAt: Long = 0L,
+) {
+    val isEmpty: Boolean
+        get() = lastDate.isBlank() && lastStatus.isBlank() && lastAt <= 0L
+}
+
 /** 同步包里的设备偏好。字段名与 [Store] 的键一致，导入时逐个写回。 */
 @Serializable
 data class SyncPrefs(
     val themeMode: String = "",
     val overviewOrder: String = "",
     val overviewHidden: String = "",
+    /** 显式标记本包携带了 [overviewHidden]（即使为空串「全部显示」），避免旧包缺字段覆盖本机。 */
+    val hasOverviewHidden: Boolean = false,
     /** 概览称呼：`real` / `nick`。空串 = 旧包没带。 */
     val nameMode: String = "",
     val nickname: String = "",
+    /** 显式标记本包携带了 [nickname]（即使被清空），避免旧包缺字段覆盖本机。 */
+    val hasNickname: Boolean = false,
     val dynamicColor: String = "",
     /** 主题色 ARGB；0 = 旧包没带。 */
     val themeSeed: Long = 0L,
+    /** 液态玻璃开关：`on` / `off`；空串 = 旧包没带。 */
+    val glassEffect: String = "",
+    /** 课表视图：`week` / `day`；空串或旧版无效值（如 `Grid`）在导入时忽略。 */
+    val scheduleViewMode: String = "",
+    /** 提醒与保活开关：`on` / `off`；空串 = 旧包没带。 */
+    val classReminderOn: String = "",
+    val powerLowAlertOn: String = "",
+    val checkinReminderOn: String = "",
+    val keepAliveOn: String = "",
+    /** 后台定时刷新开关与间隔（分钟，0 = 旧包没带）。 */
+    val autoEduRefreshOn: String = "",
+    val autoEduRefreshMinutes: Int = 0,
+    val autoCardRefreshOn: String = "",
+    val autoCardRefreshMinutes: Int = 0,
 ) {
     /** 有没有任何一项偏好可导入。 */
     val isEmpty: Boolean
         get() = listOf(
             themeMode,
-            overviewOrder, overviewHidden, nameMode, nickname, dynamicColor,
-        ).all { it.isBlank() } && themeSeed == 0L
+            overviewOrder,
+            overviewHidden,
+            nameMode,
+            nickname,
+            dynamicColor,
+            glassEffect,
+            scheduleViewMode,
+            classReminderOn,
+            powerLowAlertOn,
+            checkinReminderOn,
+            keepAliveOn,
+            autoEduRefreshOn,
+            autoCardRefreshOn,
+        ).all { it.isBlank() } &&
+            !hasOverviewHidden &&
+            !hasNickname &&
+            themeSeed == 0L &&
+            autoEduRefreshMinutes <= 0 &&
+            autoCardRefreshMinutes <= 0
 }
 
 /**
@@ -156,7 +264,7 @@ object SyncMerge {
         localHasSnapshot: Boolean,
         localPrefs: SyncPrefs,
     ): ImportPlan {
-        val remoteHasData = remote.snapshot != null || remote.manualExams.isNotEmpty()
+        val remoteHasData = remote.hasData
         // 本机已有数据时，导入一律会覆盖（哪怕是同一份），所以只在本机确实有东西时需要确认
         val overwritesData = remoteHasData && localHasSnapshot
         // 云端偏好与本机不同才算覆盖：不然每次下载都弹确认，用户只会闭眼点「继续」

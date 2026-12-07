@@ -38,6 +38,9 @@ class AppearanceController(
     private val _ui = MutableStateFlow(read(store, systemDark))
     val ui: StateFlow<AppearanceUiState> = _ui.asStateFlow()
 
+    /** 外观或称呼偏好变更后通知外部按开关自动上传 WebDAV。 */
+    var onChanged: () -> Unit = {}
+
     init {
         // 首帧就把「此刻深不深」落到磁盘上，小组件才有得读。构造时机在进程启动、
         // 界面还没画之前，所以桌面卡片第一次渲染就能拿到正确颜色。
@@ -111,15 +114,10 @@ class AppearanceController(
         refreshWidget()
     }
 
-    /**
-     * 液态玻璃开关。
-     *
-     * 与 [setDynamicColor] 不同，这里**不调 [touchPrefs]**：玻璃是这台设备的显示偏好，
-     * 跟屏幕性能有关，换台设备多半是另一个答案。所以它不进同步包，
-     * 也就不该让云端那份设置的「修改时间」跟着动。
-     */
+    /** 液态玻璃开关（已纳入 WebDAV 偏好同步）。 */
     fun setGlass(on: Boolean) {
         store.preference.glassEffect = on
+        touchPrefs()
         _ui.update { it.copy(glass = on) }
     }
 
@@ -168,6 +166,7 @@ class AppearanceController(
      */
     private fun touchPrefs() {
         store.preference.prefAt = System.currentTimeMillis()
+        onChanged()
     }
 
     /**

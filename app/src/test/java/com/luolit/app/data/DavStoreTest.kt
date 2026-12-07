@@ -2,6 +2,7 @@ package com.luolit.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.security.SyncSecret
 import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncCard
@@ -176,5 +177,118 @@ class DavStoreTest {
         val after = Store(context)
         assertEquals("10.62", after.cardBalance)
         assertFalse(after.session.cardBound)
+    }
+
+    @Test
+    fun `新增的外观提醒自动刷新与清空隐藏卡片都能完整往返`() {
+        val store = Store(context)
+        store.preference.glassEffect = false
+        store.preference.scheduleViewMode = "day"
+        store.preference.classReminderOn = true
+        store.preference.powerLowAlertOn = true
+        store.preference.checkinReminderOn = true
+        store.preference.keepAliveOn = true
+        store.preference.autoEduRefreshOn = true
+        store.preference.autoEduRefreshMinutes = 120
+        store.preference.autoCardRefreshOn = true
+        store.preference.autoCardRefreshMinutes = 180
+        store.preference.saveOverviewLayout(order = "Timeline,Card", hidden = "", at = 1_000L)
+        store.preference.nickname = ""
+
+        val exported = store.preference.exportPrefs()
+        assertTrue("显式保存空隐藏列表要带标记位", exported.hasOverviewHidden)
+        assertTrue("显式清空昵称要带标记位", exported.hasNickname)
+
+        // 目标设备原本有隐藏卡片、昵称、液态玻璃开与周视图
+        prefs.edit().clear().commit()
+        val target = Store(context)
+        target.preference.overviewHidden = "Card,Power"
+        target.preference.nickname = "旧昵称"
+        target.preference.glassEffect = true
+        target.preference.scheduleViewMode = "week"
+
+        target.preference.importPrefs(exported)
+
+        val after = Store(context).preference
+        assertFalse("液态玻璃关闭应同步过来", after.glassEffect)
+        assertEquals("课表视图应同步为 day", "day", after.scheduleViewMode)
+        assertTrue(after.classReminderOn)
+        assertTrue(after.powerLowAlertOn)
+        assertTrue(after.checkinReminderOn)
+        assertTrue(after.keepAliveOn)
+        assertTrue(after.autoEduRefreshOn)
+        assertEquals(120, after.autoEduRefreshMinutes)
+        assertTrue(after.autoCardRefreshOn)
+        assertEquals(180, after.autoCardRefreshMinutes)
+        assertEquals("全部显示的空串应覆盖掉本机旧隐藏列表", "", after.overviewHidden)
+        assertEquals("清空后的昵称应覆盖掉本机旧昵称", "", after.nickname)
+    }
+
+    @Test
+    fun `旧包里的 Grid 课表视图和缺失空串不会污染本机偏好`() {
+        val store = Store(context)
+        store.preference.scheduleViewMode = "day"
+        store.preference.overviewHidden = "Power"
+        store.preference.nickname = "小洛"
+
+        store.preference.importPrefs(SyncPrefs(themeMode = "Dark", scheduleViewMode = "Grid"))
+
+        val after = Store(context).preference
+        assertEquals("Dark", after.themeMode)
+        assertEquals("无效历史值 Grid 必须被忽略", "day", after.scheduleViewMode)
+        assertEquals("旧包没带 hasOverviewHidden 不得清空本机隐藏列表", "Power", after.overviewHidden)
+        assertEquals("旧包没带 hasNickname 不得清空本机昵称", "小洛", after.nickname)
+    }
+
+    @Test
+    fun `电费澡堂查寝缓存可往返导入导出且绝不带出 cookie`() {
+        val store = Store(context)
+        store.session.zhydCookie = "JSESSIONID=ZHYD"
+        store.session.xsfwCookie = "JSESSIONID=XSFW"
+        store.powerBuilding = "开元 2 号楼"
+        store.powerRoom = "2-305"
+        store.powerKwh = "42.30"
+        store.powerMoney = "22.40"
+        store.powerSubsidy = "3.00"
+        store.powerSubsidyMoney = "1.59"
+        store.powerAt = 10_000L
+        store.writePowerDaily(listOf(ZhydService.DailyUsage("2026-12-06", 2.8)), room = "2-305", at = 9_500L)
+        store.recordPowerSample(ZhydService.PowerInfo(room = "2-305", kwh = "42.30", money = "22.40"), at = 10_000L)
+        store.writePowerDevices(listOf(ZhydService.PowerDevice(roomId = "D1", buildName = "开元 2 号楼", room = "2-305")))
+        store.bathDefaultCode = "B02"
+        store.bathActiveCode = "123456"
+        store.bathActiveRoom = "二食堂浴室"
+        store.bathActiveDate = "2026-12-07"
+        store.bathActiveOrderNo = "ORD-9"
+        store.checkinLastDate = "2026-12-07"
+        store.checkinLastStatus = "已签到"
+        store.checkinLastAt = 12_000L
+
+        val power = store.exportPower()!!
+        val bath = store.exportBath()!!
+        val checkin = store.exportCheckin()!!
+        assertFalse(power.toString().contains("JSESSIONID"))
+        assertFalse(bath.toString().contains("JSESSIONID"))
+        assertFalse(checkin.toString().contains("JSESSIONID"))
+
+        prefs.edit().clear().commit()
+        Store(context).clearAll()
+
+        val target = Store(context)
+        target.importPower(power)
+        target.importBath(bath)
+        target.importCheckin(checkin)
+
+        assertEquals("开元 2 号楼", target.powerBuilding)
+        assertEquals("2-305", target.powerRoom)
+        assertEquals("42.30", target.powerKwh)
+        assertEquals(1, target.readPowerDaily().size)
+        assertEquals(1, target.readPowerHistory().size)
+        assertEquals(1, target.readPowerDevices().size)
+        assertEquals("B02", target.bathDefaultCode)
+        assertEquals("123456", target.bathActiveCode)
+        assertEquals("已签到", target.checkinLastStatus)
+        assertEquals("导入电费不能带入会话 cookie", "", target.session.zhydCookie)
+        assertEquals("导入查寝不能带入会话 cookie", "", target.session.xsfwCookie)
     }
 }

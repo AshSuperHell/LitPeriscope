@@ -38,6 +38,9 @@ class RefreshController(
     private val _ui = MutableStateFlow(read())
     val ui: StateFlow<RefreshUiState> = _ui.asStateFlow()
 
+    /** 定时刷新开关或间隔变更后通知外部按开关自动上传 WebDAV。 */
+    var onChanged: () -> Unit = {}
+
     private fun read(): RefreshUiState = RefreshUiState(
         eduOn = store.preference.autoEduRefreshOn,
         eduMinutes = store.preference.autoEduRefreshMinutes,
@@ -52,32 +55,40 @@ class RefreshController(
 
     fun setEduOn(on: Boolean) {
         store.preference.autoEduRefreshOn = on
+        store.preference.prefAt = System.currentTimeMillis()
         // 刚打开时把「上次刷新时刻」推到当前：否则会因为距上次已过一小时而立刻刷一次，
         // 用户刚拨开关就看到一次意料之外的全量请求。
         if (on) store.preference.autoEduRefreshAt = System.currentTimeMillis()
         afterChange("教务数据" to on)
+        onChanged()
     }
 
     fun setCardOn(on: Boolean) {
         store.preference.autoCardRefreshOn = on
+        store.preference.prefAt = System.currentTimeMillis()
         if (on) store.preference.autoCardRefreshAt = System.currentTimeMillis()
         afterChange("校园卡余额" to on)
+        onChanged()
     }
 
     fun setEduMinutes(minutes: Int) {
         val value = minutes.coerceIn(15, 1440)
         store.preference.autoEduRefreshMinutes = value
+        store.preference.prefAt = System.currentTimeMillis()
         // 改间隔等于重新计时，不然「改成 2 小时」之后可能立刻就刷
         store.preference.autoEduRefreshAt = System.currentTimeMillis()
         _ui.update { read() }
+        onChanged()
         events.toast("教务数据每 ${RefreshUiState.label(value)}刷新一次")
     }
 
     fun setCardMinutes(minutes: Int) {
         val value = minutes.coerceIn(15, 1440)
         store.preference.autoCardRefreshMinutes = value
+        store.preference.prefAt = System.currentTimeMillis()
         store.preference.autoCardRefreshAt = System.currentTimeMillis()
         _ui.update { read() }
+        onChanged()
         events.toast("校园卡每 ${RefreshUiState.label(value)}刷新一次")
     }
 

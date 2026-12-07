@@ -358,31 +358,72 @@ class PreferenceStore(context: Context) {
         themeMode = themeMode,
         overviewOrder = overviewOrder,
         overviewHidden = overviewHidden,
+        hasOverviewHidden = prefs.contains(KEY_OVERVIEW_HIDDEN),
         nameMode = nameMode,
         nickname = nickname,
+        hasNickname = prefs.contains(KEY_NICKNAME),
         dynamicColor = str(KEY_DYNAMIC_COLOR),
         themeSeed = themeSeed,
+        glassEffect = str(KEY_GLASS_EFFECT),
+        scheduleViewMode = str(KEY_SCHEDULE_VIEW_MODE),
+        classReminderOn = str(KEY_CLASS_REMINDER_ON),
+        powerLowAlertOn = str(KEY_POWER_LOW_ALERT_ON),
+        checkinReminderOn = str(KEY_CHECKIN_REMINDER_ON),
+        keepAliveOn = str(KEY_KEEP_ALIVE_ON),
+        autoEduRefreshOn = str(KEY_AUTO_EDU_ON),
+        autoEduRefreshMinutes = if (prefs.contains(KEY_AUTO_EDU_MIN)) autoEduRefreshMinutes else 0,
+        autoCardRefreshOn = str(KEY_AUTO_CARD_ON),
+        autoCardRefreshMinutes = if (prefs.contains(KEY_AUTO_CARD_MIN)) autoCardRefreshMinutes else 0,
     )
 
     /**
      * 写回一份偏好。
      *
      * 空串表示「这份包没带这一项」，跳过而不是覆盖成空：否则旧版客户端上传的包
-     * （没有某个新字段）会把新客户端上的设置清空。写完后同步 [prefAt]。
+     * （没有某个新字段）会把新客户端上的设置清空。
+     * `overviewHidden` / `nickname` 通过 `hasOverviewHidden` / `hasNickname` 区分「显式清空」与「旧包缺字段」。
+     * 写完后同步 [prefAt]。
      */
     fun importPrefs(incoming: SyncPrefs) {
         if (incoming.isEmpty) return
-        prefs.edit {
+        fun validToggle(value: String): String? = when (value.trim().lowercase()) {
+            "on" -> "on"
+            "off" -> "off"
+            else -> null
+        }
+        val validScheduleMode = when (incoming.scheduleViewMode.trim().lowercase()) {
+            "week" -> "week"
+            "day" -> "day"
+            else -> null
+        }
+        prefs.edit(commit = true) {
             if (incoming.themeMode.isNotBlank()) putString(KEY_THEME_MODE, incoming.themeMode)
             if (incoming.overviewOrder.isNotBlank()) putString(KEY_OVERVIEW_ORDER, incoming.overviewOrder)
-            if (incoming.overviewHidden.isNotBlank()) putString(KEY_OVERVIEW_HIDDEN, incoming.overviewHidden)
+            if (incoming.hasOverviewHidden || incoming.overviewHidden.isNotBlank()) {
+                putString(KEY_OVERVIEW_HIDDEN, incoming.overviewHidden)
+            }
             if (incoming.nameMode.isNotBlank()) putString(KEY_NAME_MODE, incoming.nameMode)
-            // 昵称允许空串（用户清空 = 回到「同学」），但按「不带这一项」判断与其他字段一致
-            if (incoming.nickname.isNotBlank()) putString(KEY_NICKNAME, incoming.nickname)
-            if (incoming.dynamicColor.isNotBlank()) putString(KEY_DYNAMIC_COLOR, incoming.dynamicColor)
+            if (incoming.hasNickname || incoming.nickname.isNotBlank()) {
+                putString(KEY_NICKNAME, incoming.nickname)
+            }
+            validToggle(incoming.dynamicColor)?.let { putString(KEY_DYNAMIC_COLOR, it) }
             if (incoming.themeSeed != 0L) putLong(KEY_THEME_SEED, incoming.themeSeed)
+            validToggle(incoming.glassEffect)?.let { putString(KEY_GLASS_EFFECT, it) }
+            validScheduleMode?.let { putString(KEY_SCHEDULE_VIEW_MODE, it) }
+            validToggle(incoming.classReminderOn)?.let { putString(KEY_CLASS_REMINDER_ON, it) }
+            validToggle(incoming.powerLowAlertOn)?.let { putString(KEY_POWER_LOW_ALERT_ON, it) }
+            validToggle(incoming.checkinReminderOn)?.let { putString(KEY_CHECKIN_REMINDER_ON, it) }
+            validToggle(incoming.keepAliveOn)?.let { putString(KEY_KEEP_ALIVE_ON, it) }
+            validToggle(incoming.autoEduRefreshOn)?.let { putString(KEY_AUTO_EDU_ON, it) }
+            if (incoming.autoEduRefreshMinutes in 15..1440) {
+                putInt(KEY_AUTO_EDU_MIN, incoming.autoEduRefreshMinutes)
+            }
+            validToggle(incoming.autoCardRefreshOn)?.let { putString(KEY_AUTO_CARD_ON, it) }
+            if (incoming.autoCardRefreshMinutes in 15..1440) {
+                putInt(KEY_AUTO_CARD_MIN, incoming.autoCardRefreshMinutes)
+            }
+            putLong(KEY_PREF_AT, System.currentTimeMillis())
         }
-        prefAt = System.currentTimeMillis()
     }
 
     /**

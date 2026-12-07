@@ -41,6 +41,8 @@ class PowerController(
     private val events: AppEvents,
     private val gate: SessionGate,
     private val scope: CoroutineScope,
+    /** 电费读数、明细或房间变化时按开关推一次同步包。 */
+    private val onUploadIfConfigured: () -> Unit = {},
 ) {
 
     private var fetchJob: Job? = null
@@ -157,6 +159,11 @@ class PowerController(
                     emptyList()
                 }
                 if (!gate.isCurrent(gen)) return@launch
+                val beforePower = listOf(
+                    store.powerBuilding, store.powerRoom, store.powerKwh,
+                    store.powerMoney, store.powerSubsidy, store.powerSubsidyMoney,
+                )
+                val beforeDevices = store.readPowerDevices()
                 adoptInfo(cookie, data, at)
                 val (dailyList, est) = withContext(Dispatchers.IO) {
                     val daily = if (fetchedDaily.isNotEmpty()) {
@@ -198,6 +205,13 @@ class PowerController(
                 if (!gate.isCurrent(gen)) return@launch
                 _ui.update {
                     it.copy(devices = devices, canRecharge = canRecharge(store, devices))
+                }
+                val afterPower = listOf(
+                    store.powerBuilding, store.powerRoom, store.powerKwh,
+                    store.powerMoney, store.powerSubsidy, store.powerSubsidyMoney,
+                )
+                if (afterPower != beforePower || fetchedDaily.isNotEmpty() || devices != beforeDevices) {
+                    onUploadIfConfigured()
                 }
             } catch (e: CancellationException) {
                 throw e
