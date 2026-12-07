@@ -12,6 +12,8 @@ import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +48,9 @@ class DavController(
 
     /** 刷新失败后的静默兜底把数据补回来了：外壳只重读，不动登录阶段。 */
     var onFallbackLoaded: () -> Unit = {}
+
+    /** 偏好或缓存高频改动时的防抖上传任务：连续改几项设置合并成一次上传。 */
+    private var autoUploadJob: Job? = null
 
     private sealed interface Outcome {
         data class Patch(val apply: (DavUiState) -> DavUiState) : Outcome
@@ -178,6 +183,19 @@ class DavController(
         if (_ui.value.configured) upload()
     }
 
+    /**
+     * 防抖自动上传：改主题、排序、提醒或电费/澡堂变动时调用，避免连点几下触发多次冲突上传。
+     */
+    fun scheduleAutoUpload(delayMs: Long = AUTO_UPLOAD_DEBOUNCE_MS) {
+        if (!store.preference.davAutoUpload || !_ui.value.configured) return
+        autoUploadJob?.cancel()
+        autoUploadJob = scope.launch {
+            delay(delayMs)
+            if (!store.preference.davAutoUpload || !_ui.value.configured) return@launch
+            upload()
+        }
+    }
+
     fun upload() = launch("正在上传…") {
         val config = config()
         config.problem()?.let { return@launch fail(it) }
@@ -190,6 +208,9 @@ class DavController(
                 snapshot = store.readSnapshot(),
                 manualExams = store.readManualExams(),
                 card = store.exportCard().takeIf { it.name.isNotBlank() || it.balance.isNotBlank() },
+                power = store.exportPower(),
+                bath = store.exportBath(),
+                checkin = store.exportCheckin(),
                 prefs = store.preference.exportPrefs(),
             )
         }
@@ -217,10 +238,15 @@ class DavController(
         val bundle = SyncBundle.decode(file.body)
             ?: return@launch fail("云端文件不是洛理Lite的同步包")
         val plan = withContext(Dispatchers.IO) {
+            val localHasData = store.readSnapshot() != null ||
+                store.readManualExams().isNotEmpty() ||
+                store.exportPower() != null ||
+                store.exportBath() != null ||
+                store.exportCheckin() != null
             SyncMerge.plan(
                 remote = bundle,
                 localDataAt = store.dataAt,
-                localHasSnapshot = store.readSnapshot() != null,
+                localHasSnapshot = localHasData,
                 localPrefs = store.preference.exportPrefs(),
             )
         }
@@ -251,6 +277,9 @@ class DavController(
         val snapshotOk = incoming != null && runCatching { store.writeSnapshot(incoming) }.isSuccess
         store.writeManualExams(bundle.manualExams.filter { it.manual })
         bundle.card?.let { store.importCard(it) }
+        bundle.power?.let { store.importPower(it) }
+        bundle.bath?.let { store.importBath(it) }
+        bundle.checkin?.let { store.importCheckin(it) }
         store.preference.importPrefs(bundle.prefs)
         val at = System.currentTimeMillis()
         store.preference.davLastSyncAt = at
@@ -286,12 +315,12 @@ class DavController(
     }
 
     /**
-     * 刷新失败时的静默兜底：只要云端有包就把数据补回来。
+     * 刷新失败时的静默兜底：在开启「刷新失败时读云端」且配置完整时，把云端数据补回来。
      *
      * 不提示失败——用户没主动点同步，弹一条「网盘也挂了」只会增加噪音。
      */
     fun fetchFallback() {
-        if (!_ui.value.configured) return
+        if (!store.preference.davAutoDownload || !_ui.value.configured) return
         scope.launch {
             try {
                 val file = withContext(Dispatchers.IO) { WebDavClient(config()).download() } ?: return@launch
@@ -301,6 +330,9 @@ class DavController(
                     val manual = bundle.manualExams.filter { it.manual }
                     if (manual.isNotEmpty()) store.writeManualExams(manual)
                     bundle.card?.let { store.importCard(it) }
+                    bundle.power?.let { store.importPower(it) }
+                    bundle.bath?.let { store.importBath(it) }
+                    bundle.checkin?.let { store.importCheckin(it) }
                     // 静默兜底只在本地从未改过偏好（新装机/清数据）时导入云端偏好，
                     // 否则会把用户在设置里刚调好的概览卡片顺序/显隐静默覆盖回旧备份。
                     if (store.preference.prefAt == 0L) {
@@ -342,12 +374,18 @@ class DavController(
             if (bundle.snapshot != null) add("课表与成绩")
             if (bundle.manualExams.isNotEmpty()) add("${bundle.manualExams.size} 场手动考试")
             if (bundle.card != null) add("校园卡余额")
-            if (!bundle.prefs.isEmpty) add("外观与页面设置")
+            if (bundle.power != null && !bundle.power!!.isEmpty) add("寝室电费")
+            if (bundle.bath != null && !bundle.bath!!.isEmpty) add("澡堂记录")
+            if (bundle.checkin != null && !bundle.checkin!!.isEmpty) add("查寝状态")
+            if (!bundle.prefs.isEmpty) add("外观与设置")
         }
         return if (bits.isEmpty()) "没有内容" else bits.joinToString(" · ")
     }
 
     companion object {
+
+        /** 偏好变更自动上传防抖间隔，避免连续调整设置引发重复上传。 */
+        private const val AUTO_UPLOAD_DEBOUNCE_MS = 1_500L
 
         /** 密码写盘失败（Keystore 不可用）时的提示。单独抽出来是为了能收掉旧报错。 */
         private const val KEYSTORE_FAILED = "密码没能保存：本机密钥库不可用，换台设备或重装后再试"

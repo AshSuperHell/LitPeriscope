@@ -3,20 +3,20 @@ package com.luolit.app.ui.schedule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.luolit.app.core.data.pref.PreferenceStore
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.edu.EduController
 import com.luolit.app.feature.schedule.ScheduleUiState
 import com.luolit.app.feature.schedule.ScheduleViewMode
 import com.luolit.app.feature.schedule.scheduleUiStateOf
-import com.luolit.app.model.Phase
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+
+import com.luolit.app.model.Phase
 
 /**
  * 课表页的 ViewModel：把教务快照与「现在」合成一条页面状态，把页面意图转回去。
@@ -31,10 +31,11 @@ import kotlinx.coroutines.flow.stateIn
  */
 class ScheduleViewModel(
     private val edu: EduController,
-    private val preference: PreferenceStore,
+    private val scheduleViewMode: StateFlow<String>,
+    private val onSelectViewMode: (String) -> Unit,
 ) : ViewModel() {
 
-    private val viewMode = MutableStateFlow(ScheduleViewMode.of(preference.scheduleViewMode))
+    private val viewMode = scheduleViewMode.map { ScheduleViewMode.of(it) }
 
     /**
      * 每隔一段推一次的「现在」。
@@ -78,9 +79,8 @@ class ScheduleViewModel(
     fun selectWeek(index: Int) = edu.setWeek(index)
 
     fun selectViewMode(mode: ScheduleViewMode) {
-        if (viewMode.value == mode) return
-        viewMode.value = mode
-        preference.scheduleViewMode = mode.key
+        if (ScheduleViewMode.of(scheduleViewMode.value) == mode) return
+        onSelectViewMode(mode.key)
     }
 
     fun backToThisWeek() = edu.jumpToToday()
@@ -94,7 +94,11 @@ class ScheduleViewModel(
         fun factory(container: AppContainer) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ScheduleViewModel(container.edu, container.store.preference) as T
+                ScheduleViewModel(
+                    edu = container.edu,
+                    scheduleViewMode = container.scheduleViewMode,
+                    onSelectViewMode = container::setScheduleViewMode,
+                ) as T
         }
     }
 }

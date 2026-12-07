@@ -17,8 +17,13 @@ import com.luolit.app.core.data.sync.WebDav
 import com.luolit.app.core.data.sync.DavConfig
 import com.luolit.app.core.data.sync.DavResponse
 import com.luolit.app.core.data.sync.WebDavClient
+import com.luolit.app.core.data.campus.PowerSample
+import com.luolit.app.core.data.campus.ZhydService
+import com.luolit.app.core.data.sync.SyncBath
 import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.core.data.sync.SyncCheckin
+import com.luolit.app.core.data.sync.SyncPower
 import com.luolit.app.core.data.sync.SyncPrefs
 import com.luolit.app.core.data.sync.SyncMerge
 import com.luolit.app.core.data.sync.DavTransport
@@ -331,12 +336,63 @@ class SyncBundleTest {
 
     @Test
     fun `编码解码往返`() {
-        val original = bundle()
+        val original = bundle().copy(
+            power = SyncPower(
+                building = "西苑 3 号楼",
+                room = "3-402",
+                kwh = "28.50",
+                money = "15.10",
+                subsidy = "2.00",
+                subsidyMoney = "1.06",
+                at = 10_000L,
+                dailyAt = 9_000L,
+                dailyRoom = "3-402",
+                daily = listOf(ZhydService.DailyUsage("2026-12-06", 3.4)),
+                history = listOf(PowerSample(at = 10_000L, kwh = 28.5, money = 15.1, room = "3-402")),
+                devices = listOf(ZhydService.PowerDevice(roomId = "R1", buildName = "西苑 3 号楼", room = "3-402")),
+            ),
+            bath = SyncBath(
+                defaultCode = "B01",
+                lastCode = "B01",
+                activeCode = "654321",
+                activeRoom = "一食堂浴室",
+                activeRoomCode = "B01",
+                activeSlot = "18:00 - 18:30",
+                activeDate = "2026-12-07",
+                activeOrderNo = "ORD-1",
+                lastAt = 11_000L,
+            ),
+            checkin = SyncCheckin(
+                lastDate = "2026-12-07",
+                lastStatus = "已签到",
+                lastAt = 12_000L,
+            ),
+            prefs = SyncPrefs(
+                themeMode = "Dark",
+                overviewOrder = "Semester,Timeline",
+                overviewHidden = "",
+                hasOverviewHidden = true,
+                glassEffect = "off",
+                scheduleViewMode = "day",
+                classReminderOn = "on",
+                powerLowAlertOn = "on",
+                checkinReminderOn = "off",
+                keepAliveOn = "on",
+                autoEduRefreshOn = "on",
+                autoEduRefreshMinutes = 120,
+                autoCardRefreshOn = "off",
+                autoCardRefreshMinutes = 180,
+            ),
+        )
         val text = SyncBundle.encode(original)
         val back = SyncBundle.decode(text)!!
         assertEquals(original.dataAt, back.dataAt)
         assertEquals(original.prefs, back.prefs)
         assertEquals("10.62", back.card!!.balance)
+        assertEquals(original.power, back.power)
+        assertEquals(original.bath, back.bath)
+        assertEquals(original.checkin, back.checkin)
+        assertFalse("新增业务缓存也不允许混入 cookie", text.contains("cookie", ignoreCase = true))
     }
 
     @Test

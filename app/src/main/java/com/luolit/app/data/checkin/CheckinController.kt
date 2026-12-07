@@ -40,6 +40,8 @@ class CheckinController(
     private val events: AppEvents,
     private val gate: SessionGate,
     private val scope: CoroutineScope,
+    /** 查寝状态缓存变化时按开关推一次同步包。 */
+    private val onUploadIfConfigured: () -> Unit = {},
 ) {
 
     @Volatile
@@ -59,6 +61,11 @@ class CheckinController(
             statusText = status,
             at = at,
         )
+    }
+
+    /** 导入同步包后从磁盘重读查寝缓存。 */
+    fun reload() {
+        _ui.value = initialUi()
     }
 
     /** 退出登录 / 完全退出时把这一块清回初始值。 */
@@ -107,12 +114,15 @@ class CheckinController(
                 if (!gate.isCurrent(gen)) return@launch
                 cachedPoints = status.points
                 val now = System.currentTimeMillis()
+                val prevCheckin = store.checkinLastDate to store.checkinLastStatus
+                val newBadge = status.statusBadge()
                 withContext(Dispatchers.IO) {
                     store.session.xsfwCookie = cookie
                     store.checkinLastDate = status.kqrq
-                    store.checkinLastStatus = status.statusBadge()
+                    store.checkinLastStatus = newBadge
                     store.checkinLastAt = now
                 }
+                if (prevCheckin != (status.kqrq to newBadge)) onUploadIfConfigured()
                 val fix = if (withLocation && DeviceLocation.hasPermission(store.appContext)) {
                     DeviceLocation.locate(store.appContext)
                 } else {
@@ -260,11 +270,14 @@ class CheckinController(
                 if (!gate.isCurrent(gen)) return@launch
                 cachedPoints = verified.points
                 val now = System.currentTimeMillis()
+                val prevCheckin = store.checkinLastDate to store.checkinLastStatus
+                val newBadge = verified.statusBadge()
                 withContext(Dispatchers.IO) {
                     store.checkinLastDate = verified.kqrq
-                    store.checkinLastStatus = verified.statusBadge()
+                    store.checkinLastStatus = newBadge
                     store.checkinLastAt = now
                 }
+                if (prevCheckin != (verified.kqrq to newBadge)) onUploadIfConfigured()
                 val tip = if (verified.hasQd) {
                     "查寝签到成功${if (verified.qdsj.isNotBlank()) "（${verified.qdsj}）" else ""}"
                 } else {
