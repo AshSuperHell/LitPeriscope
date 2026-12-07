@@ -42,6 +42,9 @@ class NotifyController(
     /** 探针跑完（可能换回了新会话）：外壳去重读校园卡与电费。 */
     var onProbeFinished: () -> Unit = {}
 
+    /** 提醒或保活开关变化后通知外部按开关自动上传 WebDAV。 */
+    var onChanged: () -> Unit = {}
+
     private fun read(probeBusy: Boolean = false): NotifyUiState {
         // 系统查询偶尔会抛（个别 ROM 的 PowerManager 空实现），坏一台机器不该让设置页白屏
         val health = runCatching { BackgroundHealth.check(store.appContext) }
@@ -60,6 +63,14 @@ class NotifyController(
             watchdogScheduled = health.watchdogScheduled,
             probeBusy = probeBusy,
         )
+    }
+
+    /** 导入同步包后重读提醒开关并同步全部系统调度器。 */
+    fun reload() {
+        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
+        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
+        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
+        _ui.update { read(probeBusy = it.probeBusy) }
     }
 
     /** 重新对一遍系统权限与定时任务（从系统设置页返回时调）。 */
@@ -97,9 +108,11 @@ class NotifyController(
 
     fun setClassReminder(on: Boolean) {
         store.preference.classReminderOn = on
+        store.preference.prefAt = System.currentTimeMillis()
         if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         _ui.update { read(probeBusy = it.probeBusy) }
+        onChanged()
         events.toast(
             if (on) {
                 if (AppNotifier.canPostNotifications(store.appContext)) {
@@ -115,8 +128,10 @@ class NotifyController(
 
     fun setPowerLowAlert(on: Boolean) {
         store.preference.powerLowAlertOn = on
+        store.preference.prefAt = System.currentTimeMillis()
         if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
         _ui.update { read(probeBusy = it.probeBusy) }
+        onChanged()
         events.toast(
             if (on) {
                 if (AppNotifier.canPostNotifications(store.appContext)) {
@@ -132,9 +147,11 @@ class NotifyController(
 
     fun setCheckinReminder(on: Boolean) {
         store.preference.checkinReminderOn = on
+        store.preference.prefAt = System.currentTimeMillis()
         if (on) runCatching { AppNotifier.ensureChannels(store.appContext) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         _ui.update { read(probeBusy = it.probeBusy) }
+        onChanged()
         events.toast(
             if (on) {
                 if (AppNotifier.canPostNotifications(store.appContext)) {
@@ -150,8 +167,10 @@ class NotifyController(
 
     fun setKeepAlive(on: Boolean) {
         store.preference.keepAliveOn = on
+        store.preference.prefAt = System.currentTimeMillis()
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         _ui.update { read(probeBusy = it.probeBusy) }
+        onChanged()
         events.toast(if (on) "已开启统一身份后台保活探针（每 15 分钟）" else "已关闭统一身份后台保活探针")
     }
 
