@@ -2,6 +2,7 @@ package com.luolit.app.data.settings
 
 import com.luolit.app.data.Store
 import com.luolit.app.model.AppearanceUiState
+import com.luolit.app.model.LauncherIcon
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
 import com.luolit.app.model.ThemeSeed
@@ -41,6 +42,10 @@ class AppearanceController(
         // 首帧就把「此刻深不深」落到磁盘上，小组件才有得读。构造时机在进程启动、
         // 界面还没画之前，所以桌面卡片第一次渲染就能拿到正确颜色。
         publishResolvedDark(_ui.value.dark)
+
+        // 应用更新可能把 activity-alias 的启用状态重置回 manifest 默认值。
+        // 这里对齐一次，避免「用户选了旧图标，更新后桌面又变回新图标」。
+        LauncherIconSwitcher.sync(store.appContext, _ui.value.launcherIcon)
     }
 
     /** 导入同步包 / 换账号之后从磁盘重读（偏好可能被整体替换）。 */
@@ -118,6 +123,19 @@ class AppearanceController(
         _ui.update { it.copy(glass = on) }
     }
 
+    /**
+     * 换桌面图标。
+     *
+     * 先落盘、再切别名：若切换时进程被杀（`DONT_KILL_APP` 一般不会），下次启动的
+     * [LauncherIconSwitcher.sync] 还能按盘上的选择补齐。
+     * 图标是设备偏好，不调 [touchPrefs]：换台设备可能有不同选择，也不该进同步包。
+     */
+    fun setLauncherIcon(icon: LauncherIcon) {
+        store.preference.launcherIcon = icon.name
+        LauncherIconSwitcher.apply(store.appContext, icon)
+        _ui.update { it.copy(launcherIcon = icon) }
+    }
+
     /** 概览称呼在「真实姓名 / 昵称」之间切换。 */
     fun setNameMode(mode: NameMode) {
         store.preference.nameMode = mode.name
@@ -180,6 +198,7 @@ class AppearanceController(
                 glass = store.preference.glassEffect,
                 nameMode = NameMode.of(store.preference.nameMode),
                 nickname = store.preference.nickname,
+                launcherIcon = LauncherIcon.of(store.preference.launcherIcon),
             )
         }
 

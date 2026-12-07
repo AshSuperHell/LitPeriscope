@@ -39,6 +39,13 @@ data class AppearanceUiState(
     val nameMode: NameMode = NameMode.Real,
     /** 昵称；空串时概览回落成「同学」。 */
     val nickname: String = "",
+    /**
+     * 桌面图标样式。
+     *
+     * 它是**这台设备**的选择，跟账号无关，也不进同步包；真正的生效方式是切换
+     * manifest 里的 activity-alias（见 `LauncherIconSwitcher`）。
+     */
+    val launcherIcon: LauncherIcon = LauncherIcon.Default,
 )
 
 /**
