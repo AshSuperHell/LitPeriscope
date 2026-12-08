@@ -17,6 +17,7 @@ import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.DiagnosticUiState
 import com.luolit.app.model.EduUiState
+import com.luolit.app.model.LauncherIcon
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
@@ -161,6 +162,7 @@ class SettingsViewModel(
         override fun setThemeSeed(argb: Long) = container.appearance.setThemeSeed(argb)
         override fun setGlass(on: Boolean) = container.appearance.setGlass(on)
         override fun setNameMode(mode: NameMode) = container.appearance.setNameMode(mode)
+        override fun setLauncherIcon(icon: LauncherIcon) = container.appearance.setLauncherIcon(icon)
         override fun editNickname(current: String) = Unit // 页面自己开 sheet
         override fun setNickname(value: String) = container.appearance.setNickname(value)
 

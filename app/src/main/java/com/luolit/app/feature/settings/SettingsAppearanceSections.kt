@@ -2,6 +2,7 @@ package com.luolit.app.feature.settings
 
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.model.AppearanceUiState
+import com.luolit.app.model.LauncherIcon
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
 import com.luolit.app.model.ThemeSeed
@@ -69,6 +70,20 @@ internal fun appearanceSection(
                 subtitle = if (appearance.glass) "栏与浮层玻璃" else "纯色界面",
                 checked = appearance.glass,
                 onChange = actions::setGlass,
+            ),
+        )
+        add(
+            SettingsRowUi.Choice(
+                key = "appearance-icon",
+                title = "应用图标",
+                value = appearance.launcherIcon.label,
+                options = LauncherIcon.entries.map { icon ->
+                    SettingsRowUi.Choice.Option(
+                        label = icon.label,
+                        selected = appearance.launcherIcon == icon,
+                        onSelect = { actions.setLauncherIcon(icon) },
+                    )
+                },
             ),
         )
         add(
