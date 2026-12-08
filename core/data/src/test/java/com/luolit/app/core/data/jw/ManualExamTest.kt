@@ -50,6 +50,13 @@ class ManualExamTest {
         assertNotNull(ManualExam.validate("课", "2026-01-08", "09:00", "09:00"))
     }
 
+    @Test
+    fun `开始和结束都可以待定`() {
+        assertNull(ManualExam.validate("课", "2026-01-08", "", ""))
+        assertNull(ManualExam.validate("课", "2026-01-08", "09:00", ""))
+        assertNull(ManualExam.validate("课", "2026-01-08", "", "11:00"))
+    }
+
     // -- 时间归一 ---------------------------------------------------------- //
 
     @Test

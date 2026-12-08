@@ -57,54 +57,83 @@ import kotlinx.coroutines.withContext
  * **没有切换按钮**：小组件只回答一个问题「接下来要上什么课」。
  * 今天有课就是今天，今天没课就自动滚到下一次，标题里写明「明天 / 后天 / 下周一」。
  *
- * 一个 provider 覆盖全部尺寸：
+ * 拆成**两个小组件**，由用户在桌面上自己挑：
  *
- * | 尺寸 | 内容 |
+ * | 组件 | 内容 |
  * |---|---|
- * | < 180dp 宽 | 紧凑：日期 + 节数，不列课程 |
- * | 180–280dp | 单栏：接下来那一天的课程 |
- * | ≥ 280dp | 双栏：接下来两天并排 |
+ * | 课表 · 双列（[ScheduleGlanceWidget]） | 窄了显示一列，宽了并排两列 |
+ * | 课表 · 单列（[ScheduleSingleGlanceWidget]） | 尺寸固定，永远一列 |
+ *
+ * 以前还有一个「110dp 以下只显示日期和节数」的紧凑档：缩到最小就只剩一个日期，
+ * 一门课都看不到，等于没用 —— 已删掉，小尺寸也照样列课。
  */
 class ScheduleGlanceWidget : GlanceAppWidget() {
 
-    override val sizeMode = SizeMode.Responsive(setOf(SmallSize, MediumSize, WideSize))
+    override val sizeMode = SizeMode.Responsive(setOf(MediumSize, WideSize))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        // 读快照是文件 IO，放到后台线程；一次渲染要查今天和后面两天，所以只解析一遍 JSON。
-        //
-        // **这里任何一步抛异常都不能让它冒出去**：Glance 捕获之后只会把卡片留在
-        // `initialLayout`（一个转圈占位），而那块占位在桌面上看起来就是「一直刷新、
-        // 永远转不完」。以前 `WidgetRows.load` / `WidgetColors.of` 都没兜底，
-        // 一旦某一步在后台进程里失败，用户看到的就是一块空白卡片，没有任何线索。
-        val loaded = withContext(Dispatchers.IO) {
-            runCatching {
-                val data = WidgetRows.load(context)
-                val today = viewOf(data, WidgetRows.TODAY)
-                val next = WidgetRows.upcomingLessonOffsets(data, 1, LOOKAHEAD).map { viewOf(data, it) }
-                WidgetModel(today, next)
-            }.onFailure { recordFailure("读快照", it) }
-        }
-        val model = loaded.getOrElse { emptyModel() }
-
-        // 配色同样是一次 IO（读偏好），和上面一起放到后台
-        val colors = withContext(Dispatchers.IO) {
-            runCatching { WidgetColors.of(context) }
-                .onFailure { recordFailure("取配色", it) }
-                .getOrElse { WidgetColors.fallback() }
-        }
+        val model = loadModel(context)
+        val colors = loadColors(context)
 
         provideContent {
             // 一行「渲染过」是排查「卡片空白」的关键：有这行说明接收器跑了、内容是空的；
             // 没有这行说明广播根本没进来（多半是应用被系统停用了）。两种修法完全不同。
-            AuthLog.record("Widget", "渲染 $id 今天${model.today.rows.size}行")
-            val size = LocalSize.current
-            when {
-                size.width < MediumSize.width -> CompactCard(model, colors)
-                size.width < WideSize.width -> SingleColumnCard(model, colors)
-                else -> DualColumnCard(model, colors)
+            AuthLog.record("Widget", "渲染双列 $id 今天${model.today.rows.size}行")
+            if (LocalSize.current.width < WideSize.width) {
+                SingleColumnCard(model, colors)
+            } else {
+                DualColumnCard(model, colors)
             }
         }
     }
+}
+
+/**
+ * 单列小组件：和双列完全是两个入口，尺寸固定，永远只列一列课。
+ *
+ * 单独拆一个 provider 而不是继续靠「拉宽变两列」，是因为选择器里得能一眼挑出
+ * 「单列 / 双列」；拉宽才变的那种，用户根本不知道有这个形态。
+ */
+class ScheduleSingleGlanceWidget : GlanceAppWidget() {
+
+    // 允许拖大拖小，但**任何尺寸都只排一列课**：尺寸只决定露出几行，
+    // 不会像双列那份一样在宽的时候变成两栏。
+    override val sizeMode = SizeMode.Responsive(setOf(SingleSmallSize, SingleMediumSize, SingleTallSize))
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val model = loadModel(context)
+        val colors = loadColors(context)
+
+        provideContent {
+            AuthLog.record("Widget", "渲染单列 $id 今天${model.today.rows.size}行")
+            SingleColumnCard(model, colors)
+        }
+    }
+}
+
+/**
+ * 读快照是文件 IO，放到后台线程；一次渲染要查今天和后面两天，所以只解析一遍 JSON。
+ *
+ * **这里任何一步抛异常都不能让它冒出去**：Glance 捕获之后只会把卡片留在
+ * `initialLayout`（一个转圈占位），而那块占位在桌面上看起来就是「一直刷新、
+ * 永远转不完」。以前 `WidgetRows.load` / `WidgetColors.of` 都没兜底，
+ * 一旦某一步在后台进程里失败，用户看到的就是一块空白卡片，没有任何线索。
+ */
+private suspend fun loadModel(context: Context): WidgetModel = withContext(Dispatchers.IO) {
+    runCatching {
+        val data = WidgetRows.load(context)
+        val today = viewOf(data, WidgetRows.TODAY)
+        val next = WidgetRows.upcomingLessonOffsets(data, 1, LOOKAHEAD).map { viewOf(data, it) }
+        WidgetModel(today, next)
+    }.onFailure { recordFailure("读快照", it) }
+        .getOrElse { emptyModel() }
+}
+
+/** 配色同样是一次 IO（读偏好），和快照一起放到后台。 */
+private suspend fun loadColors(context: Context): WidgetColors = withContext(Dispatchers.IO) {
+    runCatching { WidgetColors.of(context) }
+        .onFailure { recordFailure("取配色", it) }
+        .getOrElse { WidgetColors.fallback() }
 }
 
 /** 渲染失败要留痕：诊断页能查到，比「桌面上是一块空白」强得多。 */
@@ -120,6 +149,10 @@ private fun emptyModel(): WidgetModel {
 
 class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = ScheduleGlanceWidget()
+}
+
+class ScheduleSingleWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget = ScheduleSingleGlanceWidget()
 }
 
 // ---------------------------------------------------------------------------
@@ -152,9 +185,13 @@ private data class WidgetModel(
 private fun viewOf(data: TimetableData?, offset: Int) =
     DayView(offset, WidgetRows.rowsAt(data, offset), WidgetRows.summaryAt(data, offset))
 
-private val SmallSize = DpSize(110.dp, 110.dp)
 private val MediumSize = DpSize(180.dp, 180.dp)
 private val WideSize = DpSize(280.dp, 180.dp)
+
+// 单列的三档只影响露出多少行课，布局本身不变
+private val SingleSmallSize = DpSize(110.dp, 110.dp)
+private val SingleMediumSize = DpSize(110.dp, 180.dp)
+private val SingleTallSize = DpSize(110.dp, 260.dp)
 
 /** 往后看几天：双栏最多用到「今天 + 下一次」，两个就够。 */
 private const val LOOKAHEAD = 2
@@ -170,44 +207,6 @@ private fun openScheduleAction(context: Context) = actionStartActivity(
 // ---------------------------------------------------------------------------
 // 三种尺寸
 // ---------------------------------------------------------------------------
-
-@Composable
-private fun CompactCard(model: WidgetModel, colors: WidgetColors) {
-    val view = model.primary
-    val day = WidgetRows.dayAt(view.offset)
-    val relative = view.offset != WidgetRows.TODAY
-    Column(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .widgetCard(colors.card)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .clickable(openScheduleAction(LocalContext.current)),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            // 紧凑尺寸放不下「明天 12/5」，有相对说法就只留相对说法
-            text = if (relative) {
-                WidgetRows.relativeLabel(day).ifEmpty { WidgetRows.dateLabel(day) }
-            } else {
-                WidgetRows.dateLabel(day)
-            },
-            style = TextStyle(color = colors.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold),
-            maxLines = 1,
-        )
-        Text(
-            text = WidgetRows.weekLabel(day),
-            style = TextStyle(color = colors.textSecondary, fontSize = 12.sp),
-            maxLines = 1,
-        )
-        Spacer(GlanceModifier.height(6.dp))
-        Text(
-            text = if (view.summary.totalCount == 0) "无课" else "${view.summary.totalCount} 节",
-            style = TextStyle(color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium),
-            maxLines = 1,
-        )
-    }
-}
 
 @Composable
 private fun SingleColumnCard(model: WidgetModel, colors: WidgetColors) {
@@ -445,12 +444,16 @@ object ScheduleWidgets {
         val app = context.applicationContext
         scope.launch {
             runCatching {
-                val ids = GlanceAppWidgetManager(app).getGlanceIds(ScheduleGlanceWidget::class.java)
+                // 两个小组件是两个 provider，得各刷各的：只刷双列那份的话，
+                // 用户放的是单列卡片就永远不更新
+                val widgets = listOf(ScheduleGlanceWidget(), ScheduleSingleGlanceWidget())
+                val manager = GlanceAppWidgetManager(app)
+                val ids = widgets.flatMap { manager.getGlanceIds(it::class.java) }
                 if (ids.isEmpty()) {
                     AuthLog.record("Widget", "跳过刷新：桌面上没有已添加的小组件")
                     return@launch
                 }
-                ScheduleGlanceWidget().updateAll(app)
+                widgets.forEach { it.updateAll(app) }
                 AuthLog.record("Widget", "已刷新 ${ids.size} 个实例 $ids")
             }.onFailure { recordFailure("刷新", it) }
         }

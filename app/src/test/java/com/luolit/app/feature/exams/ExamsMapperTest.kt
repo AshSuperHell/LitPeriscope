@@ -1,6 +1,7 @@
 package com.luolit.app.feature.exams
 
 import com.luolit.app.core.model.Exam
+import com.luolit.app.core.model.Week
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,6 +66,23 @@ class ExamsMapperTest {
         selectedTerm = term,
         today = today,
     )
+
+    @Test
+    fun `按教学周生成表单跳转项`() {
+        val state = examsUiStateOf(
+            fetched = emptyList(),
+            manual = emptyList(),
+            selectedTerm = "",
+            today = today,
+            weeks = listOf(
+                Week(no = 9, monday = "2026-11-02", sunday = "2026-11-08", days = emptyList(), lessons = emptyList()),
+            ),
+        )
+        assertEquals(1, state.weeks.size)
+        assertEquals(9, state.weeks[0].no)
+        assertEquals("2026-11-02", state.weeks[0].monday)
+        assertEquals("第 9 周 · 11/2", state.weeks[0].label)
+    }
 
     @Test
     fun `教务与手动同一场考试只留教务那条`() {

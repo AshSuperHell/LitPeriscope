@@ -3,6 +3,7 @@ package com.luolit.app.feature.exams
 import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.TermCode
+import com.luolit.app.core.model.Week
 import com.luolit.app.core.model.weekdayLabelOfIso
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -27,6 +28,7 @@ fun examsUiStateOf(
     readOnly: Boolean = false,
     error: String? = null,
     today: LocalDate = LocalDate.now(),
+    weeks: List<Week> = emptyList(),
 ): ExamsUiState {
     val merged = ManualExam.merge(fetched, manual)
     // 学期键统一归一化：`202601` 与 `2026-2027-S1` 在教务里并存，不归一会分到两组
@@ -58,6 +60,18 @@ fun examsUiStateOf(
         },
         total = merged.size,
         currentTerm = TermCode.key(TermCode.ofDate(today)),
+        weeks = weeks.map { week ->
+            val monday = runCatching { LocalDate.parse(week.monday) }.getOrNull()
+            ExamWeekUi(
+                no = week.no,
+                label = if (monday == null) {
+                    "第 ${week.no} 周"
+                } else {
+                    "第 ${week.no} 周 · ${monday.monthValue}/${monday.dayOfMonth}"
+                },
+                monday = week.monday,
+            )
+        },
         error = error,
     )
 }
@@ -111,7 +125,10 @@ private fun Exam.toItem(today: LocalDate): ExamItemUi {
         course = course,
         dateLabel = date?.let { "${it.monthValue}月${it.dayOfMonth}日 ${weekdayLabelOfIso(it.dayOfWeek.value)}" }
             ?: this.date.ifBlank { "日期未定" },
-        timeLabel = listOf(startTime, endTime).filter { it.isNotBlank() }.joinToString("-"),
+        timeLabel = when {
+            startTime.isBlank() && endTime.isBlank() -> "时间待定"
+            else -> listOf(startTime, endTime).joinToString("-") { it.ifBlank { "待定" } }
+        },
         place = place,
         seat = seat,
         note = note,
