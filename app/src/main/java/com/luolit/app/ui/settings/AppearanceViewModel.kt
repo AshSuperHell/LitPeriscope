@@ -30,6 +30,8 @@ class AppearanceViewModel(
 
     fun setThemeSeed(argb: Long) = controller.setThemeSeed(argb)
 
+    fun setGlass(on: Boolean) = controller.setGlass(on)
+
     fun setNameMode(mode: NameMode) = controller.setNameMode(mode)
 
     fun setNickname(value: String) = controller.setNickname(value)

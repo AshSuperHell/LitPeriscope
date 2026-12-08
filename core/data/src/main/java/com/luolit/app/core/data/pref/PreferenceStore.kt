@@ -353,6 +353,36 @@ class PreferenceStore(context: Context) {
         get() = num(KEY_PREF_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_PREF_AT, value) }
 
+    /**
+     * 首次使用引导进度（纯本机状态，不进 WebDAV 同步包、不随退出登录重置）。
+     *
+     * 取值：
+     *  - `""`：尚未判定（首次启动本版本时根据是否已有历史使用记录分流到 `done` 或 `active`）；
+     *  - `"active"`：新装引导进行中，中途退出重启从 [onboardingStep] 继续；
+     *  - `"done"`：已完成（或由旧版有记录用户升级跳过），后续登出、过期、更新均不再触发。
+     */
+    var onboardingState: String
+        get() = str(KEY_ONBOARDING_STATE)
+        set(value) = prefs.edit(commit = true) { putString(KEY_ONBOARDING_STATE, value) }
+
+    var onboardingStep: Int
+        get() = num(KEY_ONBOARDING_STEP, 0L).toInt().coerceIn(0, 3)
+        set(value) = prefs.edit(commit = true) { putInt(KEY_ONBOARDING_STEP, value.coerceIn(0, 3)) }
+
+    var onboardingCloudSkipped: Boolean
+        get() = str(KEY_ONBOARDING_CLOUD_SKIPPED) == "on"
+        set(value) = prefs.edit(commit = true) {
+            putString(KEY_ONBOARDING_CLOUD_SKIPPED, if (value) "on" else "off")
+        }
+
+    fun saveOnboardingProgress(state: String, step: Int, cloudSkipped: Boolean) {
+        prefs.edit(commit = true) {
+            putString(KEY_ONBOARDING_STATE, state)
+            putInt(KEY_ONBOARDING_STEP, step.coerceIn(0, 3))
+            putString(KEY_ONBOARDING_CLOUD_SKIPPED, if (cloudSkipped) "on" else "off")
+        }
+    }
+
     /** 当前设备偏好的一份快照，供打包上传。密码字段不参与同步。 */
     fun exportPrefs(): SyncPrefs = SyncPrefs(
         themeMode = themeMode,
@@ -523,5 +553,8 @@ class PreferenceStore(context: Context) {
         const val KEY_DAV_AUTO_DOWN = "davAutoDownload"
         const val KEY_DAV_LAST = "davLastSyncAt"
         const val KEY_PREF_AT = "prefAt"
+        const val KEY_ONBOARDING_STATE = "onboardingState"
+        const val KEY_ONBOARDING_STEP = "onboardingStep"
+        const val KEY_ONBOARDING_CLOUD_SKIPPED = "onboardingCloudSkipped"
     }
 }
