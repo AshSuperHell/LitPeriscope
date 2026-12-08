@@ -154,6 +154,16 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_NICKNAME)
         set(value) = prefs.edit { putString(KEY_NICKNAME, value) }
 
+    /**
+     * 桌面图标样式（`LauncherIcon.name`）。
+     *
+     * 只影响本机桌面上显示哪个图标，不进同步包：换台设备可能喜欢另一个，
+     * 而且图标别名是随 APK 安装的，同步过来也没意义。
+     */
+    var launcherIcon: String
+        get() = str(KEY_LAUNCHER_ICON, "Default")
+        set(value) = prefs.edit { putString(KEY_LAUNCHER_ICON, value) }
+
     /* ---- 定时刷新与提醒 ----------------------------------------------- */
 
     var autoEduRefreshOn: Boolean
@@ -462,6 +472,7 @@ class PreferenceStore(context: Context) {
         const val KEY_OVERVIEW_HIDDEN = "overviewHidden"
         const val KEY_NAME_MODE = "nameMode"
         const val KEY_NICKNAME = "nickname"
+        const val KEY_LAUNCHER_ICON = "launcherIcon"
         const val KEY_AUTO_EDU_ON = "autoEduRefreshOn"
         const val KEY_AUTO_EDU_MIN = "autoEduRefreshMinutes"
         const val KEY_AUTO_EDU_AT = "autoEduRefreshAt"
