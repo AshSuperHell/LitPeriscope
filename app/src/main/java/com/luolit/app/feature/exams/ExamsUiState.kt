@@ -22,7 +22,16 @@ data class ExamsUiState(
     val total: Int = 0,
     /** 新增考试时默认落在的学期（按今天推算）。 */
     val currentTerm: String = "",
+    /** 教学周列表，供表单「按周跳转」；没有课表快照时为空。 */
+    val weeks: List<ExamWeekUi> = emptyList(),
     val error: String? = null,
+)
+
+/** 表单里的一周：周次 + 该周周一，选中后把日期跳到周一。 */
+data class ExamWeekUi(
+    val no: Int,
+    val label: String,
+    val monday: String,
 )
 
 data class ExamTermOptionUi(

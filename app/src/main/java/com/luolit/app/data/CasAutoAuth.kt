@@ -203,9 +203,11 @@ internal object CasAutoAuth {
                 "CasAuto",
                 "start timeoutMs=$timeoutMs force=$force failuresToday=${currentFailures(store, today)}",
             )
+            store.preference.ssoAutoTotalAttempts += 1
             val res = login(context.applicationContext, creds.account, creds.password, timeoutMs)
             when (res) {
                 is Result.Success -> {
+                    store.preference.ssoAutoSuccessCount = store.preference.ssoAutoSuccessCount + 1
                     store.preference.ssoAutoBlockedReason = ""
                     store.preference.ssoAutoLastFailAt = 0L
                     store.preference.ssoAutoLastOkAt = System.currentTimeMillis()
@@ -246,6 +248,7 @@ internal object CasAutoAuth {
     private fun recordFailure(store: Store, today: String) {
         store.preference.ssoAutoLoginCount = currentFailures(store, today) + 1
         store.preference.ssoAutoLoginDay = today
+        store.preference.ssoAutoFailCount = store.preference.ssoAutoFailCount + 1
     }
 
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")

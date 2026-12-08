@@ -42,9 +42,16 @@ object ManualExam {
     ): String? {
         if (course.isBlank()) return "课程名不能为空"
         if (parseDate(date) == null) return "日期格式应为 $DATE_HINT"
-        val start = normalizeTime(startTime) ?: return "开始时间格式应为 $TIME_HINT"
-        val end = normalizeTime(endTime) ?: return "结束时间格式应为 $TIME_HINT"
-        if (Lesson.minutesOf(end) <= Lesson.minutesOf(start)) return "结束时间要晚于开始时间"
+        // 开始 / 结束都可以「待定」：留空即可，只有两边都填时才比较先后
+        val start = startTime.trim().takeIf { it.isNotEmpty() }?.let {
+            normalizeTime(it) ?: return "开始时间格式应为 $TIME_HINT"
+        }
+        val end = endTime.trim().takeIf { it.isNotEmpty() }?.let {
+            normalizeTime(it) ?: return "结束时间格式应为 $TIME_HINT"
+        }
+        if (start != null && end != null && Lesson.minutesOf(end) <= Lesson.minutesOf(start)) {
+            return "结束时间要晚于开始时间"
+        }
         // 学期为空也能用（会落到「本学期」分组），所以只在传了非法值时提示
         if (term.isNotBlank() && term.length > 32) return "学期名称过长"
         return null

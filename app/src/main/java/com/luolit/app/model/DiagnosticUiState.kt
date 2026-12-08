@@ -21,6 +21,12 @@ data class DiagnosticUiState(
     val ssoCredential: Boolean = false,
     /** 今天失败的统一身份自动重登次数；成功不计数。 */
     val autoLoginToday: Int = 0,
+    /** 累计发起的自动重登次数。 */
+    val autoLoginTotal: Int = 0,
+    /** 累计成功次数。 */
+    val autoLoginSuccess: Int = 0,
+    /** 累计失败次数。 */
+    val autoLoginFailure: Int = 0,
     /** 最近一次自动重登**成功**的时刻；0 表示还没成功过。 */
     val autoLoginLastOkAt: Long = 0L,
     /** 日志总行数。0 表示这一版还没写过任何东西。 */

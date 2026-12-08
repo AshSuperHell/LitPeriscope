@@ -46,6 +46,7 @@ class ExamViewModel(
             isRefreshing = eduState.refreshing,
             readOnly = eduState.readOnly,
             error = eduState.error,
+            weeks = eduState.snapshot?.data?.weeks.orEmpty(),
         )
     }.stateIn(
         scope = viewModelScope,
