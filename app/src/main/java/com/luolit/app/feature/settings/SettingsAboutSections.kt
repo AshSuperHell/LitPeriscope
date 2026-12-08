@@ -135,9 +135,17 @@ internal fun aboutSection(
                 }
             },
         ),
-        SettingsRowUi.Info(
+        SettingsRowUi.Action(
             key = "about-app",
             title = "洛理Lite",
+            subtitle = "github.com/AshSuperHell/LitPeriscope",
+            onClick = actions::openRepository,
+        ),
+        SettingsRowUi.Action(
+            key = "about-devs",
+            title = "开发者",
+            value = "查看",
+            onClick = actions::openDevelopers,
         ),
     )
     return SettingsSectionUi(key = "about", header = "关于", rows = rows)

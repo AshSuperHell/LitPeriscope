@@ -75,6 +75,8 @@ class SettingsMapperTest {
         override fun davCancelImport() = Unit
         override fun checkUpdate() = Unit
         override fun downloadUpdate() = Unit
+        override fun openRepository() = Unit
+        override fun openDevelopers() = Unit
         override fun dismissUpdate() = Unit
         override fun requestLogin() = Unit
         override fun bindCard() = Unit

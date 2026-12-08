@@ -204,6 +204,7 @@ private fun SettingsScaffold(
     var nicknameEdit by remember { mutableStateOf<String?>(null) }
     var davEdit by remember { mutableStateOf(false) }
     var diagOpen by remember { mutableStateOf(false) }
+    var devsOpen by remember { mutableStateOf(false) }
     var confirmLogoutEdu by remember { mutableStateOf(false) }
     var confirmLogoutSso by remember { mutableStateOf(false) }
     var confirmFullLogout by remember { mutableStateOf(false) }
@@ -216,6 +217,7 @@ private fun SettingsScaffold(
             openNickname = { nicknameEdit = it },
             openDav = { davEdit = true },
             openDiag = { diagOpen = true },
+            openDevs = { devsOpen = true },
             askLogoutEdu = { confirmLogoutEdu = true },
             askLogoutSso = { confirmLogoutSso = true },
             askFullLogout = { confirmFullLogout = true },
@@ -500,6 +502,21 @@ private fun SettingsScaffold(
         ),
     )
 
+    /* ---------------- 开发者 ---------------- */
+    MochiConfirmationDialog(
+        visible = devsOpen,
+        onDismissRequest = { devsOpen = false },
+        title = "开发者",
+        message = DEVELOPERS.joinToString("\n"),
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "关闭",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { devsOpen = false },
+            ),
+        ),
+    )
+
     /* ---------------- 发现新版本 ---------------- */
     // 更新日志往往较长，使用普通 MochiConfirmationDialog 会把底部操作按钮直接顶出屏幕外。
     // 改用底部 MochiSheet：中间区域独立滚动并清洗 Markdown 标记，底部固定「暂不更新 / 前往下载」按钮。
@@ -605,6 +622,9 @@ private fun SettingsScaffold(
     }
 }
 
+/** 关于页「开发者」名单：顺序即主要贡献者顺序。 */
+private val DEVELOPERS = listOf("Ling", "ShuaiDeZhuoJi", "Rhys", "Sakura")
+
 internal data class ReleaseNoteBlock(
     val text: String,
     val heading: Boolean = false,
@@ -681,6 +701,7 @@ private class PageActions(
     private val openNickname: (String) -> Unit,
     private val openDav: () -> Unit,
     private val openDiag: () -> Unit,
+    private val openDevs: () -> Unit,
     private val askLogoutEdu: () -> Unit,
     private val askLogoutSso: () -> Unit,
     private val askFullLogout: () -> Unit,
@@ -691,6 +712,8 @@ private class PageActions(
     override fun openDavEditor() = openDav()
 
     override fun openDiagnosticLog() = openDiag()
+
+    override fun openDevelopers() = openDevs()
 
     // 退出必须确认：直接转给 delegate 会一点就退，用户没机会后悔
     override fun logoutEdu() = askLogoutEdu()
@@ -1000,6 +1023,8 @@ private object PreviewActions : SettingsActions {
     override fun davCancelImport() = Unit
     override fun checkUpdate() = Unit
     override fun downloadUpdate() = Unit
+    override fun openRepository() = Unit
+    override fun openDevelopers() = Unit
     override fun dismissUpdate() = Unit
     override fun requestLogin() = Unit
     override fun bindCard() = Unit

@@ -12,11 +12,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * 通过 Gitee Releases 检查更新。
+ * 通过 GitHub Releases 检查更新。
  *
- * 仓库地址：https://gitee.com/ashsuperhell/lit_-periscope
- * 直接用 Gitee 公开 API 拉 release 列表，按 tag 里的版本号选出最大的那条：
- *   GET https://gitee.com/api/v5/repos/{owner}/{repo}/releases?page=1&per_page=100
+ * 仓库地址：https://github.com/AshSuperHell/LitPeriscope
+ * 直接用 GitHub 公开 API 拉 release 列表，按 tag 里的版本号选出最大的那条：
+ *   GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=100
  *
  * 只做「检查 + 提供下载链接」，不做静默安装——APK 由系统浏览器/下载器下载，
  * 由用户手动点击安装。这样不需要申请安装未知来源应用的权限。
@@ -36,13 +36,15 @@ data class UpdateInfo(
 
 object UpdateChecker {
 
-    private const val OWNER = "ashsuperhell"
-    private const val REPO = "lit_-periscope"
+    private const val OWNER = "AshSuperHell"
+    private const val REPO = "LitPeriscope"
     // per_page 取上限 100：只看前 10 条的话，历史 release 攒多了以后
     // 真正最大的那个 tag 可能压根不在第一页里，于是「按 tag 最大」直接失效。
     private const val API =
-        "https://gitee.com/api/v5/repos/$OWNER/$REPO/releases?page=1&per_page=100"
-    const val RELEASES_PAGE = "https://gitee.com/$OWNER/$REPO/releases"
+        "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=100"
+    const val RELEASES_PAGE = "https://github.com/$OWNER/$REPO/releases"
+    /** 仓库主页：关于页点「洛理Lite」跳这里。 */
+    const val REPOSITORY = "https://github.com/$OWNER/$REPO"
 
     /** 规范版本 tag：`v1.2.3` / `1.2.3`（`v` 可省、可大写）。只有它参与「谁是最新版」。 */
     private val SEMVER_TAG = Regex("^[vV]?(\\d+)\\.(\\d+)\\.(\\d+)$")
@@ -75,7 +77,7 @@ object UpdateChecker {
     }
 
     /**
-     * 解析 Gitee releases 响应，选出「最新版」。
+     * 解析 GitHub releases 响应，选出「最新版」。
      *
      * 规则（按优先级）：
      *  1. 丢掉 `prerelease=true` 的测试包。
@@ -109,10 +111,14 @@ object UpdateChecker {
             }.getOrDefault("")
 
         fun createdAtOf(obj: JsonObject): Long = runCatching {
-            // Gitee 返回 ISO8601，如 2026-11-06T18:44:34+08:00
-            java.time.OffsetDateTime.parse(
-                obj["created_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            ).toInstant().toEpochMilli()
+            // GitHub 的 release 同时给 published_at 与 created_at，优先发布时刻
+            val raw = listOf("published_at", "created_at")
+                .firstNotNullOfOrNull {
+                    obj[it]?.jsonPrimitive?.contentOrNull?.takeIf { s -> s.isNotBlank() }
+                }
+                .orEmpty()
+            // 形如 2026-11-06T18:44:34Z
+            java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
         }.getOrDefault(0L)
 
         fun apkOf(obj: JsonObject): String? =
@@ -156,7 +162,7 @@ object UpdateChecker {
             notes = s("body"),
             apkUrl = apkOf(newest),
             pageUrl = RELEASES_PAGE,
-            publishedAt = s("created_at"),
+            publishedAt = s("published_at").ifBlank { s("created_at") },
         )
     }
 
@@ -175,15 +181,15 @@ object UpdateChecker {
                 "Referer" to RELEASES_PAGE,
             ),
         )
-        // Gitee 的 API 会 302 到新地址，这里必须跟随（其余接口一律不跟随）
+        // 走跟随重定向的 client：API 域名偶有 301/302 跳转
         return LitHttp.blocking(LitHttp.redirecting, request).use { response ->
             val code = response.code
             if (code !in 200..299) {
-                // Gitee 对匿名 API 有频率限制，403/429 时给出可操作的提示，
+                // GitHub 对匿名 API 限 60 次/小时/IP，超了给可操作的提示，
                 // 而不是把 HTTP 码直接甩给用户
                 val hint = when (code) {
-                    403, 429 -> "Gitee 暂时限制访问，请稍后再试"
-                    in 500..599 -> "Gitee 服务异常，请稍后再试"
+                    403, 429 -> "GitHub 暂时限制访问，请稍后再试"
+                    in 500..599 -> "GitHub 服务异常，请稍后再试"
                     else -> "检查更新失败：HTTP $code"
                 }
                 throw IllegalStateException(hint)

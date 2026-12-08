@@ -307,8 +307,12 @@ interface SettingsActions {
     fun davConfirmImport()
     fun davCancelImport()
     fun checkUpdate()
-    /** 打开新版本下载链接（有 APK 直链优先直链，否则跳 Gitee Releases 页）。 */
+    /** 打开新版本下载链接（有 APK 直链优先直链，否则跳 GitHub Releases 页）。 */
     fun downloadUpdate()
+    /** 打开项目 GitHub 仓库（关于页点「洛理Lite」）。 */
+    fun openRepository()
+    /** 关于页点「开发者」：页面自己弹出名单。 */
+    fun openDevelopers()
     fun dismissUpdate()
     fun requestLogin()
 
