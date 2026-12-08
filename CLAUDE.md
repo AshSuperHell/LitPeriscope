@@ -48,12 +48,17 @@ Gradle 9.9.3 由 wrapper 指定；Kotlin 2.5、Compose BOM 2026.12、minSdk 26 /
 
 其他模块的单测：`:core:model:testDebugUnitTest`、`:core:designsystem:testDebugUnitTest`。
 
-- debug 产物：`app/build/outputs/apk/debug/app-debug.apk`；`assembleRelease` 走 R8，需要 `keystore.properties`（不入库，缺失时出未签名包）。
+- debug 产物：`app/build/outputs/apk/debug/app-debug.apk`；`assembleRelease` 走 R8，需要签名配置（缺失时出未签名包）。
+- 签名配置在仓库外：`../LocalDevelopment/secrets/keystore.properties` + `keystore/luoli.jks`（本机），
+  或环境变量 `LUOLIT_KEYSTORE_FILE` / `LUOLIT_KEYSTORE_PASSWORD` / `LUOLIT_KEY_ALIAS` / `LUOLIT_KEY_PASSWORD`（Gitee Go）。
+  仓库里的 `keystore.properties.example` 只是模板，**密钥与密码永不入库**。
 - `debug` 也刻意使用同一把正式签名 key（否则真机上 `adb install -r` 会因签名不同失败）；release 只带 `arm64-v8a`，debug 额外带 `x86_64` 供模拟器使用。
 - release 包约 13.4 MiB，大头是 ONNX Runtime（压缩后 6.6 MB）与模型（3.7 MB）；ORT 版本直接决定包体（1.32 比 1.22 多 7 MB），升级前先量，NDK strip 对它没有收益。
 - Robolectric 缓存由 `-Plit.tools.dir`（默认 `../tools`）推导；目录不存在时回退到它自己的默认缓存。
 - Gradle 缓存放在非默认位置时自行 `export GRADLE_USER_HOME=<路径>`；具体路径不写进仓库。
-- **仓库没有 CI**：编译、单测、lint 必须在本地跑。
+- 工作区根的 `LocalDevelopment/` 放不入库的本地资料：`secrets/`（密钥）、`vendor/`（mochi-compose 源码，只查阅）、
+  `screenshots/`、`builds/`、`notes/`。整个目录删掉不影响编译，只是出不了签名包。
+- CI 只有一条：`.workflow/release.yml`（Gitee Go，`v*` tag 触发出正式包）；其余编译、单测、lint 仍必须在本地跑。
 
 ### 发版
 
@@ -61,6 +66,7 @@ Gradle 9.9.3 由 wrapper 指定；Kotlin 2.5、Compose BOM 2026.12、minSdk 26 /
 2. 打轻量 tag：`git tag v<versionName>`（不要 `-a`；Gitee 会拒绝带隐藏邮箱的注释 tag）。
 3. `./gradlew :app:assembleRelease`；前置 `checkVersionTag` 会校验三段式且 tag 与 versionName 同源。
    日常构建可加 `-Pluolit.skipVersionCheck=true` 跳过。
+   推 tag 后 `.workflow/release.yml` 也会在 Gitee Go 上自动出包（签名走流水线保密变量）。
 
 `assembleRelease` 成功 ≠ release 包能用。debug 不开 R8，「反射按类名创建、Java 侧没有静态调用点」的类只在真机暴露；
 `app/proguard-rules.pro` 里已有 kotlinx.serialization、Glance、ONNX Runtime、`widget/**` 的 keep 规则，

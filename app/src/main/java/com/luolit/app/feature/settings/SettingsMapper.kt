@@ -54,6 +54,7 @@ object SettingsMapper {
     ): List<SettingsSectionUi> = listOfNotNull(
         accountSection(account, nowMillis, actions),
         autoLoginSection(account, actions),
+        keepAliveSection(notify, actions),
         appearanceSection(appearance, actions),
         overviewSection(overview, actions),
         refreshSection(refresh, actions),
@@ -158,6 +159,7 @@ object SettingsMapper {
         SettingsPage.Account -> listOfNotNull(
             accountSection(state.account, nowMillis, actions),
             autoLoginSection(state.account, actions),
+            keepAliveSection(state.notify, actions),
             signOutSection(state.account, actions),
         )
 

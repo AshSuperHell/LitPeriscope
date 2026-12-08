@@ -69,6 +69,8 @@ internal object CasSso {
         requireTgc: Boolean = true,
         cookiePredicate: (String) -> Boolean = { it.contains("JSESSIONID") },
         postDelayMs: Long = 0L,
+        /** 换票过程中会短暂经过 CAS 页时不要提前判失败（查寝链路会这样）。 */
+        tolerateCasRedirect: Boolean = false,
     ): String? = webMutex.withLock {
         if (requireTgc && !hasTgc(readIdsCookie())) {
             AuthLog.record(logTag, "obtain skip: no TGC after lock")
@@ -143,7 +145,11 @@ internal object CasSso {
                                 logTag,
                                 "pageFinished at CAS url=${AuthLog.sanitizeUrl(url)} ids=$idsKeys",
                             )
-                            settle(null, "cas-login-page")
+                            if (tolerateCasRedirect) {
+                                // CAS 只是换票链路中的一跳，继续等它跳回子站
+                            } else {
+                                settle(null, "cas-login-page")
+                            }
                         } else {
                             AuthLog.record(logTag, "pageFinished other url=${AuthLog.sanitizeUrl(url)} ids=$idsKeys")
                         }

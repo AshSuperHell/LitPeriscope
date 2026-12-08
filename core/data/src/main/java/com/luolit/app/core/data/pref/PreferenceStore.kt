@@ -277,6 +277,21 @@ class PreferenceStore(context: Context) {
         get() = num(KEY_SSO_AUTO_COUNT, 0L).toInt()
         set(value) = prefs.edit { putLong(KEY_SSO_AUTO_COUNT, value.toLong()) }
 
+    /** 累计发起的自动重登次数（诊断页展示，跨天/跨账号都保留）。 */
+    var ssoAutoTotalAttempts: Int
+        get() = num(KEY_SSO_AUTO_TOTAL, 0L).toInt()
+        set(value) = prefs.edit { putLong(KEY_SSO_AUTO_TOTAL, value.toLong()) }
+
+    /** 累计成功的自动重登次数。 */
+    var ssoAutoSuccessCount: Int
+        get() = num(KEY_SSO_AUTO_SUCCESS, 0L).toInt()
+        set(value) = prefs.edit { putLong(KEY_SSO_AUTO_SUCCESS, value.toLong()) }
+
+    /** 累计失败的自动重登次数。 */
+    var ssoAutoFailCount: Int
+        get() = num(KEY_SSO_AUTO_FAIL, 0L).toInt()
+        set(value) = prefs.edit { putLong(KEY_SSO_AUTO_FAIL, value.toLong()) }
+
     /* ---- WebDAV 同步（默认坚果云） ------------------------------------- */
 
     /** 服务器地址。默认值只在这里给，设置页展示的就是它。 */
@@ -496,6 +511,9 @@ class PreferenceStore(context: Context) {
         const val KEY_SSO_AUTO_OK_AT = "ssoAutoLastOkAt"
         const val KEY_SSO_AUTO_DAY = "ssoAutoLoginDay"
         const val KEY_SSO_AUTO_COUNT = "ssoAutoLoginCount"
+        const val KEY_SSO_AUTO_TOTAL = "ssoAutoTotalAttempts"
+        const val KEY_SSO_AUTO_SUCCESS = "ssoAutoSuccessCount"
+        const val KEY_SSO_AUTO_FAIL = "ssoAutoFailCount"
         const val KEY_DAV_SERVER = "davServer"
         const val KEY_DAV_DIR = "davDirectory"
         const val KEY_DAV_USER = "davUser"

@@ -263,7 +263,7 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `只开保活时不去要通知和精确闹钟`() {
+    fun `只开保活时权限归到保活组`() {
         val rows = sections(
             notify = NotifyUiState(
                 keepAliveOn = true,
@@ -272,13 +272,16 @@ class SettingsMapperTest {
                 exactAlarmAllowed = false,
             ),
         )
-        val keys = rows.first { it.key == "notify" }.rows.map { it.key }
-        assertFalse("保活不发通知：$keys", keys.contains("notify-perm-notification"))
-        assertFalse("保活不依赖精确闹钟：$keys", keys.contains("notify-perm-alarm"))
-        assertTrue("保活仍需要后台白名单：$keys", keys.contains("notify-perm-battery"))
-        val footer = rows.first { it.key == "notify" }.footer.orEmpty()
-        assertFalse("不该说缺通知权限：$footer", footer.contains("通知权限"))
-        assertFalse("不该说提醒可能不响：$footer", footer.contains("提醒可能不响"))
+        val notifyKeys = rows.first { it.key == "notify" }.rows.map { it.key }
+        assertFalse("保活不发通知：$notifyKeys", notifyKeys.contains("notify-perm-notification"))
+        assertFalse("保活不依赖精确闹钟：$notifyKeys", notifyKeys.contains("notify-perm-alarm"))
+        assertFalse("保活已移出提醒组：$notifyKeys", notifyKeys.contains("notify-perm-battery"))
+        val keep = rows.first { it.key == "keepalive" }
+        val keepKeys = keep.rows.map { it.key }
+        assertTrue("保活开关应在账户页：$keepKeys", keepKeys.contains("keepalive-toggle"))
+        assertTrue("缺电池白名单要给出口：$keepKeys", keepKeys.contains("keepalive-battery"))
+        assertTrue("缺精确闹钟要给出口：$keepKeys", keepKeys.contains("keepalive-alarm"))
+        assertTrue("保活组的提示应说明缺什么", keep.footer.orEmpty().contains("还差"))
     }
 
     @Test
@@ -513,7 +516,7 @@ class SettingsMapperTest {
         ).map { it.key }
         assertEquals(
             listOf(
-                "account", "appearance", "overview",
+                "account", "keepalive", "appearance", "overview",
                 "refresh", "notify", "dav", "about", "diagnostic", "signout",
             ),
             keys,
@@ -771,18 +774,21 @@ class SettingsMapperTest {
         // 「今天已经登了 6 次」这种异常一眼可见，而不是等学校把账号锁了才发现。
         val never = sections(diagnostic = DiagnosticUiState(autoLoginToday = 0))
         val neverRow = never.row("diag-auto-login") as SettingsRowUi.Info
-        assertEquals("今天失败 0 次", neverRow.value)
-        assertEquals("还没成功过", neverRow.subtitle)
+        assertEquals("0 / 0 / 0", neverRow.value)
+        assertEquals("成功 / 失败 / 总", neverRow.subtitle)
 
         val rows = sections(
             diagnostic = DiagnosticUiState(
                 autoLoginToday = 6,
+                autoLoginTotal = 9,
+                autoLoginSuccess = 2,
+                autoLoginFailure = 7,
                 autoLoginLastOkAt = NOW - 3 * 60 * 60 * 1000L,
             ),
         )
         val row = rows.row("diag-auto-login") as SettingsRowUi.Info
-        assertEquals("今天失败 6 次", row.value)
-        assertEquals("最近 今天 16:00", row.subtitle)
+        assertEquals("2 / 7 / 9", row.value)
+        assertEquals("成功 / 失败 / 总", row.subtitle)
     }
 
     @Test
@@ -824,8 +830,8 @@ class SettingsMapperTest {
             actions = noop,
         ).map { it.key }
         assertEquals(
-            "正常状态下账户页只有账户组和退出组",
-            listOf("account", "signout"),
+            "正常状态下账户页是账户组、保活组和退出组",
+            listOf("account", "keepalive", "signout"),
             keys,
         )
 
@@ -841,8 +847,8 @@ class SettingsMapperTest {
             actions = noop,
         ).map { it.key }
         assertEquals(
-            "被动态码拦截时才在账户和退出中间插入恢复组",
-            listOf("account", "auto-login", "signout"),
+            "被动态码拦截时才在账户和保活之间插入恢复组",
+            listOf("account", "auto-login", "keepalive", "signout"),
             blockedKeys,
         )
     }

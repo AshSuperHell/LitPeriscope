@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Glance 自己生成布局，initialLayout 只是「还没画出来时」的占位。
-     尺寸由 SizeMode.Responsive 在代码里决定，这里只给默认拖拽格子。 -->
+     尺寸由 SizeMode.Responsive 在代码里决定，这里只给默认拖拽格子。
+     默认按双列宽度给（4 格），否则拖上来是两格、只能走单列档。 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="120dp" android:minHeight="180dp"
-    android:minResizeWidth="110dp" android:minResizeHeight="110dp"
-    android:targetCellWidth="2" android:targetCellHeight="3"
+    android:minWidth="250dp" android:minHeight="180dp"
+    android:minResizeWidth="180dp" android:minResizeHeight="110dp"
+    android:targetCellWidth="4" android:targetCellHeight="3"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="1800000"

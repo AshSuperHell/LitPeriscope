@@ -6,8 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +46,9 @@ import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiDropdownDefaults
+import ui.feice.mochi.basic.MochiPopoverButton
+import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetDetent
@@ -82,6 +89,7 @@ fun ExamsScreen(
     var editing by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var weeksOpen by remember { mutableStateOf(false) }
 
     // 校验失败的原因在用户动任何一个字段时立刻消失：留着会让人以为「改了也没用」。
     // 保存失败时草稿不变，这个 effect 不会触发，原因得以留在屏幕上。
@@ -97,6 +105,7 @@ fun ExamsScreen(
             endTime = "09:40",
         )
         formError = null
+        weeksOpen = false
         editing = true
     }
 
@@ -130,6 +139,7 @@ fun ExamsScreen(
             onEdit = { item ->
                 draft = ExamDraft.of(item)
                 formError = null
+                weeksOpen = false
                 editing = true
             },
             modifier = modifier,
@@ -169,34 +179,136 @@ fun ExamsScreen(
                 MochiListRow(
                     title = "日期",
                     trailing = {
-                        MochiDateField(
-                            date = dateOf(draft.date),
-                            onDateChange = { draft = draft.copy(date = it.toString()) },
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            MochiDateField(
+                                date = dateOf(draft.date),
+                                onDateChange = { draft = draft.copy(date = it.toString()) },
+                            )
+                            if (state.weeks.isNotEmpty()) {
+                                // 必须用日期胶囊内部那颗按钮（MochiPopoverButton）：
+                                // 弹层才是从按钮壳变形长出来的（粘连动效）。
+                                // 颜色照抄它：不透明 container 底 + content 字
+                                val fieldColors = MochiDateFieldDefaults.colors()
+                                MochiPopoverButton(
+                                    expanded = weeksOpen,
+                                    onExpandedChange = { weeksOpen = it },
+                                    popover = {
+                                        LazyColumn(
+                                            state = rememberLazyListState(
+                                                initialFirstVisibleItemIndex = state.weeks
+                                                    .indexOfLast { it.monday <= draft.date }
+                                                    .coerceAtLeast(0),
+                                            ),
+                                            modifier = Modifier.heightIn(max = 240.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            items(state.weeks) { week ->
+                                                MochiChip(
+                                                    label = week.label,
+                                                    selected = isDateInWeek(draft.date, week.monday),
+                                                    onClick = {
+                                                        draft = draft.copy(
+                                                            date = dateInWeek(draft.date, week.monday),
+                                                        )
+                                                        weeksOpen = false
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    colors = MochiDropdownDefaults.dropdownColors(
+                                        buttonColor = fieldColors.container,
+                                        buttonContentColor = fieldColors.content,
+                                    ),
+                                    buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    buttonMinHeight = 34.dp,
+                                    buttonContent = { Text("周次") },
+                                )
+                            }
+                        }
                     },
                 )
                 MochiListRow(
                     title = "开始",
                     trailing = {
-                        MochiTimeField(
-                            time = timeOf(draft.startTime, 8, 0),
-                            onTimeChange = {
-                                draft = draft.copy(startTime = "%02d:%02d".format(it.hour, it.minute))
-                            },
-                            minuteInterval = 5,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            MochiChip(
+                                label = "待定",
+                                selected = draft.startTime.isBlank(),
+                                onClick = {
+                                    draft = draft.copy(
+                                        startTime = if (draft.startTime.isBlank()) "08:00" else "",
+                                    )
+                                },
+                            )
+                            if (draft.startTime.isNotBlank()) {
+                                MochiTimeField(
+                                    time = timeOf(draft.startTime, 8, 0),
+                                    onTimeChange = {
+                                        val next = "%02d:%02d".format(it.hour, it.minute)
+                                        draft = if (
+                                            draft.endTime.isNotBlank() &&
+                                            minutesOf(draft.endTime) <= minutesOf(next)
+                                        ) {
+                                            draft.copy(startTime = next, endTime = plusMinutes(next, 40))
+                                        } else {
+                                            draft.copy(startTime = next)
+                                        }
+                                    },
+                                    minuteInterval = 5,
+                                )
+                            }
+                        }
                     },
                 )
                 MochiListRow(
                     title = "结束",
                     trailing = {
-                        MochiTimeField(
-                            time = timeOf(draft.endTime, 9, 40),
-                            onTimeChange = {
-                                draft = draft.copy(endTime = "%02d:%02d".format(it.hour, it.minute))
-                            },
-                            minuteInterval = 5,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            MochiChip(
+                                label = "待定",
+                                selected = draft.endTime.isBlank(),
+                                onClick = {
+                                    draft = draft.copy(
+                                        endTime = if (draft.endTime.isBlank()) {
+                                            if (draft.startTime.isNotBlank()) plusMinutes(draft.startTime, 40) else "09:40"
+                                        } else {
+                                            ""
+                                        },
+                                    )
+                                },
+                            )
+                            if (draft.endTime.isNotBlank()) {
+                                MochiTimeField(
+                                    time = timeOf(draft.endTime, 9, 40),
+                                    onTimeChange = {
+                                        val picked = "%02d:%02d".format(it.hour, it.minute)
+                                        // 结束必须晚于开始：选到更早的时间就顺延到开始后 5 分钟
+                                        draft = draft.copy(
+                                            endTime = if (
+                                                draft.startTime.isNotBlank() &&
+                                                minutesOf(picked) <= minutesOf(draft.startTime)
+                                            ) {
+                                                plusMinutes(draft.startTime, 5)
+                                            } else {
+                                                picked
+                                            },
+                                        )
+                                    },
+                                    minuteInterval = 5,
+                                )
+                            }
+                        }
                     },
                 )
                 MochiListTextFieldRow(
@@ -471,6 +583,36 @@ private fun dateOf(text: String): MochiDate =
     runCatching { java.time.LocalDate.parse(text) }.getOrNull()
         ?.let { MochiDate(it.year, it.monthValue, it.dayOfMonth) }
         ?: MochiDate.today()
+
+/** 选中某一周时保留原来的星期几，否则落到周一。 */
+private fun dateInWeek(date: String, monday: String): String {
+    val start = runCatching { java.time.LocalDate.parse(monday) }.getOrNull() ?: return date
+    val current = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
+    val offset = if (current != null && !current.isBefore(start) && current.isBefore(start.plusDays(7))) {
+        current.dayOfWeek.value - 1
+    } else {
+        0
+    }
+    return start.plusDays(offset.toLong()).toString()
+}
+
+private fun isDateInWeek(date: String, monday: String): Boolean {
+    val start = runCatching { java.time.LocalDate.parse(monday) }.getOrNull() ?: return false
+    val current = runCatching { java.time.LocalDate.parse(date) }.getOrNull() ?: return false
+    return !current.isBefore(start) && current.isBefore(start.plusDays(7))
+}
+
+private fun minutesOf(text: String): Int {
+    val match = Regex("""(\d{1,2}):(\d{2})""").find(text) ?: return 0
+    val h = match.groupValues[1].toIntOrNull() ?: 0
+    val m = match.groupValues[2].toIntOrNull() ?: 0
+    return h * 60 + m
+}
+
+private fun plusMinutes(text: String, delta: Int): String {
+    val total = (minutesOf(text) + delta).coerceIn(0, 23 * 60 + 55)
+    return "%02d:%02d".format(total / 60, total % 60)
+}
 
 /** 把草稿里的 `08:00` 还原成时间选择器的值；解析不了就用调用方给的默认时刻。 */
 private fun timeOf(text: String, hour: Int, minute: Int): MochiTime {

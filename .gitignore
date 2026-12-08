@@ -13,6 +13,14 @@ keystore.properties
 *.zip
 洛理Lite-签名密钥.zip
 
+# Gitee Go 构建期的临时目录：密钥与 SDK 只在流水线里存在
+.ci-secrets/
+.ci-sdk/
+cmdline-tools.zip
+
+# 仓库外的工作区目录（密钥、组件库源码、截图、历史 APK）万一被放进仓库也不入库
+LocalDevelopment/
+
 # 本机环境备忘（工具链路径、平板联调记录，只对自己有意义）
 DEVICE-SETUP.md
 
