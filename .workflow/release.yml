@@ -16,8 +16,10 @@ stages:
         buildToolsVersion: 35.0.1
         ndkVersion: 28.2.13676358
         commands:
+          # 用仓库自带的 gradle wrapper，避免插件默认 Gradle 版本与项目不一致
           # 无 tag 时跳过 tag/versionName 一致性校验
-          - gradle assembleRelease -Pluolit.skipVersionCheck=true
+          - chmod +x ./gradlew
+          - ./gradlew :app:assembleRelease --no-daemon --console=plain --stacktrace -Pluolit.skipVersionCheck=true
         artifacts:
           - name: BUILD_ARTIFACT
             path:
