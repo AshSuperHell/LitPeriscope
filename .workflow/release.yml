@@ -16,7 +16,7 @@ stages:
       - step: shell@agent
         name: build_release_apk
         displayName: 构建 release APK
-        hostGroupID: gitee-go          # ← 用自建主机组时改成你的主机组 ID
+        hostGroupID: saasRunner          # ← 公共构建机；换自建主机组时改成自己的主机组 ID
         script: |
           set -e
           chmod +x ./gradlew
@@ -68,7 +68,7 @@ stages:
             REPO="${LUOLIT_GITEE_REPO:-lit_-periscope}"
             # ← 发行版标题（构建完成后显示为标题）、描述、目标分支、是否预览
             TITLE="$TAG"
-            BODY=$(printf '洛理Lite %s\n- 桌面小组件拆成「单列 / 双列」两个，缩到最小也显示完整课表\n- 澡堂页：浴室改为弹出选择、预约记录可折叠、顶部入口合并为一行\n- 考试页：日期旁新增「周次」快速跳转，开始/结束时间支持待定\n- 设置诊断：自动重登改为「成功 / 失败 / 总」三个数字\n- 修复：单列小组件刷新后不更新' "$VERSION")
+            BODY=$(printf '洛理Lite %s\n- 桌面小组件拆成「单列 / 双列」两个，缩到最小也显示完整课表\n- 澡堂页：浴室改为弹出选择、预约记录可折叠、顶部入口合并为一行\n- 考试页：日期旁新增「周次」快速跳转，开始/结束时间支持待定\n- 设置诊断：自动重登改为「成功 / 失败 / 总」三个数字\n- 修复：单列小组件刷新后不更新\n- 修复：查寝不再需要手动打开官方页，进页面即落在打卡页' "$VERSION")
             TARGET=master
             PRERELEASE=false
             API="https://gitee.com/api/v5/repos/$OWNER/$REPO"
