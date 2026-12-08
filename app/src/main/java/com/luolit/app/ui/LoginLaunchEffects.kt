@@ -30,6 +30,7 @@ internal fun LoginLaunchEffects(
     container: AppContainer,
     vm: TaskViewModel,
     gradesVm: GradesViewModel,
+    onLoginFinished: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -48,6 +49,7 @@ internal fun LoginLaunchEffects(
             container.sso.reload()
         }
         vm.onLoginResult(cookie)
+        onLoginFinished()
     }
 
     // 「绑定校园卡」的意图计数器，与上面那条登录请求是两套独立流程。
@@ -72,6 +74,7 @@ internal fun LoginLaunchEffects(
             container.sso.reload()
             container.campus.onCookie(cookie)
         }
+        onLoginFinished()
     }
 
     LaunchedEffect(loginRequest) {

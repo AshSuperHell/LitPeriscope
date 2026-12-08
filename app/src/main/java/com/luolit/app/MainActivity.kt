@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -20,6 +21,7 @@ import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesViewModel
+import com.luolit.app.feature.onboarding.OnboardingScreen
 import com.luolit.app.model.RechargeTarget
 import com.luolit.app.model.Phase
 import com.luolit.app.ui.AppEventEffects
@@ -30,6 +32,7 @@ import com.luolit.app.ui.bath.BathViewModel
 import com.luolit.app.ui.checkin.CheckinViewModel
 import com.luolit.app.ui.exams.ExamViewModel
 import com.luolit.app.ui.native.NativeApp
+import com.luolit.app.ui.onboarding.OnboardingViewModel
 import com.luolit.app.ui.overview.OverviewViewModel
 import com.luolit.app.ui.schedule.ScheduleViewModel
 import com.luolit.app.ui.settings.AppearanceViewModel
@@ -132,12 +135,24 @@ class MainActivity : ComponentActivity() {
             val checkinVm: CheckinViewModel = viewModel(factory = CheckinViewModel.factory(container))
             val checkinState by checkinVm.ui.collectAsState()
 
+            // 首次使用引导：由独立本机进度控制，老用户升级自动跳过，退出登录不重弹
+            val onboardingVm: OnboardingViewModel = viewModel(
+                factory = OnboardingViewModel.factory(
+                    container = container,
+                    onRequestLogin = gradesVm::requestLogin,
+                    onBindCard = container.card::requestBind,
+                ),
+            )
+            val onboardingState by onboardingVm.ui.collectAsState()
+            var loginReturnTick by remember { mutableLongStateOf(0L) }
+
             LaunchedEffect(eduState.snapshot, eduState.phase, eduState.readOnly) {
                 repository.reloadFromStore(isLoading = eduState.phase == Phase.Loading)
             }
-            LoginLaunchEffects(container, vm, gradesVm)
+            LoginLaunchEffects(container, vm, gradesVm, onLoginFinished = { loginReturnTick++ })
             LaunchedEffect(systemDark) { appearanceVm.onSystemDark(systemDark) }
-            LaunchedEffect(pendingRoute) {
+            LaunchedEffect(pendingRoute, onboardingState.completed) {
+                if (!onboardingState.completed) return@LaunchedEffect
                 val target = pendingRoute ?: return@LaunchedEffect
                 vm.setRouteHint(target)
                 pendingRoute = null
@@ -159,55 +174,65 @@ class MainActivity : ComponentActivity() {
                     // Box 是为了叠那颗 Toast：MochiToastHost 自己铺满（fillMaxSize）
                     // 且只有胶囊本身接触摸，所以叠在上面不会挡住页面
                     Box {
-                        NativeApp(
-                            state = state,
-                            overviewState = overviewState,
-                            gradesState = gradesState,
-                            examsState = examsState,
-                            scheduleState = scheduleState,
-                            settingsState = settingsState,
-                            settingsActions = settingsVm.actions,
-                            bathState = bathState,
-                            bathActions = bathVm.actions,
-                            checkinState = checkinState,
-                            checkinActions = checkinVm.actions,
-                            onOverviewRefresh = overviewVm::refresh,
-                            onOverviewJumpToWeek = { index ->
-                                // 概览的学期进度点某一周：先把课表切到那一周，再翻到课表页。
-                                // 两步的顺序不能换 —— 先切页的话，课表会先闪一帧旧周次
-                                scheduleVm.selectWeek(index)
-                                vm.setRouteHint("schedule")
-                            },
-                            onOverviewOpenTarget = { target -> vm.setRouteHint(target.route) },
-                            // 设置现在是推入页，不再是标签：走 routeHint 让 NativeApp
-                            // 自己决定怎么打开，与通知、小组件进来的路径是同一条。
-                            onOverviewOpenSettings = { vm.setRouteHint("settings") },
-                            // 充值：卡与电费共用同一个弹层，只在这里决定是哪一个。
-                            onOverviewOpenRecharge = { target -> rechargeTarget = target },
-                            onConsumeRouteHint = vm::consumeRouteHint,
-                            onGradeQuery = gradesVm::onQueryChange,
-                            onGradeTerm = gradesVm::onTermSelected,
-                            onGradeRefresh = gradesVm::refresh,
-                            onGradeLogin = gradesVm::requestLogin,
-                            onExamTerm = examsVm::selectTerm,
-                            onExamRefresh = examsVm::refresh,
-                            onExamSave = examsVm::save,
-                            onExamDelete = examsVm::delete,
-                            onScheduleWeek = scheduleVm::selectWeek,
-                            onScheduleViewMode = scheduleVm::selectViewMode,
-                            onScheduleBackToThisWeek = scheduleVm::backToThisWeek,
-                            onScheduleRefresh = scheduleVm::refresh,
-                        )
+                        if (!onboardingState.completed) {
+                            OnboardingScreen(
+                                state = onboardingState,
+                                actions = onboardingVm.actions,
+                                loginReturnTick = loginReturnTick,
+                            )
+                        } else {
+                            NativeApp(
+                                state = state,
+                                overviewState = overviewState,
+                                gradesState = gradesState,
+                                examsState = examsState,
+                                scheduleState = scheduleState,
+                                settingsState = settingsState,
+                                settingsActions = settingsVm.actions,
+                                bathState = bathState,
+                                bathActions = bathVm.actions,
+                                checkinState = checkinState,
+                                checkinActions = checkinVm.actions,
+                                onOverviewRefresh = overviewVm::refresh,
+                                onOverviewJumpToWeek = { index ->
+                                    // 概览的学期进度点某一周：先把课表切到那一周，再翻到课表页。
+                                    // 两步的顺序不能换 —— 先切页的话，课表会先闪一帧旧周次
+                                    scheduleVm.selectWeek(index)
+                                    vm.setRouteHint("schedule")
+                                },
+                                onOverviewOpenTarget = { target -> vm.setRouteHint(target.route) },
+                                // 设置现在是推入页，不再是标签：走 routeHint 让 NativeApp
+                                // 自己决定怎么打开，与通知、小组件进来的路径是同一条。
+                                onOverviewOpenSettings = { vm.setRouteHint("settings") },
+                                // 充值：卡与电费共用同一个弹层，只在这里决定是哪一个。
+                                onOverviewOpenRecharge = { target -> rechargeTarget = target },
+                                onConsumeRouteHint = vm::consumeRouteHint,
+                                onGradeQuery = gradesVm::onQueryChange,
+                                onGradeTerm = gradesVm::onTermSelected,
+                                onGradeRefresh = gradesVm::refresh,
+                                onGradeLogin = gradesVm::requestLogin,
+                                onExamTerm = examsVm::selectTerm,
+                                onExamRefresh = examsVm::refresh,
+                                onExamSave = examsVm::save,
+                                onExamDelete = examsVm::delete,
+                                onScheduleWeek = scheduleVm::selectWeek,
+                                onScheduleViewMode = scheduleVm::selectViewMode,
+                                onScheduleBackToThisWeek = scheduleVm::backToThisWeek,
+                                onScheduleRefresh = scheduleVm::refresh,
+                            )
+                        }
                         MochiToastHost(state = toastState)
 
-                        rechargeTarget?.let { target ->
-                            RechargeSheetHost(
-                                container = container,
-                                target = target,
-                                cardState = cardState,
-                                powerState = powerState,
-                                onDismiss = { rechargeTarget = null },
-                            )
+                        if (onboardingState.completed) {
+                            rechargeTarget?.let { target ->
+                                RechargeSheetHost(
+                                    container = container,
+                                    target = target,
+                                    cardState = cardState,
+                                    powerState = powerState,
+                                    onDismiss = { rechargeTarget = null },
+                                )
+                            }
                         }
                     }
                 }

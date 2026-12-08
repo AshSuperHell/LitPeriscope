@@ -11,6 +11,7 @@ import com.luolit.app.data.dav.DavController
 import com.luolit.app.data.edu.EduAuthController
 import com.luolit.app.data.edu.EduController
 import com.luolit.app.data.exams.ExamController
+import com.luolit.app.data.onboarding.OnboardingController
 import com.luolit.app.data.settings.AppearanceController
 import com.luolit.app.data.settings.DiagnosticController
 import com.luolit.app.data.settings.NotifyController
@@ -48,6 +49,9 @@ class AppContainer(val store: Store) {
     val gate = SessionGate()
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** 首次使用引导的独立本机进度。与账号和网盘解耦。 */
+    val onboarding: OnboardingController by lazy { OnboardingController(store) }
 
     /**
      * WebDAV 同步：独立一块，和教务、校园卡都无关。
