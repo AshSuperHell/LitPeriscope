@@ -72,9 +72,10 @@ LocalDevelopment/
 # 4. adb install -r 装到真机，启动一次，看课表页有没有内容
 ```
 
-也可以推 tag 让 Gitee Go 出包：`.workflow/release.yml` 监听 `v*` tag，
-构建机自动装 Android SDK、跑 `assembleRelease`、把 APK 复制到 `dist/`。
-签名从流水线**保密变量**注入（仓库设置 → 流水线变量）：
+正式包由 GitHub Actions 出：推 `v*` tag 触发 `.github/workflows/release.yml`，
+官方托管机（`ubuntu-latest`，**不需要自备主机**）装 JDK 21、跑 `assembleRelease`、
+上传 Artifact，并把签名后的 APK 挂到该 tag 的 Release。
+签名从仓库 **Secrets** 注入（Settings → Secrets and variables → Actions）：
 
 | 变量 | 内容 |
 |---|---|
@@ -85,6 +86,23 @@ LocalDevelopment/
 
 少配变量不会失败，只是产出未签名包。
 **任何情况下都不要把 `.jks` 或密码提交进仓库** —— `.gitignore` 只是兜底，不是许可。
+
+`.workflow/release.yml` 是同一套逻辑的 Gitee Go 版本，但 Gitee Go 没有公共构建机
+（主机组为空，必须自备 Linux 主机装 agent），**当前不可用**。
+改发版逻辑时不要只改这一条，入口是 `.github/workflows/release.yml`。
+
+### 多人协作
+
+- **只有维护者打 tag。** 协作者推分支、开 PR，`v*` tag 由发版人一个人打。
+  GitHub 的 Write 权限本身允许推 tag，要限制就在 Settings → Rules → Rulesets
+  新建 tag ruleset，目标 `v*`，只允许管理员创建。
+- **版本号归当次发版人。** `luolit.versionName` / `versionCode` 一次提交改完；
+  两个人同时改必然冲突，也必然有一个 tag 对不上 `checkVersionTag`。
+- **签名密钥不在任何人的本机流转。** 只以 base64 存在 Secrets；协作者本地不需要 `luoli.jks`，
+  也不需要知道密码。fork 来的 PR 拿不到 Secrets，这是 GitHub 默认行为，别去关。
+- **并发发版靠 tag 唯一性排队**：后推的 tag 会被远端拒绝，不需要额外加锁。
+- **想测但不发版**：在 Actions 里手动 `Run workflow`（`workflow_dispatch`），
+  只产出 Artifacts，不建 Release。
 
 **`assembleRelease` 成功 ≠ release 包能用。** debug 不开 R8，「反射按类名创建、Java 侧没有静态调用点」
 的类只在真机装 release 时暴露。已经踩过三次，`app/proguard-rules.pro` 里那三条 keep 规则就是它们的墓碑：
