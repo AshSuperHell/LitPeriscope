@@ -11,10 +11,12 @@ stages:
       - step: build@android
         name: build_release_apk
         displayName: 构建 release APK
-        # 必须与项目一致：wrapper 9.9.3 / buildTools 37.0.0 / compileSdk 37（法律要求 JDK 21）
+        # 注意：gradleVersion / buildToolsVersion 只能填 Gitee 软件目录里存在的版本，
+        # 填不存在的（如 9.9.3）会直接报 "package is not present in supernode catalog"。
+        # 真正的编译用仓库自带 ./gradlew（9.9.3），SDK 组件由 AGP 自行下载。
         jdkVersion: "21"
-        gradleVersion: "9.9.3"
-        buildToolsVersion: 37.0.0
+        gradleVersion: "9.0"
+        buildToolsVersion: 35.0.1
         ndkVersion: 28.2.13676358
         commands:
           # 用仓库自带的 gradle wrapper，避免插件默认 Gradle 版本与项目不一致
