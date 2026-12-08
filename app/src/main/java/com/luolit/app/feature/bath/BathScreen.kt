@@ -2,14 +2,16 @@ package com.luolit.app.feature.bath
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,12 +33,13 @@ import java.time.LocalTime
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiConfirmationDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
+import ui.feice.mochi.basic.MochiDropdownDefaults
 import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.basic.MochiPopoverButton
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDefaults
@@ -44,6 +47,7 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
+import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.theme.MochiTheme
 
 /**
@@ -63,6 +67,9 @@ fun BathScreen(
     nowMinute: Int = BathMapper.nowMinuteOf(LocalTime.now()),
 ) {
     var confirmRevoke by remember { mutableStateOf(false) }
+    // 浴室列表、预约记录默认收起：这两块一展开就是十几行，压得上面的用水码看不见
+    var roomsOpen by remember { mutableStateOf(false) }
+    var historyOpen by remember { mutableStateOf(false) }
     val refreshing = rememberUpdatedState(state.busy)
 
     MochiLazyCompactTitleScaffold(
@@ -86,6 +93,10 @@ fun BathScreen(
             state = state,
             actions = actions,
             nowMinute = nowMinute,
+            roomsOpen = roomsOpen,
+            historyOpen = historyOpen,
+            onRoomsOpenChange = { roomsOpen = it },
+            onHistoryOpenChange = { historyOpen = it },
             onAskRevoke = { confirmRevoke = true },
         )
     }
@@ -117,6 +128,10 @@ private fun LazyListScope.bathItems(
     state: BathUiState,
     actions: BathActions,
     nowMinute: Int,
+    roomsOpen: Boolean,
+    historyOpen: Boolean,
+    onRoomsOpenChange: (Boolean) -> Unit,
+    onHistoryOpenChange: (Boolean) -> Unit,
     onAskRevoke: () -> Unit,
 ) {
     // 结果横幅放在最上面：下单成功后要能一眼看到用水码变化
@@ -169,11 +184,14 @@ private fun LazyListScope.bathItems(
 
     // 接口偶尔会以 Noauthentication 拒绝，而同一份会话读余额正常 ——
     // 这时只能让用户去官方页操作一次，所以入口常驻在这里。
+    // 引导语放进 footer：原来它单独占一张卡，等于白吃一整行高度，
+    // 而它本来就是「一句提示」，缩成小字反而更醒目。
     item(key = "bath-official") {
-        MochiListSection {
+        MochiListSection(
+            footer = BathMapper.summaryOf(state, nowMinute).ifBlank { null },
+        ) {
             MochiListRow(
-                title = "打开官方澡堂页",
-                subtitle = "在官方页里查看或处理预约",
+                title = "官方澡堂页",
                 leading = { LitIcon(LitIcons.Bath) },
                 chevron = true,
                 onClick = actions::openOfficial,
@@ -197,47 +215,59 @@ private fun LazyListScope.bathItems(
         }
     }
 
-    item(key = "bath-summary") {
-        MochiListSection {
-            MochiListRow(
-                title = BathMapper.summaryOf(state, nowMinute),
-                leading = { LitIcon(LitIcons.Bath) },
-                loading = state.terminalsBusy,
-            )
-        }
-    }
-
-    // 选浴室
+    // 选浴室：不再把整列铺在页面里，改成右侧胶囊弹出选（和考试页日期/周次同一套控件），
+    // 收起时只有一行，用水码不会被十几间浴室挤到看不见。
     if (state.bathrooms.isNotEmpty()) {
         item(key = "bath-rooms-header") { SectionSpacer() }
         item(key = "bath-rooms") {
-            MochiListSection(header = "浴室", footer = "点右边那颗星设为默认，下次进来直接选中") {
-                state.bathrooms.forEach { room ->
-                    MochiListRow(
-                        title = room.name,
-                        subtitle = bathroomSubtitle(room),
-                        // 刻意不给 `value`：Mochi 在有副标题时会把 value 挤进标题同一行
-                        // （`inlineValue = value != null && hasSupporting`），标题还被压成
-                        // maxLines = 1。真机上「开元校区第二浴池」就是这么变成
-                        // 「开元校区第二…」的 —— 而浴室名恰恰是这一行最该读清的东西。
-                        // 时段数量放在副标题里，标题拿走整行宽度。
-                        checked = room.code == state.selectedCode,
-                        onClick = { actions.selectBathroom(room.code) },
-                        leading = {
-                            // 性别图标只在确定性别时才有意义。接口给的是 "0"/"1"，
-                            // 全界面都换算不出一间「确定」的男女（见 BathMapper.sexLabelOf），
-                            // 于是这里统一挂中性水滴 —— 挂错性别比不挂更糟：
-                            // 用户会照着图标去找一间并不存在的浴室。
-                            LitIcon(LitIcons.Bath)
-                        },
-                        trailing = {
-                            DefaultStar(
-                                isDefault = room.isDefault,
-                                onClick = { actions.setDefaultBathroom(room.code) },
-                            )
-                        },
-                    )
-                }
+            MochiListSection(header = "浴室") {
+                MochiListRow(
+                    title = "选择浴室",
+                    trailing = {
+                        val fieldColors = MochiDateFieldDefaults.colors()
+                        MochiPopoverButton(
+                            expanded = roomsOpen,
+                            onExpandedChange = onRoomsOpenChange,
+                            popover = {
+                                LazyColumn(
+                                    modifier = Modifier.heightIn(max = 260.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    items(state.bathrooms) { room ->
+                                        MochiChip(
+                                            // 弹出层里只有一列胶囊，放不下副标题：
+                                            // 约完的浴室直接把结论缀在名字后面
+                                            label = if (room.slots.isEmpty()) {
+                                                "${room.name}（今天约完了）"
+                                            } else {
+                                                room.name
+                                            },
+                                            selected = room.code == state.selectedCode,
+                                            onClick = {
+                                                actions.selectBathroom(room.code)
+                                                onRoomsOpenChange(false)
+                                            },
+                                        )
+                                    }
+                                }
+                            },
+                            // 颜色照抄日期胶囊：不透明 container 底 + content 字
+                            colors = MochiDropdownDefaults.dropdownColors(
+                                buttonColor = fieldColors.container,
+                                buttonContentColor = fieldColors.content,
+                            ),
+                            buttonMinHeight = 34.dp,
+                            buttonContent = {
+                                Text(
+                                    text = state.selectedBathroom?.name ?: "未选择",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                ExpandIcon(roomsOpen)
+                            },
+                        )
+                    },
+                )
             }
         }
     }
@@ -277,24 +307,32 @@ private fun LazyListScope.bathItems(
         }
     }
 
-    // 历史
+    // 历史：默认只留一行「最近预约 · N 条」，点开才铺记录
     if (state.history.isNotEmpty()) {
         item(key = "bath-history-header") { SectionSpacer() }
         item(key = "bath-history") {
-            MochiListSection(header = "最近预约") {
-                state.history.forEach { order ->
-                    MochiListRow(
-                        title = order.roomName,
-                        subtitle = listOf(order.dateLabel, order.timeRange, order.status)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · "),
-                        value = order.code.ifBlank { null },
-                        leading = {
-                            LitIcon(
-                                if (order.canceled) LitIcons.Cancel else LitIcons.Success,
-                            )
-                        },
-                    )
+            MochiListSection {
+                MochiListRow(
+                    title = "最近预约",
+                    subtitle = "${state.history.size} 条",
+                    trailing = { ExpandIcon(historyOpen) },
+                    onClick = { onHistoryOpenChange(!historyOpen) },
+                )
+                if (historyOpen) {
+                    state.history.forEach { order ->
+                        MochiListRow(
+                            title = order.roomName,
+                            subtitle = listOf(order.dateLabel, order.timeRange, order.status)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            value = order.code.ifBlank { null },
+                            leading = {
+                                LitIcon(
+                                    if (order.canceled) LitIcons.Cancel else LitIcons.Success,
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -360,42 +398,15 @@ private fun CodeCard(order: ActiveOrderUi) {
     }
 }
 
-/**
- * 浴室那一行的副标题：「14:00 – 22:00 · 5 场」。
- *
- * **只写开放时间与场次，不写性别。** 接口的 `sex` 是 `"0"` / `"1"` 这种码，
- * 界面上没法自查，标错了会把用户引到错误的浴室。名字里写了「九都校区男浴」
- * 的行，标题本身就把性别说清了，副标题再重复一遍只是占宽度。
- *
- * 场次写成「5 场」而不是「5 个时段」：选中那一行右侧还要摆星和勾，
- * 副标题每多两个字就会折行 —— 真机上「1 个时段」的「段」正好掉到第二行。
- */
-private fun bathroomSubtitle(room: BathroomUi): String? = listOf(
-    room.openRange,
-    if (room.slots.isEmpty()) "今天约完了" else "${room.slots.size} 场",
-).filter { it.isNotBlank() }
-    .joinToString(" · ")
-    .ifBlank { null }
-
-/** 「设为默认」那颗星：默认浴室下次进来会被直接选中。 */
+/** 折叠指示：展开朝上、收起朝下 —— 和列表右侧的 chevron 区分开，不表示跳转。 */
 @Composable
-private fun DefaultStar(isDefault: Boolean, onClick: () -> Unit) {
-    val scheme = MochiTheme.colorScheme
-    MochiButton(
-        onClick = onClick,
-        style = MochiButtonStyle.Text,
-        minHeight = 36.dp,
-        contentPadding = PaddingValues(horizontal = 10.dp),
-    ) {
-        LitIcon(
-            name = LitIcons.Star,
-            size = 20.dp,
-            // 已默认用强调色，未默认用次要色 —— 两个状态必须一眼分得出
-            tint = if (isDefault) scheme.primary else scheme.onSurfaceVariant,
-            filled = isDefault,
-            contentDescription = if (isDefault) "已是默认浴室" else "设为默认浴室",
-        )
-    }
+private fun ExpandIcon(open: Boolean) {
+    LitIcon(
+        name = if (open) LitIcons.ChevronUp else LitIcons.ChevronDown,
+        size = 16.dp,
+        tint = MochiTheme.colorScheme.onSurfaceVariant,
+        contentDescription = if (open) "收起" else "展开",
+    )
 }
 
 /** 分组之间的空档。Mochi 的分组卡片自带上下留白，这里只补一点点。 */

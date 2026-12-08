@@ -6,8 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +46,9 @@ import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiDropdownDefaults
+import ui.feice.mochi.basic.MochiPopoverButton
+import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetDetent
@@ -82,6 +89,7 @@ fun ExamsScreen(
     var editing by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var weeksOpen by remember { mutableStateOf(false) }
 
     // 校验失败的原因在用户动任何一个字段时立刻消失：留着会让人以为「改了也没用」。
     // 保存失败时草稿不变，这个 effect 不会触发，原因得以留在屏幕上。
@@ -97,6 +105,7 @@ fun ExamsScreen(
             endTime = "09:40",
         )
         formError = null
+        weeksOpen = false
         editing = true
     }
 
@@ -130,6 +139,7 @@ fun ExamsScreen(
             onEdit = { item ->
                 draft = ExamDraft.of(item)
                 formError = null
+                weeksOpen = false
                 editing = true
             },
             modifier = modifier,
@@ -159,24 +169,6 @@ fun ExamsScreen(
             },
         )
         MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (state.weeks.isNotEmpty()) {
-                MochiListSection(header = "按周选日期") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        state.weeks.forEach { week ->
-                            MochiChip(
-                                label = week.label,
-                                selected = isDateInWeek(draft.date, week.monday),
-                                onClick = { draft = draft.copy(date = dateInWeek(draft.date, week.monday)) },
-                            )
-                        }
-                    }
-                }
-            }
             MochiListSection {
                 MochiListTextFieldRow(
                     value = draft.course,
@@ -187,10 +179,57 @@ fun ExamsScreen(
                 MochiListRow(
                     title = "日期",
                     trailing = {
-                        MochiDateField(
-                            date = dateOf(draft.date),
-                            onDateChange = { draft = draft.copy(date = it.toString()) },
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            MochiDateField(
+                                date = dateOf(draft.date),
+                                onDateChange = { draft = draft.copy(date = it.toString()) },
+                            )
+                            if (state.weeks.isNotEmpty()) {
+                                // 必须用日期胶囊内部那颗按钮（MochiPopoverButton）：
+                                // 弹层才是从按钮壳变形长出来的（粘连动效）。
+                                // 颜色照抄它：不透明 container 底 + content 字
+                                val fieldColors = MochiDateFieldDefaults.colors()
+                                MochiPopoverButton(
+                                    expanded = weeksOpen,
+                                    onExpandedChange = { weeksOpen = it },
+                                    popover = {
+                                        LazyColumn(
+                                            state = rememberLazyListState(
+                                                initialFirstVisibleItemIndex = state.weeks
+                                                    .indexOfLast { it.monday <= draft.date }
+                                                    .coerceAtLeast(0),
+                                            ),
+                                            modifier = Modifier.heightIn(max = 240.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            items(state.weeks) { week ->
+                                                MochiChip(
+                                                    label = week.label,
+                                                    selected = isDateInWeek(draft.date, week.monday),
+                                                    onClick = {
+                                                        draft = draft.copy(
+                                                            date = dateInWeek(draft.date, week.monday),
+                                                        )
+                                                        weeksOpen = false
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    colors = MochiDropdownDefaults.dropdownColors(
+                                        buttonColor = fieldColors.container,
+                                        buttonContentColor = fieldColors.content,
+                                    ),
+                                    buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    buttonMinHeight = 34.dp,
+                                    buttonContent = { Text("周次") },
+                                )
+                            }
+                        }
                     },
                 )
                 MochiListRow(

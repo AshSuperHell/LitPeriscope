@@ -64,13 +64,8 @@ internal fun diagnosticSection(
             SettingsRowUi.Info(
                 key = "diag-auto-login",
                 title = "自动重登",
-                subtitle = buildString {
-                    append("共尝试 ${diagnostic.autoLoginTotal} 次 · 今天失败 ${diagnostic.autoLoginToday} 次")
-                    if (diagnostic.autoLoginLastOkAt > 0L) {
-                        append(" · 最近 ${SettingsMapper.syncTimeLabel(diagnostic.autoLoginLastOkAt, nowMillis)}")
-                    }
-                },
-                value = "成功 ${diagnostic.autoLoginSuccess} · 失败 ${diagnostic.autoLoginFailure}",
+                subtitle = "成功 / 失败 / 总",
+                value = "${diagnostic.autoLoginSuccess} / ${diagnostic.autoLoginFailure} / ${diagnostic.autoLoginTotal}",
             ),
         )
         add(

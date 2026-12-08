@@ -47,25 +47,49 @@ android {
     }
 
     /**
-     * 签名配置从 keystore.properties 读取，该文件不进版本库。
-     * 本地没有这个文件时退化为「不签名」的 release，仍能 assembleRelease 出未签名包，
+     * 签名配置：**密钥永远不进版本库**。
+     *
+     * 读取顺序：
+     *  1. 环境变量 `LUOLIT_KEYSTORE_FILE` / `LUOLIT_KEYSTORE_PASSWORD` /
+     *     `LUOLIT_KEY_ALIAS` / `LUOLIT_KEY_PASSWORD` —— Gitee Go 构建时把 .jks 解码到
+     *     工作目录，用流水线变量注入，仓库里不留任何证书；
+     *  2. 本机 `keystore.properties`（老位置，留着兼容）；
+     *  3. 工作区根的 `../LocalDevelopment/secrets/keystore.properties` —— 密钥与密码都收在那。
+     *
+     * 三处都没有时退化为「不签名」的 release，仍能 assembleRelease 出未签名包，
      * 避免别人 clone 下来因为缺密钥直接构建失败。
      */
-    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystorePropsFile = listOf(
+        rootProject.file("keystore.properties"),
+        rootProject.file("../LocalDevelopment/secrets/keystore.properties"),
+    ).firstOrNull { it.exists() }
     val keystoreProps = Properties().apply {
-        if (keystorePropsFile.exists()) {
-            keystorePropsFile.inputStream().use { load(it) }
-        }
+        keystorePropsFile?.inputStream()?.use { load(it) }
     }
-    val hasKeystore = keystoreProps.getProperty("storeFile") != null
+    // 环境变量优先：CI 里密钥落在临时目录，给的是绝对路径
+    val storeFilePath = System.getenv("LUOLIT_KEYSTORE_FILE")
+        ?: keystoreProps.getProperty("storeFile")
+    val hasKeystore = storeFilePath != null
 
     signingConfigs {
         if (hasKeystore) {
             create("local") {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
+                /*
+                 * properties 里写的是相对路径（`keystore/luoli.jks` 或 `luoli.jks`），
+                 * 必须相对 **properties 文件所在目录** 解析 —— 那两份 properties 在不同目录，
+                 * 用 rootProject 解析会把移出仓库后的密钥指向一个不存在的位置。
+                 */
+                val raw = File(storeFilePath!!)
+                storeFile = if (raw.isAbsolute) {
+                    raw
+                } else {
+                    (keystorePropsFile?.parentFile ?: rootProject.projectDir).resolve(storeFilePath)
+                }
+                storePassword = System.getenv("LUOLIT_KEYSTORE_PASSWORD")
+                    ?: keystoreProps.getProperty("storePassword")
+                keyAlias = System.getenv("LUOLIT_KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias")
+                keyPassword = System.getenv("LUOLIT_KEY_PASSWORD")
+                    ?: keystoreProps.getProperty("keyPassword")
             }
         }
     }
