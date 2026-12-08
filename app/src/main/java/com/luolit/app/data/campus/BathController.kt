@@ -42,10 +42,17 @@ class BathController(
     private val gate: SessionGate,
     private val scope: CoroutineScope,
     private val card: CardController,
+    /** 默认浴室或预约缓存变化时按开关推一次同步包。 */
+    private val onUploadIfConfigured: () -> Unit = {},
 ) {
 
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<BathUiState> = _ui.asStateFlow()
+
+    /** 导入同步包后从磁盘重读澡堂缓存。 */
+    fun reload() {
+        _ui.value = read(store)
+    }
 
     /** 退出登录 / 解绑时把这一块清回初始值。 */
     fun reset() {
@@ -134,6 +141,7 @@ class BathController(
         scope.launch(Dispatchers.IO) {
             store.bathDefaultCode = clean
             store.bathLastCode = clean
+            onUploadIfConfigured()
         }
         _ui.update {
             it.copy(
@@ -337,6 +345,11 @@ class BathController(
             else -> selectedRoom.slots.firstOrNull().orEmpty()
         }
 
+        val beforeBath = listOf(
+            store.bathDefaultCode, store.bathLastCode, store.bathActiveCode,
+            store.bathActiveRoom, store.bathActiveRoomCode, store.bathActiveSlot,
+            store.bathActiveDate, store.bathActiveOrderNo,
+        )
         withContext(Dispatchers.IO) {
             store.bathLastAt = now
             if (nextSelected.isNotBlank()) store.bathLastCode = nextSelected
@@ -351,6 +364,12 @@ class BathController(
                 clearActiveOrderCache()
             }
         }
+        val afterBath = listOf(
+            store.bathDefaultCode, store.bathLastCode, store.bathActiveCode,
+            store.bathActiveRoom, store.bathActiveRoomCode, store.bathActiveSlot,
+            store.bathActiveDate, store.bathActiveOrderNo,
+        )
+        if (afterBath != beforeBath) onUploadIfConfigured()
 
         _ui.update {
             it.copy(

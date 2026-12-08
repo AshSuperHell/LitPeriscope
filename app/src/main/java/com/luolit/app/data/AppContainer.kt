@@ -11,6 +11,7 @@ import com.luolit.app.data.dav.DavController
 import com.luolit.app.data.edu.EduAuthController
 import com.luolit.app.data.edu.EduController
 import com.luolit.app.data.exams.ExamController
+import com.luolit.app.data.onboarding.OnboardingController
 import com.luolit.app.data.settings.AppearanceController
 import com.luolit.app.data.settings.DiagnosticController
 import com.luolit.app.data.settings.NotifyController
@@ -19,6 +20,9 @@ import com.luolit.app.data.settings.UpdateController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 应用级依赖容器（手写，不引 Hilt）。
@@ -46,6 +50,9 @@ class AppContainer(val store: Store) {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** 首次使用引导的独立本机进度。与账号和网盘解耦。 */
+    val onboarding: OnboardingController by lazy { OnboardingController(store) }
+
     /**
      * WebDAV 同步：独立一块，和教务、校园卡都无关。
      *
@@ -62,7 +69,25 @@ class AppContainer(val store: Store) {
      * 之后由 `MainActivity` 通过 [AppearanceController.onSystemDark] 持续同步。
      */
     val appearance: AppearanceController by lazy {
-        AppearanceController(store, systemDark = systemDarkNow())
+        AppearanceController(store, systemDark = systemDarkNow()).also {
+            it.onChanged = { dav.scheduleAutoUpload() }
+        }
+    }
+
+    /** 课表视图模式（week / day）的唯一流：切视图自动触发防抖上传，WebDAV 导入后原地更新。 */
+    private val _scheduleViewMode = MutableStateFlow(store.preference.scheduleViewMode)
+    val scheduleViewMode: StateFlow<String> = _scheduleViewMode.asStateFlow()
+
+    fun setScheduleViewMode(modeKey: String) {
+        if (store.preference.scheduleViewMode == modeKey && _scheduleViewMode.value == modeKey) return
+        store.preference.scheduleViewMode = modeKey
+        store.preference.prefAt = System.currentTimeMillis()
+        _scheduleViewMode.value = modeKey
+        dav.scheduleAutoUpload()
+    }
+
+    fun reloadScheduleViewMode() {
+        _scheduleViewMode.value = store.preference.scheduleViewMode
     }
 
     private fun systemDarkNow(): Boolean =
@@ -81,6 +106,7 @@ class AppContainer(val store: Store) {
                 card.reload()
                 power.reload()
             }
+            it.onChanged = { dav.scheduleAutoUpload() }
         }
     }
 
@@ -94,7 +120,11 @@ class AppContainer(val store: Store) {
      * 这个 controller 只负责让设置页读写同一份偏好 —— 事实来源始终是偏好本身，
      * 所以两边不需要互相通知。
      */
-    val refresh: RefreshController by lazy { RefreshController(store, events) }
+    val refresh: RefreshController by lazy {
+        RefreshController(store, events).also {
+            it.onChanged = { dav.scheduleAutoUpload() }
+        }
+    }
 
     /**
      * 诊断：读 `AuthLog`、看本机会话与凭证状态。
@@ -125,7 +155,7 @@ class AppContainer(val store: Store) {
     }
 
     val checkin: CheckinController by lazy {
-        CheckinController(store, events, gate, appScope)
+        CheckinController(store, events, gate, appScope) { dav.scheduleAutoUpload() }
     }
 
     val exams: ExamController by lazy {
@@ -143,10 +173,14 @@ class AppContainer(val store: Store) {
         )
     }
 
-    val power: PowerController by lazy { PowerController(store, events, gate, appScope) }
+    val power: PowerController by lazy {
+        PowerController(store, events, gate, appScope) { dav.scheduleAutoUpload() }
+    }
 
     /** 澡堂用水码：和校园卡共用会话，续签走 [card]。 */
-    val bath: BathController by lazy { BathController(store, events, gate, appScope, card) }
+    val bath: BathController by lazy {
+        BathController(store, events, gate, appScope, card) { dav.scheduleAutoUpload() }
+    }
 
     val sso: SsoController by lazy { SsoController(store, events, gate, appScope) }
 

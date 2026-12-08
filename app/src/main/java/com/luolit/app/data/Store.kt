@@ -9,7 +9,10 @@ import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.pref.PreferenceStore
 import com.luolit.app.core.data.session.SessionStore
+import com.luolit.app.core.data.sync.SyncBath
 import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.core.data.sync.SyncCheckin
+import com.luolit.app.core.data.sync.SyncPower
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Snapshot
 import java.io.File
@@ -202,6 +205,35 @@ class Store(private val context: Context) {
         get() = num(KEY_BATH_LAST_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_BATH_LAST_AT, value) }
 
+    /** 导出澡堂偏好与当前预约缓存（不含 cookie / waterOpenId）。 */
+    fun exportBath(): SyncBath? = SyncBath(
+        defaultCode = bathDefaultCode,
+        lastCode = bathLastCode,
+        activeCode = bathActiveCode,
+        activeRoom = bathActiveRoom,
+        activeRoomCode = bathActiveRoomCode,
+        activeSlot = bathActiveSlot,
+        activeDate = bathActiveDate,
+        activeOrderNo = bathActiveOrderNo,
+        lastAt = bathLastAt,
+    ).takeUnless { it.isEmpty }
+
+    /** 导入澡堂缓存：只写展示与默认浴室偏好，不碰会话凭据。 */
+    fun importBath(bath: SyncBath) {
+        if (bath.isEmpty) return
+        prefs.edit {
+            putString(KEY_BATH_DEFAULT_CODE, bath.defaultCode)
+            putString(KEY_BATH_LAST_CODE, bath.lastCode)
+            putString(KEY_BATH_ACTIVE_CODE, bath.activeCode)
+            putString(KEY_BATH_ACTIVE_ROOM, bath.activeRoom)
+            putString(KEY_BATH_ACTIVE_ROOM_CODE, bath.activeRoomCode)
+            putString(KEY_BATH_ACTIVE_SLOT, bath.activeSlot)
+            putString(KEY_BATH_ACTIVE_DATE, bath.activeDate)
+            putString(KEY_BATH_ACTIVE_ORDER_NO, bath.activeOrderNo)
+            putLong(KEY_BATH_LAST_AT, bath.lastAt)
+        }
+    }
+
     fun clearBath() {
         prefs.edit {
             remove(KEY_BATH_DEFAULT_CODE)
@@ -257,6 +289,45 @@ class Store(private val context: Context) {
     private var powerDailySchema: Int
         get() = num(KEY_POWER_DAILY_SCHEMA, 1L).toInt()
         set(value) = prefs.edit { putInt(KEY_POWER_DAILY_SCHEMA, value) }
+
+    /** 导出寝室电费展示、每日耗电明细、历史采样与房间列表（不含 cookie）。 */
+    fun exportPower(): SyncPower? = SyncPower(
+        building = powerBuilding,
+        room = powerRoom,
+        kwh = powerKwh,
+        money = powerMoney,
+        subsidy = powerSubsidy,
+        subsidyMoney = powerSubsidyMoney,
+        at = powerAt,
+        dailyAt = powerDailyAt,
+        dailyRoom = powerDailyRoom,
+        daily = readPowerDaily(),
+        history = readPowerHistory(),
+        devices = readPowerDevices(),
+    ).takeUnless { it.isEmpty }
+
+    /** 导入寝室电费缓存：只写展示数字、明细与历史采样，不碰 zhydCookie。 */
+    fun importPower(power: SyncPower) {
+        if (power.isEmpty) return
+        prefs.edit {
+            putString(KEY_POWER_BUILDING, power.building)
+            putString(KEY_POWER_ROOM, power.room)
+            putString(KEY_POWER_KWH, power.kwh)
+            putString(KEY_POWER_MONEY, power.money)
+            putString(KEY_POWER_SUBSIDY, power.subsidy)
+            putString(KEY_POWER_SUBSIDY_MONEY, power.subsidyMoney)
+            putLong(KEY_POWER_AT, power.at)
+            putLong(KEY_POWER_DAILY_AT, power.dailyAt)
+            putString(KEY_POWER_DAILY_ROOM, power.dailyRoom)
+        }
+        writePowerDevices(power.devices)
+        if (power.daily.isNotEmpty()) {
+            writePowerDaily(power.daily, room = power.dailyRoom.ifBlank { power.room }, at = power.dailyAt)
+        }
+        if (power.history.isNotEmpty()) {
+            runCatching { powerHistoryFile.writeText(json.encodeToString(powerHistoryCodec, power.history)) }
+        }
+    }
 
     /** 清掉电费缓存数字与会话：解绑统一身份 / 完全退出时用。 */
     fun clearPower() {
@@ -350,6 +421,23 @@ class Store(private val context: Context) {
     var checkinLastAt: Long
         get() = num(KEY_CHECKIN_LAST_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_CHECKIN_LAST_AT, value) }
+
+    /** 导出智能查寝最近记录（不含 xsfwCookie）。 */
+    fun exportCheckin(): SyncCheckin? = SyncCheckin(
+        lastDate = checkinLastDate,
+        lastStatus = checkinLastStatus,
+        lastAt = checkinLastAt,
+    ).takeUnless { it.isEmpty }
+
+    /** 导入查寝状态缓存：只写展示字段，不碰会话凭据。 */
+    fun importCheckin(checkin: SyncCheckin) {
+        if (checkin.isEmpty) return
+        prefs.edit {
+            putString(KEY_CHECKIN_LAST_DATE, checkin.lastDate)
+            putString(KEY_CHECKIN_LAST_STATUS, checkin.lastStatus)
+            putLong(KEY_CHECKIN_LAST_AT, checkin.lastAt)
+        }
+    }
 
     fun clearCheckin() {
         session.clearXsfw()
