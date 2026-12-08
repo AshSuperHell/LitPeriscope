@@ -29,6 +29,23 @@
 ./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :app:lintDebug --console=plain
 ```
 
+### 工作区布局
+
+仓库只放源代码、资源与文档。本机开发用到、但不该入库的东西都在仓库外的 `LocalDevelopment/`
+（与仓库目录平级，不在 git 里）：
+
+```
+LocalDevelopment/
+├── secrets/       # keystore.properties + keystore/luoli.jks（签名密钥，别复制回仓库）
+├── vendor/        # mochi-compose 组件库源码，只作查阅，不参与构建
+├── screenshots/   # 历史界面截图
+├── builds/        # 已发布的历史 APK
+└── notes/         # 发布说明草稿
+```
+
+`app/build.gradle.kts` 找签名的顺序：环境变量 → 仓库根 `keystore.properties` →
+`../LocalDevelopment/secrets/keystore.properties`。三处都没有时 `assembleRelease` 出未签名包，不会失败。
+
 `./gradlew` 会按 `gradle/wrapper/gradle-wrapper.properties` 拉 Gradle 9.9.3。
 如果本机把 Gradle 缓存放在非默认位置，自己 `export GRADLE_USER_HOME=<你的路径>` 指过去 ——
 **具体路径是本机的事，不写进仓库**（写在 gitignored 的 `DEVICE-SETUP.md` 里）。
@@ -54,6 +71,20 @@
 # 3. :app:assembleRelease
 # 4. adb install -r 装到真机，启动一次，看课表页有没有内容
 ```
+
+也可以推 tag 让 Gitee Go 出包：`.workflow/release.yml` 监听 `v*` tag，
+构建机自动装 Android SDK、跑 `assembleRelease`、把 APK 复制到 `dist/`。
+签名从流水线**保密变量**注入（仓库设置 → 流水线变量）：
+
+| 变量 | 内容 |
+|---|---|
+| `LUOLIT_KEYSTORE_BASE64` | `luoli.jks` 的 base64（`base64 -w0 luoli.jks`） |
+| `LUOLIT_KEYSTORE_PASSWORD` | keystore 密码 |
+| `LUOLIT_KEY_ALIAS` | `luolit` |
+| `LUOLIT_KEY_PASSWORD` | key 密码（与 keystore 相同） |
+
+少配变量不会失败，只是产出未签名包。
+**任何情况下都不要把 `.jks` 或密码提交进仓库** —— `.gitignore` 只是兜底，不是许可。
 
 **`assembleRelease` 成功 ≠ release 包能用。** debug 不开 R8，「反射按类名创建、Java 侧没有静态调用点」
 的类只在真机装 release 时暴露。已经踩过三次，`app/proguard-rules.pro` 里那三条 keep 规则就是它们的墓碑：

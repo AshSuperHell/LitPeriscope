@@ -1,0 +1,76 @@
+# Gitee Go 流水线：打正式版 APK
+#
+# 触发：推送 v* tag（和 README 的发版流程一致：先改 gradle.properties，
+# 再打轻量 tag v2.2.3，推送后这里自动出包）。
+#
+# 为什么用 shell 而不是 Gradle 构建插件：构建机是干净的，Android SDK 得先落一份；
+# shell 步骤能同时完成「解密钥 → 装 SDK → 出包」，而插件只能调 Gradle。
+# 签名密钥不进仓库，全走流水线保密变量，见下方变量表。
+#
+# 需要在「仓库 → 设置 → 流水线变量」里配：
+#   LUOLIT_KEYSTORE_BASE64     luoli.jks 的 base64（Windows: certutil -encode 后去掉首尾行）
+#   LUOLIT_KEYSTORE_PASSWORD   keystore 密码
+#   LUOLIT_KEY_ALIAS           luolit
+#   LUOLIT_KEY_PASSWORD        key 密码（与 keystore 相同）
+# 少配变量不会失败，只是产出未签名包（文件名带 unsigned）。
+
+version: 1.0
+name: release-apk
+displayName: 构建正式版 APK
+
+triggers:
+  tag:
+    include:
+      - 'v*'
+
+stages:
+  - stage:
+      name: release
+      displayName: 构建正式版
+      strategy: naturally
+      trigger: auto
+      steps:
+        - step: shell@agent
+          name: build_release_apk
+          displayName: 构建 release APK
+          hostGroupID: gitee-go
+          script: |
+            set -e
+            chmod +x ./gradlew
+
+            # 1) 签名：只在构建期把 base64 解成一个临时文件，跑完就删。
+            #    仓库里没有任何证书，构建日志也不要打印密码。
+            if [ -n "$LUOLIT_KEYSTORE_BASE64" ]; then
+              mkdir -p .ci-secrets
+              printf '%s' "$LUOLIT_KEYSTORE_BASE64" | base64 -d > .ci-secrets/luoli.jks
+              export LUOLIT_KEYSTORE_FILE="$PWD/.ci-secrets/luoli.jks"
+              echo "签名：使用流水线注入的密钥"
+            else
+              echo "警告：没有 LUOLIT_KEYSTORE_BASE64，将产出未签名包"
+            fi
+
+            # 2) Android SDK：构建机自带就复用，没有就现装一份（compileSdk 37 / build-tools 37.0.0）
+            if [ -z "$ANDROID_HOME" ] && [ -z "$ANDROID_SDK_ROOT" ]; then
+              export ANDROID_HOME="$PWD/.ci-sdk"
+              export ANDROID_SDK_ROOT="$ANDROID_HOME"
+              mkdir -p "$ANDROID_HOME/cmdline-tools"
+              curl -fsSL -o cmdline-tools.zip \
+                https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+              unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+              mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+              yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+              "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+                "platform-tools" "platforms;android-37" "build-tools;37.0.0" > /dev/null
+            fi
+            echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+            # 3) 出包：checkVersionTag 会校验 tag 与 versionName 一致
+            ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+            # 4) 收产物：复制到 dist/（.gitignore 已忽略），日志里给出文件名与大小
+            mkdir -p dist
+            cp app/build/outputs/apk/release/*.apk dist/ 2>/dev/null || true
+            ls -lh dist/ || true
+
+            # 5) 清理密钥：构建机是一次性的，仍然不留下明文
+            rm -rf .ci-secrets cmdline-tools.zip

@@ -84,20 +84,33 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:windowSoftInputMode="adjustResize" />
-        <!-- label 用零宽空格（U+200B）而不是「课程表」：桌面会把 provider 的 label
-             画在卡片下方当名字，写什么都多一行字。零宽空格既不是空串（空串会让
-             launcher 回退去显示应用名「洛理Lite」），又画不出任何字形。 -->
-        <!-- 课表小组件：Glance 实现，一个 provider 覆盖紧凑/单栏/双栏三种尺寸 -->
+        <!-- label 以前用零宽空格（U+200B）让桌面不画名字。现在拆成两个 provider，
+             选择器里必须能区分是哪一份，只能各给一个真名字 ——
+             否则两个一模一样的「课表」图标，用户根本不知道该拖哪个。 -->
+        <!-- 课表小组件（双列）：窄了单列、宽了并排两列 -->
         <receiver
             android:name="com.luolit.app.widget.ScheduleWidgetReceiver"
             android:exported="true"
-            android:label="&#8203;">
+            android:label="@string/widget_schedule_dual">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/schedule_widget_info" />
+        </receiver>
+
+        <!-- 课表小组件（单列）：尺寸固定，永远一列 -->
+        <receiver
+            android:name="com.luolit.app.widget.ScheduleSingleWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_schedule_single">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/schedule_widget_single_info" />
         </receiver>
 
         <!-- 统一身份后台保活定期探针（AlarmManager 接收器 + 兼容旧版 JobScheduler 迁移） -->

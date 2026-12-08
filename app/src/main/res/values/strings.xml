@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">洛理Lite</string>
+    <!-- 两个课表小组件在选择器里的名字，必须能区分单列/双列 -->
+    <string name="widget_schedule_dual">课表 · 双列</string>
+    <string name="widget_schedule_single">课表 · 单列</string>
 </resources>

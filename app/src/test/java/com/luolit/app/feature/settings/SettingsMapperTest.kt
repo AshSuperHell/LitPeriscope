@@ -774,8 +774,8 @@ class SettingsMapperTest {
         // 「今天已经登了 6 次」这种异常一眼可见，而不是等学校把账号锁了才发现。
         val never = sections(diagnostic = DiagnosticUiState(autoLoginToday = 0))
         val neverRow = never.row("diag-auto-login") as SettingsRowUi.Info
-        assertEquals("成功 0 · 失败 0", neverRow.value)
-        assertEquals("共尝试 0 次 · 今天失败 0 次", neverRow.subtitle)
+        assertEquals("0 / 0 / 0", neverRow.value)
+        assertEquals("成功 / 失败 / 总", neverRow.subtitle)
 
         val rows = sections(
             diagnostic = DiagnosticUiState(
@@ -787,8 +787,8 @@ class SettingsMapperTest {
             ),
         )
         val row = rows.row("diag-auto-login") as SettingsRowUi.Info
-        assertEquals("成功 2 · 失败 7", row.value)
-        assertEquals("共尝试 9 次 · 今天失败 6 次 · 最近 今天 16:00", row.subtitle)
+        assertEquals("2 / 7 / 9", row.value)
+        assertEquals("成功 / 失败 / 总", row.subtitle)
     }
 
     @Test
