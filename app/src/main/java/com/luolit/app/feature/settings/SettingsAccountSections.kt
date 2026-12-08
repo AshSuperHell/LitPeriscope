@@ -1,5 +1,7 @@
 package com.luolit.app.feature.settings
 
+import com.luolit.app.model.NotifyUiState
+
 /**
  * 设置页的账户相关分组：账户、自动登录、退出。
  *
@@ -99,6 +101,69 @@ internal fun autoLoginSection(
         header = "自动登录恢复",
         rows = rows,
     )
+}
+
+/**
+ * 后台保活：只续统一身份子站会话，不发通知，所以放在账户页而不是提醒页。
+ * 权限缺口仍逐项列出 —— 开关开着但系统不放行，是最难排查的「看起来正常」。
+ */
+internal fun keepAliveSection(
+    notify: NotifyUiState,
+    actions: SettingsActions,
+): SettingsSectionUi {
+    val rows = buildList {
+        add(
+            SettingsRowUi.Toggle(
+                key = "keepalive-toggle",
+                title = "统一身份后台保活",
+                subtitle = "每 15 分钟续一次会话",
+                checked = notify.keepAliveOn,
+                onChange = actions::setKeepAlive,
+            ),
+        )
+        add(
+            SettingsRowUi.Action(
+                key = "keepalive-probe",
+                title = if (notify.probeBusy) "正在检查…" else "立刻检查一次会话",
+                subtitle = if (notify.keepAliveLastAt > 0L) {
+                    "上次 ${clockOf(notify.keepAliveLastAt)}"
+                } else {
+                    null
+                },
+                onClick = actions::runProbeNow,
+            ),
+        )
+        if (notify.keepAliveOn) {
+            if (!notify.ignoringBatteryOptimizations) {
+                add(
+                    SettingsRowUi.Action(
+                        key = "keepalive-battery",
+                        title = "加入电池优化白名单",
+                        onClick = actions::openBatterySettings,
+                    ),
+                )
+            }
+            if (!notify.exactAlarmAllowed) {
+                add(
+                    SettingsRowUi.Action(
+                        key = "keepalive-alarm",
+                        title = "允许精确闹钟",
+                        onClick = actions::openExactAlarmSettings,
+                    ),
+                )
+            }
+        }
+    }
+    val missing = buildList {
+        if (!notify.ignoringBatteryOptimizations) add("电池优化白名单")
+        if (!notify.exactAlarmAllowed) add("精确闹钟")
+    }
+    val footer = when {
+        !notify.keepAliveOn -> null
+        missing.isEmpty() -> "系统限制都已放开，保活能按时续会话。"
+        else -> "还差${missing.joinToString("、")}，保活可能被系统清掉。点上面的行可以直接去改。"
+    }
+    return SettingsSectionUi(key = "keepalive", header = "后台保活", rows = rows, footer = footer)
 }
 
 /**

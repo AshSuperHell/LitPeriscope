@@ -159,6 +159,24 @@ fun ExamsScreen(
             },
         )
         MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (state.weeks.isNotEmpty()) {
+                MochiListSection(header = "按周选日期") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        state.weeks.forEach { week ->
+                            MochiChip(
+                                label = week.label,
+                                selected = isDateInWeek(draft.date, week.monday),
+                                onClick = { draft = draft.copy(date = dateInWeek(draft.date, week.monday)) },
+                            )
+                        }
+                    }
+                }
+            }
             MochiListSection {
                 MochiListTextFieldRow(
                     value = draft.course,
@@ -178,25 +196,80 @@ fun ExamsScreen(
                 MochiListRow(
                     title = "开始",
                     trailing = {
-                        MochiTimeField(
-                            time = timeOf(draft.startTime, 8, 0),
-                            onTimeChange = {
-                                draft = draft.copy(startTime = "%02d:%02d".format(it.hour, it.minute))
-                            },
-                            minuteInterval = 5,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            MochiChip(
+                                label = "待定",
+                                selected = draft.startTime.isBlank(),
+                                onClick = {
+                                    draft = draft.copy(
+                                        startTime = if (draft.startTime.isBlank()) "08:00" else "",
+                                    )
+                                },
+                            )
+                            if (draft.startTime.isNotBlank()) {
+                                MochiTimeField(
+                                    time = timeOf(draft.startTime, 8, 0),
+                                    onTimeChange = {
+                                        val next = "%02d:%02d".format(it.hour, it.minute)
+                                        draft = if (
+                                            draft.endTime.isNotBlank() &&
+                                            minutesOf(draft.endTime) <= minutesOf(next)
+                                        ) {
+                                            draft.copy(startTime = next, endTime = plusMinutes(next, 40))
+                                        } else {
+                                            draft.copy(startTime = next)
+                                        }
+                                    },
+                                    minuteInterval = 5,
+                                )
+                            }
+                        }
                     },
                 )
                 MochiListRow(
                     title = "结束",
                     trailing = {
-                        MochiTimeField(
-                            time = timeOf(draft.endTime, 9, 40),
-                            onTimeChange = {
-                                draft = draft.copy(endTime = "%02d:%02d".format(it.hour, it.minute))
-                            },
-                            minuteInterval = 5,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            MochiChip(
+                                label = "待定",
+                                selected = draft.endTime.isBlank(),
+                                onClick = {
+                                    draft = draft.copy(
+                                        endTime = if (draft.endTime.isBlank()) {
+                                            if (draft.startTime.isNotBlank()) plusMinutes(draft.startTime, 40) else "09:40"
+                                        } else {
+                                            ""
+                                        },
+                                    )
+                                },
+                            )
+                            if (draft.endTime.isNotBlank()) {
+                                MochiTimeField(
+                                    time = timeOf(draft.endTime, 9, 40),
+                                    onTimeChange = {
+                                        val picked = "%02d:%02d".format(it.hour, it.minute)
+                                        // 结束必须晚于开始：选到更早的时间就顺延到开始后 5 分钟
+                                        draft = draft.copy(
+                                            endTime = if (
+                                                draft.startTime.isNotBlank() &&
+                                                minutesOf(picked) <= minutesOf(draft.startTime)
+                                            ) {
+                                                plusMinutes(draft.startTime, 5)
+                                            } else {
+                                                picked
+                                            },
+                                        )
+                                    },
+                                    minuteInterval = 5,
+                                )
+                            }
+                        }
                     },
                 )
                 MochiListTextFieldRow(
@@ -471,6 +544,36 @@ private fun dateOf(text: String): MochiDate =
     runCatching { java.time.LocalDate.parse(text) }.getOrNull()
         ?.let { MochiDate(it.year, it.monthValue, it.dayOfMonth) }
         ?: MochiDate.today()
+
+/** 选中某一周时保留原来的星期几，否则落到周一。 */
+private fun dateInWeek(date: String, monday: String): String {
+    val start = runCatching { java.time.LocalDate.parse(monday) }.getOrNull() ?: return date
+    val current = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
+    val offset = if (current != null && !current.isBefore(start) && current.isBefore(start.plusDays(7))) {
+        current.dayOfWeek.value - 1
+    } else {
+        0
+    }
+    return start.plusDays(offset.toLong()).toString()
+}
+
+private fun isDateInWeek(date: String, monday: String): Boolean {
+    val start = runCatching { java.time.LocalDate.parse(monday) }.getOrNull() ?: return false
+    val current = runCatching { java.time.LocalDate.parse(date) }.getOrNull() ?: return false
+    return !current.isBefore(start) && current.isBefore(start.plusDays(7))
+}
+
+private fun minutesOf(text: String): Int {
+    val match = Regex("""(\d{1,2}):(\d{2})""").find(text) ?: return 0
+    val h = match.groupValues[1].toIntOrNull() ?: 0
+    val m = match.groupValues[2].toIntOrNull() ?: 0
+    return h * 60 + m
+}
+
+private fun plusMinutes(text: String, delta: Int): String {
+    val total = (minutesOf(text) + delta).coerceIn(0, 23 * 60 + 55)
+    return "%02d:%02d".format(total / 60, total % 60)
+}
 
 /** 把草稿里的 `08:00` 还原成时间选择器的值；解析不了就用调用方给的默认时刻。 */
 private fun timeOf(text: String, hour: Int, minute: Int): MochiTime {

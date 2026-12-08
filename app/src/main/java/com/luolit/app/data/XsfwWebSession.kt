@@ -10,12 +10,14 @@ internal object XsfwWebSession {
 
     suspend fun obtain(context: Context): String? = CasSso.obtainSessionWeb(
         context = context,
-        homeUrl = XsfwService.SERVICE_URL,
+        // 必须带 hash 路由：只开 index.do 时服务端会反复跳 errorPage，_WEU 永远种不下来
+        homeUrl = XsfwService.CHECKIN_PAGE_URL,
         targetHost = XsfwService.HOST,
         fallbackCookieUrl = XsfwService.SERVICE_URL,
         logTag = "XsfwWeb",
         requireTgc = true,
         cookiePredicate = { XsfwService.hasSession(it) },
-        postDelayMs = 450L,
+        postDelayMs = 1_200L,
+        tolerateCasRedirect = true,
     )
 }
