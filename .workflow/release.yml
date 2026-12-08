@@ -1,11 +1,6 @@
-version: 1.0
-name: luolit-release                     # ← 流水线标识：小写字母/数字/中划线，仓库内唯一
-displayName: 洛理Lite 构建正式版 APK      # ← 流水线显示名
-
-triggers:
-  tag:
-    include:
-      - 'v2.2.3'                             # ← 触发规则：推 v2.2.4 这类 tag 时执行
+version: "1.0"
+name: release
+displayName: 洛理Lite 构建正式版 APK
 
 stages:
   - name: release
@@ -13,88 +8,32 @@ stages:
     strategy: naturally
     trigger: auto
     steps:
-      - step: shell@agent
+      - step: build@android
         name: build_release_apk
         displayName: 构建 release APK
-        hostGroupID: saasRunner          # ← 公共构建机；换自建主机组时改成自己的主机组 ID
-        script: |
-          set -e
-          chmod +x ./gradlew
+        jdkVersion: "21"
+        gradleVersion: "9.0"
+        buildToolsVersion: 35.0.1
+        ndkVersion: 28.2.13676358
+        commands:
+          # 无 tag 时跳过 tag/versionName 一致性校验
+          - gradle assembleRelease -Pluolit.skipVersionCheck=true
+        artifacts:
+          - name: BUILD_ARTIFACT
+            path:
+              - ./app/build/outputs/apk/release
+            type: .tar.gz
+        caches:
+          - "~/.gradle/caches"
+        strategy:
+          retry: "0"
+          resource:
+            cpu: "2"
+            memory: "4"
 
-          if ! java -version 2>&1 | grep -q '"21'; then
-            # ← JDK 21 下载地址（项目要求 21，构建机默认不是时才装）
-            curl -fsSL -o jdk21.tar.gz \
-              "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.5%2B11/OpenJDK21U-jdk_x64_linux_hotspot_21.0.5_11.tar.gz"
-            mkdir -p .ci-jdk && tar -xzf jdk21.tar.gz -C .ci-jdk --strip-components=1
-            export JAVA_HOME="$PWD/.ci-jdk"
-            export PATH="$JAVA_HOME/bin:$PATH"
-          fi
+triggers:
+  trigger: manual
 
-          if [ -n "$LUOLIT_KEYSTORE_BASE64" ]; then
-            mkdir -p .ci-secrets
-            printf '%s' "$LUOLIT_KEYSTORE_BASE64" | base64 -d > .ci-secrets/luoli.jks
-            export LUOLIT_KEYSTORE_FILE="$PWD/.ci-secrets/luoli.jks"
-          else
-            echo "警告：未配置 LUOLIT_KEYSTORE_BASE64，产出未签名包"
-          fi
-
-          if [ -z "$ANDROID_HOME" ] && [ -z "$ANDROID_SDK_ROOT" ]; then
-            export ANDROID_HOME="$PWD/.ci-sdk"
-            export ANDROID_SDK_ROOT="$ANDROID_HOME"
-            mkdir -p "$ANDROID_HOME/cmdline-tools"
-            curl -fsSL -o cmdline-tools.zip \
-              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-            unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
-            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-            # ← SDK 版本：必须与 app/build.gradle.kts 的 compileSdk / buildToolsVersion 一致
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-              "platform-tools" "platforms;android-37" "build-tools;37.0.0" > /dev/null
-          fi
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-
-          ./gradlew :app:assembleRelease --no-daemon --console=plain
-
-          mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk dist/ 2>/dev/null || true
-          ls -lh dist/ || true
-
-          if [ -n "$LUOLIT_GITEE_TOKEN" ]; then
-            VERSION=$(sed -n 's/^luolit.versionName=//p' gradle.properties | tr -d '\r')
-            # ← tag：默认取本次推送的 tag；想强制指定就配变量 LUOLIT_TAG
-            TAG="${LUOLIT_TAG:-$(git describe --tags --exact-match HEAD 2>/dev/null || echo "v$VERSION")}"
-            # ← 仓库所有者 / 仓库名
-            OWNER="${LUOLIT_GITEE_OWNER:-ashsuperhell}"
-            REPO="${LUOLIT_GITEE_REPO:-lit_-periscope}"
-            # ← 发行版标题（构建完成后显示为标题）、描述、目标分支、是否预览
-            TITLE="$TAG"
-            BODY=$(printf '洛理Lite %s\n- 桌面小组件拆成「单列 / 双列」两个，缩到最小也显示完整课表\n- 澡堂页：浴室改为弹出选择、预约记录可折叠、顶部入口合并为一行\n- 考试页：日期旁新增「周次」快速跳转，开始/结束时间支持待定\n- 设置诊断：自动重登改为「成功 / 失败 / 总」三个数字\n- 修复：单列小组件刷新后不更新\n- 修复：查寝不再需要手动打开官方页，进页面即落在打卡页' "$VERSION")
-            TARGET=master
-            PRERELEASE=false
-            API="https://gitee.com/api/v5/repos/$OWNER/$REPO"
-
-            RID=$(curl -fsSL "$API/releases/tags/$TAG?access_token=$LUOLIT_GITEE_TOKEN" 2>/dev/null \
-              | sed -n 's/.*"id":\([0-9]*\).*/\1/p' | head -n1)
-            if [ -z "$RID" ]; then
-              RID=$(curl -fsSL -X POST "$API/releases" \
-                -F "access_token=$LUOLIT_GITEE_TOKEN" \
-                -F "tag_name=$TAG" \
-                -F "name=$TITLE" \
-                -F "target_commitish=$TARGET" \
-                -F "body=$BODY" \
-                -F "prerelease=$PRERELEASE" \
-                | sed -n 's/.*"id":\([0-9]*\).*/\1/p' | head -n1)
-            fi
-
-            for f in dist/*.apk; do
-              curl -fsSL -X POST "$API/releases/$RID/attach_files" \
-                -F "access_token=$LUOLIT_GITEE_TOKEN" \
-                -F "file=@$f" > /dev/null
-              echo "已上传附件：$f → $TAG"
-            done
-          else
-            echo "未配置 LUOLIT_GITEE_TOKEN，跳过发布"
-          fi
-
-          rm -rf .ci-secrets cmdline-tools.zip
-
+notify: []
+strategy:
+  blocking: true
