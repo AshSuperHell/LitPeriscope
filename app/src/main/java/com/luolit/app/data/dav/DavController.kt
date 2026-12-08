@@ -1,15 +1,20 @@
 package com.luolit.app.data.dav
 
 import android.os.Build
+import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.sync.DavConfig
 import com.luolit.app.core.data.sync.SyncBundle
+import com.luolit.app.core.data.sync.SyncItem
 import com.luolit.app.core.data.sync.SyncMerge
+import com.luolit.app.core.data.sync.SyncPrefs
+import com.luolit.app.core.data.sync.SyncScope
 import com.luolit.app.core.data.sync.WebDav
 import com.luolit.app.core.data.sync.WebDavClient
 import com.luolit.app.data.Store
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
+import com.luolit.app.model.RemoteStat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -158,6 +163,49 @@ class DavController(
         _ui.update { it.copy(autoDownload = on) }
     }
 
+    /**
+     * 勾选 / 取消某一项同步内容。
+     *
+     * 只写偏好，不触发自动上传：这一下改的是「下次传什么」，
+     * 立刻上传会把刚取消勾选的内容又推一次，反而让人以为没生效。
+     */
+    fun setSyncItem(item: SyncItem, on: Boolean) {
+        val current = _ui.value.scope
+        val next = if (on) current + item else current - item
+        store.preference.davSyncScope = SyncScope.encode(next)
+        _ui.update { it.copy(scope = next) }
+    }
+
+    /** 展开 / 收起「同步内容」明细。 */
+    fun toggleScopeExpanded() {
+        _ui.update { it.copy(scopeExpanded = !it.scopeExpanded) }
+    }
+
+    /* ---------------- 网盘数据统计 ---------------- */
+
+    /**
+     * 读一次云端包，数一遍各类型数据有多少。
+     *
+     * 只下载、不导入：用户想知道「云上到底存了什么」，
+     * 而「下载」按下去就会算覆盖冲突，两件事不能混成一个按钮。
+     */
+    fun inspectRemote() = launch("正在读取网盘…") {
+        val config = config()
+        config.problem()?.let { return@launch fail(it) }
+        val file = withContext(Dispatchers.IO) { WebDavClient(config).download() }
+            ?: return@launch fail("云端还没有同步文件")
+        val bundle = SyncBundle.decode(file.body)
+            ?: return@launch fail("云端文件不是洛理Lite的同步包")
+        val stats = withContext(Dispatchers.IO) { statsOf(bundle) }
+        AuthLog.record("Dav", "inspect stats=${stats.joinToString { "${it.label}=${it.value}" }}")
+        ok { it.copy(tested = true, remoteStats = stats) }
+    }
+
+    /** 关掉「网盘数据」对话框。 */
+    fun dismissRemoteStats() {
+        _ui.update { it.copy(remoteStats = null) }
+    }
+
     /* ---------------- 连接与同步 ---------------- */
 
     fun test() = launch("正在连接…") {
@@ -199,24 +247,53 @@ class DavController(
     fun upload() = launch("正在上传…") {
         val config = config()
         config.problem()?.let { return@launch fail(it) }
+        val scope = _ui.value.scope
+        if (scope.isEmpty()) return@launch fail("同步内容一个都没勾选，先选要上传什么")
         val bundle = withContext(Dispatchers.IO) {
+            val localExams = if (SyncItem.EXAMS in scope) store.readManualExams() else emptyList()
+            /*
+             * 本机没有手动考试时，不要把空列表写进云端。
+             *
+             * 新装机/重装后一启动就会自动上传，早先这一下用 `exams=0` 的整包覆盖云端，
+             * 另一台设备录入的专业课考试当场被冲掉（真机上就是这么丢的）。
+             * 这时候把云端那份考试带回来一起上传，等于「空不覆盖非空」。
+             * 代价是「把考试全删光」不会同步到云端 —— 比丢数据可接受。
+             */
+            val exams = if (SyncItem.EXAMS in scope && localExams.isEmpty()) {
+                val remote = runCatching {
+                    WebDavClient(config).download()?.body?.let { SyncBundle.decode(it) }
+                }.getOrNull()
+                val kept = remote?.manualExams?.map { it.copy(manual = true) }.orEmpty()
+                if (kept.isNotEmpty()) AuthLog.record("Dav", "upload 本机无考试，沿用云端 ${kept.size} 场")
+                kept
+            } else {
+                localExams
+            }
             SyncBundle(
                 at = System.currentTimeMillis(),
                 from = Build.MODEL.orEmpty(),
-                dataAt = store.dataAt,
+                dataAt = if (SyncItem.SNAPSHOT in scope) store.dataAt else 0L,
                 prefAt = store.preference.prefAt,
-                snapshot = store.readSnapshot(),
-                manualExams = store.readManualExams(),
-                card = store.exportCard().takeIf { it.name.isNotBlank() || it.balance.isNotBlank() },
-                power = store.exportPower(),
-                bath = store.exportBath(),
-                checkin = store.exportCheckin(),
-                prefs = store.preference.exportPrefs(),
+                snapshot = if (SyncItem.SNAPSHOT in scope) store.readSnapshot() else null,
+                manualExams = exams,
+                card = if (SyncItem.CARD in scope) {
+                    store.exportCard().takeIf { it.name.isNotBlank() || it.balance.isNotBlank() }
+                } else {
+                    null
+                },
+                power = if (SyncItem.POWER in scope) store.exportPower() else null,
+                bath = if (SyncItem.BATH in scope) store.exportBath() else null,
+                checkin = if (SyncItem.CHECKIN in scope) store.exportCheckin() else null,
+                prefs = if (SyncItem.PREFS in scope) store.preference.exportPrefs() else SyncPrefs(),
             )
         }
         if (!bundle.hasData && bundle.prefs.isEmpty) {
-            return@launch fail("本机还没有可同步的数据，先刷新一次教务")
+            return@launch fail("勾选项里本机都没有数据，先刷新一次教务")
         }
+        AuthLog.record(
+            "Dav",
+            "upload exams=${bundle.manualExams.size} snapshot=${bundle.snapshot != null} prefs=${!bundle.prefs.isEmpty}",
+        )
         withContext(Dispatchers.IO) { WebDavClient(config).upload(SyncBundle.encode(bundle)) }
         val at = System.currentTimeMillis()
         withContext(Dispatchers.IO) { store.preference.davLastSyncAt = at }
@@ -224,7 +301,7 @@ class DavController(
             it.copy(
                 tested = true,
                 lastAt = at,
-                message = "已上传 · ${summary(bundle)}",
+                message = "已上传 · ${summary(bundle, scope)}",
                 messageOk = true,
             )
         }
@@ -237,6 +314,10 @@ class DavController(
             ?: return@launch fail("云端还没有同步文件，先在这台设备上传一次")
         val bundle = SyncBundle.decode(file.body)
             ?: return@launch fail("云端文件不是洛理Lite的同步包")
+        AuthLog.record(
+            "Dav",
+            "download exams=${bundle.manualExams.size} snapshot=${bundle.snapshot != null} prefs=${!bundle.prefs.isEmpty}",
+        )
         val plan = withContext(Dispatchers.IO) {
             val localHasData = store.readSnapshot() != null ||
                 store.readManualExams().isNotEmpty() ||
@@ -272,15 +353,35 @@ class DavController(
     fun confirmImport() {
         val plan = _ui.value.pendingImport ?: return
         val bundle = plan.bundle
+        // 只写用户勾选的内容：没勾的那几项连碰都不碰
+        val scope = _ui.value.scope
 
         val incoming = bundle.snapshot
-        val snapshotOk = incoming != null && runCatching { store.writeSnapshot(incoming) }.isSuccess
-        store.writeManualExams(bundle.manualExams.filter { it.manual })
-        bundle.card?.let { store.importCard(it) }
-        bundle.power?.let { store.importPower(it) }
-        bundle.bath?.let { store.importBath(it) }
-        bundle.checkin?.let { store.importCheckin(it) }
-        store.preference.importPrefs(bundle.prefs)
+        val snapshotOk = when {
+            SyncItem.SNAPSHOT !in scope -> true
+            incoming == null -> false
+            else -> runCatching { store.writeSnapshot(incoming) }.isSuccess
+        }
+        /*
+         * 云端这一份本来就只装手动考试，导入时不再看 `manual` 标记：
+         * 早先按 `filter { it.manual }` 过滤，旧包一旦缺这个字段（反序列化成 false）
+         * 整批考试就被静默丢掉 —— 提示写着「N 场手动考试」，页面上却一场都没有。
+         */
+        val exams = if (SyncItem.EXAMS in scope) {
+            bundle.manualExams.map { it.copy(manual = true) }
+        } else {
+            null
+        }
+        val examsOk = exams?.let { store.writeManualExams(it) } ?: true
+        AuthLog.record(
+            "Dav",
+            "import exams=${exams?.size ?: -1} ok=$examsOk snapshot=${bundle.snapshot != null} snapshotOk=$snapshotOk",
+        )
+        if (SyncItem.CARD in scope) bundle.card?.let { store.importCard(it) }
+        if (SyncItem.POWER in scope) bundle.power?.let { store.importPower(it) }
+        if (SyncItem.BATH in scope) bundle.bath?.let { store.importBath(it) }
+        if (SyncItem.CHECKIN in scope) bundle.checkin?.let { store.importCheckin(it) }
+        if (SyncItem.PREFS in scope) store.preference.importPrefs(bundle.prefs)
         val at = System.currentTimeMillis()
         store.preference.davLastSyncAt = at
 
@@ -293,8 +394,8 @@ class DavController(
                 busyLabel = "",
                 lastAt = at,
                 message = when {
-                    bundle.snapshot != null && !snapshotOk -> "快照写入失败，已保留本机原数据"
-                    else -> "已导入 · ${summary(bundle)}"
+                    incoming != null && !snapshotOk -> "快照写入失败，已保留本机原数据"
+                    else -> "已导入 · ${summary(bundle, scope)}"
                 },
                 messageOk = true,
             )
@@ -325,17 +426,20 @@ class DavController(
             try {
                 val file = withContext(Dispatchers.IO) { WebDavClient(config()).download() } ?: return@launch
                 val bundle = SyncBundle.decode(file.body) ?: return@launch
+                val scope = _ui.value.scope
                 withContext(Dispatchers.IO) {
-                    bundle.snapshot?.let { store.writeSnapshot(it) }
-                    val manual = bundle.manualExams.filter { it.manual }
-                    if (manual.isNotEmpty()) store.writeManualExams(manual)
-                    bundle.card?.let { store.importCard(it) }
-                    bundle.power?.let { store.importPower(it) }
-                    bundle.bath?.let { store.importBath(it) }
-                    bundle.checkin?.let { store.importCheckin(it) }
+                    if (SyncItem.SNAPSHOT in scope) bundle.snapshot?.let { store.writeSnapshot(it) }
+                    if (SyncItem.EXAMS in scope) {
+                        val manual = bundle.manualExams.map { it.copy(manual = true) }
+                        if (manual.isNotEmpty()) store.writeManualExams(manual)
+                    }
+                    if (SyncItem.CARD in scope) bundle.card?.let { store.importCard(it) }
+                    if (SyncItem.POWER in scope) bundle.power?.let { store.importPower(it) }
+                    if (SyncItem.BATH in scope) bundle.bath?.let { store.importBath(it) }
+                    if (SyncItem.CHECKIN in scope) bundle.checkin?.let { store.importCheckin(it) }
                     // 静默兜底只在本地从未改过偏好（新装机/清数据）时导入云端偏好，
                     // 否则会把用户在设置里刚调好的概览卡片顺序/显隐静默覆盖回旧备份。
-                    if (store.preference.prefAt == 0L) {
+                    if (SyncItem.PREFS in scope && store.preference.prefAt == 0L) {
                         store.preference.importPrefs(bundle.prefs)
                     }
                     store.preference.davLastSyncAt = System.currentTimeMillis()
@@ -365,19 +469,44 @@ class DavController(
         _ui.update { it.copy(pendingImport = plan) }
     }
 
+    private fun statsOf(bundle: SyncBundle): List<RemoteStat> {
+        val data = bundle.snapshot?.data
+        val lessons = data?.weeks?.sumOf { it.lessons.size } ?: 0
+        val eduExams = data?.exams?.size ?: 0
+        val grades = data?.grades?.terms?.sumOf { it.items.size } ?: 0
+        // 0 一律写「无」：写「0 节」会让人以为是同步失败，而不是云端本来就没有
+        fun count(value: Int, unit: String): String = if (value > 0) "$value $unit" else "无"
+        return listOf(
+            RemoteStat("课表", count(lessons, "节")),
+            RemoteStat("教务考试", count(eduExams, "场")),
+            RemoteStat("成绩", count(grades, "门")),
+            RemoteStat("手动考试", count(bundle.manualExams.size, "场")),
+            RemoteStat(
+                "校园卡余额",
+                bundle.card?.balance?.takeIf { it.isNotBlank() } ?: "无",
+            ),
+            RemoteStat("电费", count(bundle.power?.daily?.size ?: 0, "天")),
+            RemoteStat("澡堂", if (bundle.bath?.activeOrderNo?.isNotBlank() == true) "有预约" else "无"),
+            RemoteStat("查寝", if (bundle.checkin?.lastDate?.isNotBlank() == true) "有记录" else "无"),
+            RemoteStat("外观与设置", if (bundle.prefs.isEmpty) "无" else "有"),
+        )
+    }
+
     private fun touchPrefs() {
         store.preference.prefAt = System.currentTimeMillis()
     }
 
-    private fun summary(bundle: SyncBundle): String {
+    private fun summary(bundle: SyncBundle, scope: Set<SyncItem> = SyncScope.ALL): String {
         val bits = buildList {
-            if (bundle.snapshot != null) add("课表与成绩")
-            if (bundle.manualExams.isNotEmpty()) add("${bundle.manualExams.size} 场手动考试")
-            if (bundle.card != null) add("校园卡余额")
-            if (bundle.power != null && !bundle.power!!.isEmpty) add("寝室电费")
-            if (bundle.bath != null && !bundle.bath!!.isEmpty) add("澡堂记录")
-            if (bundle.checkin != null && !bundle.checkin!!.isEmpty) add("查寝状态")
-            if (!bundle.prefs.isEmpty) add("外观与设置")
+            if (SyncItem.SNAPSHOT in scope && bundle.snapshot != null) add("课表与成绩")
+            if (SyncItem.EXAMS in scope && bundle.manualExams.isNotEmpty()) {
+                add("${bundle.manualExams.size} 场手动考试")
+            }
+            if (SyncItem.CARD in scope && bundle.card != null) add("校园卡余额")
+            if (SyncItem.POWER in scope && bundle.power != null && !bundle.power!!.isEmpty) add("寝室电费")
+            if (SyncItem.BATH in scope && bundle.bath != null && !bundle.bath!!.isEmpty) add("澡堂记录")
+            if (SyncItem.CHECKIN in scope && bundle.checkin != null && !bundle.checkin!!.isEmpty) add("查寝状态")
+            if (SyncItem.PREFS in scope && !bundle.prefs.isEmpty) add("外观与设置")
         }
         return if (bits.isEmpty()) "没有内容" else bits.joinToString(" · ")
     }
@@ -399,6 +528,7 @@ class DavController(
             file = store.preference.davFile.ifBlank { WebDav.DEFAULT_REMOTE_FILE },
             autoUpload = store.preference.davAutoUpload,
             autoDownload = store.preference.davAutoDownload,
+            scope = SyncScope.parse(store.preference.davSyncScope),
             lastAt = store.preference.davLastSyncAt,
         )
     }

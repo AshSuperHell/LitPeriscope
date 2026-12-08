@@ -1,7 +1,9 @@
 package com.luolit.app.model
 
 import com.luolit.app.core.data.sync.ImportPlan
+import com.luolit.app.core.data.sync.SyncItem
 import com.luolit.app.core.data.sync.SyncMerge
+import com.luolit.app.core.data.sync.SyncScope
 import com.luolit.app.core.data.sync.WebDav
 
 /**
@@ -21,6 +23,12 @@ data class DavUiState(
     val hasPassword: Boolean = false,
     val autoUpload: Boolean = true,
     val autoDownload: Boolean = true,
+    /** 勾选要上传/取回的内容项。空集合 = 用户一个都没选。 */
+    val scope: Set<SyncItem> = SyncScope.ALL,
+    /** 「同步内容」明细是否展开。纯界面状态，不落盘。 */
+    val scopeExpanded: Boolean = false,
+    /** 云端同步包里各类数据的条数；点「网盘数据」读完才有，关掉对话框清空。 */
+    val remoteStats: List<RemoteStat>? = null,
     /** 上一次成功同步的时刻（上传或下载都算）。 */
     val lastAt: Long = 0L,
     val busy: Boolean = false,
@@ -61,3 +69,10 @@ data class DavUiState(
             return "$freshness。$scope。"
         }
 }
+
+/**
+ * 「网盘数据」对话框里的一行：某项数据叫什么、云端有多少。
+ *
+ * 只放已经算好的字符串，弹层不参与计算 —— 统计口径要能被单测断言。
+ */
+data class RemoteStat(val label: String, val value: String)

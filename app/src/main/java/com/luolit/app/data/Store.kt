@@ -19,6 +19,7 @@ import java.io.File
 import java.time.LocalDate
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 
 /**
  * 从服务器取回来的**缓存数据**：课表快照、校园卡余额、电费、浴室、查寝记录。
@@ -103,12 +104,31 @@ class Store(private val context: Context) {
 
     /* ---- 手动考试 ----------------------------------------------------- */
 
-    /** 手动添加的考试。文件坏了就当没有，不影响开屏。 */
+    /**
+     * 手动添加的考试。文件坏了就当没有，不影响开屏。
+     *
+     * **逐条解析**：以前整份 list 一次 decode，任何一条脏数据都会让
+     * `getOrDefault(emptyList())` 把整个文件判成空 —— 用户看到的是「手动考试全没了」，
+     * 而文件其实还在。现在坏哪条跳哪条，并在诊断日志里留痕。
+     */
     fun readManualExams(): List<Exam> {
         if (!examFile.exists()) return emptyList()
-        return runCatching { json.decodeFromString(examListCodec, examFile.readText()) }
-            .getOrDefault(emptyList())
-            .map { it.copy(manual = true, id = it.id.ifBlank { "m${it.hashCode().toUInt()}" }) }
+        val raw = runCatching { examFile.readText() }.getOrNull().orEmpty()
+        val array = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull()
+        if (array == null) {
+            AuthLog.record("Store", "manual-exams.json 解析失败，按空处理")
+            return emptyList()
+        }
+        val out = ArrayList<Exam>(array.size)
+        array.forEach { element ->
+            val exam = runCatching { json.decodeFromJsonElement(Exam.serializer(), element) }.getOrNull()
+            if (exam == null) {
+                AuthLog.record("Store", "手动考试有一条读不出来，已跳过")
+            } else {
+                out += exam.copy(manual = true, id = exam.id.ifBlank { "m${exam.hashCode().toUInt()}" })
+            }
+        }
+        return out
     }
 
     /** 写入成功才返回 true；失败会让调用方保留旧列表，而不是假装已经存下。 */

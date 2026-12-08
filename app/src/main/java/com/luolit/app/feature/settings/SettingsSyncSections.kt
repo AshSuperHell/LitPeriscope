@@ -1,9 +1,21 @@
 package com.luolit.app.feature.settings
 
+import com.luolit.app.core.data.sync.SyncItem
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.RefreshUiState
 
 /** 设置页的自动刷新与网盘同步两组。入口仍由 `SettingsMapper` 组装。 */
+
+/** 同步内容的勾选项与显示名。顺序即界面顺序。 */
+private val SYNC_ITEMS = listOf(
+    SyncItem.SNAPSHOT to "课表与成绩",
+    SyncItem.EXAMS to "手动考试",
+    SyncItem.CARD to "校园卡余额",
+    SyncItem.POWER to "寝室电费",
+    SyncItem.BATH to "澡堂记录",
+    SyncItem.CHECKIN to "查寝状态",
+    SyncItem.PREFS to "外观与设置",
+)
 
 /**
  * 后台定时刷新：教务、校园卡各一套开关 + 间隔。
@@ -131,6 +143,45 @@ internal fun davSection(
                 onChange = actions::setDavAutoDownload,
             ),
         )
+        /*
+         * 同步内容：上传与取回都只处理勾选的项。
+         * 以前是整包同步，「只想要课表」的人会连设置一起被覆盖，
+         * 「只想要设置」的人又会把课表冲掉。
+         *
+         * 七项全铺开会把这一页撑长一倍，所以收成一行，点开才展开明细。
+         */
+        add(
+            SettingsRowUi.Action(
+                key = "dav-scope",
+                title = "同步内容",
+                value = if (dav.scope.size >= SYNC_ITEMS.size) {
+                    "全部"
+                } else {
+                    "${dav.scope.size} / ${SYNC_ITEMS.size} 项"
+                },
+                onClick = actions::toggleDavScopeExpanded,
+            ),
+        )
+        if (dav.scopeExpanded) {
+            SYNC_ITEMS.forEach { (item, title) ->
+                add(
+                    SettingsRowUi.Toggle(
+                        key = "dav-scope-${item.key}",
+                        title = title,
+                        checked = item in dav.scope,
+                        onChange = { on -> actions.setSyncItem(item, on) },
+                    ),
+                )
+            }
+        }
+        add(
+            SettingsRowUi.Action(
+                key = "dav-stats",
+                title = "网盘数据",
+                subtitle = "查看云端各类型数据条数",
+                onClick = actions::inspectRemote,
+            ),
+        )
         add(
             SettingsRowUi.Action(
                 key = "dav-upload",
@@ -147,10 +198,11 @@ internal fun davSection(
             ),
         )
     }
-    val footer = if (dav.pendingImport != null) {
-        "同步包已下载，确认后将覆盖本机数据与设置。"
-    } else {
-        null
+    val footer = when {
+        dav.pendingImport != null -> "同步包已下载，确认后将覆盖本机数据与设置。"
+        // 一个都没勾时说出来：否则「上传」按钮点了只会提示失败，看不出是勾选的问题
+        dav.scope.isEmpty() -> "一个都没勾选，上传与取回都不会处理任何内容。"
+        else -> null
     }
     return SettingsSectionUi(
         key = "dav",

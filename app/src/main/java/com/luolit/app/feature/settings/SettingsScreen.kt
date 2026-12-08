@@ -502,6 +502,22 @@ private fun SettingsScaffold(
         ),
     )
 
+    /* ---------------- 网盘数据 ---------------- */
+    val remoteStats = state.dav.remoteStats
+    MochiConfirmationDialog(
+        visible = remoteStats != null,
+        onDismissRequest = { actions.dismissRemoteStats() },
+        title = "网盘数据",
+        message = remoteStats?.joinToString("\n") { "${it.label}  ${it.value}" }.orEmpty(),
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "关闭",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { actions.dismissRemoteStats() },
+            ),
+        ),
+    )
+
     /* ---------------- 开发者 ---------------- */
     MochiConfirmationDialog(
         visible = devsOpen,
@@ -1015,6 +1031,10 @@ private object PreviewActions : SettingsActions {
     override fun setDavFile(value: String) = Unit
     override fun setDavAutoUpload(on: Boolean) = Unit
     override fun setDavAutoDownload(on: Boolean) = Unit
+    override fun setSyncItem(item: com.luolit.app.core.data.sync.SyncItem, on: Boolean) = Unit
+    override fun toggleDavScopeExpanded() = Unit
+    override fun inspectRemote() = Unit
+    override fun dismissRemoteStats() = Unit
     override fun openDavEditor() = Unit
     override fun davTest() = Unit
     override fun davUpload() = Unit

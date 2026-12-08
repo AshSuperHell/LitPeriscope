@@ -339,6 +339,16 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_DAV_AUTO_DOWN, "on") == "on"
         set(value) = prefs.edit { putString(KEY_DAV_AUTO_DOWN, if (value) "on" else "off") }
 
+    /**
+     * 同步内容的勾选（见 `SyncScope`）。
+     *
+     * 空串 = 全选，老用户没有这个键，升级后与以前完全一致。
+     * 解析交给 `SyncScope.parse`，这里只负责存取原始串。
+     */
+    var davSyncScope: String
+        get() = str(KEY_DAV_SCOPE, "")
+        set(value) = prefs.edit { putString(KEY_DAV_SCOPE, value) }
+
     var davLastSyncAt: Long
         get() = num(KEY_DAV_LAST, 0L)
         set(value) = prefs.edit { putLong(KEY_DAV_LAST, value) }
@@ -551,6 +561,7 @@ class PreferenceStore(context: Context) {
         const val KEY_DAV_PASS = "davPassword"
         const val KEY_DAV_AUTO_UP = "davAutoUpload"
         const val KEY_DAV_AUTO_DOWN = "davAutoDownload"
+        const val KEY_DAV_SCOPE = "davSyncScope"
         const val KEY_DAV_LAST = "davLastSyncAt"
         const val KEY_PREF_AT = "prefAt"
         const val KEY_ONBOARDING_STATE = "onboardingState"
