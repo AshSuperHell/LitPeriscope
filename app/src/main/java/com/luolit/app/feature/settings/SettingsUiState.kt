@@ -7,6 +7,7 @@ import com.luolit.app.model.AutoLoginUiState
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.DiagnosticUiState
+import com.luolit.app.model.LauncherIcon
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
@@ -249,6 +250,8 @@ interface SettingsActions {
     fun setThemeSeed(argb: Long)
     fun setGlass(on: Boolean)
     fun setNameMode(mode: NameMode)
+    /** 切桌面图标：新版徽记 / 旧版校园。只改本机，不进同步包。 */
+    fun setLauncherIcon(icon: LauncherIcon)
 
     /** 点昵称那一行：页面据此打开输入 sheet，[current] 是现在的值。 */
     fun editNickname(current: String)

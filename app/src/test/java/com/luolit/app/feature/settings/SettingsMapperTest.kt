@@ -7,6 +7,7 @@ import com.luolit.app.model.AutoLoginUiState
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.DiagnosticUiState
+import com.luolit.app.model.LauncherIcon
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
@@ -35,6 +36,7 @@ class SettingsMapperTest {
         override fun setThemeSeed(argb: Long) = Unit
         override fun setGlass(on: Boolean) = Unit
         override fun setNameMode(mode: NameMode) = Unit
+        override fun setLauncherIcon(icon: LauncherIcon) = Unit
         override fun editNickname(current: String) = Unit
         override fun setNickname(value: String) = Unit
         override fun setClassReminder(on: Boolean) = Unit
@@ -333,6 +335,15 @@ class SettingsMapperTest {
         assertEquals("三档都要给", 3, choice.options.size)
         assertEquals("只该选中一项", 1, choice.options.count { it.selected })
         assertEquals("选中的是跟随系统", "跟随系统", choice.value)
+    }
+
+    @Test
+    fun `应用图标两项且跟随当前选择`() {
+        val rows = sections(appearance = AppearanceUiState(launcherIcon = LauncherIcon.Legacy))
+        val choice = rows.row("appearance-icon") as SettingsRowUi.Choice
+        assertEquals("新版与旧版两项", 2, choice.options.size)
+        assertEquals("只选中当前图标", 1, choice.options.count { it.selected })
+        assertEquals("旧版校园", choice.value)
     }
 
     @Test

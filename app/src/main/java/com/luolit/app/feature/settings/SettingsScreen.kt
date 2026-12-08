@@ -43,6 +43,7 @@ import com.luolit.app.core.designsystem.icon.LitIconTile
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.model.DavPreset
+import com.luolit.app.model.LauncherIcon
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
 import com.luolit.app.model.UpdateUiState
@@ -956,6 +957,7 @@ private object PreviewActions : SettingsActions {
     override fun setThemeSeed(argb: Long) = Unit
     override fun setGlass(on: Boolean) = Unit
     override fun setNameMode(mode: NameMode) = Unit
+    override fun setLauncherIcon(icon: LauncherIcon) = Unit
     override fun editNickname(current: String) = Unit
     override fun setNickname(value: String) = Unit
     override fun setClassReminder(on: Boolean) = Unit
