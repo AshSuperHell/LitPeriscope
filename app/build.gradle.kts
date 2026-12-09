@@ -1,4 +1,6 @@
 import java.util.Properties
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -210,6 +212,19 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
+}
+
+/**
+ * DocLinkTest 读仓库根文档；docs 不在 app 模块的默认输入里。
+ * 显式声明为测试输入，改文档后测试才会重跑，而不是被 build cache 当成 UP-TO-DATE。
+ */
+tasks.withType<Test>().configureEach {
+    inputs.dir(rootProject.file("docs"))
+        .withPropertyName("docs")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(rootProject.file("README.md"), rootProject.file("AGENTS.md"), rootProject.file("CLAUDE.md"))
+        .withPropertyName("rootDocs")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 /**
