@@ -12,6 +12,7 @@ import com.luolit.app.core.data.session.SessionStore
 import com.luolit.app.core.data.sync.SyncBath
 import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.core.data.sync.SyncCheckin
+import com.luolit.app.core.data.sync.SyncMerge
 import com.luolit.app.core.data.sync.SyncPower
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Snapshot
@@ -128,7 +129,19 @@ class Store(private val context: Context) {
                 out += exam.copy(manual = true, id = exam.id.ifBlank { "m${exam.hashCode().toUInt()}" })
             }
         }
-        return out
+        /*
+         * 读时按内容去重：老版本没有这道去重，盘上可能已经存了两条一模一样的考试
+         * （同课程、同日期、同时间，只差 id）。只靠「保存时去重」修不好存量数据，
+         * 用户会一直看到那两条。
+         *
+         * 这里只去重**内容完全相同**的，不动 id 不同且内容不同的记录。
+         */
+        val seen = HashSet<String>()
+        val deduped = out.filter { seen.add(SyncMerge.contentKey(it)) }
+        if (deduped.size != out.size) {
+            AuthLog.record("Store", "手动考试有 ${out.size - deduped.size} 条完全重复，读取时已合并")
+        }
+        return deduped
     }
 
     /** 写入成功才返回 true；失败会让调用方保留旧列表，而不是假装已经存下。 */

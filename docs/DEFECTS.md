@@ -109,14 +109,31 @@ if (SyncItem.EXAMS in scope && !sameExams(...)) return false
 **修法**：`SyncMerge.conflictingDuplicates` 报出被丢的场数，导入提示里说
 「N 场与云端同 id，已保留本机版本」。
 
+### S6（P1）只按 id 去重，同一场考试显示成两条
+
+真机截图：两条 `XXX`，同课程、12月21日、08:00–09:40、考场待定，一模一样。
+原因：`examKey` 有 id 就用 id，而两台设备各敲一条时 id 各自生成、互不相同，
+于是被当成两场。
+
+**为什么这条最刺眼**：用户看到的是「我明明只录了一场，怎么变成两场」——
+比任何报错都更破坏对同步的信任。
+
+**修法**（三道，缺一不可）：
+- `SyncMerge.contentKey`：不看 id，只看用户能看见的字段（含 `note`，
+  所以期中与期末仍算两场）
+- `unionExams` 与 `sameExams` 都加「内容集合相同」这一道
+- `Store.readManualExams` 读时也去重 —— 存量数据修不好，用户会一直看到那两条
+- `ExamController.save` 保存时合并同内容记录，提示「已合并重复的同一场考试」
+
 ### 验收
 
 | 测试 | 守什么 |
 |---|---|
 | `ManualExamOverlapTest`（9 条） | 区间重叠、首尾相接不算、待定不参与、id 为空不能误判成自己 |
-| `SyncConsistencyTest`（12 条） | 没勾项的差异要能报出来、同 id 冲突可见、云端缺字段不算不同 |
+| `SyncConsistencyTest`（15 条） | 没勾项的差异要能报出来、同 id 冲突可见、内容相同要合并成一条 |
 | `DavScopeBoundaryTest`（5 条） | 一个没勾要报错、导入后重叠要报出、内存流要跟着更新 |
 | `DavRemoteImportTest`（3 条） | 云端 4 场本机 0 场要真落盘、提示要报场数、没勾要说明 |
+| `ExamDuplicateTest`（5 条） | 存量重复读时合并、备注不同不算重复、保存时合并 |
 | `EventConsumerTest`（新增 1 条） | `SyncToast` 必须有消费方 |
 
 ---

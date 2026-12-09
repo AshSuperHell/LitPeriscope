@@ -140,6 +140,38 @@ class SyncConsistencyTest {
     }
 
     @Test
+    fun `两台设备各敲同一场时 内容相同就该合并成一条`() {
+        // 真机上出现过两条一模一样的 XXX：同课程、同日期、同时间，只因为 id 不同
+        // 就被当成两场，并排显示
+        val local = listOf(exam("XXX", start = "08:00", id = "m1"))
+        val remote = listOf(exam("XXX", start = "08:00", id = "m2"))
+
+        val merged = SyncMerge.unionExams(local, remote)
+
+        assertEquals("同一场考试不该显示两条", 1, merged.size)
+        assertEquals("保留本机那份", "m1", merged.single().id)
+    }
+
+    @Test
+    fun `内容相同但备注不同要保留两条`() {
+        // 同一门课同一天同一时段，一场期中一场期末：确实是两场
+        val local = listOf(exam("高数", start = "08:00", id = "m1").copy(note = "期中"))
+        val remote = listOf(exam("高数", start = "08:00", id = "m2").copy(note = "期末"))
+
+        assertEquals(2, SyncMerge.unionExams(local, remote).size)
+    }
+
+    @Test
+    fun `内容相同时 sameExams 也要判成同一批`() {
+        // 少了这条，两台设备各敲一条一模一样的考试会被永久判成「不一样」，
+        // 每次自动上传都弹一次冲突框
+        val local = listOf(exam("XXX", start = "08:00", id = "m1"))
+        val remote = listOf(exam("XXX", start = "08:00", id = "m2"))
+
+        assertTrue(SyncMerge.sameExams(local, remote))
+    }
+
+    @Test
     fun `并集同 id 时保留本机版本`() {
         val local = listOf(exam("TEST", start = "09:00", id = "m1"))
         val remote = listOf(exam("TEST", start = "09:30", id = "m1"))

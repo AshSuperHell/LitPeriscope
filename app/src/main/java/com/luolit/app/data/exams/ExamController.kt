@@ -1,6 +1,7 @@
 package com.luolit.app.data.exams
 
 import com.luolit.app.core.data.jw.ManualExam
+import com.luolit.app.core.data.sync.SyncMerge
 import com.luolit.app.core.model.Exam
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.Store
@@ -45,7 +46,21 @@ class ExamController(
         val current = _manual.value
         val isNew = current.none { it.id == exam.id }
         val entry = exam.copy(id = exam.id.ifBlank { ManualExam.newId() }, manual = true)
-        val next = (current.filterNot { it.id == entry.id } + entry).sorted()
+        /*
+         * 同内容去重：两条除了 id 之外完全一样，就是同一场考试。
+         *
+         * 只按 id 去重不够 —— 两台设备各敲一条一模一样的（id 各自动生成），
+         * 同步并集后就会并排出现两条（真机上出现过两条一模一样的 XXX）。
+         * 编辑已有记录时，把「除了自己以外」的同内容记录清掉。
+         */
+        val sameContent = SyncMerge.contentKey(entry)
+        val duplicates = current.filter {
+            it.id != entry.id && SyncMerge.contentKey(it) == sameContent
+        }
+        val next = (current - duplicates.toSet())
+            .filterNot { it.id == entry.id }
+            .plus(entry)
+            .sorted()
         if (!store.writeManualExams(next)) {
             events.toast("保存失败，请检查存储空间")
             return
@@ -61,7 +76,11 @@ class ExamController(
          * 排除自己（编辑已有记录时不能和自己比）。
          */
         val clashes = ManualExam.overlaps(entry, next, excludeId = entry.id)
-        val base = if (isNew) "已添加考试" else "已保存修改"
+        val base = when {
+            duplicates.isNotEmpty() -> "已合并重复的同一场考试"
+            isNew -> "已添加考试"
+            else -> "已保存修改"
+        }
         if (clashes.isNotEmpty()) {
             val names = clashes.take(2).joinToString("、") { it.course }
             val more = if (clashes.size > 2) " 等 ${clashes.size} 场" else ""

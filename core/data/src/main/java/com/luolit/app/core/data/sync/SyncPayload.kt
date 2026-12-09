@@ -316,9 +316,17 @@ object SyncMerge {
      * 按 [unionExams] 的去重口径比，**不看顺序、不看 `manual` 标记**：
      * 旧包反序列化出来 `manual=false`，而本机这份恒为 true；顺序也可能因为
      * 排序时机不同而不同。只比「是不是同几场考试」。
+     *
+     * 两道判据与 [unionExams] 保持一致：
+     *  - 同 id 集合相同 → 同一批（同一场考试的两个版本）；
+     *  - 或**内容集合**相同 → 同一批（两台设备各敲了同一场，id 各自动生成）。
+     *
+     * 少了第 2 条，两台设备各敲一条一模一样的考试会被永久判成「不一样」，
+     * 于是每次自动上传都弹一次冲突框 —— 用户只会闭眼点「继续」。
      */
     fun sameExams(local: List<Exam>, remote: List<Exam>): Boolean =
-        local.map(::examKey).toSet() == remote.map(::examKey).toSet()
+        local.map(::examKey).toSet() == remote.map(::examKey).toSet() ||
+            local.map(::contentKey).toSet() == remote.map(::contentKey).toSet()
 
     /**
      * 云端那份与本机那份在**本次会写的那几项**上是否一致。
@@ -415,17 +423,42 @@ object SyncMerge {
     /**
      * 两份手动考试取并集：本机那份优先，按日期时间排好。
      *
-     * **同 id 但内容不同时保留本机那份**，并把被丢掉的那条记进日志。
-     * 这个取舍是必要的（同一个 id 只能是同一场考试的两种版本），但以前完全无声 ——
-     * 用户在另一台设备上改了时间，同步过来发现还是旧时间，界面上找不到任何线索。
+     * 去重有两道，缺一不可：
+     *  1. **同 id**：同一个 id 只能是同一场考试的两个版本（一边改了时间），保留本机那份；
+     *  2. **内容完全相同**：两台设备各自敲了同一场（id 各自动生成、互不相同），
+     *     那是同一场考试，不该并排显示两条。
+     *
+     * 第 2 道以前没有：真机上就出现过两条一模一样的 XXX（同课程、同日期、同时间），
+     * 只因为 id 不同就被当成两场。按 id 去重是对的，但**内容一样时 id 不该是理由**。
      */
     fun unionExams(local: List<Exam>, remote: List<Exam>): List<Exam> {
-        val seen = HashSet<String>()
+        val seenKeys = HashSet<String>()
+        val seenContent = HashSet<String>()
         return (local + remote)
-            .filter { seen.add(examKey(it)) }
+            .filter { exam ->
+                // 同 id 或内容完全相同，都只留第一条（本机在前）
+                seenKeys.add(examKey(exam)) && seenContent.add(contentKey(exam))
+            }
             .sortedWith(compareBy({ it.date }, { it.startTime }))
             .map { it.copy(manual = true) }
     }
+
+    /**
+     * 一场考试的**内容身份**：不看 id，只看用户能看见的那几项。
+     *
+     * 用来识别「两台设备各敲了同一场」。刻意包含 `note`（期中 / 期末 / 补考）：
+     * 同一门课同一天同一时段但备注不同，确实是两场（比如正考与补考排在一起）。
+     */
+    fun contentKey(exam: Exam): String = listOf(
+        exam.date,
+        exam.startTime,
+        exam.endTime,
+        exam.course.trim(),
+        exam.place.trim(),
+        exam.seat.trim(),
+        exam.term,
+        exam.note,
+    ).joinToString("|")
 
     /**
      * 两份列表里「同一个 id、但内容不同」的那几场。
