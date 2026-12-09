@@ -5,6 +5,7 @@ import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.DiagnosticUiState
 import com.luolit.app.model.NameMode
+import com.luolit.app.model.NavPage
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
@@ -50,6 +51,7 @@ object SettingsMapper {
         actions: SettingsActions,
         refresh: RefreshUiState = RefreshUiState(),
         overview: OverviewLayout = OverviewLayout.Default,
+        pages: PageLayout = PageLayout.Default,
         diagnostic: DiagnosticUiState = DiagnosticUiState(),
         autoUpdateCheck: Boolean = false,
     ): List<SettingsSectionUi> = listOfNotNull(
@@ -58,6 +60,7 @@ object SettingsMapper {
         keepAliveSection(notify, actions),
         appearanceSection(appearance, actions),
         overviewSection(overview, actions),
+        pagesSection(pages, actions),
         refreshSection(refresh, actions),
         notifySection(notify, actions),
         davSection(dav, actions),
@@ -98,24 +101,24 @@ object SettingsMapper {
                 rows = rows,
                 footer = "洛理Lite ${state.versionName}".trim().takeIf { state.versionName.isNotBlank() },
             ),
-            lifeSection(onOpenBath, onOpenCheckin),
+            // 「校园生活」平时是底部标签页，设置里不再重复给入口。
+            // 但用户可以在「页面设置」里把它关掉 —— 那一关，澡堂与查寝就只剩
+            // 概览卡那两条**有数据条件**的入口了（澡堂要 `activeOrder != null`、
+            // 查寝要 `bound && loaded`，而人恰恰是没订单、没绑定时才最需要进去）。
+            // 所以只有它被关掉时，这里才回落出这一组，保证任何配置下都没有死路。
+            if (!state.pages.isVisible(NavPage.Campus)) {
+                lifeSection(onOpenBath, onOpenCheckin)
+            } else {
+                null
+            },
         )
     }
 
     /**
-     * 「校园生活」：澡堂与查寝的常驻入口。
+     * 「校园生活」的兜底入口：澡堂与查寝各一行。
      *
-     * 为什么不只靠概览卡：
-     *  - **澡堂卡只在有进行中的订单时才出现**（没订单时那张卡只会说「去预约」，
-     *    那是澡堂页的事）。可用户恰恰是**没订单时才来约**的；
-     *  - **查寝卡要 `bound && loaded`**，而 `loaded` 只有本次进程里读过一次状态才成立。
-     *    冷启动直接进设置、或者从没刷新成功的用户，首页上根本没有这张卡。
-     *
-     * 结果就是「页面做好了、入口却找不到」—— 与 `CardLoginActivity` 声明了很久
-     * 却没有一个 `startActivity` 是同一类问题。所以给一个不依赖任何数据的常驻入口。
-     *
-     * 两个回调都可空：`SettingsHomeScreen` 的预览与「一次性看全」场景不接它们，
-     * 这时整组不出现，而不是留两个点了不动的位置。
+     * 只在底部标签页被关掉时出现（见 [homeSections]）。两个回调都可空：
+     * 预览与「一次性看全」场景不接它们，这时整组不出现，而不是留两个点了不动的位置。
      */
     fun lifeSection(
         onOpenBath: (() -> Unit)?,
@@ -166,6 +169,7 @@ object SettingsMapper {
 
         SettingsPage.Appearance -> listOf(appearanceSection(state.appearance, actions))
         SettingsPage.Overview -> listOf(overviewSection(state.overview, actions))
+        SettingsPage.Pages -> listOf(pagesSection(state.pages, actions))
         SettingsPage.Notify -> listOf(notifySection(state.notify, actions))
         SettingsPage.Refresh -> listOf(refreshSection(state.refresh, actions))
         SettingsPage.Dav -> listOf(davSection(state.dav, actions))
@@ -189,10 +193,12 @@ object SettingsMapper {
         SettingsPage.Overview ->
             if (state.overview == OverviewLayout.Default) "默认" else "${state.overview.visible.size} 张在显示"
 
+        SettingsPage.Pages ->
+            if (state.pages == PageLayout.Default) "全部显示" else "${state.pages.visible.size} 个页面"
+
         // 以下页面不再写右侧小字：状态已经由页面内的行或状态点表达
         SettingsPage.Notify, SettingsPage.Refresh, SettingsPage.Dav,
-        SettingsPage.About, SettingsPage.Diagnostic -> null
-    }
+        SettingsPage.About, SettingsPage.Diagnostic -> null    }
 
     /**
      * 首页账户入口的三个状态点：教务、统一身份、WebDAV。

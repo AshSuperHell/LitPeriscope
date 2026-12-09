@@ -110,6 +110,9 @@ class MainActivity : ComponentActivity() {
                     // 设置页只画，改完概览页立刻重组 —— 中间不再留第二份缓存。
                     overviewLayout = overviewLayout,
                     overviewWriter = vm,
+                    // 页面设置：读这条流、写那两个动作同样归外壳。
+                    pageLayout = vm.pageLayout,
+                    pageWriter = vm,
                     // 登录请求必须和成绩页走**同一个**计数器。
                     //
                     // 外壳 `TaskViewModel` 曾经也有一份 `loginRequest`，但 M2 把成绩页
@@ -207,6 +210,7 @@ class MainActivity : ComponentActivity() {
                                 // 充值：卡与电费共用同一个弹层，只在这里决定是哪一个。
                                 onOverviewOpenRecharge = { target -> rechargeTarget = target },
                                 onConsumeRouteHint = vm::consumeRouteHint,
+                                onShowPage = { page -> vm.setPageVisible(page, true) },
                                 onGradeQuery = gradesVm::onQueryChange,
                                 onGradeTerm = gradesVm::onTermSelected,
                                 onGradeRefresh = gradesVm::refresh,

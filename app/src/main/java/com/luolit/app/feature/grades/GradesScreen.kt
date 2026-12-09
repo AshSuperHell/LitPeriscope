@@ -117,7 +117,7 @@ private fun GradesContent(
         title = "成绩",
         subtitle = "按当前显示范围统计",
         modifier = modifier,
-        // 刷新交给下拉；右上角空出来的位置给设置，四个一级页面都一样。
+        // 刷新交给下拉；右上角空出来的位置给设置，各一级页面都一样。
         actions = { LitSettingsButton(onClick = onOpenSettings) },
         searchBar = {
             // 搜索栏在正文纯色底上，如果继承 controlGlass 会白白实例化两块 4-pass AGSL 玻璃

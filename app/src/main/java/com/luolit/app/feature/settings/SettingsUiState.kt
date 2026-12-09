@@ -9,6 +9,7 @@ import com.luolit.app.model.DavUiState
 import com.luolit.app.model.DiagnosticUiState
 import com.luolit.app.model.LauncherIcon
 import com.luolit.app.model.NameMode
+import com.luolit.app.model.NavPage
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
@@ -38,6 +39,14 @@ data class SettingsUiState(
      * `SettingsMapper` 能画出编排页 —— 写回走 [OverviewLayoutWriter]。
      */
     val overview: OverviewLayout = OverviewLayout.Default,
+    /**
+     * 底部标签栏显示哪些页面。
+     *
+     * 与 [overview] 一样，真正的持有者是外壳 `TaskViewModel`（`NativeApp` 直接读它
+     * 生成标签栏）。这里只是带进来让 `SettingsMapper` 画出「页面设置」页 ——
+     * 写回走 [PageLayoutWriter]。
+     */
+    val pages: PageLayout = PageLayout.Default,
     val notify: NotifyUiState = NotifyUiState(),
     /**
      * 后台定时刷新的开关与间隔。
@@ -132,6 +141,13 @@ enum class SettingsPage(val key: String, val label: String) {
      * （见 `docs/DEFECTS.md` D2）。
      */
     Overview("overview", "概览卡片"),
+    /**
+     * 底部标签栏显示哪些页面。
+     *
+     * 紧跟「概览卡片」：两者都是「界面上有什么」，只是前者管首页内容、这里管底部入口。
+     * 概览与课表不可关，标签栏不会出现「一页都不剩」。
+     */
+    Pages("pages", "页面设置"),
     Notify("notify", "提醒"),
     /** 后台定时刷新。放在「提醒」旁边：两者都是「让数据自己更新」，但代价不同。 */
     Refresh("refresh", "自动刷新"),
@@ -288,6 +304,10 @@ interface SettingsActions {
     fun setOverviewSectionVisible(section: OverviewSection, visible: Boolean)
     fun resetOverview()
 
+    /* 页面设置：底部标签栏显示哪些页，改完立刻重排标签栏 */
+    fun setPageVisible(page: NavPage, visible: Boolean)
+    fun resetPages()
+
     /* 诊断：日志只读，唯一的写操作是清空 */
     fun openDiagnosticLog()
     fun copyDiagnosticLog()
@@ -388,4 +408,16 @@ interface OverviewLayoutWriter {
     fun moveOverviewSection(section: OverviewSection, up: Boolean)
     fun setOverviewSectionVisible(section: OverviewSection, visible: Boolean)
     fun resetOverview()
+}
+
+/**
+ * 标签栏页面显隐的写入口。
+ *
+ * 与 [OverviewLayoutWriter] 同一套理由：状态真正的持有者是外壳 `TaskViewModel`
+ * （`NativeApp` 直接读它），而 `SettingsViewModel` 拿不到 —— 由外面注进来。
+ * 方法名与 `TaskViewModel` 上的完全一致，那边直接 `: PageLayoutWriter`。
+ */
+interface PageLayoutWriter {
+    fun setPageVisible(page: NavPage, visible: Boolean)
+    fun resetPages()
 }

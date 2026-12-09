@@ -13,7 +13,10 @@ import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewSection
 import com.luolit.app.feature.settings.OverviewLayoutWriter
+import com.luolit.app.feature.settings.PageLayout
+import com.luolit.app.feature.settings.PageLayoutWriter
 import com.luolit.app.login.WebSession
+import com.luolit.app.model.NavPage
 import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.ClassReminderScheduler
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +51,13 @@ data class UiState(
      * （对比曾经的 `nav` 排布 —— 那个模型也在、也有单测，但界面层从不读它，已删除。）
      */
     val overview: OverviewLayout = OverviewLayout.Default,
+    /**
+     * 底部标签栏显示哪些页面。
+     *
+     * 与 [overview] 一样是**接通**的：`NativeApp` 按 `visible` 生成 `MochiTabItem`，
+     * 设置页的「页面设置」通过 [PageLayoutWriter] 改它。概览与课表不可关。
+     */
+    val pages: PageLayout = PageLayout.Default,
 )
 
 /**
@@ -70,7 +80,7 @@ data class UiState(
  */
 open class TaskViewModel(
     private val container: AppContainer,
-) : ViewModel(), OverviewLayoutWriter {
+) : ViewModel(), OverviewLayoutWriter, PageLayoutWriter {
 
     private val store: Store = container.store
 
@@ -80,6 +90,7 @@ open class TaskViewModel(
     private val _state = MutableStateFlow(
         UiState(
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
+            pages = PageLayout.parse(store.preference.navHidden),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -92,6 +103,16 @@ open class TaskViewModel(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
             initialValue = _state.value.overview,
+        )
+
+    /** 标签栏页面显隐的唯一状态流，`NativeApp` 与设置页共用。 */
+    val pageLayout: StateFlow<PageLayout> = _state
+        .map { it.pages }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = _state.value.pages,
         )
 
     private val autoRefreshScheduler = AutoRefreshScheduler(
@@ -341,8 +362,28 @@ open class TaskViewModel(
         container.dav.scheduleAutoUpload()
     }
 
-    // ------------------------------------------------------------------ 网盘导入后的界面重读
+    /* ---- 标签栏页面显隐（`PageLayoutWriter` 的实现） ---------------- */
 
+    /**
+     * 显示 / 隐藏某个标签页。概览与课表的关闭请求会被 [PageLayout.withVisible] 挡回。
+     *
+     * 落盘后立刻更新状态，`NativeApp` 的标签列表跟着重组 —— 用户拨完开关就看见
+     * 底部少了一个按钮，不需要重启。
+     */
+    override fun setPageVisible(page: NavPage, visible: Boolean) = updatePages { it.withVisible(page, visible) }
+
+    /** 恢复默认：五页全显示。 */
+    override fun resetPages() = updatePages { PageLayout.Default }
+
+    private fun updatePages(block: (PageLayout) -> PageLayout) {
+        val next = block(_state.value.pages)
+        if (next == _state.value.pages) return
+        store.preference.navHidden = next.encode()
+        _state.update { it.copy(pages = next) }
+        container.dav.scheduleAutoUpload()
+    }
+
+    // ------------------------------------------------------------------ 网盘导入后的界面重读
     /**
      * 网盘导入完成：磁盘上的快照、手动考试、校园卡、电费、澡堂、查寝、偏好全换了，整份重读。
      */
@@ -370,6 +411,7 @@ open class TaskViewModel(
     private fun applyStoredLayout() = _state.update {
         it.copy(
             overview = OverviewLayout.parse(store.preference.overviewOrder, store.preference.overviewHidden),
+            pages = PageLayout.parse(store.preference.navHidden),
         )
     }
 

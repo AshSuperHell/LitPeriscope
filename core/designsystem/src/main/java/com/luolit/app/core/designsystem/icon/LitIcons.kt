@@ -110,6 +110,14 @@ object LitIcons {
     /** 查寝整块的图标（概览卡、设置行）。 */
     const val Checkin = "bed"
 
+    /**
+     * 「校园生活」标签页：澡堂与查寝合在一页。
+     *
+     * 用 `storefront`（生活服务）而不是澡堂那滴水或查寝那张床：这一页是**入口**，
+     * 两个子页各自有自己的图标；拿其中一个当页图标会让另一件事看起来不重要。
+     */
+    const val Campus = "storefront"
+
     // 首次使用引导
     const val Lock = "lock-closed"
     const val Sun = "sunny"

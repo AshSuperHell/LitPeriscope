@@ -127,7 +127,7 @@ private fun ScheduleContent(
         title = "课表",
         subtitle = scheduleSubtitleOf(state),
         modifier = modifier,
-        // 刷新交给下拉；右上角空出来的位置给设置，四个一级页面都一样。
+        // 刷新交给下拉；右上角空出来的位置给设置，各一级页面都一样。
         actions = { LitSettingsButton(onClick = onOpenSettings) },
         onRefresh = {
             onRefresh()

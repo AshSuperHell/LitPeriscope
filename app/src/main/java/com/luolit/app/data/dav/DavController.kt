@@ -223,13 +223,25 @@ class DavController(
             }
             val bundle = SyncBundle.decode(file.body)
                 ?: return@launch fail("云端文件不是洛理Lite的同步包")
+            val remoteHash = SyncFingerprint.of(file.body)
+            // 内容一模一样就没什么可选的：记下基线直接收工，别拿一个三选框拦住用户。
+            if (isSameContent(bundle)) {
+                return@launch ok {
+                    rememberRemoteBaseline(remoteHash, bundle)
+                    it.copy(
+                        tested = true,
+                        message = "云端与本机一致，不需要选择",
+                        messageOk = true,
+                    )
+                }
+            }
             val plan = withContext(Dispatchers.IO) {
                 SyncMerge.plan(
                     remote = bundle,
                     localPrefAt = store.preference.prefAt,
-                    localExamCount = store.readManualExams().size,
+                    localExams = store.readManualExams(),
                     localPrefs = store.preference.exportPrefs(),
-                    remoteHash = SyncFingerprint.of(file.body),
+                    remoteHash = remoteHash,
                 )
             }
             ok {
@@ -241,6 +253,28 @@ class DavController(
                 )
             }
         }
+    }
+
+    /**
+     * 云端那份与本机在**当前勾选项**上是不是完全一致。
+     *
+     * 一致时任何一条路径（首次配置、手动取回、自动上传被拦）都不该弹三选框：
+     * 两份数据一样，「用本机覆盖云端」和「用云端覆盖本机」的结果完全相同，
+     * 问了也只是让用户闭眼点一个。真正的差别只在文件的打包时间与设备名。
+     */
+    private suspend fun isSameContent(remote: SyncBundle): Boolean = withContext(Dispatchers.IO) {
+        SyncMerge.sameContent(
+            localExams = store.readManualExams(),
+            localPrefs = store.preference.exportPrefs(),
+            remote = remote,
+            scope = _ui.value.scope,
+        )
+    }
+
+    /** 内容一致时把云端哈希记成新基线：否则下一次自动上传又会把这份当成「别处改过」。 */
+    private fun rememberRemoteBaseline(hash: String, remote: SyncBundle) {
+        if (hash.isNotEmpty()) store.preference.davLastRemoteHash = hash
+        if (remote.from.isNotBlank()) store.preference.davLastRemoteFrom = remote.from
     }
 
     /* ---------------- 连接与同步 ---------------- */
@@ -330,13 +364,32 @@ class DavController(
                     localPrefAt = store.preference.prefAt,
                 )
             )
+
+        val bundle = withContext(Dispatchers.IO) { buildLocalBundle(config, scope, knownRemote = remoteBundle) }
+        if (!bundle.hasData && bundle.prefs.isEmpty) {
+            return fail("勾选项里本机都没有数据，先刷新一次教务")
+        }
         if (conflict) {
             val remote = remoteBundle ?: return fail("云端文件不是洛理Lite的同步包")
+            // 哈希变了只说明**文件**变了（打包时间、设备名都算），不代表数据变了。
+            // 逐项比过：考试是同一批、设置逐字段相同，就没有「用哪一份」这回事，
+            // 记下新基线即可 —— 否则每次同步都会因为时间戳变化弹一次冲突框。
+            if (SyncMerge.sameContent(bundle, remote, scope)) {
+                withContext(Dispatchers.IO) { rememberRemoteBaseline(remoteHash, remote) }
+                return ok {
+                    it.copy(
+                        tested = true,
+                        pending = null,
+                        message = "云端与本机一致，已更新同步基线",
+                        messageOk = true,
+                    )
+                }
+            }
             val plan = withContext(Dispatchers.IO) {
                 SyncMerge.plan(
                     remote = remote,
                     localPrefAt = store.preference.prefAt,
-                    localExamCount = store.readManualExams().size,
+                    localExams = store.readManualExams(),
                     localPrefs = store.preference.exportPrefs(),
                     remoteHash = remoteHash,
                 )
@@ -351,10 +404,6 @@ class DavController(
             }
         }
 
-        val bundle = withContext(Dispatchers.IO) { buildLocalBundle(config, scope) }
-        if (!bundle.hasData && bundle.prefs.isEmpty) {
-            return fail("勾选项里本机都没有数据，先刷新一次教务")
-        }
         AuthLog.record(
             "Dav",
             "upload exams=${bundle.manualExams.size} prefs=${!bundle.prefs.isEmpty}",
@@ -376,8 +425,16 @@ class DavController(
             )
         }
     }
-    /** 按当前勾选项把本机数据打成一个同步包（上传用，不联网，除了「本机无考试」那一条）。 */
-    private suspend fun buildLocalBundle(config: DavConfig, scope: Set<SyncItem>): SyncBundle {
+    /**
+     * 按当前勾选项把本机数据打成一个同步包（上传用，不联网，除了「本机无考试」那一条）。
+     *
+     * [knownRemote] 是刚读到的那份云端包，传进来就不用为了「本机无考试」再下一次。
+     */
+    private suspend fun buildLocalBundle(
+        config: DavConfig,
+        scope: Set<SyncItem>,
+        knownRemote: SyncBundle? = null,
+    ): SyncBundle {
         val localExams = if (SyncItem.EXAMS in scope) store.readManualExams() else emptyList()
         /*
          * 本机没有手动考试时，不要把空列表写进云端。
@@ -388,7 +445,7 @@ class DavController(
          * 代价是「把考试全删光」不会同步到云端 —— 比丢数据可接受。
          */
         val exams = if (SyncItem.EXAMS in scope && localExams.isEmpty()) {
-            val remote = runCatching {
+            val remote = knownRemote ?: runCatching {
                 WebDavClient(config).download()?.body?.let { SyncBundle.decode(it) }
             }.getOrNull()
             val kept = remote?.manualExams?.map { it.copy(manual = true) }.orEmpty()
@@ -417,13 +474,25 @@ class DavController(
             "Dav",
             "download exams=${bundle.manualExams.size} prefs=${!bundle.prefs.isEmpty}",
         )
+        val remoteHash = SyncFingerprint.of(file.body)
+        // 与本机逐项一致就没什么可导入的：直接说「一致」，别弹一个只有一个正确选项的框。
+        if (isSameContent(bundle)) {
+            return@launch ok {
+                rememberRemoteBaseline(remoteHash, bundle)
+                it.copy(
+                    tested = true,
+                    message = "云端与本机一致，不需要导入",
+                    messageOk = true,
+                )
+            }
+        }
         val plan = withContext(Dispatchers.IO) {
             SyncMerge.plan(
                 remote = bundle,
                 localPrefAt = store.preference.prefAt,
-                localExamCount = store.readManualExams().size,
+                localExams = store.readManualExams(),
                 localPrefs = store.preference.exportPrefs(),
-                remoteHash = SyncFingerprint.of(file.body),
+                remoteHash = remoteHash,
             )
         }
         ok {
@@ -617,7 +686,7 @@ class DavController(
         val plan = SyncMerge.plan(
             remote = value,
             localPrefAt = store.preference.prefAt,
-            localExamCount = store.readManualExams().size,
+            localExams = store.readManualExams(),
             localPrefs = store.preference.exportPrefs(),
             remoteHash = remoteHash,
         )

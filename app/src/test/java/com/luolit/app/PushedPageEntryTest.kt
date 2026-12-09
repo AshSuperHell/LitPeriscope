@@ -15,12 +15,11 @@ import org.junit.Test
  * 这条测试钉住两条链路：
  *  1. 每个推入页路由常量，都在 `NativeApp` 的 `MochiNavHost` 里有一个渲染分支；
  *  2. 澡堂与查寝除了概览卡（有数据条件）之外，还要有一个**不依赖数据**的入口
- *     —— 设置在「校园生活」组里。
+ *     —— 平时是「校园生活」标签页，标签被关掉时回落成设置里的一组。
  */
 class PushedPageEntryTest {
 
     private val nativeApp = File("src/main/java/com/luolit/app/ui/native/NativeApp.kt")
-    private val settingsMapper = File("src/main/java/com/luolit/app/feature/settings/SettingsMapper.kt")
 
     @Test
     fun `推入页路由都有渲染分支`() {
@@ -55,15 +54,51 @@ class PushedPageEntryTest {
      *  - 澡堂卡要 `activeOrder != null`（可用户恰恰是没订单时才来约）；
      *  - 查寝卡要 `bound && loaded`（冷启动直接进设置的用户没有这张卡）。
      *
-     * 所以在设置首页的「校园生活」组里各留一行。这条测试防的是「以后重构设置页
-     * 时顺手把这一组删掉，两个页面又变成没有入口」。
+     * 现在两个页面升成了底部标签页（`NavPage.Campus`），那是常驻入口。
+     * 但标签页可以被用户关掉（设置 → 页面设置），那时设置首页必须回落出
+     * 「校园生活」这一组 —— 否则就是「页面做好了、入口却找不到」的老毛病。
+     * 这条测试钉住回落组的两行 key 与 `NativeApp` 的接线。
      */
     @Test
-    fun `设置首页有校园生活入口`() {
-        assertTrue("找不到 SettingsMapper.kt", settingsMapper.isFile)
-        val text = settingsMapper.readText()
-        assertTrue("设置首页缺少「校园生活」分组", text.contains("\"校园生活\""))
+    fun `校园生活页有澡堂与查寝入口`() {
+        val campus = File("src/main/java/com/luolit/app/feature/campus/CampusScreen.kt")
+        val mapper = File("src/main/java/com/luolit/app/feature/campus/CampusMapper.kt")
+        assertTrue("找不到 CampusScreen.kt", campus.isFile)
+        assertTrue("找不到 CampusMapper.kt", mapper.isFile)
+
+        val screen = campus.readText()
+        assertTrue("校园生活页应能打开澡堂", screen.contains("onOpenBath"))
+        assertTrue("校园生活页应能打开查寝", screen.contains("onOpenCheckin"))
+
+        val rows = mapper.readText()
+        assertTrue("缺少澡堂入口行", rows.contains("\"campus-bath\""))
+        assertTrue("缺少查寝入口行", rows.contains("\"campus-checkin\""))
+    }
+
+    /** 关掉标签页之后的回落入口：设置首页的「校园生活」组。 */
+    @Test
+    fun `校园生活标签关掉后设置里有回落入口`() {
+        val mapper = File("src/main/java/com/luolit/app/feature/settings/SettingsMapper.kt")
+        val text = mapper.readText()
+        assertTrue("缺少「校园生活」回落组", text.contains("\"校园生活\""))
         assertTrue("缺少澡堂入口行", text.contains("\"life-bath\""))
         assertTrue("缺少查寝入口行", text.contains("\"life-checkin\""))
+        assertTrue(
+            "回落组必须挂在「校园生活页不可见」这个条件上，否则平时会重复给入口",
+            text.contains("!state.pages.isVisible(NavPage.Campus)"),
+        )
+    }
+
+    /** 「校园生活」必须真的在标签栏里 —— 页面写好了但标签里没有，等于不存在。 */
+    @Test
+    fun `校园生活是标签页`() {
+        val navPage = File("src/main/java/com/luolit/app/model/NavPage.kt")
+        assertTrue("找不到 NavPage.kt", navPage.isFile)
+        val text = navPage.readText()
+        assertTrue("NavPage 里缺少校园生活页", text.contains("Campus("))
+        assertTrue(
+            "NativeApp 的标签页 when 里没有 Campus 分支",
+            nativeApp.readText().contains("NavPage.Campus ->"),
+        )
     }
 }

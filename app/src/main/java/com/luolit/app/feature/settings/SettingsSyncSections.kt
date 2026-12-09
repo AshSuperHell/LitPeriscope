@@ -102,6 +102,17 @@ internal fun davSection(
     actions: SettingsActions,
 ): SettingsSectionUi {
     val rows = buildList {
+        // 上一次操作的结果放最上面：上传成功 / 云端没有文件 / 密码没存上都要看得见。
+        // 这一块以前只写 `DavUiState.message`、界面上没有任何一行渲染它 ——
+        // 点了「从网盘取回」什么都不显示，看起来就是没反应。
+        dav.message?.takeIf { it.isNotBlank() }?.let { info ->
+            add(
+                SettingsRowUi.Info(
+                    key = if (dav.messageOk) "dav-message-ok" else "dav-message-err",
+                    title = info,
+                ),
+            )
+        }
         // 配置入口放在最前：没配好之前，下面那些同步按钮点了也只会报错
         add(
             SettingsRowUi.Action(

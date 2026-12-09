@@ -176,22 +176,26 @@ Gradle 模块依赖方向是 **app → core:data → core:model**，以及 **app
 
 这样做的收益是可测：`OverviewLogic`、`TermCode`、`WeekAnchor`、`UpdateChecker`、成绩 mapper 与 `GradesViewModel` 都能在 JVM 里直接断言，不需要 Robolectric 之外的重型依赖。
 
-### 2.2 导航：四个标签 + 推入式二级页
+### 2.2 导航：标签页 + 推入式二级页
 
 导航不用自建的 `HorizontalPager` + 底部条，而是 Mochi 的两层结构：
 
 ```
 NativeApp
- ├─ MochiTabScaffold(items = 4 个标签, state = tabState)   ← 根页：概览 / 课表 / 考试 / 成绩
+ ├─ MochiTabScaffold(items = 可见标签, state = tabState)   ← 根页：概览 / 课表 / 考试 / 成绩 / 校园生活
  └─ MochiNavHost(startDestination = TabsRoute)             ← 其余页面由它推入
       ├─ "settings"                 设置首页
-      ├─ "setting/<page>"           设置分组页（账户 / 外观 / 概览卡片 / 提醒 / 自动刷新 / 网盘同步 / 诊断 / 关于）
+      ├─ "setting/<page>"           设置分组页（账户 / 外观 / 概览卡片 / 页面设置 / 提醒 / 自动刷新 / 网盘同步 / 诊断 / 关于）
       ├─ "bath"                     澡堂详情
       └─ "checkin"                  查寝详情
 ```
 
-**根页是标签、其余是推入**，不要反过来：设置首页不是标签（它不在四个主入口里），
-但它必须能从四个页面各自右上角的 `LitSettingsButton` 进去，所以它只能是推入页。
+标签页**最多五个**，由 `PageLayout` 决定显示哪几页（设置 → 页面设置）。概览与课表不可关：
+标签栏最少要留两个能点的页面，否则用户连「页面设置」都进不去。隐藏的页面不是被删除 ——
+`NavPage` 枚举里仍在，外部跳转（通知 / 小组件）落到被关掉的页面时会先把它重新打开。
+
+**根页是标签、其余是推入**，不要反过来：设置首页不是标签，但它必须能从每个一级页面
+右上角的 `LitSettingsButton` 进去，所以它只能是推入页。
 
 #### 为什么用 `MochiNavHost` 而不是自己叠 `Box` + `BackHandler`
 
@@ -266,7 +270,7 @@ OverviewLayout(order = 卡片的顺序, hidden = 关掉的卡)
 由 `activeGradeTerm` 在读取时校验，不落盘。
 
 （`DockStyle` 与 `NavLayout` 曾经也是这条规则的例子，两者已随「没有消费方的偏好」一起删除 ——
-现在标签栏固定四项，设置入口永远在。）
+现在的页面显隐是 `PageLayout`：它只存「关掉了哪几页」，概览与课表强制显示。）
 
 偏好的**类型**也要容错。`prefs.getInt` / `getString` 在磁盘上的类型与声明不符时抛
 `ClassCastException`，而 `Store` 的读取发生在 `TaskViewModel` 构造里 —— 一抛就是启动即崩，
@@ -875,14 +879,16 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
 
 ## 8. 扩展点
 
-- **加页面**：三处各加一行 —— `NativeDestination`（若进标签栏）或 `NativeApp` 的 `when` 里加一条
+- **加页面**：两处各加一行 —— `NavPage`（若进标签栏）或 `NativeApp` 的 `when` 里加一条
   推入路由；`feature/<name>/` 建 `Screen` / `Mapper` / `UiState` 三件套；`ui/<name>/` 建 ViewModel。
   数据从 `UiState` 取，不新增网络调用。
   - 若这个页面**不是**标签页、而是「某张卡或某个入口才进得去」，别忘了兜底入口：
     澡堂要 `activeOrder != null`、查寝要 `bound && loaded`，可用户恰恰没订单、没绑定时才最需要进去。
-    兜底入口放设置页分组里，`PushedPageEntryTest` 守着路由分支与 `refresh()` 调用。
+    `PushedPageEntryTest` 守着路由分支与 `refresh()` 调用。
   - 推入页的 `when` 分支必须 `LaunchedEffect(Unit) { refresh() }`，Controller 初始是空状态。
-  - 想让它出现在标签栏，得改 `MochiTabScaffold` 的标签列表 —— 顺序固定、不可隐藏（见 2.2）。
+  - 想让它出现在标签栏：在 `NavPage` 里加一项，`NativeApp` 的 `when (pages.getOrNull(index))`
+    里加对应分支，并在 `SettingsRows.leadingIcon()` 补 `pages-<key>`。页面显隐由「页面设置」管，
+    用户自己开关；概览与课表固定显示。
 - **加数据字段**：先看 `LitApi` 原始 `JsonObject`，字段映射集中在 `DataService.toLesson/toExam`，模型加字段后 `Snapshot` 序列化会自动兼容旧快照（`ignoreUnknownKeys`）。
 - **加主题**：见第 4 节。
 - **换数据来源**（如同接口的另一个部署）：`LitApi.BASE` 与 `UA` 是唯一出口，抽成构造参数即可。

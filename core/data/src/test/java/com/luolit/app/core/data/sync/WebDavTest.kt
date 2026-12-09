@@ -27,6 +27,7 @@ import com.luolit.app.core.data.sync.SyncPower
 import com.luolit.app.core.data.sync.SyncPrefs
 import com.luolit.app.core.data.sync.SyncMerge
 import com.luolit.app.core.data.sync.SyncItem
+import com.luolit.app.core.data.sync.SyncScope
 import com.luolit.app.core.data.sync.DavTransport
 import com.luolit.app.core.data.sync.DavRequest
 import com.luolit.app.core.data.sync.OkHttpDavTransport
@@ -400,7 +401,7 @@ class SyncBundleTest {
     @Test
     fun `两边都没有考试且偏好相同时不算冲突`() {
         val prefs = bundle().prefs
-        val plan = SyncMerge.plan(bundle(), localPrefAt = 0L, localExamCount = 0, localPrefs = prefs)
+        val plan = SyncMerge.plan(bundle(), localPrefAt = 0L, localExams = emptyList(), localPrefs = prefs)
         assertFalse(plan.conflicts)
     }
 
@@ -411,7 +412,7 @@ class SyncBundleTest {
         val plan = SyncMerge.plan(
             bundle(),
             localPrefAt = 0L,
-            localExamCount = 0,
+            localExams = emptyList(),
             localPrefs = SyncPrefs(themeMode = "Light"),
         )
         assertTrue(plan.overwritesPrefs)
@@ -423,7 +424,7 @@ class SyncBundleTest {
         val plan = SyncMerge.plan(
             bundle(manual = listOf(exam("数据结构"))),
             localPrefAt = 0L,
-            localExamCount = 1,
+            localExams = listOf(exam("操作系统", date = "2026-12-22")),
             localPrefs = SyncPrefs(),
         )
         assertTrue(plan.overwritesData)
@@ -431,11 +432,56 @@ class SyncBundleTest {
     }
 
     @Test
+    fun `两边考试一模一样时不算冲突`() {
+        // 同一批考试（顺序、manual 标记都不该影响判断）：合并结果与本机完全相同，
+        // 没有「用哪一份」这回事，弹框只会让用户每次同步都点一次「继续」。
+        val plan = SyncMerge.plan(
+            bundle(manual = listOf(exam("数据结构"), exam("操作系统", start = "14:00"))),
+            localPrefAt = 0L,
+            localExams = listOf(exam("操作系统", start = "14:00"), exam("数据结构")),
+            localPrefs = bundle().prefs,
+        )
+        assertFalse(plan.overwritesData)
+        assertFalse(plan.conflicts)
+    }
+
+    @Test
+    fun `内容一致时 sameContent 为真`() {
+        val local = bundle(manual = listOf(exam("数据结构")))
+        assertTrue(SyncMerge.sameContent(local, local.copy(at = 9_999L, from = "Phone")))
+        // 打包时间、设备名不参与比较；数据不一致才算不同
+        assertFalse(SyncMerge.sameContent(local, local.copy(prefs = SyncPrefs(themeMode = "Light"))))
+        assertFalse(SyncMerge.sameContent(local, local.copy(manualExams = emptyList())))
+    }
+
+    @Test
+    fun `设置只比值 不比携带标记`() {
+        // 本机清空昵称后 hasNickname=true、昵称空串；旧包是 hasNickname=false、昵称空串。
+        // 两者语义相同，不能因为一个序列化旁注就判「云端设置不一样」。
+        val local = SyncPrefs(themeMode = "Dark", nickname = "", hasNickname = true)
+        assertTrue(SyncMerge.samePrefs(local, SyncPrefs(themeMode = "Dark")))
+        assertFalse(SyncMerge.samePrefs(local, SyncPrefs(themeMode = "Light")))
+    }
+
+    @Test
+    fun `没勾选的项不参与一致性比较`() {
+        val local = bundle(manual = listOf(exam("数据结构")))
+        val remote = local.copy(prefs = SyncPrefs(themeMode = "Light"))
+        // 只同步考试时，设置不同不影响「有没有东西要导入」
+        assertTrue(
+            SyncMerge.sameContent(local, remote, scope = setOf(SyncItem.EXAMS)),
+        )
+        assertFalse(
+            SyncMerge.sameContent(local, remote, scope = SyncScope.ALL),
+        )
+    }
+
+    @Test
     fun `本机一场考试都没有时不算覆盖 那是白捡`() {
         val plan = SyncMerge.plan(
             bundle(manual = listOf(exam("数据结构"))),
             localPrefAt = 0L,
-            localExamCount = 0,
+            localExams = emptyList(),
             localPrefs = SyncPrefs(),
         )
         assertFalse("本机空着时谈不上覆盖", plan.overwritesData)
@@ -444,10 +490,10 @@ class SyncBundleTest {
     @Test
     fun `偏好与本机不同才算覆盖`() {
         val prefs = SyncPrefs(themeMode = "Dark", overviewOrder = "Semester,Timeline")
-        val same = SyncMerge.plan(bundle(), 0L, 0, prefs)
+        val same = SyncMerge.plan(bundle(), 0L, emptyList(), prefs)
         assertFalse("一模一样时不该弹确认", same.overwritesPrefs)
 
-        val different = SyncMerge.plan(bundle(), 0L, 0, SyncPrefs(themeMode = "Light"))
+        val different = SyncMerge.plan(bundle(), 0L, emptyList(), SyncPrefs(themeMode = "Light"))
         assertTrue(different.overwritesPrefs)
     }
 

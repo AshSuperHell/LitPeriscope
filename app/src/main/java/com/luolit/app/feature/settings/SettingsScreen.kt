@@ -120,6 +120,7 @@ fun SettingsScreen(
             account = state.account,
             appearance = state.appearance,
             overview = state.overview,
+            pages = state.pages,
             notify = state.notify,
             refresh = state.refresh,
             dav = state.dav,
@@ -227,6 +228,8 @@ private object PreviewActions : SettingsActions {
     ) = Unit
 
     override fun resetOverview() = Unit
+    override fun setPageVisible(page: com.luolit.app.model.NavPage, visible: Boolean) = Unit
+    override fun resetPages() = Unit
     override fun openDiagnosticLog() = Unit
     override fun copyDiagnosticLog() = Unit
     override fun clearDiagnosticLog() = Unit
@@ -303,6 +306,18 @@ private fun SettingsAccountPagePreview() {
     LitTheme(darkTheme = false, dynamicColor = false) {
         SettingsPageScreen(
             page = SettingsPage.Account,
+            state = previewState,
+            actions = PreviewActions,
+        )
+    }
+}
+
+@Preview(name = "页面设置", showBackground = true, widthDp = 411, heightDp = 891)
+@Composable
+private fun SettingsPagesPagePreview() {
+    LitTheme(darkTheme = false, dynamicColor = false) {
+        SettingsPageScreen(
+            page = SettingsPage.Pages,
             state = previewState,
             actions = PreviewActions,
         )

@@ -119,8 +119,9 @@ class PreferenceStore(context: Context) {
      * 存名字而不是下标：名字是对外语义，删掉某个区块、调整枚举顺序都不会让老数据错位；
      * 下标会在任何一次枚举改动后把「考试」读到「成绩」上去。
      *
-     * （导航页的排布 `navOrder` / `navHidden` 曾经也是这一对，随 `NavLayout` 一起删了 ——
-     * 标签顺序是固定的，界面层从来没读过它。）
+     * （导航页的 `navOrder` 曾经也在这里，随 `NavLayout` 一起删了 —— 标签顺序固定，
+     * 界面层从来没读过它。**显隐**在 2026-12-09 以 `navHidden` 重新加回来，这一次
+     * `NativeApp` 真的按它生成标签栏，设置里的「页面设置」就是它的开关。）
      */
     var overviewOrder: String
         get() = str(KEY_OVERVIEW_ORDER)
@@ -143,6 +144,19 @@ class PreferenceStore(context: Context) {
             putLong(KEY_PREF_AT, at)
         }
     }
+
+    /* ---- 页面显隐 ----------------------------------------------------- */
+
+    /**
+     * 底部标签栏里被关掉的页面，逗号分隔的页面 key（`exams,grades,campus`）。
+     *
+     * 空串 = 全部显示，老用户没有这个键，升级后与以前完全一致。
+     * 存 key 而不是下标：调整枚举顺序不会把「考试」的开关读到「成绩」上去。
+     * 概览与课表不可关，解析时会强制放出来（见 `PageLayout.parse`）。
+     */
+    var navHidden: String
+        get() = str(KEY_NAV_HIDDEN)
+        set(value) = prefs.edit { putString(KEY_NAV_HIDDEN, value) }
 
     /** 概览首行称呼：`real` = 真实姓名，`nick` = 昵称。 */
     var nameMode: String
@@ -428,6 +442,8 @@ class PreferenceStore(context: Context) {
         overviewOrder = overviewOrder,
         overviewHidden = overviewHidden,
         hasOverviewHidden = prefs.contains(KEY_OVERVIEW_HIDDEN),
+        navHidden = navHidden,
+        hasNavHidden = prefs.contains(KEY_NAV_HIDDEN),
         nameMode = nameMode,
         nickname = nickname,
         hasNickname = prefs.contains(KEY_NICKNAME),
@@ -470,6 +486,9 @@ class PreferenceStore(context: Context) {
             if (incoming.overviewOrder.isNotBlank()) putString(KEY_OVERVIEW_ORDER, incoming.overviewOrder)
             if (incoming.hasOverviewHidden || incoming.overviewHidden.isNotBlank()) {
                 putString(KEY_OVERVIEW_HIDDEN, incoming.overviewHidden)
+            }
+            if (incoming.hasNavHidden || incoming.navHidden.isNotBlank()) {
+                putString(KEY_NAV_HIDDEN, incoming.navHidden)
             }
             if (incoming.nameMode.isNotBlank()) putString(KEY_NAME_MODE, incoming.nameMode)
             if (incoming.hasNickname || incoming.nickname.isNotBlank()) {
@@ -553,6 +572,7 @@ class PreferenceStore(context: Context) {
         const val KEY_SCHEDULE_VIEW_MODE = "scheduleViewMode"
         const val KEY_OVERVIEW_ORDER = "overviewOrder"
         const val KEY_OVERVIEW_HIDDEN = "overviewHidden"
+        const val KEY_NAV_HIDDEN = "navHidden"
         const val KEY_NAME_MODE = "nameMode"
         const val KEY_NICKNAME = "nickname"
         const val KEY_LAUNCHER_ICON = "launcherIcon"

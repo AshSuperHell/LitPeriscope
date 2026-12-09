@@ -261,6 +261,9 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "refresh-card-interval" -> LitIcons.Clock
     "dav-config" -> LitIcons.Cloud
     "dav-test" -> LitIcons.Link
+    // 操作结果：成功一个绿勾、失败一个警示，别和「配置」「测试」混成同一个形状
+    "dav-message-ok" -> LitIcons.Success
+    "dav-message-err" -> LitIcons.Warning
     // 「自动」两条用方向箭头，手动两条用云+箭头，取回那对不跟上上传撞形状。
     "dav-auto-upload" -> LitIcons.AutoUpload
     "dav-auto-download" -> LitIcons.AutoDownload
@@ -279,6 +282,14 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     // 「校园生活」两个入口：水与床，不和上面那五个分组撞形状
     "life-bath" -> LitIcons.Bath
     "life-checkin" -> LitIcons.Checkin
+    "nav-pages" -> LitIcons.Campus
+    // 页面设置：每页一个和自己语义对得上的图标，别让五行一个样
+    "pages-overview" -> LitIcons.Overview
+    "pages-schedule" -> LitIcons.Schedule
+    "pages-exams" -> LitIcons.Exams
+    "pages-grades" -> LitIcons.Grades
+    "pages-campus" -> LitIcons.Campus
+    "pages-reset" -> LitIcons.Refresh
     "signout-edu" -> LitIcons.SignOut
     "signout-sso" -> LitIcons.SignOut
     "signout-all" -> LitIcons.Warning

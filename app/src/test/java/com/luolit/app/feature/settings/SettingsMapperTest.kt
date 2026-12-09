@@ -9,6 +9,7 @@ import com.luolit.app.model.DavUiState
 import com.luolit.app.model.DiagnosticUiState
 import com.luolit.app.model.LauncherIcon
 import com.luolit.app.model.NameMode
+import com.luolit.app.model.NavPage
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
@@ -56,6 +57,8 @@ class SettingsMapperTest {
         override fun moveOverviewSection(section: OverviewSection, up: Boolean) = Unit
         override fun setOverviewSectionVisible(section: OverviewSection, visible: Boolean) = Unit
         override fun resetOverview() = Unit
+        override fun setPageVisible(page: NavPage, visible: Boolean) = Unit
+        override fun resetPages() = Unit
         override fun openDiagnosticLog() = Unit
         override fun copyDiagnosticLog() = Unit
         override fun clearDiagnosticLog() = Unit
@@ -375,6 +378,21 @@ class SettingsMapperTest {
     }
 
     @Test
+    fun `网盘操作结果必须在组里看得见`() {
+        // `dav.message` 以前只写进状态、界面上没有任何一行渲染 —— 点「从网盘取回」
+        // 什么都不显示，看起来就是没反应。成功与失败分开两种行，图标也不同。
+        val ok = sections(dav = DavUiState(message = "云端与本机一致，不需要导入", messageOk = true))
+        assertEquals(
+            "云端与本机一致，不需要导入",
+            ok.row("dav-message-ok")?.title,
+        )
+
+        val failed = sections(dav = DavUiState(message = "云端还没有同步文件", messageOk = false))
+        assertEquals("云端还没有同步文件", failed.row("dav-message-err")?.title)
+        assertNull("失败不能用成功那个 key", failed.row("dav-message-ok"))
+    }
+
+    @Test
     fun `没有登录时不给退出入口`() {
         val rows = sections(
             account = SettingsUiState.AccountUi(eduLoggedIn = false, cardLoggedIn = false, readOnly = false),
@@ -537,13 +555,13 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `分组顺序是账户外观概览卡片自动刷新提醒网盘关于诊断退出`() {
+    fun `分组顺序是账户外观概览卡片页面设置自动刷新提醒网盘关于诊断退出`() {
         val keys = sections(
             account = SettingsUiState.AccountUi(eduLoggedIn = true),
         ).map { it.key }
         assertEquals(
             listOf(
-                "account", "keepalive", "appearance", "overview",
+                "account", "keepalive", "appearance", "overview", "pages",
                 "refresh", "notify", "dav", "about", "diagnostic", "signout",
             ),
             keys,
@@ -839,7 +857,7 @@ class SettingsMapperTest {
         // 但一个改的是首页内容、一个是排错用的。
         assertEquals(
             listOf(
-                "nav-account", "nav-appearance", "nav-overview", "nav-notify",
+                "nav-account", "nav-appearance", "nav-overview", "nav-pages", "nav-notify",
                 "nav-refresh", "nav-dav", "nav-about", "nav-diagnostic",
             ),
             keys,
@@ -971,6 +989,111 @@ class SettingsMapperTest {
         ).flatMap { it.rows }
         (rows.first { it.key == "nav-notify" } as SettingsRowUi.Action).onClick()
         assertEquals(SettingsPage.Notify, opened)
+    }
+
+    /* ---------------- 页面设置 ---------------- */
+
+    @Test
+    fun `页面设置列出五页，概览与课表不可关`() {
+        val rows = SettingsMapper.sectionsFor(
+            page = SettingsPage.Pages,
+            state = SettingsUiState(),
+            nowMillis = NOW,
+            actions = noop,
+        ).flatMap { it.rows }
+
+        val toggles = rows.filterIsInstance<SettingsRowUi.Toggle>()
+        assertEquals(
+            listOf("pages-overview", "pages-schedule", "pages-exams", "pages-grades", "pages-campus"),
+            toggles.map { it.key },
+        )
+        // 关不掉的两行：onChange 为 null（开关置灰），副标题直说「固定显示」
+        val fixed = toggles.filter { it.onChange == null }
+        assertEquals(listOf("pages-overview", "pages-schedule"), fixed.map { it.key })
+        fixed.forEach { assertEquals("固定显示", it.subtitle) }
+        // 能关的行不给副标题，行高才整齐
+        toggles.filter { it.onChange != null }.forEach { assertNull(it.subtitle) }
+        assertNotNull(rows.first { it.key == "pages-reset" })
+    }
+
+    @Test
+    fun `页面设置的开关真的写回`() {
+        var toggled: Pair<NavPage, Boolean>? = null
+        var reset = false
+        val actions = object : SettingsActions by noop {
+            override fun setPageVisible(page: NavPage, visible: Boolean) {
+                toggled = page to visible
+            }
+
+            override fun resetPages() {
+                reset = true
+            }
+        }
+        val rows = SettingsMapper.sectionsFor(
+            page = SettingsPage.Pages,
+            state = SettingsUiState(pages = PageLayout.Default.withVisible(NavPage.Exams, false)),
+            nowMillis = NOW,
+            actions = actions,
+        ).flatMap { it.rows }
+
+        val exams = rows.first { it.key == "pages-exams" } as SettingsRowUi.Toggle
+        assertFalse("关掉的页开关要是关着的", exams.checked)
+        exams.onChange!!.invoke(true)
+        assertEquals(NavPage.Exams to true, toggled)
+
+        (rows.first { it.key == "pages-reset" } as SettingsRowUi.Action).onClick()
+        assertTrue(reset)
+    }
+
+    @Test
+    fun `首页页面设置入口显示当前显示几页`() {
+        val all = home(SettingsUiState(versionName = "1.1.1"))
+        assertEquals("全部显示", (all.first { it.key == "nav-pages" } as SettingsRowUi.Action).value)
+
+        val two = home(
+            SettingsUiState(
+                pages = PageLayout.Default
+                    .withVisible(NavPage.Exams, false)
+                    .withVisible(NavPage.Grades, false)
+                    .withVisible(NavPage.Campus, false),
+                versionName = "1.1.1",
+            ),
+        )
+        assertEquals("2 个页面", (two.first { it.key == "nav-pages" } as SettingsRowUi.Action).value)
+    }
+
+    @Test
+    fun `校园生活开着时设置里不重复给入口`() {
+        val sections = SettingsMapper.homeSections(
+            SettingsUiState(versionName = "1.1.1"),
+            NOW,
+            onOpenPage = {},
+            onOpenBath = {},
+            onOpenCheckin = {},
+        )
+        assertTrue("标签页已经能进，设置里再来一组就是两个入口", sections.none { it.key == "life" })
+    }
+
+    @Test
+    fun `关掉校园生活后设置首页回落出澡堂与查寝`() {
+        // 标签关掉之后，澡堂 / 查寝只剩概览卡那两条**有数据条件**的入口，
+        // 而人恰恰是没订单、没绑定时才最需要进去。没有这条回落就是死路。
+        var opened = ""
+        val sections = SettingsMapper.homeSections(
+            SettingsUiState(
+                pages = PageLayout.Default.withVisible(NavPage.Campus, false),
+                versionName = "1.1.1",
+            ),
+            NOW,
+            onOpenPage = {},
+            onOpenBath = { opened = "bath" },
+            onOpenCheckin = { opened = "checkin" },
+        )
+        val life = sections.firstOrNull { it.key == "life" }
+        assertNotNull("关掉校园生活后必须回落到设置里", life)
+        assertEquals(listOf("life-bath", "life-checkin"), life!!.rows.map { it.key })
+        (life.rows.first() as SettingsRowUi.Action).onClick()
+        assertEquals("bath", opened)
     }
 
     @Test

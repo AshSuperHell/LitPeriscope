@@ -9,6 +9,8 @@ import com.luolit.app.data.AppContainer
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewSection
 import com.luolit.app.feature.settings.OverviewLayoutWriter
+import com.luolit.app.feature.settings.PageLayout
+import com.luolit.app.feature.settings.PageLayoutWriter
 import com.luolit.app.feature.settings.SettingsActions
 import com.luolit.app.feature.settings.SettingsUiState
 import com.luolit.app.model.AppearanceUiState
@@ -20,6 +22,7 @@ import com.luolit.app.model.DiagnosticUiState
 import com.luolit.app.model.EduUiState
 import com.luolit.app.model.LauncherIcon
 import com.luolit.app.model.NameMode
+import com.luolit.app.model.NavPage
 import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
@@ -68,14 +71,17 @@ class SettingsViewModel(
      */
     private val overviewLayout: StateFlow<OverviewLayout>,
     private val overviewWriter: OverviewLayoutWriter,
+    /** 标签栏页面显隐：读的那条流同样归外壳，写的两个动作也归它。 */
+    private val pageLayout: StateFlow<PageLayout>,
+    private val pageWriter: PageLayoutWriter,
 ) : ViewModel() {
 
     // `combine` 的重载最多 5 条流，而这里有九路（外观+排布 / 提醒+自动刷新 /
     // 网盘+更新+诊断 / 教务+校园卡+统一身份+教务凭证）。先各自打包，
     // 免得为了多几条流去用 vararg 版本，那个版本会丢类型。
     private val merged = combine(
-        combine(container.appearance.ui, overviewLayout) { appearance, overview ->
-            LookParts(appearance, overview)
+        combine(container.appearance.ui, overviewLayout, pageLayout) { appearance, overview, pages ->
+            LookParts(appearance, overview, pages)
         },
         combine(container.notify.ui, container.refresh.ui) { notify, refresh ->
             NotifyParts(notify, refresh)
@@ -113,6 +119,7 @@ class SettingsViewModel(
             ),
             appearance = look.appearance,
             overview = look.overview,
+            pages = look.pages,
             notify = notifyParts.notify,
             refresh = notifyParts.refresh,
             dav = misc.dav,
@@ -137,6 +144,8 @@ class SettingsViewModel(
     private data class LookParts(
         val appearance: AppearanceUiState,
         val overview: OverviewLayout,
+        /** 标签栏显示哪些页 —— 与外观、概览同属「界面长什么样」。 */
+        val pages: PageLayout,
     )
 
     /** 提醒与自动刷新打包，理由同上（外层已经 5 条）。 */
@@ -195,6 +204,12 @@ class SettingsViewModel(
             overviewWriter.setOverviewSectionVisible(section, visible)
 
         override fun resetOverview() = overviewWriter.resetOverview()
+
+        /* 页面设置 */
+        override fun setPageVisible(page: NavPage, visible: Boolean) =
+            pageWriter.setPageVisible(page, visible)
+
+        override fun resetPages() = pageWriter.resetPages()
 
         /* 诊断 */
         override fun openDiagnosticLog() = Unit // 页面自己开 sheet
@@ -260,6 +275,8 @@ class SettingsViewModel(
             container: AppContainer,
             overviewLayout: StateFlow<OverviewLayout>,
             overviewWriter: OverviewLayoutWriter,
+            pageLayout: StateFlow<PageLayout>,
+            pageWriter: PageLayoutWriter,
             onRequestLogin: () -> Unit,
             onBindCard: () -> Unit,
             onLogoutEdu: () -> Unit,
@@ -277,6 +294,8 @@ class SettingsViewModel(
                 onFullLogout = onFullLogout,
                 overviewLayout = overviewLayout,
                 overviewWriter = overviewWriter,
+                pageLayout = pageLayout,
+                pageWriter = pageWriter,
             ) as T
         }
     }

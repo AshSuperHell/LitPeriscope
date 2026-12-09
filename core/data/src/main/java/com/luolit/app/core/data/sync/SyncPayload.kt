@@ -166,6 +166,10 @@ data class SyncPrefs(
     val overviewHidden: String = "",
     /** 显式标记本包携带了 [overviewHidden]（即使为空串「全部显示」），避免旧包缺字段覆盖本机。 */
     val hasOverviewHidden: Boolean = false,
+    /** 底部标签栏里被关掉的页面（逗号分隔的 key）。空串 = 全部显示。 */
+    val navHidden: String = "",
+    /** 显式标记本包携带了 [navHidden]（即使为空串「全部显示」），避免旧包缺字段覆盖本机。 */
+    val hasNavHidden: Boolean = false,
     /** 概览称呼：`real` / `nick`。空串 = 旧包没带。 */
     val nameMode: String = "",
     val nickname: String = "",
@@ -195,6 +199,7 @@ data class SyncPrefs(
             themeMode,
             overviewOrder,
             overviewHidden,
+            navHidden,
             nameMode,
             nickname,
             dynamicColor,
@@ -208,6 +213,7 @@ data class SyncPrefs(
             autoCardRefreshOn,
         ).all { it.isBlank() } &&
             !hasOverviewHidden &&
+            !hasNavHidden &&
             !hasNickname &&
             themeSeed == 0L &&
             autoEduRefreshMinutes <= 0 &&
@@ -241,27 +247,80 @@ data class ImportPlan(
  *
  * 包里只剩两项，所以规则也只有两条：
  *  1. **手动考试是并集**：两边都有的会合在一起，不丢东西；但本机一场都没有时
- *     直接写进去是「白捡」，不必打扰用户，所以只在两边都有考试时提示一句；
+ *     直接写进去是「白捡」，不必打扰用户，所以只在**两边都有、且不完全一样**时提示一句；
  *  2. **偏好只要与本机不同就算覆盖**：偏好没有「新旧」可言，用户在当前设备上改过的
  *     主题与排布会被替换 —— 这是必须弹确认的主要原因。
+ *
+ * **内容完全一致时不算冲突**：同一个账号在两台设备上什么都没改，云端与本机的
+ * 考试、设置逐项相同，就没有「选哪一份」这回事。只看「两边都有考试」会把这种
+ * 情况误判成冲突，用户每次打开设置都被问一遍。
  */
 object SyncMerge {
 
     fun plan(
         remote: SyncBundle,
         localPrefAt: Long,
-        localExamCount: Int,
+        localExams: List<Exam>,
         localPrefs: SyncPrefs,
         remoteHash: String = "",
     ): ImportPlan = ImportPlan(
         bundle = remote,
         remotePrefAt = remote.prefAt,
         localPrefAt = localPrefAt,
-        overwritesData = remote.manualExams.isNotEmpty() && localExamCount > 0,
+        overwritesData = localExams.isNotEmpty() &&
+            remote.manualExams.isNotEmpty() &&
+            !sameExams(localExams, remote.manualExams),
         // 云端偏好与本机不同才算覆盖：不然每次下载都弹确认，用户只会闭眼点「继续」
-        overwritesPrefs = !remote.prefs.isEmpty && remote.prefs != localPrefs,
+        overwritesPrefs = !remote.prefs.isEmpty && !samePrefs(localPrefs, remote.prefs),
         remoteHash = remoteHash,
     )
+
+    /**
+     * 两份设置是不是同一份。
+     *
+     * 只比**值**，不比「这一项带没带」的三个布尔标记（`hasOverviewHidden` 等）：
+     * 它们是序列化用的旁注 —— 本机把昵称清空后 `hasNickname=true, nickname=""`，
+     * 而旧包是 `hasNickname=false, nickname=""`，两者语义完全相同。
+     * 拿旁注一起比，用户清空一次昵称就会被永久判成「云端设置不一样」。
+     */
+    fun samePrefs(local: SyncPrefs, remote: SyncPrefs): Boolean = local.valuesOnly() == remote.valuesOnly()
+
+    private fun SyncPrefs.valuesOnly(): SyncPrefs =
+        copy(hasOverviewHidden = false, hasNickname = false, hasNavHidden = false)
+
+    /**
+     * 两份手动考试是不是同一批。
+     *
+     * 按 [unionExams] 的去重口径比，**不看顺序、不看 `manual` 标记**：
+     * 旧包反序列化出来 `manual=false`，而本机这份恒为 true；顺序也可能因为
+     * 排序时机不同而不同。只比「是不是同几场考试」。
+     */
+    fun sameExams(local: List<Exam>, remote: List<Exam>): Boolean =
+        local.map(::examKey).toSet() == remote.map(::examKey).toSet()
+
+    /**
+     * 云端那份与本机那份在**会同步的那几项**上是否完全一致。
+     *
+     * 「一致」= 勾选项里考试是同一批、设置逐字段相同。项没勾选时连比都不比：
+     * 用户不打算同步的内容不该拦住流程。
+     *
+     * 用途：一致时**不弹冲突框**，只更新同步基线。少了这一步，同一份数据在
+     * 两台设备之间每自动上传一次就弹一次「云端那份变了」。
+     */
+    fun sameContent(
+        localExams: List<Exam>,
+        localPrefs: SyncPrefs,
+        remote: SyncBundle,
+        scope: Set<SyncItem> = SyncScope.ALL,
+    ): Boolean {
+        if (SyncItem.EXAMS in scope && !sameExams(localExams, remote.manualExams)) return false
+        if (SyncItem.PREFS in scope && !samePrefs(localPrefs, remote.prefs)) return false
+        return true
+    }
+
+    /** 同上，直接拿两份包比。 */
+    fun sameContent(local: SyncBundle, remote: SyncBundle, scope: Set<SyncItem> = SyncScope.ALL): Boolean =
+        sameContent(local.manualExams, local.prefs, remote, scope)
 
     /** 给人看的一句话：云端那份偏好是哪天的。 */
     fun freshnessLabel(remotePrefAt: Long, localPrefAt: Long): String {
@@ -306,15 +365,23 @@ object SyncMerge {
 
     /** 两份手动考试取并集：本机那份优先，按日期时间排好。 */
     fun unionExams(local: List<Exam>, remote: List<Exam>): List<Exam> {
-        fun key(exam: Exam): String = if (exam.id.isNotBlank()) {
-            exam.id
-        } else {
-            "${exam.date}|${exam.startTime}|${exam.course}|${exam.note}"
-        }
         val seen = HashSet<String>()
         return (local + remote)
-            .filter { seen.add(key(it)) }
+            .filter { seen.add(examKey(it)) }
             .sortedWith(compareBy({ it.date }, { it.startTime }))
             .map { it.copy(manual = true) }
+    }
+
+    /**
+     * 一场考试的身份：能拿去重的那几个字段。
+     *
+     * 有 `id` 用 `id`（同一场考试改了时间也还是同一场）；没有就按内容拼 ——
+     * 手敲的考试本来就没有 id。**这个口径同时给 [unionExams] 与 [sameExams] 用**，
+     * 两边各写一份迟早会不一致，「合并去重」与「是否一致」对不上。
+     */
+    fun examKey(exam: Exam): String = if (exam.id.isNotBlank()) {
+        "id:${exam.id}"
+    } else {
+        "${exam.date}|${exam.startTime}|${exam.course}|${exam.note}"
     }
 }

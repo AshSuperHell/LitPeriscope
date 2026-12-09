@@ -3,7 +3,11 @@ package com.luolit.app.ui.native
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
@@ -11,6 +15,7 @@ import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.feature.bath.BathActions
 import com.luolit.app.feature.bath.BathScreen
 import com.luolit.app.feature.bath.BathUiState
+import com.luolit.app.feature.campus.CampusScreen
 import com.luolit.app.feature.checkin.CheckinActions
 import com.luolit.app.feature.checkin.CheckinScreen
 import com.luolit.app.feature.checkin.CheckinUiState
@@ -22,7 +27,6 @@ import com.luolit.app.feature.grades.GradesUiState
 import com.luolit.app.feature.overview.OverviewScreen
 import com.luolit.app.feature.overview.OverviewTarget
 import com.luolit.app.feature.overview.OverviewUiState
-import com.luolit.app.model.RechargeTarget
 import com.luolit.app.feature.schedule.ScheduleScreen
 import com.luolit.app.feature.schedule.ScheduleUiState
 import com.luolit.app.feature.schedule.ScheduleViewMode
@@ -32,6 +36,8 @@ import com.luolit.app.feature.settings.SettingsHomeScreen
 import com.luolit.app.feature.settings.SettingsPage
 import com.luolit.app.feature.settings.SettingsPageScreen
 import com.luolit.app.feature.settings.SettingsUiState
+import com.luolit.app.model.NavPage
+import com.luolit.app.model.RechargeTarget
 import com.luolit.app.ui.UiState
 import kotlinx.collections.immutable.toPersistentList
 import ui.feice.mochi.basic.MochiTabItem
@@ -96,6 +102,15 @@ private fun normalizeHint(hint: String): String = when (val raw = hint.trim().lo
     else -> raw
 }
 
+/** 标签页的图标。图标是画法，属于外壳；[NavPage] 只负责 key / 文案 / 顺序。 */
+private fun NavPage.icon(): String = when (this) {
+    NavPage.Overview -> LitIcons.Overview
+    NavPage.Schedule -> LitIcons.Schedule
+    NavPage.Exams -> LitIcons.Exams
+    NavPage.Grades -> LitIcons.Grades
+    NavPage.Campus -> LitIcons.Campus
+}
+
 /** 新原生应用的一级导航。页面逐个迁移期间，未完成的目的地显示明确的占位态。 */
 @Composable
 fun NativeApp(
@@ -116,6 +131,8 @@ fun NativeApp(
     onOverviewOpenSettings: () -> Unit,
     onOverviewOpenRecharge: (RechargeTarget) -> Unit,
     onConsumeRouteHint: () -> Unit,
+    /** 外部跳转落到了一个被用户关掉的页面时，把它重新打开（否则点了没反应）。 */
+    onShowPage: (NavPage) -> Unit,
     onGradeQuery: (String) -> Unit,
     onGradeTerm: (String) -> Unit,
     onGradeRefresh: () -> Unit,
@@ -130,31 +147,55 @@ fun NativeApp(
     onScheduleRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val initial = NativeDestination.fromRoute(state.routeHint)?.ordinal ?: 0
-    val tabState = rememberMochiTabScaffoldState(initial)
+    // 标签栏显示哪几页由偏好决定（设置 → 页面设置）。概览与课表恒在其中。
+    val pages = state.pages.visible
+
+    // 选中的是**页面**而不是下标：页面列表会随设置变化，存下标会在关掉一页之后
+    // 悄悄跳到邻居页上去。存枚举名则跨重建、跨列表变化都稳定。
+    var currentPage by rememberSaveable {
+        mutableStateOf(NavPage.fromRoute(state.routeHint) ?: NavPage.Overview)
+    }
+    // 当前页可能被用户关掉（或外部跳转还没来得及把它打开）：**在组合里**算一个
+    // 兜底页，而不是等 `LaunchedEffect` 事后改。否则中间那一帧会拿 -1 当选中下标，
+    // 标签栏高亮跳到第一页再跳回来，肉眼可见地闪一下。
+    val effectivePage = if (currentPage in pages) currentPage else pages.firstOrNull() ?: NavPage.Overview
+    // 被关掉的当前页要真的退下去（否则用户重新打开它时会被莫名扔回去）。
+    // `routeHint` 非空时先不动 —— 那条意图马上会把它重新打开。
+    LaunchedEffect(pages, currentPage, state.routeHint) {
+        if (currentPage !in pages && state.routeHint == null) currentPage = effectivePage
+    }
+
+    val currentIndex = pages.indexOf(effectivePage).coerceAtLeast(0)
+    val tabState = rememberMochiTabScaffoldState(currentIndex)
+    // 列表顺序变了才把下标对回当前页，避免标签栏高亮错位。
+    LaunchedEffect(pages, effectivePage) {
+        val target = pages.indexOf(effectivePage)
+        if (target >= 0 && tabState.selectedIndex != target) tabState.select(target)
+    }
+
     // 导航栈：根是标签页，设置是推入的一页。rememberMochiNavigator 自带 saveable，
     // 转屏和进程回收后栈还在。
     val nav = rememberMochiNavigator(TabsRoute)
-    val items = remember {
-        NativeDestination.entries.map { destination ->
+    val items = remember(pages) {
+        pages.map { page ->
             MochiTabItem(
-                label = destination.label,
+                label = page.label,
                 // iOS 的习惯：未选中描边，选中换成实心
                 selectedIcon = { tint ->
                     LitIcon(
-                        name = destination.icon,
+                        name = page.icon(),
                         tint = tint,
                         size = TabIconSize,
                         filled = true,
-                        contentDescription = destination.label,
+                        contentDescription = page.label,
                     )
                 },
                 icon = { tint ->
                     LitIcon(
-                        name = destination.icon,
+                        name = page.icon(),
                         tint = tint,
                         size = TabIconSize,
-                        contentDescription = destination.label,
+                        contentDescription = page.label,
                     )
                 },
             )
@@ -197,7 +238,12 @@ fun NativeApp(
             while (nav.current.isPushedPage() && nav.pop()) {
                 // 一直退到标签页为止
             }
-            NativeDestination.fromRoute(hint)?.let { tabState.select(it.ordinal) }
+            NavPage.fromRoute(hint)?.let { page ->
+                // 目标页被用户关掉了：重新打开它。关掉只代表「不想在标签栏看到」，
+                // 不代表「永远不去」，而通知 / 小组件是用户自己点的。
+                if (page !in pages) onShowPage(page)
+                currentPage = page
+            }
         }
         onConsumeRouteHint()
     }
@@ -285,6 +331,7 @@ fun NativeApp(
             else -> MochiTabScaffold(
                 items = items,
                 state = tabState,
+                onSelect = { index -> pages.getOrNull(index)?.let { currentPage = it } },
             ) { index ->
                 // 外层 MochiTabScaffold 已经持有完整的液态玻璃（底部悬浮标签栏 + 按压玻璃泡透镜），
                 // 并把整页录成 backdrop 供下拉菜单 / 弹窗 / 弹层取样。
@@ -297,8 +344,8 @@ fun NativeApp(
                     outerMaterials.copy(bar = null, control = null)
                 }
                 MochiMaterialsScope(tabContentMaterials) {
-                    when (NativeDestination.entries[index]) {
-                        NativeDestination.Overview -> OverviewScreen(
+                    when (pages.getOrNull(index)) {
+                        NavPage.Overview -> OverviewScreen(
                             state = overviewState,
                             onRefresh = onOverviewRefresh,
                             onJumpToWeek = onOverviewJumpToWeek,
@@ -307,7 +354,7 @@ fun NativeApp(
                             onOpenRecharge = onOverviewOpenRecharge,
                         )
 
-                        NativeDestination.Schedule -> ScheduleScreen(
+                        NavPage.Schedule -> ScheduleScreen(
                             state = scheduleState,
                             onWeekSelected = onScheduleWeek,
                             onViewModeSelected = onScheduleViewMode,
@@ -316,7 +363,7 @@ fun NativeApp(
                             onOpenSettings = { nav.push(SettingsRoute) },
                         )
 
-                        NativeDestination.Exams -> ExamsScreen(
+                        NavPage.Exams -> ExamsScreen(
                             state = examsState,
                             onTermSelected = onExamTerm,
                             onRefresh = onExamRefresh,
@@ -325,7 +372,7 @@ fun NativeApp(
                             onOpenSettings = { nav.push(SettingsRoute) },
                         )
 
-                        NativeDestination.Grades -> GradesScreen(
+                        NavPage.Grades -> GradesScreen(
                             state = gradesState,
                             onQueryChange = onGradeQuery,
                             onTermSelected = onGradeTerm,
@@ -333,6 +380,29 @@ fun NativeApp(
                             onLogin = onGradeLogin,
                             onOpenSettings = { nav.push(SettingsRoute) },
                         )
+
+                        NavPage.Campus -> {
+                            // 这一页只列两个入口，行尾却是「用水码 / 今日签到状态」这类会过期的值。
+                            // 进页面刷一次，免得用户看到昨天那条「已签到」——两个 Controller 的
+                            // 初始状态都是空的，不刷就永远停在「还没读到」。
+                            LaunchedEffect(Unit) {
+                                bathActions.refresh()
+                                checkinActions.refresh()
+                            }
+                            CampusScreen(
+                                bathState = bathState,
+                                checkinState = checkinState,
+                                onOpenBath = { nav.push(BathRoute) },
+                                onOpenCheckin = { nav.push(CheckinRoute) },
+                                onOpenSettings = { nav.push(SettingsRoute) },
+                                onRefresh = {
+                                    bathActions.refresh()
+                                    checkinActions.refresh()
+                                },
+                            )
+                        }
+
+                        null -> Unit
                     }
                 }
             }
@@ -345,33 +415,3 @@ fun NativeApp(
 
 /** 标签图标 22dp：和 17sp 正文旁的符号框一样大（Mochi 的 iOS 尺寸） */
 private val TabIconSize = 22.dp
-
-/**
- * 底部标签栏的四个目的地。
- *
- * **设置不在其中**：它由概览页右上角的按钮推入（见 [SettingsScreen]）。理由有两条：
- *  - 刷新已经只有下拉一个入口，右上角那个刷新按钮就成了重复项；
- *  - 设置是低频页，占一个常驻标签位不划算 —— 四个标签每个都能更宽、更好点。
- *
- * 下标即标签位置，`ordinal` 被用来 `select()`，所以**顺序就是显示顺序**，不能随便插。
- */
-private enum class NativeDestination(
-    val label: String,
-    val icon: String,
-) {
-    Overview("概览", LitIcons.Overview),
-    Schedule("课表", LitIcons.Schedule),
-    Exams("考试", LitIcons.Exams),
-    Grades("成绩", LitIcons.Grades),
-    ;
-
-    companion object {
-        fun fromRoute(route: String?): NativeDestination? = when (route?.trim()?.lowercase()) {
-            "overview" -> Overview
-            "week", "schedule" -> Schedule
-            "exam", "exams" -> Exams
-            "grades", "grade" -> Grades
-            else -> null
-        }
-    }
-}
