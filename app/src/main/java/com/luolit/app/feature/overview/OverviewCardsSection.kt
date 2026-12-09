@@ -371,6 +371,8 @@ private fun MoneyHero(amount: String, unit: String, dimmed: Boolean, busy: Boole
 @Composable
 internal fun PowerUsageSheet(
     usage: List<OverviewCardUi.PowerUsagePointUi>,
+    /** 「3 号楼 412」；两个都没有时为空串。 */
+    room: String,
     forecast: String,
     canRecharge: Boolean,
     onRecharge: () -> Unit,
@@ -403,7 +405,7 @@ internal fun PowerUsageSheet(
                     )
                 } else {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        PowerUsageChart(usage.takeLast(30))
+                        PowerUsageChart(usage.takeLast(30), room)
                         if (forecast.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -434,7 +436,7 @@ internal fun PowerUsageSheet(
 }
 
 @Composable
-private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>) {
+private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>, room: String) {
     if (points.isEmpty()) return
     val scheme = MochiTheme.colorScheme
     val max = points.maxOf { it.kwh }.coerceAtLeast(0.1)
@@ -467,10 +469,13 @@ private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>) {
                     style = MochiTheme.textStyles.footnote,
                     color = scheme.primary,
                 )
+                // 这里原来写「左右滑动 · 点击查看」：那是一句教怎么用的废话，图表本身
+                // 就摆在眼前。换成寝室名 —— 用户点开这张卡最想确认的正是「这是哪间屋的」。
                 Text(
-                    text = if (points.size > 7) "左右滑动 · 点击查看" else "点击查看用量",
+                    text = room.ifBlank { "每日用电" },
                     style = MochiTheme.textStyles.footnote,
                     color = scheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
             Spacer(Modifier.height(8.dp))

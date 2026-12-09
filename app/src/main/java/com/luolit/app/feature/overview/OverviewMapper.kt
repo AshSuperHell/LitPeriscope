@@ -454,7 +454,11 @@ private fun buildBalance(
 private fun buildPower(
     power: com.luolit.app.model.PowerUiState,
 ): OverviewCardUi.Power {
-    val room = ""
+    // 「子衿学生公寓 子衿楼-222」：楼栋和房间号来自电费接口，两个都可能缺一个
+    val room = listOf(power.building, power.room)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString(" ")
     val forecast = when {
         // 卡片只显示结论：括号里的日均用量是报表语言，不该挤在概览卡上
         power.forecastText.isNotBlank() -> power.forecastText.substringBefore("（").trim()

@@ -103,7 +103,7 @@ private fun OverviewContent(
         modifier = modifier,
         actions = {
             // 右上角放设置，不放刷新：下拉已经是刷新，两个入口是重复的，
-            // 而设置是低频但必须够得着 —— 底部标签栏腾出来给了四个高频页。
+            // 而设置是低频但必须够得着 —— 底部标签栏腾出来给了高频页。
             // 这也是 Mochi 示例里的用法（AboutButton：右上角一个圆按钮推入新页）。
             LitSettingsButton(onClick = onOpenSettings)
         },
@@ -147,6 +147,7 @@ private fun OverviewContent(
     if (showPowerUsage && powerCard != null) {
         PowerUsageSheet(
             usage = powerCard.usage,
+            room = powerCard.room,
             forecast = powerCard.forecast,
             canRecharge = powerCard.canRecharge,
             onRecharge = { onOpenRecharge(RechargeTarget.Power) },

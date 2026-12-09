@@ -32,6 +32,10 @@ import ui.feice.mochi.theme.MochiTheme
  *
  * 卡片本身不再放充值按钮：弹层里有完整的上下文（这张卡是谁的、什么时候读到的），
  * 充值与重新登录也都能在同一个地方完成。半屏足够，不挡概览。
+ *
+ * **没有消费记录**：学校流水接口（`/selftrade/queryCardSelfTradeList`）目前对这套部署
+ * 一律返回 `success=false`「服务异常」，连官网页面自己的请求也一样，客户端接不了。
+ * 等学校修好或从微哨拿到可用凭证再加，别在这里放一个永远转圈的入口。
  */
 @Composable
 internal fun BalanceDetailSheet(
