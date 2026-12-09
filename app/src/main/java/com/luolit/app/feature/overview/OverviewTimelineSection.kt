@@ -454,9 +454,13 @@ private fun LessonBlock(
             }
         }
         if (!compact) {
-            val meta = listOf("${node.startTime}–${node.endTime}", node.sectionLabel, node.place)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
+            // 课程卡只留「时间 · 地点」：节次在课表页看，概览的时间轴用它反而多一层噪音。
+            // 考试卡的 sectionLabel 存的是备注（如「补考」），这里要继续显示。
+            val meta = buildList {
+                add("${node.startTime}–${node.endTime}")
+                if (node.isExam && node.sectionLabel.isNotBlank()) add(node.sectionLabel)
+                if (node.place.isNotBlank()) add(node.place)
+            }.joinToString(" · ")
             if (meta.isNotBlank()) {
                 Spacer(Modifier.height(1.dp))
                 Text(
@@ -627,14 +631,18 @@ class TimelineLayout(
     /** 某个时刻在整条轴上的 0..1 位置。 */
     fun fractionOf(minute: Int): Float {
         if (slots.isEmpty()) return 0f
-        val idx = slots.indexOfFirst { minute >= it.from && minute <= it.to }
-            .let { if (it >= 0) it else slots.lastIndex }
+        // 早于范围起点（比如凌晨看下午的课）必须贴顶，晚于终点贴底。
+        // 不能落进「最后一段再按 0 比例」——那会把凌晨画到课程轴底部。
+        if (minute <= slots.first().from) return 0f
+        if (minute >= slots.last().to) return 1f
+        val idx = slots.indexOfFirst { minute >= it.from && minute < it.to }
+            .takeIf { it >= 0 } ?: slots.lastIndex
         val slot = slots[idx]
         val span = effectiveSpan(slot)
         val ratio = if (slot.to <= slot.from) 0f
         else ((minute - slot.from).toFloat() / (slot.to - slot.from)).coerceIn(0f, 1f)
         val pos = starts[idx] + span * ratio
-        return (pos.toFloat() / effectiveMinutes).coerceIn(0f, 1f)
+        return (pos / effectiveMinutes).coerceIn(0f, 1f)
     }
 
     /** 某段区间的上下边界（0..1），用于摆课程卡。 */
