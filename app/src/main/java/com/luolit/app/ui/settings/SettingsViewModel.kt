@@ -211,7 +211,6 @@ class SettingsViewModel(
         override fun setDavPassword(value: String) = container.dav.setPassword(value)
         override fun setDavFile(value: String) = container.dav.setFile(value)
         override fun setDavAutoUpload(on: Boolean) = container.dav.setAutoUpload(on)
-        override fun setDavAutoDownload(on: Boolean) = container.dav.setAutoDownload(on)
         override fun setSyncItem(item: com.luolit.app.core.data.sync.SyncItem, on: Boolean) =
             container.dav.setSyncItem(item, on)
         override fun toggleDavScopeExpanded() = container.dav.toggleScopeExpanded()

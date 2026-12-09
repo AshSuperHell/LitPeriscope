@@ -112,7 +112,6 @@ open class TaskViewModel(
     init {
         // 网盘导入 / 兜底把磁盘数据换掉了：教务、考试、校园卡、外观、排布全部重读
         container.dav.onImported = ::reloadAfterDavImport
-        container.dav.onFallbackLoaded = ::reloadAfterDavFallback
         // 教务恢复：定登录阶段 + 顺手补一次错过的刷新（校园卡 / 电费 / 网盘由容器回调接线）
         container.edu.restore()
         // 提醒的定时任务都排一遍；`refreshHealth()` 内部会同步保活任务并重读系统权限。
@@ -375,6 +374,7 @@ open class TaskViewModel(
         container.reloadScheduleViewMode()
         applyStoredLayout()
     }
+
 
     /**
      * 从磁盘把**排布**还原进 [UiState]，WebDAV 导入/兜底复用同一份逻辑。

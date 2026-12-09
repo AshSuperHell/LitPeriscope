@@ -26,11 +26,13 @@ import kotlinx.serialization.json.Json
  * 同步包。换设备后仍然要各自登录一次教务、各自绑定一次校园卡 —— 这是刻意的，
  * 「把 cookie 写进网盘」等于把学校账号的会话交给第三方存储，收益只有省一次登录。
  *
- * 包里放的是「登录也补不回来的东西」：
- *  - 课表快照（`snapshot.json` 的内容）：没网、没登录时也能看；
- *  - 手动考试：用户手敲的专业课考试，丢了要重敲；
- *  - 校园卡余额：只是个数字与读取时间，不含凭据；
+ * 包里放的是「登录也补不回来的东西」，**只有两样**：
+ *  - 手动考试：用户手敲的专业课考试，教务根本不发布；
  *  - 设备偏好：主题、字号、dock、触感、页面与卡片排布。
+ *
+ * 课表、成绩、校园卡余额、电费、澡堂、查寝**刻意不放**：它们都是服务端数据的缓存，
+ * 换台设备登录一次就全回来了。塞进包里只会让包变大、让冲突变多，还要在「合并」里
+ * 让用户为它们做没有意义的选择。
  *
  * 几个字段都不参与序列化的「默认值」语义：全部给了缺省值，这样旧包少字段、
  * 新包多字段都能互相读（`ignoreUnknownKeys` + 缺省值），不需要做版本迁移。
@@ -43,40 +45,19 @@ data class SyncBundle(
     @SerialName("at") val at: Long = 0L,
     /** 生成它的设备名（Build.MODEL），界面只说「来自哪台设备」。 */
     @SerialName("from") val from: String = "",
-    /**
-     * 数据基准时间：这台设备上**最后一次成功从教务拉数据**的时刻。
-     *
-     * 新旧判定的唯一依据。用「数据的年龄」而不是「打包的时间」：手机时钟可能被改过，
-     * 但一份 2026-11-12 拉的快照和一份 2026-11-01 拉的快照，哪个新是客观的。
-     */
-    @SerialName("dataAt") val dataAt: Long = 0L,
     /** 偏好版本时间：最后一次改主题/字号/排布/自动同步开关的时刻。 */
     @SerialName("prefAt") val prefAt: Long = 0L,
-    val snapshot: Snapshot? = null,
     val manualExams: List<Exam> = emptyList(),
-    /** 校园卡余额与读取时间；**没有 cookie**。 */
-    val card: SyncCard? = null,
-    /** 寝室电费展示、每日用电、预测采样与房间列表；**没有 cookie**。 */
-    val power: SyncPower? = null,
-    /** 澡堂默认浴室与当日预约记录；**没有 cookie**。 */
-    val bath: SyncBath? = null,
-    /** 智能查寝最近状态；**没有 cookie**。 */
-    val checkin: SyncCheckin? = null,
     val prefs: SyncPrefs = SyncPrefs(),
 ) {
     /**
      * 一份什么都没有的包没有上传价值。
      *
-     * 只看**数据**（快照 / 手动考试 / 余额 / 电费 / 澡堂 / 查寝）：偏好单独一项时也算「有内容」——
-     * 用户在新设备上还没登录教务，但想先把主题和页面排布同步过去，这是合理的。
+     * 偏好单独一项时也算「有内容」：用户在新设备上还没登录教务，
+     * 但想先把主题和页面排布同步过去，这是合理的。
      */
     val hasData: Boolean
-        get() = snapshot != null ||
-            manualExams.isNotEmpty() ||
-            card != null ||
-            (power != null && !power.isEmpty) ||
-            (bath != null && !bath.isEmpty) ||
-            (checkin != null && !checkin.isEmpty)
+        get() = manualExams.isNotEmpty()
 
     /** 整包都是空的（连偏好都没有）才叫空。 */
     val isEmpty: Boolean
@@ -101,7 +82,12 @@ data class SyncBundle(
     }
 }
 
-/** 同步包里的校园卡信息：只有数字和身份显示信息，没有任何凭据。 */
+/**
+ * 本地存储用的 DTO：校园卡余额与读取时间。**不再进同步包**（官网能拉到）。
+ *
+ * 留着是因为 `Store.exportCard` / `importCard` 还在用它做本机读写，
+ * 只是 WebDAV 那条路不再传它了。
+ */
 @Serializable
 data class SyncCard(
     val balance: String = "",
@@ -112,7 +98,7 @@ data class SyncCard(
     val at: Long = 0L,
 )
 
-/** 同步包里的寝室电费缓存：楼栋房号、读数、每日耗电明细、预测采样与房间列表；不含任何凭据。 */
+/** 本地存储用的 DTO：寝室电费缓存。**不再进同步包**。 */
 @Serializable
 data class SyncPower(
     val building: String = "",
@@ -140,7 +126,7 @@ data class SyncPower(
             devices.isEmpty()
 }
 
-/** 同步包里的澡堂偏好与当前预约缓存；不含任何凭据。 */
+/** 本地存储用的 DTO：澡堂偏好与当前预约缓存。**不再进同步包**。 */
 @Serializable
 data class SyncBath(
     val defaultCode: String = "",
@@ -161,7 +147,7 @@ data class SyncBath(
             activeOrderNo.isBlank()
 }
 
-/** 同步包里的智能查寝最近记录；不含任何凭据。 */
+/** 本地存储用的 DTO：智能查寝最近记录。**不再进同步包**。 */
 @Serializable
 data class SyncCheckin(
     val lastDate: String = "",
@@ -229,15 +215,18 @@ data class SyncPrefs(
 }
 
 /**
- * 下载到本地、还没落盘的一份同步包，附带冲突判定所需的信息。
+ * 读到的一份云端同步包，附带冲突判定所需的信息。
+ *
+ * 包里只有手动考试与偏好两项，所以「会不会覆盖」也只有两个判断：
+ * 本机已有考试而云端也有，以及两边设置不一样。
  */
 data class ImportPlan(
     val bundle: SyncBundle,
-    /** 云端的数据基准时间。 */
-    val remoteDataAt: Long,
-    /** 本机的数据基准时间（读不到快照时为 0）。 */
-    val localDataAt: Long,
-    /** 云端有本机设置里没有的东西（或比本机新）时，导入会覆盖本地。 */
+    /** 云端偏好的版本时间。 */
+    val remotePrefAt: Long,
+    /** 本机的偏好版本时间（没改过时为 0）。 */
+    val localPrefAt: Long,
+    /** 云端有手动考试、本机也有 —— 导入会合并而不是覆盖，但要让用户知道。 */
     val overwritesData: Boolean,
     val overwritesPrefs: Boolean,
     /** 下载到的那份云端文件的内容哈希；导入后记下来，作为下次自动上传的冲突基线。 */
@@ -250,61 +239,51 @@ data class ImportPlan(
 /**
  * 同步冲突的判定规则（纯函数，单测直接喂数）。
  *
- * 三条规则，按顺序：
- *  1. **本地什么都没有 → 直接导入**。新装的机器、清过数据的机器都属于这一档，
- *     这时候谈不上「覆盖」，不需要确认；
- *  2. **数据新旧只看 `dataAt`**：云端基准时间比本地新，才认为云端更权威；
- *     云端更旧时仍然导入（用户主动点的「下载」），但确认框里要说明「云端更旧」；
- *  3. **偏好只要与本机不同就算覆盖**：偏好没有「新旧」可言，用户在当前设备上改过的
+ * 包里只剩两项，所以规则也只有两条：
+ *  1. **手动考试是并集**：两边都有的会合在一起，不丢东西；但本机一场都没有时
+ *     直接写进去是「白捡」，不必打扰用户，所以只在两边都有考试时提示一句；
+ *  2. **偏好只要与本机不同就算覆盖**：偏好没有「新旧」可言，用户在当前设备上改过的
  *     主题与排布会被替换 —— 这是必须弹确认的主要原因。
  */
 object SyncMerge {
 
     fun plan(
         remote: SyncBundle,
-        localDataAt: Long,
-        localHasSnapshot: Boolean,
+        localPrefAt: Long,
+        localExamCount: Int,
         localPrefs: SyncPrefs,
         remoteHash: String = "",
-    ): ImportPlan {
-        val remoteHasData = remote.hasData
-        // 本机已有数据时，导入一律会覆盖（哪怕是同一份），所以只在本机确实有东西时需要确认
-        val overwritesData = remoteHasData && localHasSnapshot
+    ): ImportPlan = ImportPlan(
+        bundle = remote,
+        remotePrefAt = remote.prefAt,
+        localPrefAt = localPrefAt,
+        overwritesData = remote.manualExams.isNotEmpty() && localExamCount > 0,
         // 云端偏好与本机不同才算覆盖：不然每次下载都弹确认，用户只会闭眼点「继续」
-        val overwritesPrefs = !remote.prefs.isEmpty && remote.prefs != localPrefs
+        overwritesPrefs = !remote.prefs.isEmpty && remote.prefs != localPrefs,
+        remoteHash = remoteHash,
+    )
 
-        return ImportPlan(
-            bundle = remote,
-            remoteDataAt = remote.dataAt,
-            localDataAt = localDataAt,
-            overwritesData = overwritesData,
-            overwritesPrefs = overwritesPrefs,
-            remoteHash = remoteHash,
-        )
-    }
-
-    /** 给人看的一句话：云端那份是哪天的、比本机新还是旧。 */
-    fun freshnessLabel(remoteDataAt: Long, localDataAt: Long): String {
+    /** 给人看的一句话：云端那份偏好是哪天的。 */
+    fun freshnessLabel(remotePrefAt: Long, localPrefAt: Long): String {
         val fmt = DateTimeFormatter.ofPattern("M月d日 HH:mm")
         fun stamp(millis: Long): String = if (millis <= 0L) {
             "未知"
         } else {
             LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(millis), ZoneId.systemDefault()).format(fmt)
         }
-        val remote = stamp(remoteDataAt)
+        val remote = stamp(remotePrefAt)
         return when {
-            localDataAt <= 0L -> "云端数据 $remote"
-            remoteDataAt > localDataAt -> "云端数据 $remote，比本机新"
-            remoteDataAt == localDataAt -> "云端数据 $remote，与本机相同"
-            else -> "云端数据 $remote，比本机旧（本机 ${stamp(localDataAt)}）"
+            localPrefAt <= 0L -> "云端设置来自 $remote"
+            remotePrefAt > localPrefAt -> "云端设置来自 $remote，比本机新"
+            remotePrefAt == localPrefAt -> "云端设置来自 $remote，与本机相同"
+            else -> "云端设置来自 $remote，比本机旧（本机 ${stamp(localPrefAt)}）"
         }
     }
 
     /**
-     * 合并时每一项的默认方向。
+     * 合并时设置用哪一边：云端更新才默认用云端。
      *
      * 手动考试不需要选：两边各敲的都要留（见 [merge] 的并集）。
-     * 所以唯一要用户点头的是设置 —— 按 `prefAt` 比，云端更新才默认用云端。
      */
     fun defaultRemoteItems(remote: SyncBundle, localPrefAt: Long): Set<SyncItem> =
         if (remote.prefAt > localPrefAt) setOf(SyncItem.PREFS) else emptySet()
@@ -314,21 +293,14 @@ object SyncMerge {
      *
      * - **手动考试取并集**：两台设备各敲的专业课考试都要留下，按「日期 + 开始时间 + 课程 + 备注」
      *   去重，同一场在两边都有时以本机那份为准；
-     * - **偏好整份二选一**：逐字段拼会得到用户没设过的组合；
-     * - 其余缓存项一律用本机 —— 它们刷新一次就回来了，不需要合并。
+     * - **偏好整份二选一**：逐字段拼会得到用户没设过的组合。
      */
     fun merge(local: SyncBundle, remote: SyncBundle, fromRemote: Set<SyncItem>): SyncBundle =
         SyncBundle(
             at = System.currentTimeMillis(),
             from = local.from,
-            dataAt = local.dataAt,
             prefAt = if (SyncItem.PREFS in fromRemote) remote.prefAt else local.prefAt,
-            snapshot = local.snapshot,
             manualExams = unionExams(local.manualExams, remote.manualExams),
-            card = local.card,
-            power = local.power,
-            bath = local.bath,
-            checkin = local.checkin,
             prefs = if (SyncItem.PREFS in fromRemote) remote.prefs else local.prefs,
         )
 

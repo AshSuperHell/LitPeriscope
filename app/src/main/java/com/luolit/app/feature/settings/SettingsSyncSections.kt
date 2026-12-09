@@ -8,12 +8,7 @@ import com.luolit.app.model.RefreshUiState
 
 /** 同步内容的勾选项与显示名。顺序即界面顺序。 */
 internal val SYNC_ITEMS = listOf(
-    SyncItem.SNAPSHOT to "课表与成绩",
     SyncItem.EXAMS to "手动考试",
-    SyncItem.CARD to "校园卡余额",
-    SyncItem.POWER to "寝室电费",
-    SyncItem.BATH to "澡堂记录",
-    SyncItem.CHECKIN to "查寝状态",
     SyncItem.PREFS to "外观与设置",
 )
 
@@ -133,14 +128,6 @@ internal fun davSection(
                 title = "自动上传",
                 checked = dav.autoUpload,
                 onChange = actions::setDavAutoUpload,
-            ),
-        )
-        add(
-            SettingsRowUi.Toggle(
-                key = "dav-auto-download",
-                title = "刷新失败时读云端",
-                checked = dav.autoDownload,
-                onChange = actions::setDavAutoDownload,
             ),
         )
         /*

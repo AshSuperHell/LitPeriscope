@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * **越界处用回调交接**（与 `DavController.onImported` 同一套做法，可变字段而非
  * 构造参数，因为容器先于界面创建）：
  *  - 启动时校园卡 / 电费「放了半天没更新」要顺手刷一次 —— [onCardStale] / [onPowerStale]；
- *  - 全新设备没快照但配过网盘，自动拉一次 —— [onDavAutoDownload]。
+ *  - 启动时校园卡 / 电费放久了没更新，要顺手刷一次 —— [onCardStale] / [onPowerStale]。
  */
 class EduController(
     private val store: Store,
@@ -67,9 +67,6 @@ class EduController(
 
     /** 启动时电费放了半天没更新：顺手拉一次读数。 */
     var onPowerStale: () -> Unit = {}
-
-    /** 全新设备（没快照）但配过网盘且开了自动下载：静默拉云端数据。 */
-    var onDavAutoDownload: () -> Unit = {}
 
     /** 刷新的互斥闸门。 */
     private val refreshGuard = AtomicBoolean(false)
@@ -154,12 +151,9 @@ class EduController(
         }
 
         // 统一身份不做开机静默重登：失效后由用户去设置里手动登录。
-        // 新装的机器 / 清过数据的机器：本地没快照但配过网盘，自动拉一次。
-        // 只在「确实什么都没有」时触发——有本地数据时自动下载会静默覆盖用户界面设置。
-        val davState = dav.ui.value
-        if (snapshot == null && davState.autoDownload && davState.configured) {
-            onDavAutoDownload()
-        }
+        //
+        // 新装机器不再自动拉云端：同步包里只有手动考试与设置，拉下来也补不回课表 ——
+        // 课表要靠登录教务自己拉。所以开机时什么都不做，比静默写一遍偏好更干净。
     }
 
     // ------------------------------------------------------------------ 刷新
@@ -248,9 +242,8 @@ class EduController(
                             },
                         )
                     }
-                    // 兜底只在「确实失效」时做：主动退出的人刚看过本地数据，
-                    // 再拿云端那份盖一遍，只会把更新的数据换成更旧的。
-                    if (expired) dav.fetchFallback()
+                    // 教务失效时不再读云端兜底：课表本来就是官网数据，本地那份仍在；
+                    // 同步包里也不再装快照，读了也补不回课表。
                     if (!silent) clearMarkLater()
                     return@launch
                 }
@@ -399,8 +392,8 @@ class EduController(
                     notify.refreshHealth()
                     if (dataChanged) dav.uploadIfConfigured()
                 }
-                // 两个已登录账户都失败（或压根没登录）→ WebDAV 兜底，至少能看到数据
-                if (!anySuccess) dav.fetchFallback()
+                // 两个已登录账户都失败时不再读云端兜底：课表、余额这些官网能重新拉，
+                // 同步包里只有手动考试与设置，救不了「看不到课表」这件事。
             } finally {
                 refreshGuard.set(false)
             }

@@ -327,81 +327,58 @@ class WebDavTest {
  */
 class SyncBundleTest {
 
+
     private fun bundle(
-        dataAt: Long = 1_000L,
-        snapshot: Snapshot? = Snapshot(TimetableData(term = Term("202601", "x"))),
+        prefAt: Long = 1_000L,
         manual: List<Exam> = emptyList(),
         prefs: SyncPrefs = SyncPrefs(themeMode = "Dark", overviewOrder = "Semester,Timeline"),
-        card: SyncCard? = SyncCard(balance = "10.62", name = "李小明"),
-    ) = SyncBundle(at = 2_000L, from = "Pad", dataAt = dataAt, snapshot = snapshot, manualExams = manual, prefs = prefs, card = card)
+    ) = SyncBundle(at = 2_000L, from = "Pad", prefAt = prefAt, manualExams = manual, prefs = prefs)
+
+    private fun exam(course: String, date: String = "2026-12-20", start: String = "09:00") = Exam(
+        date = date, startTime = start, endTime = "11:00", course = course, place = "A101",
+    )
 
     @Test
     fun `编码解码往返`() {
-        val original = bundle().copy(
-            power = SyncPower(
-                building = "西苑 3 号楼",
-                room = "3-402",
-                kwh = "28.50",
-                money = "15.10",
-                subsidy = "2.00",
-                subsidyMoney = "1.06",
-                at = 10_000L,
-                dailyAt = 9_000L,
-                dailyRoom = "3-402",
-                daily = listOf(ZhydService.DailyUsage("2026-12-06", 3.4)),
-                history = listOf(PowerSample(at = 10_000L, kwh = 28.5, money = 15.1, room = "3-402")),
-                devices = listOf(ZhydService.PowerDevice(roomId = "R1", buildName = "西苑 3 号楼", room = "3-402")),
-            ),
-            bath = SyncBath(
-                defaultCode = "B01",
-                lastCode = "B01",
-                activeCode = "654321",
-                activeRoom = "一食堂浴室",
-                activeRoomCode = "B01",
-                activeSlot = "18:00 - 18:30",
-                activeDate = "2026-12-07",
-                activeOrderNo = "ORD-1",
-                lastAt = 11_000L,
-            ),
-            checkin = SyncCheckin(
-                lastDate = "2026-12-07",
-                lastStatus = "已签到",
-                lastAt = 12_000L,
-            ),
+        val original = bundle(
+            manual = listOf(exam("数据结构")),
             prefs = SyncPrefs(
                 themeMode = "Dark",
                 overviewOrder = "Semester,Timeline",
-                overviewHidden = "",
-                hasOverviewHidden = true,
-                glassEffect = "off",
-                scheduleViewMode = "day",
+                themeSeed = 0xFF6750A4,
+                glassEffect = "on",
+                scheduleViewMode = "week",
                 classReminderOn = "on",
-                powerLowAlertOn = "on",
-                checkinReminderOn = "off",
                 keepAliveOn = "on",
                 autoEduRefreshOn = "on",
                 autoEduRefreshMinutes = 120,
-                autoCardRefreshOn = "off",
-                autoCardRefreshMinutes = 180,
             ),
         )
         val text = SyncBundle.encode(original)
         val back = SyncBundle.decode(text)!!
-        assertEquals(original.dataAt, back.dataAt)
+        assertEquals(original.prefAt, back.prefAt)
         assertEquals(original.prefs, back.prefs)
-        assertEquals("10.62", back.card!!.balance)
-        assertEquals(original.power, back.power)
-        assertEquals(original.bath, back.bath)
-        assertEquals(original.checkin, back.checkin)
-        assertFalse("新增业务缓存也不允许混入 cookie", text.contains("cookie", ignoreCase = true))
+        assertEquals(1, back.manualExams.size)
+        assertEquals("数据结构", back.manualExams.single().course)
+        assertFalse("包里不允许混入 cookie", text.contains("cookie", ignoreCase = true))
     }
 
     @Test
     fun `同步包里没有登录凭据`() {
-        val text = SyncBundle.encode(bundle())
+        val text = SyncBundle.encode(bundle(manual = listOf(exam("数据结构"))))
         assertFalse("cookie 不能出现在同步包里", text.contains("JSESSIONID", ignoreCase = true))
         assertFalse(text.contains("cookie", ignoreCase = true))
         assertFalse("网盘密码更不能进去", text.contains("app-pass"))
+    }
+
+    @Test
+    fun `包里不再装官网能拉到的缓存`() {
+        val text = SyncBundle.encode(bundle(manual = listOf(exam("数据结构"))))
+        // 课表、成绩、余额、电费、澡堂、查寝都不该出现在包里
+        listOf("snapshot", "weeks", "grades", "balance", "kwh", "activeOrderNo", "lastStatus")
+            .forEach { key ->
+                assertFalse("$key 是官网数据，不该进同步包", text.contains("\"$key\"", ignoreCase = true))
+            }
     }
 
     @Test
@@ -412,8 +389,8 @@ class SyncBundleTest {
 
     @Test
     fun `缺字段的旧包按缺省值解析`() {
-        val back = SyncBundle.decode("""{"v":1,"dataAt":500}""")!!
-        assertNull(back.snapshot)
+        // 老版本的包带 snapshot / card 等字段，新版本直接忽略，不能因此解析失败
+        val back = SyncBundle.decode("""{"v":1,"dataAt":500,"snapshot":{"x":1},"card":{"balance":"1"}}""")!!
         assertTrue(back.manualExams.isEmpty())
         assertTrue(back.prefs.isEmpty)
     }
@@ -421,9 +398,9 @@ class SyncBundleTest {
     // -- 冲突判定 ------------------------------------------------------------ //
 
     @Test
-    fun `本机没有数据且偏好相同时直接导入 不算冲突`() {
+    fun `两边都没有考试且偏好相同时不算冲突`() {
         val prefs = bundle().prefs
-        val plan = SyncMerge.plan(bundle(), localDataAt = 0L, localHasSnapshot = false, localPrefs = prefs)
+        val plan = SyncMerge.plan(bundle(), localPrefAt = 0L, localExamCount = 0, localPrefs = prefs)
         assertFalse(plan.conflicts)
     }
 
@@ -433,8 +410,8 @@ class SyncBundleTest {
         // 用户有权在这之前知道
         val plan = SyncMerge.plan(
             bundle(),
-            localDataAt = 0L,
-            localHasSnapshot = false,
+            localPrefAt = 0L,
+            localExamCount = 0,
             localPrefs = SyncPrefs(themeMode = "Light"),
         )
         assertTrue(plan.overwritesPrefs)
@@ -442,52 +419,63 @@ class SyncBundleTest {
     }
 
     @Test
-    fun `本机已有数据时导入需要确认`() {
-        val plan = SyncMerge.plan(bundle(), localDataAt = 5_000L, localHasSnapshot = true, localPrefs = SyncPrefs())
+    fun `两边都有考试时提示一句`() {
+        val plan = SyncMerge.plan(
+            bundle(manual = listOf(exam("数据结构"))),
+            localPrefAt = 0L,
+            localExamCount = 1,
+            localPrefs = SyncPrefs(),
+        )
         assertTrue(plan.overwritesData)
         assertTrue(plan.conflicts)
     }
 
     @Test
+    fun `本机一场考试都没有时不算覆盖 那是白捡`() {
+        val plan = SyncMerge.plan(
+            bundle(manual = listOf(exam("数据结构"))),
+            localPrefAt = 0L,
+            localExamCount = 0,
+            localPrefs = SyncPrefs(),
+        )
+        assertFalse("本机空着时谈不上覆盖", plan.overwritesData)
+    }
+
+    @Test
     fun `偏好与本机不同才算覆盖`() {
         val prefs = SyncPrefs(themeMode = "Dark", overviewOrder = "Semester,Timeline")
-        val same = SyncMerge.plan(bundle(), 0L, false, prefs)
+        val same = SyncMerge.plan(bundle(), 0L, 0, prefs)
         assertFalse("一模一样时不该弹确认", same.overwritesPrefs)
 
-        val different = SyncMerge.plan(bundle(), 0L, false, SyncPrefs(themeMode = "Light"))
+        val different = SyncMerge.plan(bundle(), 0L, 0, SyncPrefs(themeMode = "Light"))
         assertTrue(different.overwritesPrefs)
     }
 
     @Test
-    fun `新旧描述说清云端是本机的哪一边`() {
+    fun `新旧描述说清云端设置是本机的哪一边`() {
         assertTrue(SyncMerge.freshnessLabel(2_000L, 1_000L).contains("比本机新"))
         assertTrue(SyncMerge.freshnessLabel(1_000L, 2_000L).contains("比本机旧"))
         assertTrue(SyncMerge.freshnessLabel(1_000L, 1_000L).contains("相同"))
-        assertTrue(SyncMerge.freshnessLabel(1_000L, 0L).contains("云端数据"))
+        assertTrue(SyncMerge.freshnessLabel(1_000L, 0L).contains("云端设置"))
     }
 
-    // -- 冲突合并 ------------------------------------------------------------ //
+    // -- 合并 ---------------------------------------------------------------- //
 
     @Test
     fun `合并默认方向只看设置 考试永远两边都留`() {
-        val remote = bundle(dataAt = 2_000L).copy(prefAt = 500L)
+        val remote = bundle(prefAt = 500L)
         val defaults = SyncMerge.defaultRemoteItems(remote, localPrefAt = 900L)
-        // 偏好更旧：留本机
-        assertFalse(SyncItem.PREFS in defaults)
-        // 考试不在「二选一」里，它是并集
-        assertFalse(SyncItem.EXAMS in defaults)
+        assertFalse("云端设置更旧，留本机", SyncItem.PREFS in defaults)
+        assertFalse("考试不在二选一里，它是并集", SyncItem.EXAMS in defaults)
 
         val newer = SyncMerge.defaultRemoteItems(remote.copy(prefAt = 5_000L), localPrefAt = 900L)
-        assertTrue("云端偏好更新才用云端", SyncItem.PREFS in newer)
+        assertTrue("云端设置更新才用云端", SyncItem.PREFS in newer)
     }
 
     @Test
     fun `合并时手动考试取并集 不互相覆盖`() {
-        fun exam(course: String, date: String = "2026-12-20", start: String = "09:00", id: String = "") = Exam(
-            date = date, startTime = start, endTime = "11:00", course = course, place = "A101", id = id,
-        )
-        val local = bundle().copy(manualExams = listOf(exam("数据结构")))
-        val remote = bundle().copy(manualExams = listOf(exam("操作系统", date = "2026-12-22")))
+        val local = bundle(manual = listOf(exam("数据结构")))
+        val remote = bundle(manual = listOf(exam("操作系统", date = "2026-12-22")))
 
         val merged = SyncMerge.merge(local, remote, emptySet())
         assertEquals("两台设备各敲的考试都要在", 2, merged.manualExams.size)
@@ -497,31 +485,17 @@ class SyncBundleTest {
 
     @Test
     fun `合并时同一场考试不会因为两边都有就变成两条`() {
-        fun exam(course: String) = Exam(
-            date = "2026-12-20", startTime = "09:00", endTime = "11:00", course = course, place = "A101",
-        )
         val merged = SyncMerge.merge(
-            bundle().copy(manualExams = listOf(exam("数据结构"))),
-            bundle().copy(manualExams = listOf(exam("数据结构"))),
+            bundle(manual = listOf(exam("数据结构"))),
+            bundle(manual = listOf(exam("数据结构"))),
             emptySet(),
         )
         assertEquals(1, merged.manualExams.size)
     }
 
     @Test
-    fun `合并不会拿云端缓存盖掉本机课表`() {
-        val local = bundle(dataAt = 1_000L)
-        val remote = bundle(dataAt = 9_000L).copy(card = SyncCard(balance = "99.99", name = "云端"))
-        val merged = SyncMerge.merge(local, remote, setOf(SyncItem.EXAMS, SyncItem.PREFS))
-
-        assertEquals("课表用本机：刷新一次就能重拉，不该被云端覆盖", local.snapshot, merged.snapshot)
-        assertEquals("余额同理", local.card, merged.card)
-        assertEquals(1_000L, merged.dataAt)
-    }
-
-    @Test
-    fun `只有偏好没有数据的包也要能同步`() {
-        val prefsOnly = bundle(snapshot = null, card = null)
+    fun `只有偏好没有考试也要能同步`() {
+        val prefsOnly = bundle()
         assertFalse("偏好本身就是可同步的内容", prefsOnly.isEmpty)
         assertFalse(prefsOnly.hasData)
     }
@@ -530,12 +504,7 @@ class SyncBundleTest {
     fun `完全空的包才算空`() {
         assertTrue(SyncBundle().isEmpty)
         assertFalse(SyncBundle(prefs = SyncPrefs(themeMode = "Dark")).isEmpty)
-    }
-
-    @Test
-    fun `空包判定`() {
-        val empty = SyncBundle()
-        assertTrue(empty.isEmpty)
+        assertFalse(SyncBundle(manualExams = listOf(exam("数据结构"))).isEmpty)
     }
 
     @Test

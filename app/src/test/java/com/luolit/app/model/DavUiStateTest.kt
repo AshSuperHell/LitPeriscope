@@ -3,7 +3,6 @@ package com.luolit.app.model
 import com.luolit.app.core.data.sync.ImportPlan
 import com.luolit.app.core.data.sync.SyncBundle
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -11,19 +10,19 @@ import org.junit.Test
  * 三选弹层的标题与正文。
  *
  * 这段文案是用户点按钮前唯一的信息来源：说少了（不写会覆盖什么）等于骗人，
- * 说错了（云端更旧却说更新）会让人拿旧数据盖掉新数据。所以逐条断言。
+ * 说错了会让人拿不该用的那份盖掉本机数据。所以逐条断言。
  */
 class DavUiStateTest {
 
     private fun plan(
-        remoteDataAt: Long = 0L,
-        localDataAt: Long = 0L,
+        remotePrefAt: Long = 0L,
+        localPrefAt: Long = 0L,
         overwritesData: Boolean = false,
         overwritesPrefs: Boolean = false,
     ) = ImportPlan(
-        bundle = SyncBundle(dataAt = remoteDataAt),
-        remoteDataAt = remoteDataAt,
-        localDataAt = localDataAt,
+        bundle = SyncBundle(prefAt = remotePrefAt),
+        remotePrefAt = remotePrefAt,
+        localPrefAt = localPrefAt,
         overwritesData = overwritesData,
         overwritesPrefs = overwritesPrefs,
     )
@@ -34,37 +33,35 @@ class DavUiStateTest {
     ) = SyncChoice(plan, reason)
 
     @Test
-    fun `两样都覆盖时说全四类数据`() {
+    fun `两边都动时说清考试是合并 设置才被覆盖`() {
         val text = choice(
             plan(
-                remoteDataAt = 2_000L,
-                localDataAt = 1_000L,
+                remotePrefAt = 2_000L,
+                localPrefAt = 1_000L,
                 overwritesData = true,
                 overwritesPrefs = true,
             ),
         ).message
 
         assertTrue("要写清比本机新：$text", text.contains("比本机新"))
-        assertTrue("课表要提到：$text", text.contains("课表"))
-        assertTrue("手动考试要提到：$text", text.contains("手动考试"))
-        assertTrue("校园卡余额要提到：$text", text.contains("校园卡余额"))
-        assertTrue("设置也要提到：$text", text.contains("外观与提醒设置"))
+        assertTrue("考试要说明会合并保留：$text", text.contains("合并保留"))
+        assertTrue("设置要说明会被覆盖：$text", text.contains("外观与提醒设置"))
     }
 
     @Test
-    fun `只覆盖数据时不提设置`() {
+    fun `只有考试冲突时不提设置被覆盖`() {
         val text = choice(plan(overwritesData = true)).message
 
-        assertTrue(text.contains("课表"))
-        assertTrue("没动设置就别吓人：$text", !text.contains("设置"))
+        assertTrue("要说考试不会丢：$text", text.contains("不会丢"))
+        assertTrue("设置没动就别吓人：$text", !text.contains("会覆盖本机的外观"))
     }
 
     @Test
-    fun `只覆盖设置时不提课表`() {
+    fun `只有设置冲突时只提设置`() {
         val text = choice(plan(overwritesPrefs = true)).message
 
         assertTrue(text.contains("外观与提醒设置"))
-        assertTrue("没动数据就别吓人：$text", !text.contains("课表"))
+        assertTrue("考试没动就别提：$text", !text.contains("手动考试"))
     }
 
     @Test
@@ -76,12 +73,12 @@ class DavUiStateTest {
     }
 
     @Test
-    fun `云端更旧时要说出来`() {
+    fun `云端设置更旧时要说出来`() {
         val text = choice(
-            plan(remoteDataAt = 1_000L, localDataAt = 2_000L, overwritesData = true),
+            plan(remotePrefAt = 1_000L, localPrefAt = 2_000L, overwritesPrefs = true),
         ).message
 
-        assertTrue("拿旧数据盖新数据，必须先说：$text", text.contains("比本机旧"))
+        assertTrue("拿旧设置盖新设置，必须先说：$text", text.contains("比本机旧"))
     }
 
     @Test
@@ -98,14 +95,11 @@ class DavUiStateTest {
     }
 
     @Test
-    fun `无论哪种来由都要说清用云端会覆盖什么`() {
+    fun `三种来由都要说清这一下会做什么`() {
         val p = plan(overwritesData = true, overwritesPrefs = true)
         SyncChoice.Reason.entries.forEach { reason ->
             val text = choice(p, reason).message
-            assertTrue(
-                "$reason 这一路漏了覆盖范围，用户只能闭眼点：$text",
-                text.contains("会覆盖"),
-            )
+            assertTrue("$reason 这一路漏了后果，用户只能闭眼点：$text", text.contains("合并保留"))
         }
     }
 }

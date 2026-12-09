@@ -148,7 +148,6 @@ class AppContainer(val store: Store) {
         EduController(store, events, gate, appScope, card, power, dav, sso, notify, eduAuth).also {
             it.onCardStale = { card.refresh() }
             it.onPowerStale = { power.fetch() }
-            it.onDavAutoDownload = { dav.download() }
             eduAuth.onLoginSucceeded = { it.onAutoLoginSucceeded() }
             eduAuth.onRefreshRequested = { silent -> it.refresh(silent = silent) }
         }

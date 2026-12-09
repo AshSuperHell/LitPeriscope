@@ -302,7 +302,6 @@ interface SettingsActions {
     fun setDavPassword(value: String)
     fun setDavFile(value: String)
     fun setDavAutoUpload(on: Boolean)
-    fun setDavAutoDownload(on: Boolean)
     /** 勾选某项同步内容：上传与取回都只处理勾选的项。 */
     fun setSyncItem(item: com.luolit.app.core.data.sync.SyncItem, on: Boolean)
     /** 展开 / 收起「同步内容」明细。 */

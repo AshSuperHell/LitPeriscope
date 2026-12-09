@@ -68,8 +68,7 @@ class SettingsMapperTest {
         override fun setDavPassword(value: String) = Unit
         override fun setDavFile(value: String) = Unit
         override fun setDavAutoUpload(on: Boolean) = Unit
-        override fun setDavAutoDownload(on: Boolean) = Unit
-        override fun setSyncItem(item: com.luolit.app.core.data.sync.SyncItem, on: Boolean) = Unit
+            override fun setSyncItem(item: com.luolit.app.core.data.sync.SyncItem, on: Boolean) = Unit
         override fun toggleDavScopeExpanded() = Unit
         override fun inspectRemote() = Unit
         override fun dismissRemoteStats() = Unit

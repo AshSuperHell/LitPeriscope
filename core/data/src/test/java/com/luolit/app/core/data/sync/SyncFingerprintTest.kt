@@ -36,14 +36,14 @@ class SyncFingerprintTest {
     }
 
     @Test
-    fun `第一次同步时云端数据更新也要先问一句`() {
-        // 新设备装好、本机刚拉到 1000 的数据，云端是 2000：直接上传会把云端那份冲掉
-        assertTrue(SyncFingerprint.firstSyncNeedsConfirm("", remoteDataAt = 2_000L, localDataAt = 1_000L))
+    fun `第一次同步时云端设置更新也要先问一句`() {
+        // 新设备装好、本机刚改过设置是 1000，云端是 2000：直接上传会把云端那份冲掉
+        assertTrue(SyncFingerprint.firstSyncNeedsConfirm("", remotePrefAt = 2_000L, localPrefAt = 1_000L))
         // 本机更新：照常上传，不多弹一次
-        assertFalse(SyncFingerprint.firstSyncNeedsConfirm("", remoteDataAt = 1_000L, localDataAt = 2_000L))
-        // 本机没有任何数据：谈不上覆盖
-        assertFalse(SyncFingerprint.firstSyncNeedsConfirm("", remoteDataAt = 2_000L, localDataAt = 0L))
-        // 已有基线：交给 conflicts 判，不看 dataAt
-        assertFalse(SyncFingerprint.firstSyncNeedsConfirm("abc", remoteDataAt = 2_000L, localDataAt = 1_000L))
+        assertFalse(SyncFingerprint.firstSyncNeedsConfirm("", remotePrefAt = 1_000L, localPrefAt = 2_000L))
+        // 本机从没改过设置：谈不上覆盖
+        assertFalse(SyncFingerprint.firstSyncNeedsConfirm("", remotePrefAt = 2_000L, localPrefAt = 0L))
+        // 已有基线：交给 conflicts 判，不看 prefAt
+        assertFalse(SyncFingerprint.firstSyncNeedsConfirm("abc", remotePrefAt = 2_000L, localPrefAt = 1_000L))
     }
 }

@@ -22,7 +22,6 @@ data class DavUiState(
     val file: String = WebDav.DEFAULT_REMOTE_FILE,
     val hasPassword: Boolean = false,
     val autoUpload: Boolean = true,
-    val autoDownload: Boolean = true,
     /** 勾选要上传/取回的内容项。空集合 = 用户一个都没选。 */
     val scope: Set<SyncItem> = SyncScope.ALL,
     /** 「同步内容」明细是否展开。纯界面状态，不落盘。 */
@@ -103,7 +102,7 @@ data class SyncChoice(
     /** 弹层正文：谁改的、什么时候、哪份更新、**会覆盖什么**。 */
     val message: String
         get() {
-            val base = SyncMerge.freshnessLabel(plan.remoteDataAt, plan.localDataAt)
+            val base = SyncMerge.freshnessLabel(plan.remotePrefAt, plan.localPrefAt)
             val who = remoteFrom.ifBlank { "另一台设备" }
             val whenText = if (remoteAt <= 0L) {
                 "时间未知"
@@ -120,14 +119,14 @@ data class SyncChoice(
             }
             /*
              * 「会覆盖什么」必须写出来：用户点「用云端覆盖本机」前唯一能判断的依据。
-             * 只说「比本机新/旧」等于让他闭眼选 —— 这一句是重构时差点丢掉的。
+             * 包里只有手动考试与设置，考试还是并集，所以真正会被换掉的只有设置。
              */
             val scope = when {
                 plan.overwritesData && plan.overwritesPrefs ->
-                    "用云端会覆盖本机的课表、手动考试、校园卡余额，以及外观与提醒设置"
-                plan.overwritesData -> "用云端会覆盖本机的课表、手动考试与校园卡余额"
+                    "手动考试会两边合并保留；外观与提醒设置会用云端那份"
+                plan.overwritesData -> "手动考试会两边合并保留，不会丢"
                 plan.overwritesPrefs -> "用云端会覆盖本机的外观与提醒设置"
-                else -> "本机还没有这些数据，用云端等于直接写入"
+                else -> "本机没有可合并的内容，直接写入"
             }
             return "$lead，$base。\n$scope。"
         }

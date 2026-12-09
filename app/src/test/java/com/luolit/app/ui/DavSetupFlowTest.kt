@@ -2,11 +2,10 @@ package com.luolit.app.ui
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.luolit.app.core.data.sync.SyncBundle
+import com.luolit.app.core.data.sync.SyncPrefs
+import com.luolit.app.core.model.Exam
 import com.luolit.app.data.AppContainer
-import com.luolit.app.core.model.Snapshot
-import com.luolit.app.core.model.Term
-import com.luolit.app.core.model.TimetableData
-import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
 import com.luolit.app.model.Phase
 import org.junit.Assert.assertEquals
@@ -20,16 +19,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 从网盘恢复数据的落点。
+ * 从网盘恢复数据。
  *
- * 换设备、重装的人本机没有 cookie 也没有快照 —— 而他们恰恰最需要这份数据
- * （同步包本来就不含凭据，先取回数据、之后再登录是完全合理的顺序）。
- *
- * 这里只验「确认 / 取消之后数据落成什么样」：下载那一段（联网）由 `WebDavTest` 覆盖，
- * 确认弹层的入口由 `SettingsMapperTest` 与真机覆盖。
- *
- * 旧的「从网盘恢复」独立页（`Phase.DavSetup`）已随 Mochi 界面迁移删除 ——
- * 那个阶段没有任何页面渲染它，设置 → 网盘同步 已经覆盖了同样的操作。
+ * 同步包里只剩**手动考试与设置**——课表、余额这些官网能重新拉，不再进包。
+ * 所以「恢复」在这里的含义是「把手敲的考试和调好的设置带过来」，
+ * 不是「把课表搬过来」。换设备仍然要各自登录一次教务。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -44,41 +38,43 @@ class DavSetupFlowTest {
         store.clearAll()
     }
 
-    private fun bundle() = com.luolit.app.core.data.sync.SyncBundle(
-        dataAt = 1000L,
-        snapshot = Snapshot(
-            data = TimetableData(term = Term("202601", "2026-2027 学年第一学期")),
-            user = User("李小明", "B24000001"),
-        ),
+    private fun exam(course: String) = Exam(
+        date = "2026-12-20",
+        startTime = "09:00",
+        endTime = "11:00",
+        course = course,
+        place = "A101",
+    )
+
+    private fun bundle() = SyncBundle(
+        prefAt = 1_000L,
+        manualExams = listOf(exam("数据结构")),
+        prefs = SyncPrefs(themeMode = "Dark"),
     )
 
     @Test
-    fun `导入成功后直接进只读浏览而不是回登录门`() {
+    fun `导入后考试落盘 且不会把人推回登录门`() {
         val container = AppContainer(store)
-        // 构造外壳会跑 `restore()`（定阶段）并把 `dav.onImported` 接上 —— 这两件事都在
-        // `TaskViewModel.init` 里，只 new 一个 container 的话阶段会一直停在 Boot。
         TaskViewModel(container)
         assertEquals("全新设备该停在登录门", Phase.NeedLogin, container.edu.ui.value.phase)
 
-        // 造一份「从云端下载回来、待确认」的现场，走与界面点「导入」完全相同的路径
         container.dav.setPendingForTest(bundle())
         container.dav.confirmImport()
 
-        assertNotNull("数据要能看见", container.edu.ui.value.snapshot)
-        assertEquals("导入后直接进只读，不该把人推回登录门", Phase.Ready, container.edu.ui.value.phase)
-        assertTrue("没有 cookie，只能是只读", container.edu.ui.value.readOnly)
+        assertEquals("考试要落盘", 1, store.readManualExams().size)
+        assertEquals("设置要落盘", "Dark", store.preference.themeMode)
+        assertEquals("导入本身不改变登录阶段", Phase.NeedLogin, container.edu.ui.value.phase)
     }
 
     @Test
-    fun `取消导入不写盘也不改阶段`() {
+    fun `取消导入不写盘`() {
         val container = AppContainer(store)
         TaskViewModel(container)
         container.dav.setPendingForTest(bundle())
         container.dav.cancelPending()
 
-        assertNull("取消之后不该留下快照", store.readSnapshot())
-        assertNull("待确认的包要清掉，否则弹层会一直挡着", container.dav.ui.value.pending)
-        assertEquals("阶段不动", Phase.NeedLogin, container.edu.ui.value.phase)
+        assertTrue("取消之后不该留下考试", store.readManualExams().isEmpty())
+        assertNull("待确认要清掉，否则弹层会一直挡着", container.dav.ui.value.pending)
     }
 
     @Test
@@ -100,21 +96,27 @@ class DavSetupFlowTest {
     }
 
     @Test
-    fun `有数据的设备导入后仍是只读且数据被换成本机最新`() {
-        store.writeSnapshot(
-            Snapshot(
-                data = TimetableData(term = Term("202601", "")),
-                user = User("李小明", "B24000001"),
-            ),
-        )
+    fun `导入时考试取并集 不会冲掉本机已有的`() {
+        store.writeManualExams(listOf(exam("编译原理")))
         val container = AppContainer(store)
         TaskViewModel(container)
-        assertEquals(Phase.Ready, container.edu.ui.value.phase)
 
         container.dav.setPendingForTest(bundle())
         container.dav.confirmImport()
 
-        assertNotNull(container.edu.ui.value.snapshot)
-        assertEquals("已经放行过，导入不该改变阶段", Phase.Ready, container.edu.ui.value.phase)
+        val courses = store.readManualExams().map { it.course }
+        assertEquals("本机原有的要留下", 2, courses.size)
+        assertTrue("本机那场不能被冲掉：$courses", "编译原理" in courses)
+        assertTrue("云端那场要进来：$courses", "数据结构" in courses)
+    }
+
+    @Test
+    fun `导入不再碰课表快照`() {
+        val container = AppContainer(store)
+        TaskViewModel(container)
+        container.dav.setPendingForTest(bundle())
+        container.dav.confirmImport()
+
+        assertNull("同步包里没有课表，导入也不该凭空写出一个", store.readSnapshot())
     }
 }

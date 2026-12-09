@@ -39,10 +39,10 @@ object SyncFingerprint {
      * 第一次在这台设备上同步时的额外判断。
      *
      * 没有基线哈希就永远比不出「云端变了」，可最典型的丢数据场景恰恰是第一次：
-     * 新设备装好、登录教务刷出数据，一启动自动上传就把另一台设备云端更新的数据冲掉。
-     * 这时候 `dataAt`（最后一次从教务拉到数据的时刻）是唯一客观的参照 —— 云端那份
+     * 新设备装好、一启动自动上传就把另一台设备云端更新的设置冲掉。
+     * 这时候 `prefAt`（最后一次改设置的时刻）是唯一客观的参照 —— 云端那份
      * 比本机新就先问一句。本机更新则照常上传，不多弹一次。
      */
-    fun firstSyncNeedsConfirm(lastRemoteHash: String, remoteDataAt: Long, localDataAt: Long): Boolean =
-        lastRemoteHash.isEmpty() && localDataAt > 0L && remoteDataAt > localDataAt
+    fun firstSyncNeedsConfirm(lastRemoteHash: String, remotePrefAt: Long, localPrefAt: Long): Boolean =
+        lastRemoteHash.isEmpty() && localPrefAt > 0L && remotePrefAt > localPrefAt
 }

@@ -3,19 +3,14 @@ package com.luolit.app.core.data.sync
 /**
  * 同步包里可以单独勾选的内容项。
  *
- * 存在的理由：整包同步把「课表」「考试」「电费」「主题」绑在一起，
- * 只想要课表的人也会被覆盖设置，反过来只想要设置的人也会把课表冲掉。
- * 现在由用户决定传什么、取什么。
+ * **只有官网拉不回来的东西**：课表、余额、电费这些是服务端数据的缓存，
+ * 换台设备登录一次就回来了，不需要进同步包 —— 放进来的代价是包更大、
+ * 冲突更多，还要让用户为它们做没有意义的选择。
  *
  * [key] 落进 `SharedPreferences`，不要改 —— 改了就相当于把所有人的勾选打回默认。
  */
 enum class SyncItem(val key: String) {
-    SNAPSHOT("snapshot"),
     EXAMS("exams"),
-    CARD("card"),
-    POWER("power"),
-    BATH("bath"),
-    CHECKIN("checkin"),
     PREFS("prefs"),
 }
 
