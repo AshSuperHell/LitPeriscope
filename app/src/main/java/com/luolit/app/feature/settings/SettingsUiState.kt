@@ -59,6 +59,8 @@ data class SettingsUiState(
     val diagnostic: DiagnosticUiState = DiagnosticUiState(),
     /** 本机版本号，来自 `PackageManager`，由 ViewModel 查一次带进来。 */
     val versionName: String = "",
+    /** 是否每天自动检查一次更新（默认关）。 */
+    val autoUpdateCheck: Boolean = false,
 ) {
     /** 账户与登录状态。 */
     data class AccountUi(
@@ -314,6 +316,8 @@ interface SettingsActions {
     fun davConfirmImport()
     fun davCancelImport()
     fun checkUpdate()
+    /** 自动检查更新开关：默认关，打开后每天最多查一次。 */
+    fun setAutoUpdateCheck(on: Boolean)
     /** 打开新版本下载链接（有 APK 直链优先直链，否则跳 GitHub Releases 页）。 */
     fun downloadUpdate()
     /** 打开项目 GitHub 仓库（关于页点「洛理Lite」）。 */

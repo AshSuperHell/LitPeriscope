@@ -78,6 +78,7 @@ class SettingsMapperTest {
         override fun davConfirmImport() = Unit
         override fun davCancelImport() = Unit
         override fun checkUpdate() = Unit
+        override fun setAutoUpdateCheck(on: Boolean) = Unit
         override fun downloadUpdate() = Unit
         override fun openRepository() = Unit
         override fun openDevelopers() = Unit
@@ -99,6 +100,7 @@ class SettingsMapperTest {
         dav: DavUiState = DavUiState(),
         update: UpdateUiState = UpdateUiState.Idle,
         diagnostic: DiagnosticUiState = DiagnosticUiState(),
+        autoUpdateCheck: Boolean = false,
         versionName: String = "1.1.1",
         now: Long = NOW,
         actions: SettingsActions = noop,
@@ -111,6 +113,7 @@ class SettingsMapperTest {
         dav = dav,
         update = update,
         diagnostic = diagnostic,
+        autoUpdateCheck = autoUpdateCheck,
         versionName = versionName,
         nowMillis = now,
         actions = actions,
@@ -412,6 +415,17 @@ class SettingsMapperTest {
     fun `关于组带上版本号`() {
         val rows = sections(versionName = "2.0.0")
         assertEquals("2.0.0", (rows.row("about-update") as SettingsRowUi.Action).value)
+    }
+
+    @Test
+    fun `自动更新默认关闭，打开后显示每天一次`() {
+        val off = sections().row("about-auto-update") as SettingsRowUi.Toggle
+        assertFalse("默认必须是关的", off.checked)
+        assertEquals("默认关闭", off.subtitle)
+
+        val on = sections(autoUpdateCheck = true).row("about-auto-update") as SettingsRowUi.Toggle
+        assertTrue(on.checked)
+        assertEquals("每天一次", on.subtitle)
     }
 
     @Test

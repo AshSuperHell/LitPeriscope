@@ -79,8 +79,9 @@ class SettingsViewModel(
         combine(container.notify.ui, container.refresh.ui) { notify, refresh ->
             NotifyParts(notify, refresh)
         },
-        combine(container.dav.ui, container.update.ui, container.diagnostic.ui) { dav, update, diagnostic ->
-            MiscParts(dav, update, diagnostic)
+        combine(container.dav.ui, container.update.ui, container.diagnostic.ui, container.update.autoCheck) {
+                dav, update, diagnostic, autoUpdateCheck ->
+            MiscParts(dav, update, diagnostic, autoUpdateCheck)
         },
         combine(
             container.edu.ui,
@@ -119,6 +120,7 @@ class SettingsViewModel(
             // 拿不到也不该拿 Activity 的东西），而诊断页要显示它。
             diagnostic = misc.diagnostic.copy(versionName = versionName),
             versionName = versionName,
+            autoUpdateCheck = misc.autoUpdateCheck,
         )
     }
 
@@ -147,6 +149,7 @@ class SettingsViewModel(
         val dav: DavUiState,
         val update: UpdateUiState,
         val diagnostic: DiagnosticUiState,
+        val autoUpdateCheck: Boolean,
     )
 
     val ui: StateFlow<SettingsUiState> =
@@ -221,6 +224,7 @@ class SettingsViewModel(
 
         /* 更新 */
         override fun checkUpdate() = container.update.check(versionName)
+        override fun setAutoUpdateCheck(on: Boolean) = container.update.setAutoCheck(on)
         override fun downloadUpdate() = container.update.openDownload()
         override fun openRepository() = container.update.openRepository()
         // 名单由页面自己弹，ViewModel 不参与

@@ -51,6 +51,7 @@ object SettingsMapper {
         refresh: RefreshUiState = RefreshUiState(),
         overview: OverviewLayout = OverviewLayout.Default,
         diagnostic: DiagnosticUiState = DiagnosticUiState(),
+        autoUpdateCheck: Boolean = false,
     ): List<SettingsSectionUi> = listOfNotNull(
         accountSection(account, nowMillis, actions),
         autoLoginSection(account, actions),
@@ -60,7 +61,7 @@ object SettingsMapper {
         refreshSection(refresh, actions),
         notifySection(notify, actions),
         davSection(dav, actions),
-        aboutSection(update, versionName, actions),
+        aboutSection(update, autoUpdateCheck, versionName, actions),
         diagnosticSection(diagnostic, nowMillis, actions),
         signOutSection(account, actions),
     )
@@ -168,7 +169,7 @@ object SettingsMapper {
         SettingsPage.Notify -> listOf(notifySection(state.notify, actions))
         SettingsPage.Refresh -> listOf(refreshSection(state.refresh, actions))
         SettingsPage.Dav -> listOf(davSection(state.dav, actions))
-        SettingsPage.About -> listOf(aboutSection(state.update, state.versionName, actions))
+        SettingsPage.About -> listOf(aboutSection(state.update, state.autoUpdateCheck, state.versionName, actions))
         SettingsPage.Diagnostic -> listOf(diagnosticSection(state.diagnostic, nowMillis, actions))
     }.let { sections ->
         // 只有一个分组、组头又和页面标题一模一样时，组头是重复的：页面标题已经说过了

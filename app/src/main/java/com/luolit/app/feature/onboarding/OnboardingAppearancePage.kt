@@ -437,6 +437,12 @@ private fun LiquidGlassPreviewCard(
                     style = MochiTheme.textStyles.body.copy(fontSize = 15.sp),
                     color = scheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "开启后会增加渲染开销",
+                    style = MochiTheme.textStyles.body.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
+                )
             }
             MochiSwitch(
                 checked = glassOn,

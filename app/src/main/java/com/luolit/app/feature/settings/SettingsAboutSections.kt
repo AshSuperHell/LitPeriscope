@@ -106,6 +106,7 @@ internal fun diagnosticSection(
 
 internal fun aboutSection(
     update: UpdateUiState,
+    autoUpdateCheck: Boolean,
     versionName: String,
     actions: SettingsActions,
 ): SettingsSectionUi {
@@ -134,6 +135,13 @@ internal fun aboutSection(
                     -> actions.checkUpdate()
                 }
             },
+        ),
+        SettingsRowUi.Toggle(
+            key = "about-auto-update",
+            title = "自动检查更新",
+            subtitle = if (autoUpdateCheck) "每天一次" else "默认关闭",
+            checked = autoUpdateCheck,
+            onChange = actions::setAutoUpdateCheck,
         ),
         SettingsRowUi.Action(
             key = "about-app",
