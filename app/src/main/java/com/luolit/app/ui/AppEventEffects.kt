@@ -2,6 +2,9 @@ package com.luolit.app.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +16,7 @@ import com.luolit.app.data.AppEvent
 import com.luolit.app.login.CardPayWebActivity
 import com.luolit.app.login.CheckinWebActivity
 import com.luolit.app.ui.checkin.CheckinViewModel
+import java.io.File
 import ui.feice.mochi.basic.MochiToastState
 
 /**
@@ -102,6 +106,37 @@ internal fun AppEventEffects(
                     }
                     runCatching { context.startActivity(intent) }.onFailure {
                         toastState.show("未能打开浏览器，请手动访问下载页")
+                    }
+                }
+
+                // 应用内下载完的 APK：用 FileProvider 交给系统安装器。
+                // 没开「安装未知应用」时先跳到本应用的授权页 —— 否则点了安装没反应，
+                // 用户只会以为下载坏了。
+                is AppEvent.InstallApk -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        !context.packageManager.canRequestPackageInstalls()
+                    ) {
+                        val settings = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            "package:${context.packageName}".toUri(),
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(settings) }
+                        toastState.show("请允许「洛理Lite」安装应用，然后回来再点安装")
+                        return@collect
+                    }
+                    val file = File(event.path)
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file,
+                    )
+                    val install = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(install) }.onFailure {
+                        toastState.show("未能启动安装器，安装包在缓存里可能已被清理")
                     }
                 }
             }

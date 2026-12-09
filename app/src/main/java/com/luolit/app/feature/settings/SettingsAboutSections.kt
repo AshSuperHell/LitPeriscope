@@ -116,6 +116,10 @@ internal fun aboutSection(
         UpdateUiState.UpToDate -> "已是最新版本" to null
         // 副标题保持简洁（≤ 14 字），完整更新说明放进弹出的更新确认对话框里
         is UpdateUiState.Available -> "有新版本 ${update.info.version}" to "点此前往下载"
+        is UpdateUiState.Confirm -> "有新版本 ${update.info.version}" to "点此前往下载"
+        is UpdateUiState.Downloading -> "正在下载 ${update.info.version}" to
+            (update.percent?.let { "已完成 $it%" } ?: "请稍候")
+        is UpdateUiState.Downloaded -> "下载完成" to "点此安装"
         is UpdateUiState.Failed -> "检查更新" to update.message
     }
     val rows = listOf(
@@ -126,9 +130,11 @@ internal fun aboutSection(
             value = versionName.ifBlank { null },
             onClick = {
                 when (update) {
-                    UpdateUiState.Checking -> Unit
-                    // 查到新版本后点这一行直接跳下载，而不是把提示收起
-                    is UpdateUiState.Available -> actions.downloadUpdate()
+                    UpdateUiState.Checking, is UpdateUiState.Downloading -> Unit
+                    // 下载完成后再点这一行就是安装
+                    is UpdateUiState.Downloaded -> actions.installUpdate()
+                    // 查到新版本（或弹层被收起）后点这一行，重新打开应用内确认弹层
+                    is UpdateUiState.Available, is UpdateUiState.Confirm -> actions.downloadUpdate()
                     UpdateUiState.Idle,
                     UpdateUiState.UpToDate,
                     is UpdateUiState.Failed,

@@ -60,4 +60,12 @@ sealed interface AppEvent {
 
     /** 调起系统浏览器打开外部链接（如新版本 APK 直链或 Gitee Releases 下载页）。 */
     data class OpenExternal(val url: String) : AppEvent
+
+    /**
+     * 调起系统安装器安装应用内下载好的 APK。
+     *
+     * 与 [OpenExternal] 分开：这个要走 FileProvider 授权、还要处理「安装未知应用」
+     * 权限，落地方式与打开网页完全不同。
+     */
+    data class InstallApk(val path: String) : AppEvent
 }

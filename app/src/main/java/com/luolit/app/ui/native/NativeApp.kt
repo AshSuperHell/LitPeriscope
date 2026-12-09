@@ -36,6 +36,7 @@ import com.luolit.app.feature.settings.SettingsHomeScreen
 import com.luolit.app.feature.settings.SettingsPage
 import com.luolit.app.feature.settings.SettingsPageScreen
 import com.luolit.app.feature.settings.SettingsUiState
+import com.luolit.app.feature.settings.UpdateDialogHost
 import com.luolit.app.model.NavPage
 import com.luolit.app.model.RechargeTarget
 import com.luolit.app.ui.UiState
@@ -411,6 +412,9 @@ fun NativeApp(
 
     // 云端冲突可能在任何页面触发（自动上传跟着改设置走），所以挂在外壳这一层。
     DavConflictHost(dav = settingsState.dav, actions = settingsActions)
+
+    // 应用内更新：确认 → 下载 → 安装。同样挂在外壳，避免自动检查完成后看不到弹层。
+    UpdateDialogHost(update = settingsState.update, actions = settingsActions)
 }
 
 /** 标签图标 22dp：和 17sp 正文旁的符号框一样大（Mochi 的 iOS 尺寸） */

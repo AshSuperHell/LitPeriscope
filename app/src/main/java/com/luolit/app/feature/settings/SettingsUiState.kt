@@ -350,6 +350,10 @@ interface SettingsActions {
     fun setAutoUpdateCheck(on: Boolean)
     /** 打开新版本下载链接（有 APK 直链优先直链，否则跳 GitHub Releases 页）。 */
     fun downloadUpdate()
+    /** 应用内下载：确认弹层里点「下载」。 */
+    fun startUpdateDownload()
+    /** 应用内下载完成：交给系统安装器。 */
+    fun installUpdate()
     /** 打开项目 GitHub 仓库（关于页点「洛理Lite」）。 */
     fun openRepository()
     /** 关于页点「开发者」：页面自己弹出名单。 */

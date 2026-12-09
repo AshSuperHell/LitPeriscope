@@ -22,5 +22,14 @@ sealed interface UpdateUiState {
     /** 发现新版本。 */
     data class Available(val info: UpdateInfo) : UpdateUiState
 
+    /** 已查到新版本，等用户在弹层里确认是否**应用内下载**。 */
+    data class Confirm(val info: UpdateInfo) : UpdateUiState
+
+    /** 正在应用内下载；[percent] 为 null 表示服务器没给长度。 */
+    data class Downloading(val info: UpdateInfo, val percent: Int?) : UpdateUiState
+
+    /** 下载完成，等用户点「安装」（交给系统安装器）。 */
+    data class Downloaded(val info: UpdateInfo, val path: String) : UpdateUiState
+
     data class Failed(val message: String) : UpdateUiState
 }

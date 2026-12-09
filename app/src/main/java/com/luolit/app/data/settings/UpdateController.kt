@@ -1,12 +1,14 @@
 package com.luolit.app.data.settings
 
 import com.luolit.app.core.data.support.UpdateChecker
+import com.luolit.app.core.data.support.UpdateDownloader
 import com.luolit.app.core.data.support.compareVersions
 import com.luolit.app.data.AppEvent
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.Store
 import com.luolit.app.model.UpdateUiState
 import com.luolit.app.notify.UpdateCheckPolicy
+import java.io.File
 import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,8 +19,9 @@ import kotlinx.coroutines.launch
 /**
  * 检查更新：拉 GitHub Releases 最新一条，与本机版本比。
  *
- * 只做「查 + 给下载链接」，不做静默安装 —— APK 交给系统浏览器下载、用户手动点安装，
- * 这样不需要申请「安装未知来源应用」的权限。
+ * 查到新版本后**在应用内下载**（确认弹层 → 下载进度 → 系统安装器），不再把用户
+ * 甩给浏览器：浏览器下载完还要用户自己去找文件，很多机型上直接下成 `.bin`。
+ * 安装仍交给系统（`ACTION_VIEW` + FileProvider），不申请静默安装。
  *
  * 状态自己一条流：查更新跟账号、跟教务、跟网盘都无关，失败也不该影响任何一块。
  */
@@ -92,15 +95,50 @@ class UpdateController(
     }
 
     /**
-     * 跳转到新版本下载链接：有 APK 直链优先直链，否则回退到 GitHub Releases 页面。
-     * 之前设置页查到新版本后只改了标题、点下去只执行 `dismiss()`，导致永远进不了下载页。
+     * 点「检查更新」那一行（或查到新版本后再点）。
+     *
+     * 有 APK 直链时打开**应用内确认弹层**，由用户确认后下载；没有直链才回退到
+     * GitHub Releases 页面（那里至少能手动下）。
      */
     fun openDownload() {
         val info = (_ui.value as? UpdateUiState.Available)?.info ?: return
-        val url = info.apkUrl?.takeIf { it.isNotBlank() }
-            ?: info.pageUrl.takeIf { it.isNotBlank() }
-            ?: UpdateChecker.RELEASES_PAGE
-        events.emit(AppEvent.OpenExternal(url))
+        if (info.apkUrl.isNullOrBlank()) {
+            val url = info.pageUrl.takeIf { it.isNotBlank() } ?: UpdateChecker.RELEASES_PAGE
+            events.emit(AppEvent.OpenExternal(url))
+            return
+        }
+        _ui.value = UpdateUiState.Confirm(info)
+    }
+
+    /** 确认弹层里点「下载」：开始应用内下载，进度写回状态。 */
+    fun startDownload() {
+        val info = when (val state = _ui.value) {
+            is UpdateUiState.Confirm -> state.info
+            is UpdateUiState.Available -> state.info
+            else -> return
+        }
+        val url = info.apkUrl?.takeIf { it.isNotBlank() } ?: return
+        if (_ui.value is UpdateUiState.Downloading) return
+        _ui.value = UpdateUiState.Downloading(info, null)
+        scope.launch {
+            try {
+                val dir = File(store.appContext.cacheDir, "updates").apply { mkdirs() }
+                val target = File(dir, "luolit-${info.version}.apk")
+                if (target.exists()) target.delete()
+                UpdateDownloader.download(url, target) { percent ->
+                    _ui.value = UpdateUiState.Downloading(info, percent)
+                }
+                _ui.value = UpdateUiState.Downloaded(info, target.absolutePath)
+            } catch (e: Exception) {
+                _ui.value = UpdateUiState.Failed("下载失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    /** 下载完成后的「安装」：把文件交给系统安装器（未知来源权限在界面层处理）。 */
+    fun installDownloaded() {
+        val path = (_ui.value as? UpdateUiState.Downloaded)?.path ?: return
+        events.emit(AppEvent.InstallApk(path))
     }
 
     /** 打开项目仓库主页（关于页点「洛理Lite」）。 */
