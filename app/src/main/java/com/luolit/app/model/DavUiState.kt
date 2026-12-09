@@ -40,6 +40,18 @@ data class DavUiState(
     /** 连接测试是否通过过；null = 还没测过。 */
     val tested: Boolean? = null,
     val pendingImport: ImportPlan? = null,
+    /**
+     * 自动上传被云端改动拦住时，这里放一份待用户决定的方向。
+     *
+     * 与 [pendingImport] 是两件事：那个是「下载了等确认导入」，这个是「想上传但云端变了」。
+     */
+    val pendingConflict: SyncConflict? = null,
+    /**
+     * 非空 = 「合并」选择表正在打开，集合里是**取自云端**的项。
+     *
+     * 默认值由 [SyncMerge.defaultRemoteItems] 按新旧算好，用户只改不同意的那几项。
+     */
+    val mergeFromRemote: Set<SyncItem>? = null,
 ) {
     /** 配置是否完整到可以发起请求。 */
     val configured: Boolean
@@ -76,3 +88,37 @@ data class DavUiState(
  * 只放已经算好的字符串，弹层不参与计算 —— 统计口径要能被单测断言。
  */
 data class RemoteStat(val label: String, val value: String)
+
+/**
+ * 自动上传前发现云端被别的设备改过。
+ *
+ * 只保存给用户看的信息；真正的两份内容留在 [com.luolit.app.data.dav.DavController] 的
+ * 内存里，用户选完方向就立刻用掉，不落盘（避免旧包在下次启动被误用）。
+ */
+data class SyncConflict(
+    /** 云端那份来自哪台设备（包里的 `from`）。 */
+    val remoteFrom: String,
+    /** 云端那份的打包时间。 */
+    val remoteAt: Long,
+    /** 云端数据基准时间，用来说明「比本机新还是旧」。 */
+    val remoteDataAt: Long,
+    /** 本机数据基准时间。 */
+    val localDataAt: Long,
+) {
+    /** 弹层正文：谁改的、什么时候、哪份更新。 */
+    val message: String
+        get() {
+            val who = remoteFrom.ifBlank { "另一台设备" }
+            val whenText = if (remoteAt <= 0L) {
+                "时间未知"
+            } else {
+                java.time.LocalDateTime.ofInstant(
+                    java.time.Instant.ofEpochMilli(remoteAt),
+                    java.time.ZoneId.systemDefault(),
+                ).format(java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm"))
+            }
+            return "云端那份在 $whenText 由 $who 上传，" +
+                "${SyncMerge.freshnessLabel(remoteDataAt, localDataAt)}。\n" +
+                "选一份继续，或先合并。"
+        }
+}

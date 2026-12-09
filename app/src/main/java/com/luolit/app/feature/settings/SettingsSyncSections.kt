@@ -7,7 +7,7 @@ import com.luolit.app.model.RefreshUiState
 /** 设置页的自动刷新与网盘同步两组。入口仍由 `SettingsMapper` 组装。 */
 
 /** 同步内容的勾选项与显示名。顺序即界面顺序。 */
-private val SYNC_ITEMS = listOf(
+internal val SYNC_ITEMS = listOf(
     SyncItem.SNAPSHOT to "课表与成绩",
     SyncItem.EXAMS to "手动考试",
     SyncItem.CARD to "校园卡余额",
@@ -199,6 +199,7 @@ internal fun davSection(
         )
     }
     val footer = when {
+        dav.pendingConflict != null -> "云端被别的设备改过，自动上传已暂停：在上面的弹层里选一份。"
         dav.pendingImport != null -> "同步包已下载，确认后将覆盖本机数据与设置。"
         // 一个都没勾时说出来：否则「上传」按钮点了只会提示失败，看不出是勾选的问题
         dav.scope.isEmpty() -> "一个都没勾选，上传与取回都不会处理任何内容。"

@@ -26,6 +26,7 @@ import com.luolit.app.model.RechargeTarget
 import com.luolit.app.feature.schedule.ScheduleScreen
 import com.luolit.app.feature.schedule.ScheduleUiState
 import com.luolit.app.feature.schedule.ScheduleViewMode
+import com.luolit.app.feature.settings.DavConflictHost
 import com.luolit.app.feature.settings.SettingsActions
 import com.luolit.app.feature.settings.SettingsHomeScreen
 import com.luolit.app.feature.settings.SettingsPage
@@ -337,6 +338,9 @@ fun NativeApp(
             }
         }
     }
+
+    // 云端冲突可能在任何页面触发（自动上传跟着改设置走），所以挂在外壳这一层。
+    DavConflictHost(dav = settingsState.dav, actions = settingsActions)
 }
 
 /** 标签图标 22dp：和 17sp 正文旁的符号框一样大（Mochi 的 iOS 尺寸） */

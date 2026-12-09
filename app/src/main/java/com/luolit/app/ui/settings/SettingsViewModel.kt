@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.luolit.app.core.data.sync.SyncItem
 import com.luolit.app.data.AppContainer
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewSection
@@ -221,6 +222,14 @@ class SettingsViewModel(
         override fun davDownload() = container.dav.download()
         override fun davConfirmImport() = container.dav.confirmImport()
         override fun davCancelImport() = container.dav.cancelPendingImport()
+        override fun davUseLocal() = container.dav.useLocalAfterConflict()
+        override fun davUseRemote() = container.dav.useRemoteAfterConflict()
+        override fun davOpenMerge() = container.dav.openConflictMerge()
+        override fun davCancelConflict() = container.dav.cancelPendingConflict()
+        override fun davSetMergeItem(item: SyncItem, fromRemote: Boolean) =
+            container.dav.setMergeItem(item, fromRemote)
+        override fun davCloseMerge() = container.dav.closeConflictMerge()
+        override fun davApplyMerge() = container.dav.applyConflictMerge()
 
         /* 更新 */
         override fun checkUpdate() = container.update.check(versionName)

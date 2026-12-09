@@ -315,6 +315,15 @@ interface SettingsActions {
     fun davDownload()
     fun davConfirmImport()
     fun davCancelImport()
+    /** 自动上传撞上云端改动：用本机覆盖 / 用云端覆盖本机 / 先合并 / 取消。 */
+    fun davUseLocal()
+    fun davUseRemote()
+    fun davOpenMerge()
+    fun davCancelConflict()
+    /** 合并表里某项改用云端（true）或本机（false）。 */
+    fun davSetMergeItem(item: com.luolit.app.core.data.sync.SyncItem, fromRemote: Boolean)
+    fun davCloseMerge()
+    fun davApplyMerge()
     fun checkUpdate()
     /** 自动检查更新开关：默认关，打开后每天最多查一次。 */
     fun setAutoUpdateCheck(on: Boolean)

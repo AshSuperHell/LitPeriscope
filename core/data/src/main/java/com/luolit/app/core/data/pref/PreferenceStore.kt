@@ -183,6 +183,21 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_UPDATE_NOTIFIED_VERSION)
         set(value) = prefs.edit { putString(KEY_UPDATE_NOTIFIED_VERSION, value) }
 
+    /**
+     * 上次成功同步时云端文件的内容哈希。
+     *
+     * 用来发现「上次同步后云端被别的设备改过」——只看 `davLastSyncAt` 看不出这件事。
+     * 空串 = 还没成功同步过，此时不做冲突拦截。
+     */
+    var davLastRemoteHash: String
+        get() = str(KEY_DAV_LAST_HASH)
+        set(value) = prefs.edit { putString(KEY_DAV_LAST_HASH, value) }
+
+    /** 上次同步时云端那份包来自哪台设备、什么时候打的（只用于界面说明）。 */
+    var davLastRemoteFrom: String
+        get() = str(KEY_DAV_LAST_FROM)
+        set(value) = prefs.edit { putString(KEY_DAV_LAST_FROM, value) }
+
     /* ---- 定时刷新与提醒 ----------------------------------------------- */
 
     var autoEduRefreshOn: Boolean
@@ -550,6 +565,8 @@ class PreferenceStore(context: Context) {
         const val KEY_AUTO_UPDATE_CHECK = "autoUpdateCheck"
         const val KEY_UPDATE_LAST_CHECK_DATE = "updateLastCheckDate"
         const val KEY_UPDATE_NOTIFIED_VERSION = "updateNotifiedVersion"
+        const val KEY_DAV_LAST_HASH = "davLastRemoteHash"
+        const val KEY_DAV_LAST_FROM = "davLastRemoteFrom"
         const val KEY_AUTO_EDU_ON = "autoEduRefreshOn"
         const val KEY_AUTO_EDU_MIN = "autoEduRefreshMinutes"
         const val KEY_AUTO_EDU_AT = "autoEduRefreshAt"

@@ -14,6 +14,7 @@ import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
 import com.luolit.app.model.UpdateUiState
 import com.luolit.app.core.data.support.UpdateInfo
+import com.luolit.app.core.data.sync.SyncItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -77,6 +78,13 @@ class SettingsMapperTest {
         override fun davDownload() = Unit
         override fun davConfirmImport() = Unit
         override fun davCancelImport() = Unit
+        override fun davUseLocal() = Unit
+        override fun davUseRemote() = Unit
+        override fun davOpenMerge() = Unit
+        override fun davCancelConflict() = Unit
+        override fun davSetMergeItem(item: SyncItem, fromRemote: Boolean) = Unit
+        override fun davCloseMerge() = Unit
+        override fun davApplyMerge() = Unit
         override fun checkUpdate() = Unit
         override fun setAutoUpdateCheck(on: Boolean) = Unit
         override fun downloadUpdate() = Unit

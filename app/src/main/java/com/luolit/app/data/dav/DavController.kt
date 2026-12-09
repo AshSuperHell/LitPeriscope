@@ -6,6 +6,7 @@ import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.sync.DavConfig
 import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncItem
+import com.luolit.app.core.data.sync.SyncFingerprint
 import com.luolit.app.core.data.sync.SyncMerge
 import com.luolit.app.core.data.sync.SyncPrefs
 import com.luolit.app.core.data.sync.SyncScope
@@ -15,6 +16,7 @@ import com.luolit.app.data.Store
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.RemoteStat
+import com.luolit.app.model.SyncConflict
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +58,16 @@ class DavController(
 
     /** 偏好或缓存高频改动时的防抖上传任务：连续改几项设置合并成一次上传。 */
     private var autoUploadJob: Job? = null
+
+    /**
+     * 冲突时暂存云端那份内容，用户选「用云端覆盖本机」时直接落盘。
+     *
+     * 只留在内存：它是「这一次冲突」的上下文，落盘会让下次启动误用一份过期的包。
+     */
+    private var conflictRemote: SyncBundle? = null
+
+    /** 冲突时云端那份文件的哈希；选「用云端覆盖本机」后它成为新的比对基线。 */
+    private var conflictRemoteHash: String = ""
 
     private sealed interface Outcome {
         data class Patch(val apply: (DavUiState) -> DavUiState) : Outcome
@@ -228,7 +240,9 @@ class DavController(
     /** 数据变了就推一次；没开自动上传、或配置不全时静默跳过。 */
     fun uploadIfConfigured() {
         if (!store.preference.davAutoUpload) return
-        if (_ui.value.configured) upload()
+        // 上一次自动上传已经发现云端被改过、正等用户选方向：这时再自动推只会重复弹同一个框
+        if (_ui.value.pendingConflict != null) return
+        if (_ui.value.configured) uploadNow(force = false)
     }
 
     /**
@@ -236,57 +250,75 @@ class DavController(
      */
     fun scheduleAutoUpload(delayMs: Long = AUTO_UPLOAD_DEBOUNCE_MS) {
         if (!store.preference.davAutoUpload || !_ui.value.configured) return
+        if (_ui.value.pendingConflict != null) return
         autoUploadJob?.cancel()
         autoUploadJob = scope.launch {
             delay(delayMs)
             if (!store.preference.davAutoUpload || !_ui.value.configured) return@launch
-            upload()
+            if (_ui.value.pendingConflict != null) return@launch
+            uploadNow(force = false)
         }
     }
 
-    fun upload() = launch("正在上传…") {
+    fun upload() = uploadNow(force = false)
+
+    /**
+     * 用户已经看过冲突、选择「用本机覆盖云端」之后的上传。
+     *
+     * 与 [upload] 唯一的区别是跳过哈希比对：这时候云端「被改过」正是用户刚确认过的事实，
+     * 再拦一次只会让按钮点了没反应。
+     */
+    fun useLocalAfterConflict() {
+        // 先收掉提示：对话框按钮是「先 onClick、再 onDismissRequest」，
+        // 不在这里清掉的话随后的取消会把「正在上传」改写成「已取消，两边都没动」。
+        if (_ui.value.pendingConflict != null) {
+            conflictRemote = null
+            conflictRemoteHash = ""
+            _ui.update { it.copy(pendingConflict = null, mergeFromRemote = null) }
+        }
+        uploadNow(force = true)
+    }
+
+    private fun uploadNow(force: Boolean) = launch("正在上传…") {
         val config = config()
         config.problem()?.let { return@launch fail(it) }
         val scope = _ui.value.scope
         if (scope.isEmpty()) return@launch fail("同步内容一个都没勾选，先选要上传什么")
-        val bundle = withContext(Dispatchers.IO) {
-            val localExams = if (SyncItem.EXAMS in scope) store.readManualExams() else emptyList()
-            /*
-             * 本机没有手动考试时，不要把空列表写进云端。
-             *
-             * 新装机/重装后一启动就会自动上传，早先这一下用 `exams=0` 的整包覆盖云端，
-             * 另一台设备录入的专业课考试当场被冲掉（真机上就是这么丢的）。
-             * 这时候把云端那份考试带回来一起上传，等于「空不覆盖非空」。
-             * 代价是「把考试全删光」不会同步到云端 —— 比丢数据可接受。
-             */
-            val exams = if (SyncItem.EXAMS in scope && localExams.isEmpty()) {
-                val remote = runCatching {
-                    WebDavClient(config).download()?.body?.let { SyncBundle.decode(it) }
-                }.getOrNull()
-                val kept = remote?.manualExams?.map { it.copy(manual = true) }.orEmpty()
-                if (kept.isNotEmpty()) AuthLog.record("Dav", "upload 本机无考试，沿用云端 ${kept.size} 场")
-                kept
-            } else {
-                localExams
-            }
-            SyncBundle(
-                at = System.currentTimeMillis(),
-                from = Build.MODEL.orEmpty(),
-                dataAt = if (SyncItem.SNAPSHOT in scope) store.dataAt else 0L,
-                prefAt = store.preference.prefAt,
-                snapshot = if (SyncItem.SNAPSHOT in scope) store.readSnapshot() else null,
-                manualExams = exams,
-                card = if (SyncItem.CARD in scope) {
-                    store.exportCard().takeIf { it.name.isNotBlank() || it.balance.isNotBlank() }
-                } else {
-                    null
-                },
-                power = if (SyncItem.POWER in scope) store.exportPower() else null,
-                bath = if (SyncItem.BATH in scope) store.exportBath() else null,
-                checkin = if (SyncItem.CHECKIN in scope) store.exportCheckin() else null,
-                prefs = if (SyncItem.PREFS in scope) store.preference.exportPrefs() else SyncPrefs(),
-            )
+
+        // 上传前先看一眼云端：上次同步之后别处改过就先停下来问用户
+        val remoteFile = withContext(Dispatchers.IO) {
+            runCatching { WebDavClient(config).download() }.getOrNull()
         }
+        val remoteHash = SyncFingerprint.of(remoteFile?.body.orEmpty())
+        val remoteBundle = remoteFile?.body?.let { SyncBundle.decode(it) }
+        val lastHash = store.preference.davLastRemoteHash
+        val conflict = !force && (
+            SyncFingerprint.conflicts(lastHash, remoteHash) ||
+                SyncFingerprint.firstSyncNeedsConfirm(lastHash, remoteBundle?.dataAt ?: 0L, store.dataAt)
+            )
+        if (conflict) {
+            conflictRemote = remoteBundle
+            conflictRemoteHash = remoteHash
+            return@launch ok {
+                it.copy(
+                    tested = true,
+                    pendingConflict = SyncConflict(
+                        remoteFrom = remoteBundle?.from.orEmpty(),
+                        remoteAt = remoteBundle?.at ?: 0L,
+                        remoteDataAt = remoteBundle?.dataAt ?: 0L,
+                        localDataAt = store.dataAt,
+                    ),
+                    message = if (lastHash.isEmpty()) {
+                        "云端已有一份更新的数据，先选用哪一份"
+                    } else {
+                        "云端在别处被改过，先选用哪一份"
+                    },
+                    messageOk = false,
+                )
+            }
+        }
+
+        val bundle = withContext(Dispatchers.IO) { buildLocalBundle(config, scope) }
         if (!bundle.hasData && bundle.prefs.isEmpty) {
             return@launch fail("勾选项里本机都没有数据，先刷新一次教务")
         }
@@ -296,15 +328,60 @@ class DavController(
         )
         withContext(Dispatchers.IO) { WebDavClient(config).upload(SyncBundle.encode(bundle)) }
         val at = System.currentTimeMillis()
-        withContext(Dispatchers.IO) { store.preference.davLastSyncAt = at }
+        withContext(Dispatchers.IO) {
+            store.preference.davLastSyncAt = at
+            store.preference.davLastRemoteHash = SyncFingerprint.of(SyncBundle.encode(bundle))
+            store.preference.davLastRemoteFrom = bundle.from
+        }
         ok {
             it.copy(
                 tested = true,
                 lastAt = at,
+                pendingConflict = null,
                 message = "已上传 · ${summary(bundle, scope)}",
                 messageOk = true,
             )
         }
+    }
+
+    /** 按当前勾选项把本机数据打成一个同步包（上传用，不联网，除了「本机无考试」那一条）。 */
+    private suspend fun buildLocalBundle(config: DavConfig, scope: Set<SyncItem>): SyncBundle {
+        val localExams = if (SyncItem.EXAMS in scope) store.readManualExams() else emptyList()
+        /*
+         * 本机没有手动考试时，不要把空列表写进云端。
+         *
+         * 新装机/重装后一启动就会自动上传，早先这一下用 `exams=0` 的整包覆盖云端，
+         * 另一台设备录入的专业课考试当场被冲掉（真机上就是这么丢的）。
+         * 这时候把云端那份考试带回来一起上传，等于「空不覆盖非空」。
+         * 代价是「把考试全删光」不会同步到云端 —— 比丢数据可接受。
+         */
+        val exams = if (SyncItem.EXAMS in scope && localExams.isEmpty()) {
+            val remote = runCatching {
+                WebDavClient(config).download()?.body?.let { SyncBundle.decode(it) }
+            }.getOrNull()
+            val kept = remote?.manualExams?.map { it.copy(manual = true) }.orEmpty()
+            if (kept.isNotEmpty()) AuthLog.record("Dav", "upload 本机无考试，沿用云端 ${kept.size} 场")
+            kept
+        } else {
+            localExams
+        }
+        return SyncBundle(
+            at = System.currentTimeMillis(),
+            from = Build.MODEL.orEmpty(),
+            dataAt = if (SyncItem.SNAPSHOT in scope) store.dataAt else 0L,
+            prefAt = store.preference.prefAt,
+            snapshot = if (SyncItem.SNAPSHOT in scope) store.readSnapshot() else null,
+            manualExams = exams,
+            card = if (SyncItem.CARD in scope) {
+                store.exportCard().takeIf { it.name.isNotBlank() || it.balance.isNotBlank() }
+            } else {
+                null
+            },
+            power = if (SyncItem.POWER in scope) store.exportPower() else null,
+            bath = if (SyncItem.BATH in scope) store.exportBath() else null,
+            checkin = if (SyncItem.CHECKIN in scope) store.exportCheckin() else null,
+            prefs = if (SyncItem.PREFS in scope) store.preference.exportPrefs() else SyncPrefs(),
+        )
     }
 
     fun download() = launch("正在下载…") {
@@ -329,6 +406,7 @@ class DavController(
                 localDataAt = store.dataAt,
                 localHasSnapshot = localHasData,
                 localPrefs = store.preference.exportPrefs(),
+                remoteHash = SyncFingerprint.of(file.body),
             )
         }
         // 本机没有可覆盖的东西（新装机、清过数据）时不弹确认 —— SyncMerge 的规则 1 就是这么
@@ -350,12 +428,13 @@ class DavController(
 
     /* ---------------- 导入 ---------------- */
 
-    fun confirmImport() {
-        val plan = _ui.value.pendingImport ?: return
-        val bundle = plan.bundle
-        // 只写用户勾选的内容：没勾的那几项连碰都不碰
-        val scope = _ui.value.scope
-
+    /**
+     * 把一份包按当前勾选项写进磁盘。
+     *
+     * 返回「快照是否写成功」；其它项失败不单独报（各自有兜底），只有快照失败会让
+     * 界面显示的内容与云端不一致，所以单独返回给调用方说一句。
+     */
+    private fun writeIncoming(bundle: SyncBundle, scope: Set<SyncItem>): Boolean {
         val incoming = bundle.snapshot
         val snapshotOk = when {
             SyncItem.SNAPSHOT !in scope -> true
@@ -382,14 +461,34 @@ class DavController(
         if (SyncItem.BATH in scope) bundle.bath?.let { store.importBath(it) }
         if (SyncItem.CHECKIN in scope) bundle.checkin?.let { store.importCheckin(it) }
         if (SyncItem.PREFS in scope) store.preference.importPrefs(bundle.prefs)
+        return snapshotOk
+    }
+
+    fun confirmImport() {
+        val plan = _ui.value.pendingImport ?: return
+        val bundle = plan.bundle
+        // 只写用户勾选的内容：没勾的那几项连碰都不碰
+        val scope = _ui.value.scope
+
+        val incoming = bundle.snapshot
+        val snapshotOk = writeIncoming(bundle, scope)
         val at = System.currentTimeMillis()
         store.preference.davLastSyncAt = at
+        /*
+         * 记下刚导入那一份的哈希作为基线。
+         *
+         * 不记的话，下次自动上传会拿「导入前」的旧基线去比，发现云端「被改过」——
+         * 而那份正是用户刚导入的，于是每改一次设置就弹一次冲突。
+         */
+        if (plan.remoteHash.isNotEmpty()) store.preference.davLastRemoteHash = plan.remoteHash
+        if (bundle.from.isNotBlank()) store.preference.davLastRemoteFrom = bundle.from
 
         // 先让外壳重读，再收尾本块状态：重读会顺带把 pendingImport 之后要用的偏好换掉
         onImported()
         _ui.update {
             it.copy(
                 pendingImport = null,
+                pendingConflict = null,
                 busy = false,
                 busyLabel = "",
                 lastAt = at,
@@ -415,13 +514,157 @@ class DavController(
         _ui.update { it.copy(pendingImport = null, message = "已取消导入，本机数据未改动", messageOk = true) }
     }
 
+    /* ---------------- 冲突三选 ---------------- */
+
+    /**
+     * 冲突时选「用云端覆盖本机」。
+     *
+     * 与 [confirmImport] 走同一套落盘（按勾选项），区别是这里没有 `pendingImport`：
+     * 那份包是刚才自动上传时顺手读到的，只存在内存里。
+     * **必须幂等**：对话框按钮同样是「先 onClick、再 onDismissRequest」。
+     */
+    fun useRemoteAfterConflict() {
+        val remote = conflictRemote
+        if (_ui.value.pendingConflict == null || remote == null) {
+            cancelPendingConflict()
+            return
+        }
+        val scope = _ui.value.scope
+        val snapshotOk = writeIncoming(remote, scope)
+        val at = System.currentTimeMillis()
+        store.preference.davLastSyncAt = at
+        store.preference.davLastRemoteHash = conflictRemoteHash
+        if (remote.from.isNotBlank()) store.preference.davLastRemoteFrom = remote.from
+        conflictRemote = null
+        conflictRemoteHash = ""
+        onImported()
+        _ui.update {
+            it.copy(
+                pendingConflict = null,
+                mergeFromRemote = null,
+                busy = false,
+                busyLabel = "",
+                lastAt = at,
+                message = when {
+                    remote.snapshot != null && !snapshotOk -> "快照写入失败，已保留本机原数据"
+                    else -> "已用云端覆盖本机 · ${summary(remote, scope)}"
+                },
+                messageOk = true,
+            )
+        }
+    }
+
+    /** 冲突时选「合并」：按新旧算一份默认方向，打开逐项选择。 */
+    fun openConflictMerge() {
+        val remote = conflictRemote ?: return
+        if (_ui.value.pendingConflict == null) return
+        val local = scopeForMerge()
+        val defaults = SyncMerge.defaultRemoteItems(remote = remote, localPrefAt = local.prefAt)
+        _ui.update { it.copy(mergeFromRemote = defaults) }
+    }
+
+    /** 合并表里切某一项用云端还是本机。 */
+    fun setMergeItem(item: SyncItem, fromRemote: Boolean) {
+        val current = _ui.value.mergeFromRemote ?: return
+        _ui.update {
+            it.copy(mergeFromRemote = if (fromRemote) current + item else current - item)
+        }
+    }
+
+    /** 合并表里点「取消」：回到冲突提示，不写盘。 */
+    fun closeConflictMerge() {
+        if (_ui.value.mergeFromRemote == null) return
+        _ui.update { it.copy(mergeFromRemote = null) }
+    }
+
+    /** 冲突时点「取消」：什么都不改，只把提示收掉。幂等。 */
+    fun cancelPendingConflict() {
+        // 合并表已经打开时，弹层自己的 dismiss 也会走到这里：
+        // 那一下不能把用户刚打开的合并表一起关掉。
+        if (_ui.value.mergeFromRemote != null) return
+        if (_ui.value.pendingConflict == null) return
+        conflictRemote = null
+        conflictRemoteHash = ""
+        _ui.update {
+            it.copy(
+                pendingConflict = null,
+                mergeFromRemote = null,
+                message = "已取消，本机与云端都未改动",
+                messageOk = true,
+            )
+        }
+    }
+
+    /**
+     * 合并表里点「合并并同步」：拼一份新包，先落本机再上传云端。
+     *
+     * 上传用 [uploadNow] 的 force 版本：云端「被改过」是用户刚在合并表里看过的前提，
+     * 再拦一次只会让按钮点了没反应。
+     */
+    fun applyConflictMerge() {
+        val remote = conflictRemote ?: return
+        val fromRemote = _ui.value.mergeFromRemote ?: return
+        val local = scopeForMerge()
+        val merged = SyncMerge.merge(local, remote, fromRemote)
+        val scope = _ui.value.scope
+        val snapshotOk = writeIncoming(merged, scope)
+        val at = System.currentTimeMillis()
+        store.preference.davLastSyncAt = at
+        conflictRemote = null
+        conflictRemoteHash = ""
+        onImported()
+        _ui.update {
+            it.copy(
+                pendingConflict = null,
+                mergeFromRemote = null,
+                lastAt = at,
+                message = if (snapshotOk) "已合并，正在上传…" else "快照写入失败，先保留本机原数据",
+                messageOk = snapshotOk,
+            )
+        }
+        if (snapshotOk) uploadNow(force = true)
+    }
+
+    /** 合并用的「本机这一份」：按当前勾选项打包，不联网。 */
+    private fun scopeForMerge(): SyncBundle {
+        val scope = _ui.value.scope
+        return SyncBundle(
+            at = System.currentTimeMillis(),
+            from = Build.MODEL.orEmpty(),
+            dataAt = if (SyncItem.SNAPSHOT in scope) store.dataAt else 0L,
+            prefAt = store.preference.prefAt,
+            snapshot = if (SyncItem.SNAPSHOT in scope) store.readSnapshot() else null,
+            manualExams = if (SyncItem.EXAMS in scope) store.readManualExams() else emptyList(),
+            card = if (SyncItem.CARD in scope) {
+                store.exportCard().takeIf { it.name.isNotBlank() || it.balance.isNotBlank() }
+            } else {
+                null
+            },
+            power = if (SyncItem.POWER in scope) store.exportPower() else null,
+            bath = if (SyncItem.BATH in scope) store.exportBath() else null,
+            checkin = if (SyncItem.CHECKIN in scope) store.exportCheckin() else null,
+            prefs = if (SyncItem.PREFS in scope) store.preference.exportPrefs() else SyncPrefs(),
+        )
+    }
+
     /**
      * 刷新失败时的静默兜底：在开启「刷新失败时读云端」且配置完整时，把云端数据补回来。
      *
      * 不提示失败——用户没主动点同步，弹一条「网盘也挂了」只会增加噪音。
+     *
+     * **只在「本机没有数据」时写盘**：这台设备上已经有一份可看的数据时，静默用云端那份
+     * 盖掉它，等于用户什么都没点却丢了刚看到的内容。有数据的人要换版本，走设置页的
+     * 「从网盘取回」，那里有确认框。
      */
     fun fetchFallback() {
         if (!store.preference.davAutoDownload || !_ui.value.configured) return
+        val hasLocalData = store.readSnapshot() != null ||
+            store.readManualExams().isNotEmpty() ||
+            store.exportCard().name.isNotBlank() ||
+            store.exportPower() != null ||
+            store.exportBath() != null ||
+            store.exportCheckin() != null
+        if (hasLocalData) return
         scope.launch {
             try {
                 val file = withContext(Dispatchers.IO) { WebDavClient(config()).download() } ?: return@launch
@@ -443,6 +686,9 @@ class DavController(
                         store.preference.importPrefs(bundle.prefs)
                     }
                     store.preference.davLastSyncAt = System.currentTimeMillis()
+                    // 刚写进本机的就是云端那一份，它必须成为下次上传的比对基线，
+                    // 否则下一次自动上传会把自己的数据当成「云端被别处改过」。
+                    store.preference.davLastRemoteHash = SyncFingerprint.of(file.body)
                 }
                 val syncedAt = store.preference.davLastSyncAt
                 onFallbackLoaded()
@@ -454,6 +700,22 @@ class DavController(
     }
 
     /* ---------------- 测试辅助 ---------------- */
+
+    /** 造一个「云端被别处改过」的现场：两份内容与提示都按真实流程挂上。 */
+    fun setConflictForTest(remote: SyncBundle, remoteHash: String) {
+        conflictRemote = remote
+        conflictRemoteHash = remoteHash
+        _ui.update {
+            it.copy(
+                pendingConflict = SyncConflict(
+                    remoteFrom = remote.from,
+                    remoteAt = remote.at,
+                    remoteDataAt = remote.dataAt,
+                    localDataAt = store.dataAt,
+                ),
+            )
+        }
+    }
 
     fun setPendingImportForTest(value: SyncBundle?) {
         if (value == null) {

@@ -240,6 +240,8 @@ data class ImportPlan(
     /** 云端有本机设置里没有的东西（或比本机新）时，导入会覆盖本地。 */
     val overwritesData: Boolean,
     val overwritesPrefs: Boolean,
+    /** 下载到的那份云端文件的内容哈希；导入后记下来，作为下次自动上传的冲突基线。 */
+    val remoteHash: String = "",
 ) {
     /** 有没有需要用户点头的覆盖。 */
     val conflicts: Boolean get() = overwritesData || overwritesPrefs
@@ -263,6 +265,7 @@ object SyncMerge {
         localDataAt: Long,
         localHasSnapshot: Boolean,
         localPrefs: SyncPrefs,
+        remoteHash: String = "",
     ): ImportPlan {
         val remoteHasData = remote.hasData
         // 本机已有数据时，导入一律会覆盖（哪怕是同一份），所以只在本机确实有东西时需要确认
@@ -276,11 +279,12 @@ object SyncMerge {
             localDataAt = localDataAt,
             overwritesData = overwritesData,
             overwritesPrefs = overwritesPrefs,
+            remoteHash = remoteHash,
         )
     }
 
     /** 给人看的一句话：云端那份是哪天的、比本机新还是旧。 */
-    fun freshnessLabel(remoteDataAt: Long, localDataAt: Long, now: Long = System.currentTimeMillis()): String {
+    fun freshnessLabel(remoteDataAt: Long, localDataAt: Long): String {
         val fmt = DateTimeFormatter.ofPattern("M月d日 HH:mm")
         fun stamp(millis: Long): String = if (millis <= 0L) {
             "未知"
@@ -294,5 +298,61 @@ object SyncMerge {
             remoteDataAt == localDataAt -> "云端数据 $remote，与本机相同"
             else -> "云端数据 $remote，比本机旧（本机 ${stamp(localDataAt)}）"
         }
+    }
+
+    /**
+     * 合并时真正需要用户选的项：**只有官网拉不到的东西**。
+     *
+     * 课表、成绩、校园卡余额、电费、澡堂、查寝都是服务端数据的缓存 —— 丢了刷新一次就回来，
+     * 为它们让用户做选择纯属增加负担。真正不可再生的只有用户自己敲的手动考试和调好的设置。
+     */
+    val MERGE_ITEMS: List<SyncItem> = listOf(SyncItem.EXAMS, SyncItem.PREFS)
+
+    /**
+     * 合并时每一项的默认方向。
+     *
+     * 手动考试不看时间：它是用户自己敲的记录，两边都可能各加了几场，默认全部保留（见 [merge] 的并集）。
+     * 偏好按 `prefAt` 比：用户在这台设备上刚调过主题，不该被云端更旧的设置盖掉。
+     */
+    fun defaultRemoteItems(remote: SyncBundle, localPrefAt: Long): Set<SyncItem> =
+        MERGE_ITEMS.filter { item ->
+            item == SyncItem.PREFS && remote.prefAt > localPrefAt
+        }.toSet()
+
+    /**
+     * 按项拼一份新包。
+     *
+     * - **手动考试取并集**：两台设备各敲的专业课考试都要留下，按「日期 + 开始时间 + 课程 + 备注」
+     *   去重，同一场在两边都有时以本机那份为准；
+     * - **偏好整份二选一**：逐字段拼会得到用户没设过的组合；
+     * - 其余缓存项一律用本机 —— 它们刷新一次就回来了，不需要合并。
+     */
+    fun merge(local: SyncBundle, remote: SyncBundle, fromRemote: Set<SyncItem>): SyncBundle =
+        SyncBundle(
+            at = System.currentTimeMillis(),
+            from = local.from,
+            dataAt = local.dataAt,
+            prefAt = if (SyncItem.PREFS in fromRemote) remote.prefAt else local.prefAt,
+            snapshot = local.snapshot,
+            manualExams = unionExams(local.manualExams, remote.manualExams),
+            card = local.card,
+            power = local.power,
+            bath = local.bath,
+            checkin = local.checkin,
+            prefs = if (SyncItem.PREFS in fromRemote) remote.prefs else local.prefs,
+        )
+
+    /** 两份手动考试取并集：本机那份优先，按日期时间排好。 */
+    fun unionExams(local: List<Exam>, remote: List<Exam>): List<Exam> {
+        fun key(exam: Exam): String = if (exam.id.isNotBlank()) {
+            exam.id
+        } else {
+            "${exam.date}|${exam.startTime}|${exam.course}|${exam.note}"
+        }
+        val seen = HashSet<String>()
+        return (local + remote)
+            .filter { seen.add(key(it)) }
+            .sortedWith(compareBy({ it.date }, { it.startTime }))
+            .map { it.copy(manual = true) }
     }
 }

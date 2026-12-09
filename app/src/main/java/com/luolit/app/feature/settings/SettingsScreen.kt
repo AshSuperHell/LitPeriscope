@@ -249,6 +249,13 @@ private object PreviewActions : SettingsActions {
     override fun davDownload() = Unit
     override fun davConfirmImport() = Unit
     override fun davCancelImport() = Unit
+    override fun davUseLocal() = Unit
+    override fun davUseRemote() = Unit
+    override fun davOpenMerge() = Unit
+    override fun davCancelConflict() = Unit
+    override fun davSetMergeItem(item: com.luolit.app.core.data.sync.SyncItem, fromRemote: Boolean) = Unit
+    override fun davCloseMerge() = Unit
+    override fun davApplyMerge() = Unit
     override fun checkUpdate() = Unit
     override fun setAutoUpdateCheck(on: Boolean) = Unit
     override fun downloadUpdate() = Unit

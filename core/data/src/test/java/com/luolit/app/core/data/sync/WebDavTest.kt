@@ -26,6 +26,7 @@ import com.luolit.app.core.data.sync.SyncCheckin
 import com.luolit.app.core.data.sync.SyncPower
 import com.luolit.app.core.data.sync.SyncPrefs
 import com.luolit.app.core.data.sync.SyncMerge
+import com.luolit.app.core.data.sync.SyncItem
 import com.luolit.app.core.data.sync.DavTransport
 import com.luolit.app.core.data.sync.DavRequest
 import com.luolit.app.core.data.sync.OkHttpDavTransport
@@ -463,6 +464,60 @@ class SyncBundleTest {
         assertTrue(SyncMerge.freshnessLabel(1_000L, 2_000L).contains("比本机旧"))
         assertTrue(SyncMerge.freshnessLabel(1_000L, 1_000L).contains("相同"))
         assertTrue(SyncMerge.freshnessLabel(1_000L, 0L).contains("云端数据"))
+    }
+
+    // -- 冲突合并 ------------------------------------------------------------ //
+
+    @Test
+    fun `合并默认方向只看偏好 考试永远两边都留`() {
+        val remote = bundle(dataAt = 2_000L).copy(prefAt = 500L)
+        val defaults = SyncMerge.defaultRemoteItems(remote, localPrefAt = 900L)
+        // 偏好更旧：留本机
+        assertFalse(SyncItem.PREFS in defaults)
+        // 考试不在「二选一」里，它是并集
+        assertFalse(SyncItem.EXAMS in defaults)
+        assertTrue("只该让用户选不可再生的东西", SyncMerge.MERGE_ITEMS.size == 2)
+
+        val newer = SyncMerge.defaultRemoteItems(remote.copy(prefAt = 5_000L), localPrefAt = 900L)
+        assertTrue("云端偏好更新才用云端", SyncItem.PREFS in newer)
+    }
+
+    @Test
+    fun `合并时手动考试取并集 不互相覆盖`() {
+        fun exam(course: String, date: String = "2026-12-20", start: String = "09:00", id: String = "") = Exam(
+            date = date, startTime = start, endTime = "11:00", course = course, place = "A101", id = id,
+        )
+        val local = bundle().copy(manualExams = listOf(exam("数据结构")))
+        val remote = bundle().copy(manualExams = listOf(exam("操作系统", date = "2026-12-22")))
+
+        val merged = SyncMerge.merge(local, remote, emptySet())
+        assertEquals("两台设备各敲的考试都要在", 2, merged.manualExams.size)
+        assertEquals("按日期排好", "数据结构", merged.manualExams.first().course)
+        assertTrue(merged.manualExams.all { it.manual })
+    }
+
+    @Test
+    fun `合并时同一场考试不会因为两边都有就变成两条`() {
+        fun exam(course: String) = Exam(
+            date = "2026-12-20", startTime = "09:00", endTime = "11:00", course = course, place = "A101",
+        )
+        val merged = SyncMerge.merge(
+            bundle().copy(manualExams = listOf(exam("数据结构"))),
+            bundle().copy(manualExams = listOf(exam("数据结构"))),
+            emptySet(),
+        )
+        assertEquals(1, merged.manualExams.size)
+    }
+
+    @Test
+    fun `合并不会拿云端缓存盖掉本机课表`() {
+        val local = bundle(dataAt = 1_000L)
+        val remote = bundle(dataAt = 9_000L).copy(card = SyncCard(balance = "99.99", name = "云端"))
+        val merged = SyncMerge.merge(local, remote, setOf(SyncItem.EXAMS, SyncItem.PREFS))
+
+        assertEquals("课表用本机：刷新一次就能重拉，不该被云端覆盖", local.snapshot, merged.snapshot)
+        assertEquals("余额同理", local.card, merged.card)
+        assertEquals(1_000L, merged.dataAt)
     }
 
     @Test
