@@ -1,7 +1,8 @@
 # 洛理Lite 路线图
 
-> 更新于 2026-12-05。这份文档回答一个问题：**还剩什么没做，按什么顺序做。**
-> 已查实的缺陷与结构债在 [`DEFECTS.md`](./DEFECTS.md)，分层与机制在 [`ARCHITECTURE.md`](./ARCHITECTURE.md)。
+> 更新于 2026-12-09。这份文档回答一个问题：**还剩什么没做，按什么顺序做。**
+> 当前未修与结构债在 [`DEFECTS.md`](./DEFECTS.md)，分层与机制在 [`ARCHITECTURE.md`](./ARCHITECTURE.md)，
+> 已修历史在 [`HISTORY.md`](./HISTORY.md)，性能基线在 [`PERFORMANCE.md`](./PERFORMANCE.md)。
 > 迁移阶段（M1–M7）已全部完成，过程记录留在 git 历史里，这里不再重复。
 
 ## 一、当前位置
@@ -40,7 +41,7 @@ Vue 源码与 M3E 主题已删除，学校登录页保留 WebView。
 
 - **无障碍**：TalkBack 标签、48dp 最小点击区、大字号不截断。
 - **性能**：冷启动到首屏可交互、列表滚动掉帧复查、图标预加载是否还需要。
-  基线数据与测法见 `DEFECTS.md` 的「性能基线」。
+  基线数据与测法见 [`PERFORMANCE.md`](./PERFORMANCE.md)。
 - **关键路径的仪器测试**（Compose UI Test）：标签切换、搜索过滤、下拉刷新、主题切换。
   这几条现在只能靠真机目测，是回归风险最高的地方。
 - **Baseline Profile**：目前只有 R8 混淆规则，没有启动配置文件。

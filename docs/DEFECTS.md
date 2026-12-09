@@ -1,11 +1,11 @@
 # 洛理Lite 缺陷与遗留
 
-> 更新于 2026-12-06。这份文档只记**现在不对的东西**：未修的缺陷、结构性问题、排查时踩过的坑。
-> 「以后想做什么」在 [`ROADMAP.md`](./ROADMAP.md)；分层与机制在 [`ARCHITECTURE.md`](./ARCHITECTURE.md)。
+> 更新于 2026-12-09。这份文档只记**现在不对的东西**：未修的缺陷、结构性问题、排查时踩过的坑。
 >
-> 2026-12-05 两轮排查把 P0 / P1 / P2 全部清完（D1–D20）；2026-12-06 又清掉了结构债
-> U1–U5、U7（D21–D26）。已修条目压缩成文末的索引表，完整修复过程（为什么会丢、
-> 怎么在真机上验的）留在 git 提交说明里，不在这里重复。
+> - 已修缺陷 D1–D26 → [`HISTORY.md`](HISTORY.md)
+> - 性能基线与测法 → [`PERFORMANCE.md`](PERFORMANCE.md)
+> - 以后想做什么 → [`ROADMAP.md`](ROADMAP.md)
+> - 分层与机制 → [`ARCHITECTURE.md`](ARCHITECTURE.md)
 
 ## 怎么读
 
@@ -27,43 +27,7 @@
 
 暂无未修条目。原先的 U1–U5、U7 已全部清掉：U1/U2/U3/U4 是结构拆分（D22–D25），
 U7 是改名迁移（D26），U5 复核后判定不是缺陷（见下方「明确不是缺陷的」）。
-
----
-
-## 已修索引（D1–D26）
-
-一行一条，只留「问题 → 根因 / 修法」。要看完整推演与真机验证数据，用编号去 `git log --grep`。
-
-| 编号 | 问题 | 根因 / 修法 |
-|---|---|---|
-| D1 | 教务与校园卡的定时刷新整条链没有界面入口 | 迁移时丢了入口。新增 `RefreshController`，设置 → 自动刷新 |
-| D2 | 概览卡片的排序与显隐没有编辑入口 | 模型与持久化早就通了，入口缺失。补设置 → 概览卡片页 |
-| D3 | `MainActivity` 的 `overviewLayout` 每次重组都新建 | 没有 `remember`，每帧重算排布 |
-| D4 | 校园卡「解绑」没有界面入口 | 能力齐全、零调用。入口放设置 → 账户 |
-| D5 | SSO 自动重登的诊断入口全部悬空 | 三个诊断方法零调用。收进设置 → 账户 → 诊断 |
-| D6 | `TaskViewModel` 里 18 个零调用方法 | 多数不是死代码，是**没接线**。分四类：能力缺失 / 已被取代 / 纯冗余 / 旧界面残留 |
-| D7 | `versionName` 与 tag 未对齐 | 更新检查会死循环。`checkVersionTag` 在发版前挡住 |
-| D8 | 诊断页未做 | 补设置 → 诊断（日志、会话、凭证状态） |
-| D9 | `AutoRefreshScheduler` 的注释在说谎 | 随 D1 一起改正 |
-| D10 | `local.properties` 的 lint Error | 本机环境问题，仓库无需改动 |
-| D11 | 同一张卡充完第一次，第二次点充值静默失效 | `payRequest` 被 `recharge()` 当门禁读，清零方 `consumePayRequest()` 零调用。接上清零 |
-| D12 | 自动重登没有节流，成功也可能一天登 96 次 | 成功分支加最小间隔 20 分钟；失败日上限 8 次。2026-12-06 起额度只统计失败，成功不再占用 |
-| D13 | release 包起不来：R8 删掉了 Room 的构造器 | `WorkDatabase_Impl` 由反射创建，Java 侧无静态调用点。补 keep 规则 |
-| D14 | release 包的桌面小组件永远停在加载占位 | 同上，Glance 整套被 R8 删掉。补 `-keep class androidx.glance.**` |
-| D15 | 「从网盘取回」永远无法完成（P0） | 迁到原生设置页时，导入确认弹层没搬，留下三个空壳。补 `MochiConfirmationDialog` |
-| D16 | 提醒健康只诊断、不给出口（P1） | 缺通知权限时只说「还差权限」。补跳转系统设置，`ON_RESUME` 回来重查 |
-| D17 | `themeLight` / `themeDark` 是死键（P2） | README 承诺了一个渲染层从没读过的功能。删键、删导出/导入、删承诺 |
-| D18 | 迁移后残留的零调用包装（P2） | D6 的同形复发。删 `requestDavImport` 等四个转发、`Phase.DavSetup`、`toggleDark`、`submitSign` |
-| D19 | 网盘应用密码只能存下最后一个字符 | 受控输入框 `value` 写成字面量 `""`，每次重组清空缓冲。绑 `remember` 草稿，并加源码守卫 |
-| D20 | 点「导入」后界面说「已取消导入」 | Mochi 对话框**先 onClick 再 onDismissRequest**。取消回调必须幂等 |
-| D21 | `OverviewLogic` 的进度文案与时间轴布局整块零引用（P2） | 界面已改用节点列表，按比例布局是旧设计残留。删 `progressLabel` / `DayBounds` / `TimeSlot` / `TimelineLayout` / `timeSlotsOf` / `dayBoundsOf` 及对应测试 |
-| D22 | 小组件「哪天有课」与快照两份实现（P2） | `WidgetRows` 不再遍历原始 JSON，改读 `FileSnapshotStorage` 的 `TimetableData`，日期判定复用 `Week.lessonsOn` |
-| D23 | `SettingsMapper` 1108 行 / `OverviewScreen` 1324 行（P2） | 按分组拆成 `Settings*Sections.kt`、按卡片拆成 `Overview*Section.kt`；入口与页面骨架不变，调用方与测试无需改 |
-| D24 | 四个 WebView Activity 各复制一份样板（P2） | 系统栏/insets/dp 抽到 `WebViewChrome.kt`，CAS 填表脚本抽到 `CasFill.kt`，保存回调经参数区分 |
-| D25 | `MainActivity` 一个文件装 4 个 launcher 与全部副作用（P2） | 登录/绑卡拆到 `LoginLaunchEffects.kt`，事件与查寝/支付启动拆到 `AppEventEffects.kt`，充值弹层拆到 `RechargeSheetHost.kt`；16 条状态流仍留在入口（页面本身需要） |
-| D26 | `OverviewSection.Grades` 那一格放的是「寝室电费」（P2） | 枚举改名 `Power`，`OverviewLayout.parse` 把旧偏好里的 `Grades` 映射回来（顺序与显隐都不丢） |
-
-D1–D6、D8–D9、D15–D22、D26 都有对应的回归测试；D7 / D10 是发布流程与本机环境，D21 / D23 / D24 是删除死代码或纯搬移，D25 保留 `EventConsumerTest` 的消费者守卫，都没有新增测试。
+完整修复索引见 [`HISTORY.md`](HISTORY.md)。
 
 ---
 
@@ -109,86 +73,3 @@ D1–D6、D8–D9、D15–D22、D26 都有对应的回归测试；D7 / D10 是�
 **`OverviewLayout.parse` 里的 `LEGACY_POWER_NAME` 不是死常量。**
 它只被旧偏好触发（`Grades` → `Power`），正常读写路径不再出现；删掉它，老用户的排布会在升级后
 悄悄重置。由 `OverviewLayoutTest` 的「旧偏好里的 Grades 迁成 Power」守着。
-
----
-
-## 性能基线（2026-12-05 实测，用于以后判断「是不是变慢了」）
-
-**设备**：Redmi zorn / 1440×3200 / 600dpi / **120Hz**（`mActiveRenderFrameRate=120`）。
-120Hz 下理想帧时间 8.3ms，所以 p50 超过 16ms 就已经掉到 60fps 以下。
-
-**方法**：
-
-```bash
-adb shell dumpsys gfxinfo com.luolit.lite reset
-# 上下滑动三次
-adb shell dumpsys gfxinfo com.luolit.lite | sed -n '5,16p'
-```
-
-**数据**（同一台机器、同一组手势）：
-
-| 页面 | debug 包 p50 | release 包 p50 | janky（debug → release） |
-|---|---|---|---|
-| 设置首页（`MochiLazyCompactTitleScaffold`） | 10ms | **7ms** | 0.4% → 0.2% |
-| 概览（`MochiLazyLargeTitleScaffold`） | 28ms | **14ms** | 0.5% → 0.2% |
-| 课表（`MochiLazyLargeTitleScaffold`） | **34ms** | **11ms** | 11.1% → **0%** |
-| 系统设置页（对照，非本应用） | 5ms | 5ms | 0.16% |
-
-冷启动（release，`am start -W` 三次）：**266 / 277 / 314ms**。
-
-**液态玻璃的代价**（release 包，设置里的「液态玻璃」开关切换后重测）：
-
-| 页面 | 玻璃开 | 玻璃关 |
-|---|---|---|
-| 概览 | 12~14ms | **5ms** |
-| 课表 | 11ms | **5ms** |
-
-关掉后两个页面都是满帧（120Hz 理想 8.3ms，5ms 说明还有余量）。
-**这一条是「关掉能换到什么」的实测依据**，不是猜的。
-
-**推入动画（点齿轮进设置页）的代价** —— 这一项和滚动是两回事，必须单独测：
-
-| 配置 | p50 | janky |
-|---|---|---|
-| 圆角开 + 玻璃开（原始） | 21~28ms | 3~10% |
-| 圆角开 + 玻璃关 | 23~25ms | 3~5% |
-| **圆角关 + 玻璃开（现在的默认）** | **11~14ms** | **0.5%** |
-| 圆角关 + 玻璃关 | 6~9ms | 0.6% |
-| 系统设置页推入（对照） | 5ms | 1% |
-
-**主因是转场圆角，不是玻璃。** 关掉玻璃只从 28 降到 24，关掉圆角直接从 28 降到 12。
-`framestats` 拆开看得很清楚：动画期间 UI 线程几乎空闲（录制命令 0.3ms），
-**GPU 提交 p50 8.8ms / p90 16.7ms** —— 瓶颈在离屏层。
-
-原因是 `MochiNavHost` 开着圆角时每帧要走 `clipPath` +
-`occluderMask.clearOutside` 的整屏 EvenOdd DstOut 清除 + `saveLayer`，
-1440×3200 上就是 460 万像素的 FBO 反复分配合成。
-
-所以 `NativeApp` 里传了 `corners = MochiScreenCorners.None`。**静态页面外观不变**，
-差别只在转场那 300ms 里页面边缘是直角；而且 `underScale = 1f`（下层页不缩放），
-正常推入/返回时边缘本来就在屏幕外。如果以后 Mochi 优化了这条遮罩路径，删掉那行即可。
-
-**结论**：
-
-1. **滚动卡顿的主因是 debug 包**，不是 Mochi。同一个页面 release 比 debug 快
-   2~3 倍 —— 这是 Compose 在未优化构建下的固有开销（运行时校验、未内联的
-   lambda、无 R8 的常量折叠）。**「感觉卡」先确认装的是不是 release。**
-2. **液态玻璃是第二位的、但真实的开销**：release 包上也能吃掉一半的帧预算
-   （12ms vs 5ms）。所以加了「液态玻璃」总开关（`PreferenceStore.glassEffect`
-   → `LitTheme(glass = …)` → `materials` 重建），默认开着，觉得卡的用户可以关。
-3. **大标题页面比紧凑标题页略慢**（release 14 vs 7ms），这是大标题折叠 +
-   顶栏模糊的代价。关掉玻璃后这个差距基本消失。
-4. **推入动画慢在 GPU 的圆角遮罩**，见上表。这一条和「页面内容多少」无关 ——
-   进内容极少的「外观」页和进有九个分组的设置首页，帧率一样差。
-
-**以后测性能的规矩**：
-
-- 一律用 **release 包**测，debug 的数字只能用来做「改前 / 改后」的相对比较；
-- 看 `dumpsys gfxinfo` 时先看 **GPU percentile** —— 滚动时它只有 4~5ms 就说明
-  不是渲染管线的问题，别往 `graphicsLayer` / 阴影上找；**动画时反过来**，
-  GPU 提交涨到 8ms 以上就说明是离屏层，别去查重组；
-- 要逐段拆，用 `dumpsys gfxinfo <pkg> framestats` 算
-  `PerformTraversalsStart→DrawStart`（measure/layout）、
-  `DrawStart→SyncQueued`、`IssueDrawCommandsStart→SwapBuffers` 各段；
-- **改完记得切回默认再测一次**，确认是开关在起作用而不是缓存（这次就靠
-  「关→5ms、再开→12ms」两步才敢下结论）。

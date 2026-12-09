@@ -6,7 +6,24 @@
 >
 > 界面状态：旧 Web 主界面与 M3E 主题已删除，**七个页面全部原生**（概览 / 课表 / 考试 / 成绩 / 设置 / 澡堂 / 查寝）。学校登录页仍保留 WebView —— 那些页面学校随时会改，原生重写没有收益。
 
-仓库：<https://gitee.com/ashsuperhell/lit_-periscope>
+仓库：<https://github.com/AshSuperHell/LitPeriscope>
+
+> 代码、Issue、Release 与检查更新都在 GitHub（`UpdateChecker` 读 GitHub Releases API）。
+> 发版入口是 GitHub Actions，流程见 [`AGENTS.md`](AGENTS.md)。
+
+## 快速开始
+
+需要 **JDK 21**；Android SDK 路径写在 `local.properties` 的 `sdk.dir`。
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+文档入口：[`docs/README.md`](docs/README.md)。
 
 ## 功能
 
@@ -82,7 +99,7 @@
 - **自动登录**：教务与统一身份各一个开关（设置 → 自动登录）。首次用学号密码登录成功后会记住账号密码
   （本机加密存储），之后打开 App 内的登录页自动填入；关掉开关只停止自动续期，已保存的密码不会删；
   两个账号可以分开退出，也可以「完全退出」
-- **检查更新**：Gitee Releases API，**取 tag 版本号最大（`v a.b.c`）的那条**作为最新版，
+- **检查更新**：GitHub Releases API，**取 tag 版本号最大（`v a.b.c`）的那条**作为最新版，
   与数组顺序、发行时间都无关；预发布与老式「版本-日期」tag 不参赛（没有合规 tag 时才退回按时间）
 - **系统 WebDAV 同步（默认坚果云）**：把课表快照、手动考试、校园卡余额与外观设置备份到自己网盘，
   换设备 / 重装后一键取回。**不传任何登录凭据**——换设备后教务仍各自登录、校园卡仍各自绑定。
@@ -107,7 +124,7 @@
 - **只读**。所有教务请求都是读取，不提交成绩、不选课、不评教、不改任何教务数据。
 - **数据只在本机**。课表/考试/成绩缓存、校园卡余额、外观偏好都写在应用私有目录；
   账号密码只在开启自动登录时保存，用 Android Keystore 的 AES-GCM 加密后才落盘，可随时清除。
-- **没有自有服务器**。网络出口只有学校官方接口、Gitee（检查更新）和你自己配置的 WebDAV，
+- **没有自有服务器**。网络出口只有学校官方接口、GitHub（检查更新）和你自己配置的 WebDAV，
   项目不接收任何上报，也没有埋点与统计。
 - **WebDAV 只传业务数据**：课表快照、手动考试、余额快照、外观设置；登录凭据、cookie 一律不传。
 - **校园卡/电费充值不经手支付**：App 只负责拉起农行掌银的 H5 支付页，卡号与金额都不落库。
@@ -126,11 +143,13 @@ app/src/main/java/com/luolit/app/
 │   ├── campus/            # 校园卡 / 电费 / 统一身份 / 澡堂 / 跨域协调
 │   ├── edu/               # 教务刷新与登录失效
 │   ├── checkin/ exams/ dav/ settings/   # 各域 Controller
+│   ├── onboarding/        # 首次启动引导
 │   └── StoreGradesRepository.kt          # 成绩仓库适配器
 ├── model/      # 与 UI 无关的纯状态模型（AppearancePrefs / *UiState）
 ├── feature/    # 原生功能垂直切片，一页一个目录（不许 import app.data）
 │   ├── overview/ schedule/ exams/ grades/
-│   └── checkin/ bath/ settings/
+│   ├── checkin/ bath/ settings/
+│   └── onboarding/        # 首次启动引导
 ├── ui/         # 表现层公共部分与各页 ViewModel
 │   ├── native/            # Mochi 导航壳（MochiTabScaffold + MochiNavHost）
 │   └── TaskViewModel.kt   # 跨页共享的界面状态
@@ -141,8 +160,9 @@ core/
 ├── model/                # 课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
 ├── data/                 # 网络（LitHttp + LitApi）、解析、持久化、各业务端口
 └── designsystem/         # Mochi 主题 + Ionicons 图标语义层（含 LitPalette / CoursePalette）
-docs/                     # ARCHITECTURE / DEFECTS / NAMING / ROADMAP
+docs/                     # 文档索引：README / ARCHITECTURE / DEFECTS / HISTORY / PERFORMANCE / NAMING / ROADMAP
 ```
 
 构建方式、分层规则、数据流、扩展点与技术债见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)；
-参与开发（编译、单测、提交约定）见 [`AGENTS.md`](AGENTS.md)。
+参与开发（编译、单测、提交约定）见 [`AGENTS.md`](AGENTS.md)；
+全部文档与阅读顺序见 [`docs/README.md`](docs/README.md)。

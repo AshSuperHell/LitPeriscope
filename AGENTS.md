@@ -3,13 +3,16 @@
 给在本仓库工作的编码 Agent 的入口。这里只写**不读就会做错**的部分。
 
 - 产品功能与发版规则 → [`README.md`](README.md)
+- 文档索引与阅读顺序 → [`docs/README.md`](docs/README.md)
 - 分层、数据流、导航、扩展点 → [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - 命名与文件组织（含每条规则的来历） → [`docs/NAMING.md`](docs/NAMING.md)
 - **已知缺陷、结构债与排查陷阱** → [`docs/DEFECTS.md`](docs/DEFECTS.md)
+- 已修缺陷索引 D1–D26 → [`docs/HISTORY.md`](docs/HISTORY.md)
+- 性能基线与测法 → [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)
 - **还剩什么没做** → [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
-接手时先看 `DEFECTS.md` 的「未修与待观察」与 `ROADMAP.md` 的「剩余工作」；
-「已修索引」是历史，不用逐条读。
+接手时先看 [`docs/DEFECTS.md`](docs/DEFECTS.md) 的「未修与待观察」与 [`docs/ROADMAP.md`](docs/ROADMAP.md) 的「剩余工作」；
+「已修索引」在 [`docs/HISTORY.md`](docs/HISTORY.md)，是历史，不用逐条读。
 
 ---
 
@@ -28,6 +31,8 @@
 ```bash
 ./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :app:lintDebug --console=plain
 ```
+
+Windows PowerShell 把 `./gradlew` 换成 `.\gradlew.bat`；插件的 `--console=plain` 等参数不变。
 
 ### 工作区布局
 
@@ -62,6 +67,7 @@ LocalDevelopment/
 | `SettingsActionsWiringTest` | `SettingsActions` 的每个方法在 `feature/settings/` 里都有调用点（**先剥掉 `PreviewActions`** —— 那里的 `= Unit` 会让零调用看起来像有引用） |
 | `CourseColorConsistencyTest` | 同一门课在课表页与小组件颜色一致 |
 | `SettingsMapperTest` | 设置项副标题 ≤ 14 汉字（超出会折行、撑高整组行高） |
+| `DocLinkTest` | 文档里的相对链接能打开、完整源码路径存在、`docs/README.md` 覆盖所有文档 |
 
 ### 发版
 
@@ -87,9 +93,8 @@ LocalDevelopment/
 少配变量不会失败，只是产出未签名包。
 **任何情况下都不要把 `.jks` 或密码提交进仓库** —— `.gitignore` 只是兜底，不是许可。
 
-`.workflow/release.yml` 是同一套逻辑的 Gitee Go 版本，但 Gitee Go 没有公共构建机
-（主机组为空，必须自备 Linux 主机装 agent），**当前不可用**。
-改发版逻辑时不要只改这一条，入口是 `.github/workflows/release.yml`。
+发布入口只有 GitHub Actions：推 `v*` tag 触发 `.github/workflows/release.yml`。
+仓库、Issue、Release、检查更新都只在 GitHub。
 
 ### 多人协作
 

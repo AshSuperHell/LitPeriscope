@@ -46,6 +46,22 @@
 | `*Screen` | `app/feature/<x>` | 无状态 Composable，参数全部由外部传入 | `GradesScreen` |
 | `*Mapper` | `app/feature/<x>` | 领域模型 → UI 模型 | `GradesMapper` |
 
+**怎么选**（按「有没有状态、碰不碰 UI、碰不碰网络」）：
+
+| 这个类要做的事 | 后缀 |
+|---|---|
+| 持有领域 `StateFlow` + 编排动作，不碰 UI | `*Controller` |
+| 只把 Controller 的状态和意图转给页面 | `*ViewModel` |
+| 聚合多个数据源，返回领域模型 | `*Repository` |
+| 包一个外部系统的 HTTP 与响应解析 | `*Service` |
+| 纯本地文件/数据库读写 | `*Storage` |
+| 键值或文件门面（prefs、缓存） | `*Store` |
+| 登记/取消定时任务 | `*Scheduler` |
+| 广播接收器，只转发 | `*Receiver` |
+| 不可变页面状态 | `*UiState` |
+| 无状态 Composable | `*Screen` |
+| 领域模型 → UI 模型的纯函数 | `*Mapper` |
+
 **禁用**：`*Manager`、`*Helper`、`*Util`、`*Utils`。
 
 > 为什么禁 `Manager`：它是唯一一个既能持有状态、又能发请求、又能弹 toast 的后缀，
