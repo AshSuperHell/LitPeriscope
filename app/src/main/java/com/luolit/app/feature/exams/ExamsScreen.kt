@@ -5,13 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,10 +28,13 @@ import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.core.model.TermCode
+import com.luolit.app.core.model.weekdayLabel
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiAlign
 import ui.feice.mochi.basic.MochiBarGroup
 import ui.feice.mochi.basic.MochiBarGroupItem
 import ui.feice.mochi.basic.MochiButton
@@ -48,6 +49,8 @@ import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiDropdownDefaults
 import ui.feice.mochi.basic.MochiPopoverButton
+import ui.feice.mochi.effect.content.MochiBlurCrossfade
+import ui.feice.mochi.effect.content.MochiBlurTransitions
 import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
@@ -66,6 +69,8 @@ import ui.feice.mochi.picker.MochiDate
 import ui.feice.mochi.picker.MochiDateField
 import ui.feice.mochi.picker.MochiTime
 import ui.feice.mochi.picker.MochiTimeField
+import ui.feice.mochi.picker.MochiWheelPicker
+import ui.feice.mochi.picker.MochiWheelPickerGroup
 import ui.feice.mochi.theme.MochiTheme
 
 /**
@@ -90,6 +95,13 @@ fun ExamsScreen(
     var formError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var weeksOpen by remember { mutableStateOf(false) }
+
+    val weekIndex = remember(state.weeks, draft.date) { weekIndexOf(draft.date, state.weeks) }
+    val weekdayIndex = remember(draft.date) { weekdayIndexOf(draft.date) }
+    val weekdayItems = remember { (0..6).map(::weekdayLabel).toPersistentList() }
+    val weekPickerLabel = remember(state.weeks, weekIndex) {
+        state.weeks.getOrNull(weekIndex)?.let { "第${it.no}周" } ?: "周次"
+    }
 
     // 校验失败的原因在用户动任何一个字段时立刻消失：留着会让人以为「改了也没用」。
     // 保存失败时草稿不变，这个 effect 不会触发，原因得以留在屏幕上。
@@ -195,38 +207,60 @@ fun ExamsScreen(
                                 MochiPopoverButton(
                                     expanded = weeksOpen,
                                     onExpandedChange = { weeksOpen = it },
-                                    popover = {
-                                        LazyColumn(
-                                            state = rememberLazyListState(
-                                                initialFirstVisibleItemIndex = state.weeks
-                                                    .indexOfLast { it.monday <= draft.date }
-                                                    .coerceAtLeast(0),
-                                            ),
-                                            modifier = Modifier.heightIn(max = 240.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            items(state.weeks) { week ->
-                                                MochiChip(
-                                                    label = week.label,
-                                                    selected = isDateInWeek(draft.date, week.monday),
-                                                    onClick = {
-                                                        draft = draft.copy(
-                                                            date = dateInWeek(draft.date, week.monday),
-                                                        )
-                                                        weeksOpen = false
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    width = 300.dp,
+                                    contentPadding = PaddingValues(12.dp),
+                                    behavior = MochiDropdownDefaults.behavior(align = MochiAlign.End),
                                     colors = MochiDropdownDefaults.dropdownColors(
                                         buttonColor = fieldColors.container,
                                         buttonContentColor = fieldColors.content,
                                     ),
                                     buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                     buttonMinHeight = 34.dp,
-                                    buttonContent = { Text("周次") },
+                                    popover = {
+                                        val week = state.weeks.getOrNull(weekIndex)
+                                        if (week != null) {
+                                            Text(
+                                                text = weekDateTitle(draft.date, week),
+                                                style = MochiTheme.textStyles.footnote,
+                                                color = MochiTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Spacer(Modifier.height(8.dp))
+                                            MochiWheelPickerGroup(Modifier.fillMaxWidth()) {
+                                                MochiWheelPicker(
+                                                    items = state.weeks.map { "第 ${it.no} 周" }.toPersistentList(),
+                                                    selectedIndex = weekIndex,
+                                                    onSelectedIndexChange = { index ->
+                                                        draft = draft.copy(
+                                                            date = dateInWeekOf(state.weeks[index], weekdayIndex),
+                                                        )
+                                                    },
+                                                    modifier = Modifier.weight(1.2f),
+                                                    alignment = Alignment.End,
+                                                )
+                                                MochiWheelPicker(
+                                                    items = weekdayItems,
+                                                    selectedIndex = weekdayIndex,
+                                                    onSelectedIndexChange = { index ->
+                                                        draft = draft.copy(
+                                                            date = dateInWeekOf(state.weeks[weekIndex], index),
+                                                        )
+                                                    },
+                                                    modifier = Modifier.weight(0.8f),
+                                                    cyclic = true,
+                                                    alignment = Alignment.Start,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    buttonContent = {
+                                        MochiBlurCrossfade(
+                                            targetState = weekPickerLabel,
+                                            transition = MochiBlurTransitions.Replace,
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) { value ->
+                                            Text(value, style = MochiTheme.textStyles.body, maxLines = 1)
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -584,22 +618,40 @@ private fun dateOf(text: String): MochiDate =
         ?.let { MochiDate(it.year, it.monthValue, it.dayOfMonth) }
         ?: MochiDate.today()
 
-/** 选中某一周时保留原来的星期几，否则落到周一。 */
-private fun dateInWeek(date: String, monday: String): String {
-    val start = runCatching { java.time.LocalDate.parse(monday) }.getOrNull() ?: return date
-    val current = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
-    val offset = if (current != null && !current.isBefore(start) && current.isBefore(start.plusDays(7))) {
-        current.dayOfWeek.value - 1
-    } else {
-        0
+/** 当前日期落在第几周；不在任何周内时落到最近的前一周，避免滚轮从第一周开始。 */
+private fun weekIndexOf(date: String, weeks: List<ExamWeekUi>): Int {
+    if (weeks.isEmpty()) return 0
+    val current = runCatching { java.time.LocalDate.parse(date) }.getOrNull() ?: return 0
+    val inside = weeks.indexOfFirst { week ->
+        val monday = runCatching { java.time.LocalDate.parse(week.monday) }.getOrNull()
+            ?: return@indexOfFirst false
+        !current.isBefore(monday) && current.isBefore(monday.plusDays(7))
     }
-    return start.plusDays(offset.toLong()).toString()
+    if (inside >= 0) return inside
+    return weeks.indexOfLast { week ->
+        val monday = runCatching { java.time.LocalDate.parse(week.monday) }.getOrNull()
+        monday != null && !current.isBefore(monday)
+    }.coerceAtLeast(0)
 }
 
-private fun isDateInWeek(date: String, monday: String): Boolean {
-    val start = runCatching { java.time.LocalDate.parse(monday) }.getOrNull() ?: return false
-    val current = runCatching { java.time.LocalDate.parse(date) }.getOrNull() ?: return false
-    return !current.isBefore(start) && current.isBefore(start.plusDays(7))
+/** ISO 星期：1 = 周一 … 7 = 周日，转成滚轮的 0..6。 */
+private fun weekdayIndexOf(date: String): Int =
+    runCatching { java.time.LocalDate.parse(date).dayOfWeek.value - 1 }
+        .getOrDefault(0)
+        .coerceIn(0, 6)
+
+/** 周次 + 周几 → 具体日期；保留用户明确选中的星期几。 */
+private fun dateInWeekOf(week: ExamWeekUi, weekdayIndex: Int): String {
+    val monday = runCatching { java.time.LocalDate.parse(week.monday) }.getOrNull()
+        ?: return week.monday
+    return monday.plusDays(weekdayIndex.coerceIn(0, 6).toLong()).toString()
+}
+
+/** 弹层顶部那行：具体日期 + 周几，滚轮只负责选周次 / 周几。 */
+private fun weekDateTitle(date: String, week: ExamWeekUi): String {
+    val current = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
+        ?: return week.label
+    return "${current.monthValue}月${current.dayOfMonth}日 ${weekdayLabel(current.dayOfWeek.value - 1)}"
 }
 
 private fun minutesOf(text: String): Int {
