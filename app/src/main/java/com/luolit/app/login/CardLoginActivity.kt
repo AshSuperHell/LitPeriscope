@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
+import androidx.core.view.WindowCompat
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -55,6 +56,9 @@ class CardLoginActivity : ComponentActivity() {
     /** 正在后台验 cookie，避免连点两次「已完成」发两个请求。 */
     private var verifying = false
 
+    /** 当前主框架是否停在 lit.edu.cn；跨域导航后桥方法不再执行。 */
+    @Volatile private var trustedSchoolPage = false
+
     @Volatile private var ssoCredentials: SecretStore.Credentials? = null
     @Volatile private var pendingSsoCreds: SecretStore.Credentials? = null
     @Volatile private var credentialsLoaded = false
@@ -66,7 +70,7 @@ class CardLoginActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
         }
         @Suppress("DEPRECATION")
         run {
@@ -146,7 +150,7 @@ class CardLoginActivity : ComponentActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
+            // WebSQL 已废弃且这些页面不用它；保留开关只会多一条 lint 警告
             // 不套用教务的 UA：一校通是移动端 H5，用系统 WebView 默认 UA 才拿得到移动版
         }
         webView.addJavascriptInterface(CasBridge(), "LuolitCardBridge")
@@ -155,8 +159,14 @@ class CardLoginActivity : ComponentActivity() {
             setAcceptThirdPartyCookies(webView, true)
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                trustedSchoolPage = SchoolWebHosts.isSchoolUrl(url)
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
+                trustedSchoolPage = SchoolWebHosts.isSchoolUrl(url)
                 val matched = CardApi.isLoggedInUrl(url)
                 AuthLog.record("CardLogin", "pageFinished url=${AuthLog.sanitizeUrl(url)} matched=$matched")
                 if (!matched) {
@@ -169,7 +179,12 @@ class CardLoginActivity : ComponentActivity() {
                 view.postDelayed({ grab(manual = false) }, 500)
             }
 
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                if (SchoolWebHosts.isSchoolUrl(request.url.toString())) return false
+                AuthLog.record("CardLogin", "blocked navigation host=${request.url.host}")
+                return true
+            }
         }
 
         root.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -322,6 +337,7 @@ class CardLoginActivity : ComponentActivity() {
     private inner class CasBridge {
         @JavascriptInterface
         fun saveSso(account: String, password: String) {
+            if (!trustedSchoolPage) return
             val user = account.trim()
             if (user.isEmpty() || password.isEmpty()) return
             val creds = SecretStore.Credentials(user, password)

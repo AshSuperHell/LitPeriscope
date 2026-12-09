@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
+import androidx.core.view.WindowCompat
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
@@ -44,6 +45,8 @@ class CheckinWebActivity : ComponentActivity() {
     private var checkinMode = true
     private var web: WebView? = null
     private var updatedCookie = false
+    /** 当前主框架是否停在 lit.edu.cn；跨域导航后桥方法不再执行。 */
+    @Volatile private var trustedSchoolPage = false
     @Volatile private var ssoCredentials: SecretStore.Credentials? = null
     @Volatile private var pendingSsoCreds: SecretStore.Credentials? = null
     @Volatile private var credentialsLoaded = false
@@ -65,7 +68,7 @@ class CheckinWebActivity : ComponentActivity() {
         val pageTitle = intent.getStringExtra(EXTRA_TITLE) ?: "智能查寝"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
         }
         @Suppress("DEPRECATION")
         run {
@@ -148,7 +151,7 @@ class CheckinWebActivity : ComponentActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
+            // WebSQL 已废弃且这些页面不用它；保留开关只会多一条 lint 警告
             setGeolocationEnabled(true)
             // 用水 / 澡堂这套页面在普通浏览器 UA 下会 404「请使用微信客户端访问」，
             // 这里补上微信标识，让官方页按微信内置浏览器渲染。
@@ -176,8 +179,14 @@ class CheckinWebActivity : ComponentActivity() {
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                trustedSchoolPage = SchoolWebHosts.isSchoolUrl(url)
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
+                trustedSchoolPage = SchoolWebHosts.isSchoolUrl(url)
                 val host = runCatching { URI.create(url ?: "").host }.getOrNull()
                 AuthLog.record("CheckinWeb", "pageFinished url=${AuthLog.sanitizeUrl(url)}")
                 if (host.equals(CardApi.CAS_HOST, ignoreCase = true)) {
@@ -197,7 +206,12 @@ class CheckinWebActivity : ComponentActivity() {
                 }
             }
 
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                if (SchoolWebHosts.isSchoolUrl(request.url.toString())) return false
+                AuthLog.record("CheckinWeb", "blocked navigation host=${request.url.host}")
+                return true
+            }
         }
 
         root.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -282,6 +296,7 @@ class CheckinWebActivity : ComponentActivity() {
     private inner class CasBridge {
         @JavascriptInterface
         fun saveSso(account: String, password: String) {
+            if (!trustedSchoolPage) return
             val user = account.trim()
             if (user.isEmpty() || password.isEmpty()) return
             val creds = SecretStore.Credentials(user, password)

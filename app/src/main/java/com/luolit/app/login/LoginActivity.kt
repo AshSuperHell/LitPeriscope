@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
 import android.view.ViewGroup
+import androidx.core.view.WindowCompat
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -45,6 +46,8 @@ class LoginActivity : ComponentActivity() {
     private var web: WebView? = null
     private var finished = false
     @Volatile private var verifying = false
+    /** 当前主框架是否停在 lit.edu.cn；桥方法只在这时为真才执行。 */
+    @Volatile private var trustedSchoolPage = false
 
     /** 本机已存凭证与本次登录页新输入的待落盘凭证；验证登录通过后再同步写入，避免关闭页面打断或存下错密码。 */
     @Volatile private var credentials: SecretStore.Credentials? = null
@@ -65,7 +68,7 @@ class LoginActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
         }
         @Suppress("DEPRECATION")
         run {
@@ -131,7 +134,7 @@ class LoginActivity : ComponentActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
+            // WebSQL 已废弃且这些页面不用它；保留开关只会多一条 lint 警告
             userAgentString = LitApi.UA
         }
         webView.addJavascriptInterface(Bridge(), "LuolitBridge")
@@ -144,10 +147,13 @@ class LoginActivity : ComponentActivity() {
                 super.onPageStarted(view, url, favicon)
                 // 新页面重新允许注入一次自动填表
                 lastInjectedUrl = null
+                // 桥只对学校页面开放：跳到站外就立刻失效
+                trustedSchoolPage = SchoolWebHosts.isSchoolUrl(url)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
+                trustedSchoolPage = SchoolWebHosts.isSchoolUrl(url)
                 // 进到系统里就自动取一次，用户不用手动点「已完成」
                 checkLogin(manual = false)
                 if (!finished && isEduLoggedInUrl(url)) {
@@ -156,7 +162,12 @@ class LoginActivity : ComponentActivity() {
                 maybeAutoFill()
             }
 
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                if (SchoolWebHosts.isSchoolUrl(request.url.toString())) return false
+                AuthLog.record("JwLogin", "blocked navigation host=${request.url.host}")
+                return true
+            }
         }
 
         root.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -415,21 +426,25 @@ class LoginActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun requestCaptcha() {
+            if (!trustedSchoolPage) return
             io.execute { fetchAndTry() }
         }
 
         @JavascriptInterface
         fun onLoginResult(response: String) {
+            if (!trustedSchoolPage) return
             runOnUiThread { handleLoginResult(response) }
         }
 
         @JavascriptInterface
         fun onUnavailable(message: String) {
+            if (!trustedSchoolPage) return
             giveUp(message)
         }
 
         @JavascriptInterface
         fun saveFormCredentials(scopeName: String, account: String, password: String) {
+            if (!trustedSchoolPage) return
             val user = account.trim()
             if (user.isEmpty() || password.isEmpty()) return
             val creds = SecretStore.Credentials(user, password)
@@ -444,6 +459,7 @@ class LoginActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun onWebProbe(status: Int, preview: String, docCookie: String) {
+            if (!trustedSchoolPage) return
             handleWebProbe(status, preview)
         }
     }
