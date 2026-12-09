@@ -77,12 +77,10 @@ class SettingsMapperTest {
         override fun davConfigDone() = Unit
         override fun davUpload() = Unit
         override fun davDownload() = Unit
-        override fun davConfirmImport() = Unit
-        override fun davCancelImport() = Unit
         override fun davUseLocal() = Unit
         override fun davUseRemote() = Unit
         override fun davOpenMerge() = Unit
-        override fun davCancelConflict() = Unit
+        override fun davCancelPending() = Unit
         override fun davCloseMerge() = Unit
         override fun davMergeWithLocalPrefs() = Unit
         override fun davMergeWithRemotePrefs() = Unit
@@ -91,6 +89,7 @@ class SettingsMapperTest {
         override fun downloadUpdate() = Unit
         override fun openRepository() = Unit
         override fun openDevelopers() = Unit
+        override fun openLicenses() = Unit
         override fun dismissUpdate() = Unit
         override fun requestLogin() = Unit
         override fun bindCard() = Unit

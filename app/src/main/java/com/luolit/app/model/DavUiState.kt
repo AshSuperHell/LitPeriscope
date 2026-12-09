@@ -12,8 +12,8 @@ import com.luolit.app.core.data.sync.WebDav
  * [server] / [directory] / [user] / [file] 是**明文回显**（设置页要能编辑）；
  * 密码只以 [hasPassword] 的形式出现，界面上永远不回显明文，改了才覆盖。
  *
- * [pendingImport] 非空表示「已经下载并算好了合并计划，等用户点确认」。
- * 导入会覆盖本机数据与偏好，所以不能下载完就自动生效。
+ * [pending] 非空表示「已经读到了云端那一份，等用户选方向」。上传、下载、刚配好网盘
+ * 三条路都汇到这一个状态：只要本机与云端都可能有数据，就必须让用户选，不能替他决定。
  */
 data class DavUiState(
     val server: String = WebDav.JIANGUOYUN_URL,
@@ -39,13 +39,8 @@ data class DavUiState(
     val messageOk: Boolean = true,
     /** 连接测试是否通过过；null = 还没测过。 */
     val tested: Boolean? = null,
-    val pendingImport: ImportPlan? = null,
-    /**
-     * 自动上传被云端改动拦住时，这里放一份待用户决定的方向。
-     *
-     * 与 [pendingImport] 是两件事：那个是「下载了等确认导入」，这个是「想上传但云端变了」。
-     */
-    val pendingConflict: SyncConflict? = null,
+    /** 非空 = 云端那份已读到，等用户在「本机 / 云端 / 合并」里选一个。 */
+    val pending: SyncChoice? = null,
     /**
      * 非空 = 「合并」确认框正在打开。
      *
@@ -58,19 +53,10 @@ data class DavUiState(
     val configured: Boolean
         get() = server.isNotBlank() && user.isNotBlank() && hasPassword
 
-    /**
-     * 导入确认弹层的正文。`null` = 没有待确认的导入。
-     *
-     * 只写「云端比本机新还是旧」不够：用户真正要知道的是**会覆盖掉什么**。
-     * 所以按 [ImportPlan.overwritesData] / [ImportPlan.overwritesPrefs] 分开说，
-     * 两个都为假时（本机空着）说「直接写入」—— 那时谈不上覆盖。
-     *
-     * 放在这里而不是 mapper 里，是因为弹层在 `SettingsScreen` 直接读 `state.dav`，
-     * 而文案必须能被单测断言（`DavUiStateTest`），不能写在 composable 里。
-     */
-    val pendingImportMessage: String?
+    /** 待选方向的弹层正文。`null` = 没有待选择的事。 */
+    val pendingMessage: String?
         get() {
-            val plan = pendingImport ?: return null
+            val plan = pending?.plan ?: return null
             val freshness = SyncMerge.freshnessLabel(plan.remoteDataAt, plan.localDataAt)
             val scope = when {
                 plan.overwritesData && plan.overwritesPrefs ->
@@ -91,24 +77,48 @@ data class DavUiState(
 data class RemoteStat(val label: String, val value: String)
 
 /**
- * 自动上传前发现云端被别的设备改过。
+ * 云端那份读到了、还没决定怎么处理。
  *
- * 只保存给用户看的信息；真正的两份内容留在 [com.luolit.app.data.dav.DavController] 的
- * 内存里，用户选完方向就立刻用掉，不落盘（避免旧包在下次启动被误用）。
+ * 上传、下载、刚配好网盘三条路都汇到这里 —— 它们的区别只在「为什么读云端」，
+ * 而**要不要覆盖、覆盖谁**是同一个问题，所以只留一个状态、一个弹层。
+ * 早先分成 `pendingImport`（下载）与 `pendingConflict`（上传被拦）两份，
+ * 结果是同一件事长了两张脸，文案与按钮还得各写一遍。
+ *
+ * [plan] 里带着云端包与覆盖判定；[reason] 只影响正文第一句怎么说。
  */
-data class SyncConflict(
-    /** 云端那份来自哪台设备（包里的 `from`）。 */
-    val remoteFrom: String,
-    /** 云端那份的打包时间。 */
-    val remoteAt: Long,
-    /** 云端数据基准时间，用来说明「比本机新还是旧」。 */
-    val remoteDataAt: Long,
-    /** 本机数据基准时间。 */
-    val localDataAt: Long,
+data class SyncChoice(
+    val plan: ImportPlan,
+    val reason: Reason,
 ) {
+    enum class Reason {
+        /** 用户主动点「从网盘取回」。 */
+        Download,
+
+        /** 自动上传前发现云端在别处被改过。 */
+        Conflict,
+
+        /** 刚配好网盘，第一次读云端。 */
+        FirstSetup,
+    }
+
+    /** 云端那份来自哪台设备（包里的 `from`）。 */
+    val remoteFrom: String get() = plan.bundle.from
+
+    /** 云端那份的打包时间。 */
+    val remoteAt: Long get() = plan.bundle.at
+
+    /** 弹层标题：三种来由要说清「为什么现在问你」。 */
+    val title: String
+        get() = when (reason) {
+            Reason.Download -> "从网盘取回？"
+            Reason.Conflict -> "云端那份变了"
+            Reason.FirstSetup -> "云端已有同步数据"
+        }
+
     /** 弹层正文：谁改的、什么时候、哪份更新。 */
     val message: String
         get() {
+            val base = SyncMerge.freshnessLabel(plan.remoteDataAt, plan.localDataAt)
             val who = remoteFrom.ifBlank { "另一台设备" }
             val whenText = if (remoteAt <= 0L) {
                 "时间未知"
@@ -118,8 +128,11 @@ data class SyncConflict(
                     java.time.ZoneId.systemDefault(),
                 ).format(java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm"))
             }
-            return "云端那份在 $whenText 由 $who 上传，" +
-                "${SyncMerge.freshnessLabel(remoteDataAt, localDataAt)}。\n" +
-                "选一份继续，或先合并。"
+            val lead = when (reason) {
+                Reason.Download -> "云端那份 $whenText 由 $who 上传"
+                Reason.Conflict -> "云端那份 $whenText 由 $who 上传，和上次同步时不一样了"
+                Reason.FirstSetup -> "云端那份 $whenText 由 $who 上传"
+            }
+            return "$lead，$base。\n选一份继续，或先合并。"
         }
 }

@@ -244,8 +244,8 @@ open class TaskViewModel(
 
     /** 测试入口：直接放入一份「已下载、待确认」的同步包。 */
     internal var pendingImportForTest: SyncBundle?
-        get() = container.dav.ui.value.pendingImport?.bundle
-        set(value) = container.dav.setPendingImportForTest(value)
+        get() = container.dav.ui.value.pending?.plan?.bundle
+        set(value) = container.dav.setPendingForTest(value)
 
     // ------------------------------------------------------------------ WebDAV
 

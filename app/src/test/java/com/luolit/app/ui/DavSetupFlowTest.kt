@@ -61,7 +61,7 @@ class DavSetupFlowTest {
         assertEquals("全新设备该停在登录门", Phase.NeedLogin, container.edu.ui.value.phase)
 
         // 造一份「从云端下载回来、待确认」的现场，走与界面点「导入」完全相同的路径
-        container.dav.setPendingImportForTest(bundle())
+        container.dav.setPendingForTest(bundle())
         container.dav.confirmImport()
 
         assertNotNull("数据要能看见", container.edu.ui.value.snapshot)
@@ -73,11 +73,11 @@ class DavSetupFlowTest {
     fun `取消导入不写盘也不改阶段`() {
         val container = AppContainer(store)
         TaskViewModel(container)
-        container.dav.setPendingImportForTest(bundle())
-        container.dav.cancelPendingImport()
+        container.dav.setPendingForTest(bundle())
+        container.dav.cancelPending()
 
         assertNull("取消之后不该留下快照", store.readSnapshot())
-        assertNull("待确认的包要清掉，否则弹层会一直挡着", container.dav.ui.value.pendingImport)
+        assertNull("待确认的包要清掉，否则弹层会一直挡着", container.dav.ui.value.pending)
         assertEquals("阶段不动", Phase.NeedLogin, container.edu.ui.value.phase)
     }
 
@@ -85,7 +85,7 @@ class DavSetupFlowTest {
     fun `确认之后再收到取消不会把消息改回去`() {
         val container = AppContainer(store)
         TaskViewModel(container)
-        container.dav.setPendingImportForTest(bundle())
+        container.dav.setPendingForTest(bundle())
         container.dav.confirmImport()
 
         val imported = container.dav.ui.value.message
@@ -93,10 +93,10 @@ class DavSetupFlowTest {
 
         // `MochiConfirmationDialog` 点任何按钮都是「先 onClick、再 onDismissRequest」，
         // 所以界面点完「导入」还会再调一次取消。这一次不许改任何状态。
-        container.dav.cancelPendingImport()
+        container.dav.cancelPending()
 
         assertEquals("取消要幂等，否则数据进去了界面却说没导", imported, container.dav.ui.value.message)
-        assertNull(container.dav.ui.value.pendingImport)
+        assertNull(container.dav.ui.value.pending)
     }
 
     @Test
@@ -111,7 +111,7 @@ class DavSetupFlowTest {
         TaskViewModel(container)
         assertEquals(Phase.Ready, container.edu.ui.value.phase)
 
-        container.dav.setPendingImportForTest(bundle())
+        container.dav.setPendingForTest(bundle())
         container.dav.confirmImport()
 
         assertNotNull(container.edu.ui.value.snapshot)

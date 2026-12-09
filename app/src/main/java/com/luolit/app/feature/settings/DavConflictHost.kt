@@ -9,26 +9,29 @@ import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 
 /**
- * 云端冲突的弹层。
+ * 云端同步的三选弹层：本机 / 云端 / 合并。
  *
  * **必须挂在外壳那一层**，不能只放在设置页：自动上传是在用户改主题、改课表排布时触发的，
- * 那时候他多半在别的页面上。挂在设置页里的话，冲突弹层只有在他恰好打开设置时才看得见 ——
+ * 那时候他多半在别的页面上。挂在设置页里的话，弹层只有在他恰好打开设置时才看得见 ——
  * 而自动上传已经被暂停了，表现就是「改了半天设置，云端一直没更新」。
+ *
+ * 上传被拦、手动取回、刚配好网盘三条路都汇到这一个弹层：它们的区别只在来由，
+ * 而「两份都有时用哪一份」是同一个问题。
  */
 @Composable
 fun DavConflictHost(dav: DavUiState, actions: SettingsActions) {
-    val conflict = dav.pendingConflict
+    val choice = dav.pending
     MochiConfirmationDialog(
-        // 设置选择框打开时收起这个弹层，否则两层叠在一起
-        visible = conflict != null && dav.mergeFromRemote == null,
-        onDismissRequest = { actions.davCancelConflict() },
-        title = "云端那份变了",
-        message = conflict?.message.orEmpty(),
+        // 合并框打开时收起这个弹层，否则两层叠在一起
+        visible = choice != null && dav.mergeFromRemote == null,
+        onDismissRequest = { actions.davCancelPending() },
+        title = choice?.title ?: "",
+        message = choice?.message.orEmpty(),
         actions = persistentListOf(
             MochiDialogAction(
                 label = "取消",
                 role = MochiDialogActionRole.Cancel,
-                onClick = { actions.davCancelConflict() },
+                onClick = { actions.davCancelPending() },
             ),
             MochiDialogAction(label = "用云端覆盖本机", onClick = { actions.davUseRemote() }),
             MochiDialogAction(

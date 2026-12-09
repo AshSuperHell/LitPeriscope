@@ -155,6 +155,13 @@ internal fun aboutSection(
             value = "查看",
             onClick = actions::openDevelopers,
         ),
+        SettingsRowUi.Action(
+            key = "about-licenses",
+            title = "开源许可",
+            subtitle = "感谢这些项目",
+            value = "${OPEN_SOURCE_LIBRARIES.size} 个",
+            onClick = actions::openLicenses,
+        ),
     )
     return SettingsSectionUi(key = "about", header = "关于", rows = rows)
 }

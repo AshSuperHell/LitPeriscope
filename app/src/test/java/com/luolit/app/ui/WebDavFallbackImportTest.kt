@@ -64,10 +64,10 @@ class WebDavFallbackImportTest {
         // 外壳负责把 `dav.onImported` 接到教务的重读上；不构造它的话数据写盘了、
         // 界面状态也不会跟着换。
         TaskViewModel(container)
-        container.dav.setPendingImportForTest(bundleAt(9999L, "云端"))
+        container.dav.setPendingForTest(bundleAt(9999L, "云端"))
         container.dav.confirmImport()
 
-        assertNull("落盘后不该再挂着待确认", container.dav.ui.value.pendingImport)
+        assertNull("落盘后不该再挂着待确认", container.dav.ui.value.pending)
         assertNotNull("数据要落盘", container.edu.ui.value.snapshot)
     }
 
@@ -76,12 +76,12 @@ class WebDavFallbackImportTest {
         // 手动点「从云端下载」才该弹确认 —— 这里通过 pendingImportForTest
         // 模拟「已下载、待用户点头」的现场，验证它确实挂着待确认
         val container = AppContainer(store)
-        container.dav.setPendingImportForTest(bundleAt(9999L, "云端"))
-        assertNotNull("手动下载要挂待确认", container.dav.ui.value.pendingImport)
+        container.dav.setPendingForTest(bundleAt(9999L, "云端"))
+        assertNotNull("手动下载要挂待确认", container.dav.ui.value.pending)
 
         // 用户点「取消」后清掉
-        container.dav.cancelPendingImport()
-        assertNull(container.dav.ui.value.pendingImport)
+        container.dav.cancelPending()
+        assertNull(container.dav.ui.value.pending)
     }
 
     @Test
@@ -107,7 +107,7 @@ class WebDavFallbackImportTest {
             ),
         )
 
-        container.dav.setPendingImportForTest(richBundle)
+        container.dav.setPendingForTest(richBundle)
         container.dav.confirmImport()
 
         assertEquals("5-201", container.power.ui.value.room)

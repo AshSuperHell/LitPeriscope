@@ -199,8 +199,7 @@ internal fun davSection(
         )
     }
     val footer = when {
-        dav.pendingConflict != null -> "云端被别的设备改过，自动上传已暂停：在上面的弹层里选一份。"
-        dav.pendingImport != null -> "同步包已下载，确认后将覆盖本机数据与设置。"
+        dav.pending != null -> "云端那份已读到：在上面的弹层里选本机、云端或合并。"
         // 一个都没勾时说出来：否则「上传」按钮点了只会提示失败，看不出是勾选的问题
         dav.scope.isEmpty() -> "一个都没勾选，上传与取回都不会处理任何内容。"
         else -> null

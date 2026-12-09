@@ -221,15 +221,13 @@ class SettingsViewModel(
         override fun davConfigDone() = container.dav.onConfigDone()
         override fun davUpload() = container.dav.upload()
         override fun davDownload() = container.dav.download()
-        override fun davConfirmImport() = container.dav.confirmImport()
-        override fun davCancelImport() = container.dav.cancelPendingImport()
-        override fun davUseLocal() = container.dav.useLocalAfterConflict()
-        override fun davUseRemote() = container.dav.useRemoteAfterConflict()
-        override fun davOpenMerge() = container.dav.openConflictMerge()
-        override fun davCancelConflict() = container.dav.cancelPendingConflict()
-        override fun davCloseMerge() = container.dav.closeConflictMerge()
-        override fun davMergeWithLocalPrefs() = container.dav.applyConflictMerge(fromRemotePrefs = false)
-        override fun davMergeWithRemotePrefs() = container.dav.applyConflictMerge(fromRemotePrefs = true)
+        override fun davUseLocal() = container.dav.useLocal()
+        override fun davUseRemote() = container.dav.useRemote()
+        override fun davOpenMerge() = container.dav.openMerge()
+        override fun davCancelPending() = container.dav.cancelPending()
+        override fun davCloseMerge() = container.dav.closeMerge()
+        override fun davMergeWithLocalPrefs() = container.dav.applyMerge(fromRemotePrefs = false)
+        override fun davMergeWithRemotePrefs() = container.dav.applyMerge(fromRemotePrefs = true)
 
         /* 更新 */
         override fun checkUpdate() = container.update.check(versionName)
@@ -238,6 +236,7 @@ class SettingsViewModel(
         override fun openRepository() = container.update.openRepository()
         // 名单由页面自己弹，ViewModel 不参与
         override fun openDevelopers() = Unit
+        override fun openLicenses() = Unit
         override fun dismissUpdate() = container.update.dismiss()
 
         /* 账户 */

@@ -91,6 +91,7 @@ internal fun SettingsScaffold(
     var davEdit by remember { mutableStateOf(false) }
     var diagOpen by remember { mutableStateOf(false) }
     var devsOpen by remember { mutableStateOf(false) }
+    var licensesOpen by remember { mutableStateOf(false) }
     var confirmLogoutEdu by remember { mutableStateOf(false) }
     var confirmLogoutSso by remember { mutableStateOf(false) }
     var confirmFullLogout by remember { mutableStateOf(false) }
@@ -104,6 +105,7 @@ internal fun SettingsScaffold(
             openDav = { davEdit = true },
             openDiag = { diagOpen = true },
             openDevs = { devsOpen = true },
+            showLicenses = { licensesOpen = true },
             askLogoutEdu = { confirmLogoutEdu = true },
             askLogoutSso = { confirmLogoutSso = true },
             askFullLogout = { confirmFullLogout = true },
@@ -369,31 +371,6 @@ internal fun SettingsScaffold(
         ),
     )
 
-    /* ---------------- 网盘导入确认 ---------------- */
-    // 这一层是迁移时丢的：download() 一直会把 pendingImport 挂上，而「确认」的入口
-    // 一个都没有（接口、ViewModel 实现、预览空实现都在，就是没人调），于是
-    // 「从网盘取回」永远停在「已准备好导入」——数据不落盘，用户还以为已经取回了。
-    // 弹层放在 Scaffold 这一层，是为了让首页和二级页都能弹出来。
-    val importPlan = state.dav.pendingImport
-    MochiConfirmationDialog(
-        visible = importPlan != null,
-        onDismissRequest = { actions.davCancelImport() },
-        title = "导入网盘数据？",
-        message = state.dav.pendingImportMessage,
-        actions = persistentListOf(
-            MochiDialogAction(
-                label = "取消",
-                role = MochiDialogActionRole.Cancel,
-                onClick = { actions.davCancelImport() },
-            ),
-            MochiDialogAction(
-                label = "导入",
-                role = MochiDialogActionRole.Destructive,
-                onClick = { actions.davConfirmImport() },
-            ),
-        ),
-    )
-
     /* ---------------- 网盘数据 ---------------- */
     val remoteStats = state.dav.remoteStats
     MochiConfirmationDialog(
@@ -413,6 +390,11 @@ internal fun SettingsScaffold(
     /* ---------------- 开发者 ---------------- */
     if (devsOpen) {
         DevelopersSheet(onDismiss = { devsOpen = false })
+    }
+
+    /* ---------------- 开源许可 ---------------- */
+    if (licensesOpen) {
+        LicensesSheet(onDismiss = { licensesOpen = false })
     }
 
     /* ---------------- 发现新版本 ---------------- */
@@ -656,6 +638,7 @@ private class PageActions(
     private val openDav: () -> Unit,
     private val openDiag: () -> Unit,
     private val openDevs: () -> Unit,
+    private val showLicenses: () -> Unit,
     private val askLogoutEdu: () -> Unit,
     private val askLogoutSso: () -> Unit,
     private val askFullLogout: () -> Unit,
@@ -668,6 +651,8 @@ private class PageActions(
     override fun openDiagnosticLog() = openDiag()
 
     override fun openDevelopers() = openDevs()
+
+    override fun openLicenses() = showLicenses()
 
     // 退出必须确认：直接转给 delegate 会一点就退，用户没机会后悔
     override fun logoutEdu() = askLogoutEdu()

@@ -315,13 +315,11 @@ interface SettingsActions {
     fun davConfigDone()
     fun davUpload()
     fun davDownload()
-    fun davConfirmImport()
-    fun davCancelImport()
-    /** 自动上传撞上云端改动：用本机覆盖 / 用云端覆盖本机 / 先合并 / 取消。 */
+    /** 三选：用本机覆盖云端 / 用云端覆盖本机 / 合并 / 取消。 */
     fun davUseLocal()
     fun davUseRemote()
     fun davOpenMerge()
-    fun davCancelConflict()
+    fun davCancelPending()
     /** 合并表里某项改用云端（true）或本机（false）。 */
     fun davCloseMerge()
     /** 合并：手动考试取并集，设置用本机那份。 */
@@ -337,6 +335,8 @@ interface SettingsActions {
     fun openRepository()
     /** 关于页点「开发者」：页面自己弹出名单。 */
     fun openDevelopers()
+    /** 关于页点「开源许可」：页面自己弹出致谢列表。 */
+    fun openLicenses()
     fun dismissUpdate()
     fun requestLogin()
 

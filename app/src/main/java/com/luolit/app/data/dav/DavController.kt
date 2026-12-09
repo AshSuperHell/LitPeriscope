@@ -16,7 +16,7 @@ import com.luolit.app.data.Store
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.RemoteStat
-import com.luolit.app.model.SyncConflict
+import com.luolit.app.model.SyncChoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -221,16 +221,15 @@ class DavController(
     /**
      * 配置表关掉时调一次：**配好就该开始同步**，不能让用户对着「已经配好」的页面猜下一步。
      *
-     * 但方向不能替他决定，所以按云端有没有东西分两条路：
-     *  - 云端没有文件 → 本机就是唯一一份，直接传上去；
-     *  - 云端已有文件 → 不覆盖，拉下来走导入确认（有冲突时还会再问一次）。
+     * 云端没有文件时本机就是唯一一份，直接传上去；云端已有文件时和三选走同一条路 ——
+     * 这里和「上传被拦」「手动取回」没有区别，都是「两份都有，选一份」。
      *
      * 放在这里而不是 [setPassword]：密码是逐字符输入的，每敲一个字就试一次连接，
      * 只会在密码还没输完时报一串错。
      */
     fun onConfigDone() {
         if (!_ui.value.configured) return
-        if (_ui.value.busy || _ui.value.pendingConflict != null || _ui.value.pendingImport != null) return
+        if (_ui.value.busy || _ui.value.pending != null) return
         launch("正在检查云端…") {
             val config = config()
             config.problem()?.let { return@launch fail(it) }
@@ -254,12 +253,11 @@ class DavController(
                     remoteHash = SyncFingerprint.of(file.body),
                 )
             }
-            // 走与「从网盘取回」完全相同的确认路径：用户点头才覆盖本机
             ok {
                 it.copy(
                     tested = true,
-                    pendingImport = plan,
-                    message = "云端已有同步包，确认后导入",
+                    pending = SyncChoice(plan, SyncChoice.Reason.FirstSetup),
+                    message = "云端已有同步包，选一份继续",
                     messageOk = true,
                 )
             }
@@ -289,7 +287,7 @@ class DavController(
     fun uploadIfConfigured() {
         if (!store.preference.davAutoUpload) return
         // 上一次自动上传已经发现云端被改过、正等用户选方向：这时再自动推只会重复弹同一个框
-        if (_ui.value.pendingConflict != null) return
+        if (_ui.value.pending != null) return
         if (_ui.value.configured) uploadNow(force = false)
     }
 
@@ -298,12 +296,12 @@ class DavController(
      */
     fun scheduleAutoUpload(delayMs: Long = AUTO_UPLOAD_DEBOUNCE_MS) {
         if (!store.preference.davAutoUpload || !_ui.value.configured) return
-        if (_ui.value.pendingConflict != null) return
+        if (_ui.value.pending != null) return
         autoUploadJob?.cancel()
         autoUploadJob = scope.launch {
             delay(delayMs)
             if (!store.preference.davAutoUpload || !_ui.value.configured) return@launch
-            if (_ui.value.pendingConflict != null) return@launch
+            if (_ui.value.pending != null) return@launch
             uploadNow(force = false)
         }
     }
@@ -311,18 +309,16 @@ class DavController(
     fun upload() = uploadNow(force = false)
 
     /**
-     * 用户已经看过冲突、选择「用本机覆盖云端」之后的上传。
+     * 用户已经看过三选、选择「用本机覆盖云端」之后的上传。
      *
      * 与 [upload] 唯一的区别是跳过哈希比对：这时候云端「被改过」正是用户刚确认过的事实，
      * 再拦一次只会让按钮点了没反应。
      */
-    fun useLocalAfterConflict() {
-        // 先收掉提示：对话框按钮是「先 onClick、再 onDismissRequest」，
+    fun useLocal() {
+        // 先收掉弹层：对话框按钮是「先 onClick、再 onDismissRequest」，
         // 不在这里清掉的话随后的取消会把「正在上传」改写成「已取消，两边都没动」。
-        if (_ui.value.pendingConflict != null) {
-            conflictRemote = null
-            conflictRemoteHash = ""
-            _ui.update { it.copy(pendingConflict = null, mergeFromRemote = null) }
+        if (_ui.value.pending != null) {
+            _ui.update { it.copy(pending = null, mergeFromRemote = null) }
         }
         uploadNow(force = true)
     }
@@ -345,22 +341,22 @@ class DavController(
                 SyncFingerprint.firstSyncNeedsConfirm(lastHash, remoteBundle?.dataAt ?: 0L, store.dataAt)
             )
         if (conflict) {
-            conflictRemote = remoteBundle
-            conflictRemoteHash = remoteHash
+            val remoteBundle = remoteFile?.body?.let { SyncBundle.decode(it) }
+                ?: return@launch fail("云端文件不是洛理Lite的同步包")
+            val plan = withContext(Dispatchers.IO) {
+                SyncMerge.plan(
+                    remote = remoteBundle,
+                    localDataAt = store.dataAt,
+                    localHasSnapshot = store.readSnapshot() != null,
+                    localPrefs = store.preference.exportPrefs(),
+                    remoteHash = remoteHash,
+                )
+            }
             return@launch ok {
                 it.copy(
                     tested = true,
-                    pendingConflict = SyncConflict(
-                        remoteFrom = remoteBundle?.from.orEmpty(),
-                        remoteAt = remoteBundle?.at ?: 0L,
-                        remoteDataAt = remoteBundle?.dataAt ?: 0L,
-                        localDataAt = store.dataAt,
-                    ),
-                    message = if (lastHash.isEmpty()) {
-                        "云端已有一份更新的数据，先选用哪一份"
-                    } else {
-                        "云端在别处被改过，先选用哪一份"
-                    },
+                    pending = SyncChoice(plan, SyncChoice.Reason.Conflict),
+                    message = "云端那份变了，先选用哪一份",
                     messageOk = false,
                 )
             }
@@ -385,7 +381,7 @@ class DavController(
             it.copy(
                 tested = true,
                 lastAt = at,
-                pendingConflict = null,
+                pending = null,
                 message = "已上传 · ${summary(bundle, scope)}",
                 messageOk = true,
             )
@@ -457,17 +453,10 @@ class DavController(
                 remoteHash = SyncFingerprint.of(file.body),
             )
         }
-        // 本机没有可覆盖的东西（新装机、清过数据）时不弹确认 —— SyncMerge 的规则 1 就是这么
-        // 定的：这时候谈不上「覆盖」，弹一次只会让人多点一下。有冲突才挂 pendingImport 等确认。
-        if (!plan.conflicts) {
-            _ui.update { it.copy(tested = true, pendingImport = plan) }
-            confirmImport()
-            return@launch ok { it }
-        }
         ok {
             it.copy(
                 tested = true,
-                pendingImport = plan,
+                pending = SyncChoice(plan, SyncChoice.Reason.Download),
                 message = "云端有可导入的数据，确认后生效",
                 messageOk = true,
             )
@@ -513,7 +502,8 @@ class DavController(
     }
 
     fun confirmImport() {
-        val plan = _ui.value.pendingImport ?: return
+        val choice = _ui.value.pending ?: return
+        val plan = choice.plan
         val bundle = plan.bundle
         // 只写用户勾选的内容：没勾的那几项连碰都不碰
         val scope = _ui.value.scope
@@ -531,12 +521,11 @@ class DavController(
         if (plan.remoteHash.isNotEmpty()) store.preference.davLastRemoteHash = plan.remoteHash
         if (bundle.from.isNotBlank()) store.preference.davLastRemoteFrom = bundle.from
 
-        // 先让外壳重读，再收尾本块状态：重读会顺带把 pendingImport 之后要用的偏好换掉
+        // 先让外壳重读，再收尾本块状态：重读会顺带把 pending 之后要用的偏好换掉
         onImported()
         _ui.update {
             it.copy(
-                pendingImport = null,
-                pendingConflict = null,
+                pending = null,
                 busy = false,
                 busyLabel = "",
                 lastAt = at,
@@ -550,45 +539,48 @@ class DavController(
     }
 
     /**
-     * 取消这次导入。
+     * 取消这次选择。
      *
      * **必须幂等**：`MochiConfirmationDialog` 点任何按钮都是「先 onClick、再 onDismissRequest」，
      * 所以用户点「导入」之后这个函数还会被调一次。不设防的话它会把刚写好的
-     * 「已导入 · …」改写成「已取消导入，本机数据未改动」—— 数据进去了，界面却说没导
+     * 「已导入 · …」改写成「已取消，本机数据未改动」—— 数据进去了，界面却说没导
      * （真机上撞到过，见 `docs/DEFECTS.md` D15）。
      */
-    fun cancelPendingImport() {
-        if (_ui.value.pendingImport == null) return
-        _ui.update { it.copy(pendingImport = null, message = "已取消导入，本机数据未改动", messageOk = true) }
+    fun cancelPending() {
+        // 合并框已经打开时，弹层自己的 dismiss 也会走到这里：
+        // 那一下不能把用户刚打开的合并框一起关掉。
+        if (_ui.value.mergeFromRemote != null) return
+        if (_ui.value.pending == null) return
+        _ui.update {
+            it.copy(
+                pending = null,
+                message = "已取消，本机与云端都未改动",
+                messageOk = true,
+            )
+        }
     }
 
-    /* ---------------- 冲突三选 ---------------- */
+    /* ---------------- 三选：本机 / 云端 / 合并 ---------------- */
 
     /**
-     * 冲突时选「用云端覆盖本机」。
+     * 用云端覆盖本机：按勾选项落盘，并把云端哈希记成新的比对基线。
      *
-     * 与 [confirmImport] 走同一套落盘（按勾选项），区别是这里没有 `pendingImport`：
-     * 那份包是刚才自动上传时顺手读到的，只存在内存里。
-     * **必须幂等**：对话框按钮同样是「先 onClick、再 onDismissRequest」。
+     * 三条路（下载、上传被拦、刚配好网盘）都走这里 —— 它们的区别只在来由，
+     * 落盘与记基线的规则完全一样。**必须幂等**：对话框按钮是「先 onClick、再 onDismissRequest」。
      */
-    fun useRemoteAfterConflict() {
-        val remote = conflictRemote
-        if (_ui.value.pendingConflict == null || remote == null) {
-            cancelPendingConflict()
-            return
-        }
+    fun useRemote() {
+        val plan = _ui.value.pending?.plan ?: return
+        val remote = plan.bundle
         val scope = _ui.value.scope
         val snapshotOk = writeIncoming(remote, scope)
         val at = System.currentTimeMillis()
         store.preference.davLastSyncAt = at
-        store.preference.davLastRemoteHash = conflictRemoteHash
+        if (plan.remoteHash.isNotEmpty()) store.preference.davLastRemoteHash = plan.remoteHash
         if (remote.from.isNotBlank()) store.preference.davLastRemoteFrom = remote.from
-        conflictRemote = null
-        conflictRemoteHash = ""
         onImported()
         _ui.update {
             it.copy(
-                pendingConflict = null,
+                pending = null,
                 mergeFromRemote = null,
                 busy = false,
                 busyLabel = "",
@@ -602,47 +594,28 @@ class DavController(
         }
     }
 
-    /** 冲突时选「合并」：按新旧算一份默认方向，打开逐项选择。 */
-    fun openConflictMerge() {
-        val remote = conflictRemote ?: return
-        if (_ui.value.pendingConflict == null) return
+    /** 选「合并」：按新旧算一份默认方向，打开合并框。 */
+    fun openMerge() {
+        val plan = _ui.value.pending?.plan ?: return
         val local = scopeForMerge()
-        val defaults = SyncMerge.defaultRemoteItems(remote = remote, localPrefAt = local.prefAt)
+        val defaults = SyncMerge.defaultRemoteItems(remote = plan.bundle, localPrefAt = local.prefAt)
         _ui.update { it.copy(mergeFromRemote = defaults) }
     }
 
-    /** 合并表里点「取消」：回到冲突提示，不写盘。 */
-    fun closeConflictMerge() {
+    /** 合并框里点「取消」：回到三选，不写盘。 */
+    fun closeMerge() {
         if (_ui.value.mergeFromRemote == null) return
         _ui.update { it.copy(mergeFromRemote = null) }
     }
 
-    /** 冲突时点「取消」：什么都不改，只把提示收掉。幂等。 */
-    fun cancelPendingConflict() {
-        // 合并表已经打开时，弹层自己的 dismiss 也会走到这里：
-        // 那一下不能把用户刚打开的合并表一起关掉。
-        if (_ui.value.mergeFromRemote != null) return
-        if (_ui.value.pendingConflict == null) return
-        conflictRemote = null
-        conflictRemoteHash = ""
-        _ui.update {
-            it.copy(
-                pendingConflict = null,
-                mergeFromRemote = null,
-                message = "已取消，本机与云端都未改动",
-                messageOk = true,
-            )
-        }
-    }
-
     /**
-     * 合并表里点「合并并同步」：拼一份新包，先落本机再上传云端。
+     * 合并框里选完设置：拼一份新包，先落本机再上传云端。
      *
-     * 上传用 [uploadNow] 的 force 版本：云端「被改过」是用户刚在合并表里看过的前提，
+     * 上传用 [uploadNow] 的 force 版本：云端「被改过」是用户刚在三选里看过的前提，
      * 再拦一次只会让按钮点了没反应。
      */
-    fun applyConflictMerge(fromRemotePrefs: Boolean) {
-        val remote = conflictRemote ?: return
+    fun applyMerge(fromRemotePrefs: Boolean) {
+        val remote = _ui.value.pending?.plan?.bundle ?: return
         val local = scopeForMerge()
         val merged = SyncMerge.merge(
             local = local,
@@ -653,12 +626,10 @@ class DavController(
         val snapshotOk = writeIncoming(merged, scope)
         val at = System.currentTimeMillis()
         store.preference.davLastSyncAt = at
-        conflictRemote = null
-        conflictRemoteHash = ""
         onImported()
         _ui.update {
             it.copy(
-                pendingConflict = null,
+                pending = null,
                 mergeFromRemote = null,
                 lastAt = at,
                 message = if (snapshotOk) "已合并，正在上传…" else "快照写入失败，先保留本机原数据",
@@ -744,25 +715,14 @@ class DavController(
 
     /* ---------------- 测试辅助 ---------------- */
 
-    /** 造一个「云端被别处改过」的现场：两份内容与提示都按真实流程挂上。 */
-    fun setConflictForTest(remote: SyncBundle, remoteHash: String) {
-        conflictRemote = remote
-        conflictRemoteHash = remoteHash
-        _ui.update {
-            it.copy(
-                pendingConflict = SyncConflict(
-                    remoteFrom = remote.from,
-                    remoteAt = remote.at,
-                    remoteDataAt = remote.dataAt,
-                    localDataAt = store.dataAt,
-                ),
-            )
-        }
-    }
-
-    fun setPendingImportForTest(value: SyncBundle?) {
+    /** 造一个「云端那份读到了、等用户选方向」的现场，与真实流程挂同一个状态。 */
+    fun setPendingForTest(
+        value: SyncBundle?,
+        reason: SyncChoice.Reason = SyncChoice.Reason.Conflict,
+        remoteHash: String = "",
+    ) {
         if (value == null) {
-            _ui.update { it.copy(pendingImport = null) }
+            _ui.update { it.copy(pending = null) }
             return
         }
         val plan = SyncMerge.plan(
@@ -770,8 +730,9 @@ class DavController(
             localDataAt = store.dataAt,
             localHasSnapshot = store.readSnapshot() != null,
             localPrefs = store.preference.exportPrefs(),
+            remoteHash = remoteHash,
         )
-        _ui.update { it.copy(pendingImport = plan) }
+        _ui.update { it.copy(pending = SyncChoice(plan, reason)) }
     }
 
     private fun statsOf(bundle: SyncBundle): List<RemoteStat> {

@@ -69,13 +69,13 @@ class DavConflictTest {
     fun `用云端覆盖本机 会把云端写进磁盘并记下哈希基线`() {
         val container = AppContainer(store)
         TaskViewModel(container)
-        container.dav.setConflictForTest(remote(), remoteHash = "hash-remote")
+        container.dav.setPendingForTest(remote(), remoteHash = "hash-remote")
 
-        container.dav.useRemoteAfterConflict()
+        container.dav.useRemote()
 
         assertEquals("云端", store.readSnapshot()?.data?.term?.label)
         assertEquals("云端哈希要成为下次比对的基线", "hash-remote", store.preference.davLastRemoteHash)
-        assertNull("选完要收掉提示", container.dav.ui.value.pendingConflict)
+        assertNull("选完要收掉提示", container.dav.ui.value.pending)
     }
 
     @Test
@@ -89,13 +89,13 @@ class DavConflictTest {
         )
         val container = AppContainer(store)
         TaskViewModel(container)
-        container.dav.setConflictForTest(remote(), remoteHash = "hash-remote")
+        container.dav.setPendingForTest(remote(), remoteHash = "hash-remote")
 
-        container.dav.openConflictMerge()
+        container.dav.openMerge()
         val defaults = container.dav.ui.value.mergeFromRemote!!
         assertFalse("云端偏好更旧，默认留本机", SyncItem.PREFS in defaults)
 
-        container.dav.applyConflictMerge(fromRemotePrefs = false)
+        container.dav.applyMerge(fromRemotePrefs = false)
 
         assertEquals("课表是官网缓存，留本机", "本机", store.readSnapshot()?.data?.term?.label)
         assertEquals("两台设备各敲的考试都要留下", 2, store.readManualExams().size)
@@ -105,7 +105,7 @@ class DavConflictTest {
         )
         assertEquals("设置留本机", "Dark", store.preference.themeMode)
         assertNull("合并完要收掉两层", container.dav.ui.value.mergeFromRemote)
-        assertNull(container.dav.ui.value.pendingConflict)
+        assertNull(container.dav.ui.value.pending)
     }
 
     @Test
@@ -117,10 +117,10 @@ class DavConflictTest {
         )
         val container = AppContainer(store)
         TaskViewModel(container)
-        container.dav.setConflictForTest(remote(), remoteHash = "hash-remote")
+        container.dav.setPendingForTest(remote(), remoteHash = "hash-remote")
 
-        container.dav.openConflictMerge()
-        container.dav.applyConflictMerge(fromRemotePrefs = true)
+        container.dav.openMerge()
+        container.dav.applyMerge(fromRemotePrefs = true)
 
         assertEquals("设置用云端那份", "Dark", store.preference.themeMode)
         assertEquals("考试仍然是并集", 2, store.readManualExams().size)
@@ -131,13 +131,13 @@ class DavConflictTest {
         store.writeSnapshot(snapshot("本机"))
         val container = AppContainer(store)
         TaskViewModel(container)
-        container.dav.setConflictForTest(remote(), remoteHash = "hash-remote")
+        container.dav.setPendingForTest(remote(), remoteHash = "hash-remote")
 
-        container.dav.cancelPendingConflict()
+        container.dav.cancelPending()
 
         assertEquals("本机数据不能被取消动作改掉", "本机", store.readSnapshot()?.data?.term?.label)
         assertEquals("基线也不该被写", "", store.preference.davLastRemoteHash)
-        assertNull(container.dav.ui.value.pendingConflict)
+        assertNull(container.dav.ui.value.pending)
     }
 
     @Test
@@ -145,11 +145,11 @@ class DavConflictTest {
         store.writeSnapshot(snapshot("本机"))
         val container = AppContainer(store)
         TaskViewModel(container)
-        container.dav.setConflictForTest(remote(), remoteHash = "hash-remote")
+        container.dav.setPendingForTest(remote(), remoteHash = "hash-remote")
 
         // 还没选方向就再改一次设置：不该再排队一次自动上传（否则会一直弹同一个框）
         container.dav.scheduleAutoUpload(delayMs = 0)
-        assertNotNull("冲突提示要留着等用户决定", container.dav.ui.value.pendingConflict)
+        assertNotNull("冲突提示要留着等用户决定", container.dav.ui.value.pending)
     }
 
     @Test
@@ -158,8 +158,8 @@ class DavConflictTest {
         store.preference.davServer = "https://dav.jianguoyun.com/dav"
         val container = AppContainer(store)
         container.dav.onConfigDone()
-        assertNull("没配全时不该挂任何待确认", container.dav.ui.value.pendingImport)
-        assertNull(container.dav.ui.value.pendingConflict)
+        assertNull("没配全时不该挂任何待确认", container.dav.ui.value.pending)
+        assertNull(container.dav.ui.value.pending)
         assertFalse("也不该显示忙", container.dav.ui.value.busy)
     }
 }
