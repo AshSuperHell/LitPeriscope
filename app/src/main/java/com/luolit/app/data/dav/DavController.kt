@@ -29,17 +29,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * WebDAV 同步（默认坚果云）：配置维护、测试连接、上传、下载、导入确认、刷新失败兜底。
+ * WebDAV 同步（默认坚果云）：配置维护、测试连接、上传、下载、导入确认。
  *
  * 它是**独立的一块**：同步失败不影响教务数据，教务失效也不影响同步。所以状态自己拿，
  * 不和 `UiState` 混在一起。
  *
  * 唯一越界的地方是「导入之后要重读哪些东西」：快照、周次、偏好、只读态、概览排布
  * 仍由外壳 `TaskViewModel` 汇总，所以这里只负责**把磁盘写对**，写完调 [onImported]，
- * 由外壳决定怎么刷新界面。兜底导入走 [onFallbackLoaded]，区别是
- * 兜底不该改变登录阶段。
+ * 由外壳决定怎么刷新界面。
  *
- * 两个回调是可变字段而不是构造参数，因为容器在 `Application` 里先于 ViewModel 创建；
+ * 回调是可变字段而不是构造参数，因为容器在 `Application` 里先于 ViewModel 创建；
  * 这和 `ExamController.onChanged` 是同一套做法。
  */
 class DavController(

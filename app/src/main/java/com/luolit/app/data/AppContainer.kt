@@ -57,8 +57,7 @@ class AppContainer(val store: Store) {
      * WebDAV 同步：独立一块，和教务、校园卡都无关。
      *
      * 导入成功后要重读的是教务那一块（快照、周次、偏好），那部分还在 `TaskViewModel`
-     * 手里，所以由它启动时把 [DavController.onImported] / [DavController.onFallbackLoaded]
-     * 挂上。
+     * 手里，所以由它启动时把 [DavController.onImported] 挂上。
      */
     val dav: DavController by lazy { DavController(store, appScope) }
 

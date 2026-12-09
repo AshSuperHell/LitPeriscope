@@ -368,11 +368,6 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_DAV_AUTO_UP, "on") == "on"
         set(value) = prefs.edit { putString(KEY_DAV_AUTO_UP, if (value) "on" else "off") }
 
-    /** 启动时本地没有快照就自动下载（默认开）。 */
-    var davAutoDownload: Boolean
-        get() = str(KEY_DAV_AUTO_DOWN, "on") == "on"
-        set(value) = prefs.edit { putString(KEY_DAV_AUTO_DOWN, if (value) "on" else "off") }
-
     /**
      * 同步内容的勾选（见 `SyncScope`）。
      *
@@ -541,7 +536,6 @@ class PreferenceStore(context: Context) {
             remove(KEY_DAV_FILE)
             remove(KEY_DAV_PASS)
             remove(KEY_DAV_AUTO_UP)
-            remove(KEY_DAV_AUTO_DOWN)
             remove(KEY_DAV_LAST)
         }
     }
@@ -599,7 +593,6 @@ class PreferenceStore(context: Context) {
         const val KEY_DAV_FILE = "davFile"
         const val KEY_DAV_PASS = "davPassword"
         const val KEY_DAV_AUTO_UP = "davAutoUpload"
-        const val KEY_DAV_AUTO_DOWN = "davAutoDownload"
         const val KEY_DAV_SCOPE = "davSyncScope"
         const val KEY_DAV_LAST = "davLastSyncAt"
         const val KEY_PREF_AT = "prefAt"

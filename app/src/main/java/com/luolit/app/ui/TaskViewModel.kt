@@ -110,7 +110,7 @@ open class TaskViewModel(
     )
 
     init {
-        // 网盘导入 / 兜底把磁盘数据换掉了：教务、考试、校园卡、外观、排布全部重读
+        // 网盘导入把磁盘数据换掉了：教务、考试、校园卡、外观、排布全部重读
         container.dav.onImported = ::reloadAfterDavImport
         // 教务恢复：定登录阶段 + 顺手补一次错过的刷新（校园卡 / 电费 / 网盘由容器回调接线）
         container.edu.restore()
@@ -360,27 +360,11 @@ open class TaskViewModel(
         applyStoredLayout()
     }
 
-    /** 静默兜底补回了数据：只重读内容，登录阶段与只读态不动（用户没做过任何操作）。 */
-    private fun reloadAfterDavFallback() {
-        container.edu.onDavFallback()
-        container.exams.reload()
-        container.card.reload()
-        container.power.reload()
-        container.bath.reload()
-        container.checkin.reload()
-        container.appearance.reload()
-        container.refresh.refresh()
-        container.notify.reload()
-        container.reloadScheduleViewMode()
-        applyStoredLayout()
-    }
-
-
     /**
-     * 从磁盘把**排布**还原进 [UiState]，WebDAV 导入/兜底复用同一份逻辑。
+     * 从磁盘把**排布**还原进 [UiState]。
      *
      * 只剩概览卡片一件：外观与称呼在 `AppearanceController` 里，那边有自己的
-     * `reload()`；教务内容在 `EduController` 里，走 `onDavImported` / `onDavFallback`。
+     * `reload()`；教务内容在 `EduController` 里，走 `onDavImported`。
      * （导航排布曾经也在这里，随 `NavLayout` 一起删了。）
      */
     private fun applyStoredLayout() = _state.update {

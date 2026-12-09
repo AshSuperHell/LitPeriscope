@@ -165,7 +165,6 @@ class EduController(
      *  - 任一账户能刷成功 → [RefreshMark.Ok]（对号）
      *  - **登录过但失效**（异常）→ [RefreshMark.Warn]（黄三角 + 展开原因）
      *  - 从没登录过、也没缓存 → 不算异常，回登录门
-     *  - 云端兜底成功 → 不显示对号（说明教务没登录），按「提示」处理
      */
     fun refresh(silent: Boolean = false, withCard: Boolean = true) {
         // **互斥**：一次刷新要串行打几十个接口（枚举学期 + 每学期一次日历 + 成绩），
@@ -535,18 +534,6 @@ class EduController(
                 weekIndex = restored?.let(::weekIndexOfToday) ?: current.weekIndex,
                 phase = if (unblocked) Phase.Ready else current.phase,
                 readOnly = if (unblocked) true else current.readOnly,
-                lastSyncAt = store.dataAt,
-            )
-        }
-    }
-
-    /** 静默兜底补回了数据：只重读内容，登录阶段与只读态不动（用户没做过任何操作）。 */
-    fun onDavFallback() {
-        val restored = store.readSnapshot()
-        _ui.update { current ->
-            current.copy(
-                snapshot = restored ?: current.snapshot,
-                weekIndex = restored?.let(::weekIndexOfToday) ?: current.weekIndex,
                 lastSyncAt = store.dataAt,
             )
         }
