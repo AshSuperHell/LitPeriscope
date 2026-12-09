@@ -114,13 +114,23 @@ internal fun aboutSection(
         UpdateUiState.Idle -> "检查更新" to null
         UpdateUiState.Checking -> "正在检查…" to null
         UpdateUiState.UpToDate -> "已是最新版本" to null
-        // 副标题保持简洁（≤ 14 字），完整更新说明放进弹出的更新确认对话框里
-        is UpdateUiState.Available -> "有新版本 ${update.info.version}" to "点此前往下载"
-        is UpdateUiState.Confirm -> "有新版本 ${update.info.version}" to "点此前往下载"
+        // 副标题保持简洁（≤ 14 字），完整更新说明放进弹出的更新确认弹层里
+        is UpdateUiState.Available -> "有新版本 ${update.info.version}" to "点此下载安装"
+        is UpdateUiState.Confirm -> "有新版本 ${update.info.version}" to "点此下载安装"
         is UpdateUiState.Downloading -> "正在下载 ${update.info.version}" to
-            (update.percent?.let { "已完成 $it%" } ?: "请稍候")
+            if (update.showDialog) {
+                update.percent?.let { "已完成 $it%" } ?: "正在连接…"
+            } else {
+                // 后台下载：这一行就是唯一的进度入口，副标题必须说清「点回来能看」
+                update.percent?.let { "后台下载 $it%" } ?: "后台下载中"
+            }
         is UpdateUiState.Downloaded -> "下载完成" to "点此安装"
-        is UpdateUiState.Failed -> "检查更新" to update.message
+        // 下载失败和「检查更新失败」要分开：前者能重试，后者只能重新查
+        is UpdateUiState.Failed -> if (update.info != null) {
+            "下载失败" to "点此重试"
+        } else {
+            "检查更新" to update.message
+        }
     }
     val rows = listOf(
         SettingsRowUi.Action(
@@ -130,14 +140,18 @@ internal fun aboutSection(
             value = versionName.ifBlank { null },
             onClick = {
                 when (update) {
-                    UpdateUiState.Checking, is UpdateUiState.Downloading -> Unit
+                    // 后台下载中点这一行 = 把进度弹层叫回来
+                    is UpdateUiState.Downloading -> actions.downloadUpdate()
+                    UpdateUiState.Checking -> Unit
                     // 下载完成后再点这一行就是安装
                     is UpdateUiState.Downloaded -> actions.installUpdate()
                     // 查到新版本（或弹层被收起）后点这一行，重新打开应用内确认弹层
                     is UpdateUiState.Available, is UpdateUiState.Confirm -> actions.downloadUpdate()
+                    // 下载失败：能重试就重试，检查更新的失败才重新查
+                    is UpdateUiState.Failed ->
+                        if (update.info != null) actions.downloadUpdate() else actions.checkUpdate()
                     UpdateUiState.Idle,
                     UpdateUiState.UpToDate,
-                    is UpdateUiState.Failed,
                     -> actions.checkUpdate()
                 }
             },

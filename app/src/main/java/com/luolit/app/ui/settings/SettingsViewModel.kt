@@ -248,6 +248,9 @@ class SettingsViewModel(
         override fun setAutoUpdateCheck(on: Boolean) = container.update.setAutoCheck(on)
         override fun downloadUpdate() = container.update.openDownload()
         override fun startUpdateDownload() = container.update.startDownload()
+        override fun cancelUpdateDownload() = container.update.cancelDownload()
+        override fun backgroundUpdateDownload() = container.update.backgroundDownload()
+        override fun retryUpdateDownload() = container.update.retryDownload()
         override fun installUpdate() = container.update.installDownloaded()
         override fun openRepository() = container.update.openRepository()
         // 名单由页面自己弹，ViewModel 不参与

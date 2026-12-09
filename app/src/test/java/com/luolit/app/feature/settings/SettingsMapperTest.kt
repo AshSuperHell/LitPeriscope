@@ -90,6 +90,9 @@ class SettingsMapperTest {
         override fun setAutoUpdateCheck(on: Boolean) = Unit
         override fun downloadUpdate() = Unit
         override fun startUpdateDownload() = Unit
+        override fun cancelUpdateDownload() = Unit
+        override fun backgroundUpdateDownload() = Unit
+        override fun retryUpdateDownload() = Unit
         override fun installUpdate() = Unit
         override fun openRepository() = Unit
         override fun openDevelopers() = Unit

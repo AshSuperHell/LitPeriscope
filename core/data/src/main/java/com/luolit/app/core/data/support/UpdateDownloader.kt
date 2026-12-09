@@ -3,7 +3,9 @@ package com.luolit.app.core.data.support
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
 import java.io.File
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
@@ -17,8 +19,20 @@ import okhttp3.Request
  */
 object UpdateDownloader {
 
+    /** APK 至少这么大；更小的包一定是错误页或半截文件，不该交给安装器。 */
+    private const val MinApkBytes = 512 * 1024L
+
+    /** 下载进度：已经写了多少、总长多少（服务器没给长度时 [total] 为 -1）。 */
+    data class Progress(val downloaded: Long, val total: Long) {
+        /** 0..100；长度未知时为 null，界面该显示不确定进度。 */
+        val percent: Int? get() = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else null
+    }
+
     /**
-     * 下载 [url] 到 [target]，边下边回调百分比（服务器没给 Content-Length 时回调 null）。
+     * 下载 [url] 到 [target]，边下边回调进度。
+     *
+     * 回调在 IO 线程上，界面侧只管写状态。协程被取消时循环里的 `ensureActive()`
+     * 会抛 `CancellationException`，半截文件由调用方删掉。
      *
      * 只接受 https：更新地址来自 GitHub API，但万一被改成 http 或别的协议，
      * 宁可失败也不要明文下载一个安装包。
@@ -26,12 +40,16 @@ object UpdateDownloader {
     suspend fun download(
         url: String,
         target: File,
-        onProgress: (Int?) -> Unit = {},
+        onProgress: (Progress) -> Unit = {},
     ): File = withContext(Dispatchers.IO) {
         if (!url.startsWith("https://", ignoreCase = true)) {
             throw ApiException(false, "更新地址不是 https，拒绝下载")
         }
         target.parentFile?.mkdirs()
+        // 先回调一次「0 / 未知」：界面立刻从「确认」切到「正在连接」，
+        // 而不是等第一个数据块到了才有反应（弱网下要等好几秒）。
+        onProgress(Progress(0L, -1L))
+
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "LuolitLite")
@@ -41,22 +59,49 @@ object UpdateDownloader {
             if (!response.isSuccessful) {
                 throw ApiException(false, "下载失败：HTTP ${response.code}")
             }
-            val body = response.body ?: throw ApiException(false, "下载失败：响应为空")
+            val body = response.body
+            // 有些 CDN 不给长度；给的话立刻让界面知道总大小，进度才有分母
             val total = body.contentLength()
+            onProgress(Progress(0L, total))
             var done = 0L
             body.byteStream().use { input ->
                 target.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
+                        coroutineContext.ensureActive()
                         val read = input.read(buffer)
                         if (read < 0) break
                         output.write(buffer, 0, read)
                         done += read
-                        onProgress(if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else null)
+                        onProgress(Progress(done, total))
                     }
                 }
             }
         }
+        verifyApk(target)
         target
+    }
+
+    /**
+     * 确认下下来的确实是 APK。
+     *
+     * 少了这一步，GitHub 限流页 / 登录页 / 代理错误页会被原样存成 `.apk`，
+     * 用户点「安装」只得到一句系统级的「解析包时出现问题」，完全看不出原因。
+     */
+    private fun verifyApk(file: File) {
+        if (!file.isFile || file.length() < MinApkBytes) {
+            file.delete()
+            throw ApiException(false, "下载的安装包不完整，请重试")
+        }
+        val magic = ByteArray(4)
+        val ok = runCatching {
+            file.inputStream().use { it.read(magic) }
+            // ZIP 本地文件头：APK 一定以它开头
+            magic[0] == 0x50.toByte() && magic[1] == 0x4B.toByte()
+        }.getOrDefault(false)
+        if (!ok) {
+            file.delete()
+            throw ApiException(false, "下载到的不是安装包（可能是网络拦截页），请重试")
+        }
     }
 }

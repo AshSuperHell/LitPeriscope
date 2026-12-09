@@ -352,6 +352,12 @@ interface SettingsActions {
     fun downloadUpdate()
     /** 应用内下载：确认弹层里点「下载」。 */
     fun startUpdateDownload()
+    /** 下载中点「取消下载」：停掉任务，退回「有新版本」。 */
+    fun cancelUpdateDownload()
+    /** 下载中点「后台下载」：收起弹层，任务继续，进度留在设置页那一行。 */
+    fun backgroundUpdateDownload()
+    /** 下载失败后点「重试」。 */
+    fun retryUpdateDownload()
     /** 应用内下载完成：交给系统安装器。 */
     fun installUpdate()
     /** 打开项目 GitHub 仓库（关于页点「洛理Lite」）。 */

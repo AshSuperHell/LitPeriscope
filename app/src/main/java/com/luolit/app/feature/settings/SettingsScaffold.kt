@@ -9,14 +9,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +43,6 @@ import com.luolit.app.core.data.support.GithubContributors
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.model.DavPreset
-import com.luolit.app.model.UpdateUiState
 import java.net.URL
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
@@ -397,109 +392,11 @@ internal fun SettingsScaffold(
         LicensesSheet(onDismiss = { licensesOpen = false })
     }
 
-    /* ---------------- 发现新版本 ---------------- */
-    // 更新日志往往较长，使用普通 MochiConfirmationDialog 会把底部操作按钮直接顶出屏幕外。
-    // 改用底部 MochiSheet：中间区域独立滚动并清洗 Markdown 标记，底部固定「暂不更新 / 前往下载」按钮。
-    val availableUpdate = (state.update as? UpdateUiState.Available)?.info
-    var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(availableUpdate?.version) {
-        if (availableUpdate == null) dismissedUpdateVersion = null
-    }
-    if (availableUpdate != null && dismissedUpdateVersion != availableUpdate.version) {
-        val updateSheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
-        LaunchedEffect(availableUpdate.version) { updateSheetState.show() }
-        val blocks = remember(availableUpdate.notes) {
-            parseReleaseNoteBlocks(availableUpdate.notes)
-        }
-        val scheme = MochiTheme.colorScheme
-        MochiSheet(
-            state = updateSheetState,
-            onDismiss = { dismissedUpdateVersion = availableUpdate.version },
-        ) {
-            MochiSheetHeader(
-                title = "发现新版本 ${availableUpdate.version}",
-                actions = {
-                    MochiButton(
-                        onClick = { dismissedUpdateVersion = availableUpdate.version },
-                        style = MochiButtonStyle.Text,
-                        minHeight = 36.dp,
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                    ) {
-                        Text("关闭")
-                    }
-                },
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (blocks.isEmpty()) {
-                    Text(
-                        text = "将通过系统浏览器打开新版本下载页面。",
-                        style = MochiTheme.textStyles.body,
-                        color = scheme.onSurfaceVariant,
-                    )
-                } else {
-                    blocks.forEachIndexed { index, block ->
-                        Text(
-                            text = block.text,
-                            style = if (block.heading) {
-                                MochiTheme.textStyles.body.copy(fontWeight = FontWeight.SemiBold)
-                            } else {
-                                MochiTheme.textStyles.footnote
-                            },
-                            color = if (block.heading) scheme.onSurface else scheme.onSurfaceVariant,
-                            modifier = if (block.heading && index > 0) {
-                                Modifier.padding(top = 6.dp)
-                            } else {
-                                Modifier
-                            },
-                        )
-                    }
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(scheme.outlineVariant.copy(alpha = 0.4f)),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                MochiButton(
-                    onClick = {
-                        dismissedUpdateVersion = availableUpdate.version
-                        actions.dismissUpdate()
-                    },
-                    style = MochiButtonStyle.Tonal,
-                    minHeight = 46.dp,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("暂不更新")
-                }
-                MochiButton(
-                    onClick = {
-                        dismissedUpdateVersion = availableUpdate.version
-                        actions.downloadUpdate()
-                    },
-                    style = MochiButtonStyle.Filled,
-                    minHeight = 46.dp,
-                    modifier = Modifier.weight(1.4f),
-                ) {
-                    Text("前往下载")
-                }
-            }
-        }
-    }
+    /*
+     * 「发现新版本」的弹层不在这里：它已经统一搬到 `UpdateDialogHost`（挂在外壳层，
+     * 与 `DavConflictHost` 同级）。这里原来那份是底部 sheet，点「前往下载」只会跳浏览器，
+     * 和新流程（确认 → 应用内下载 → 安装）并存时还会两个弹层一起抢着显示。
+     */
 }
 
 private sealed interface DeveloperLoad {
