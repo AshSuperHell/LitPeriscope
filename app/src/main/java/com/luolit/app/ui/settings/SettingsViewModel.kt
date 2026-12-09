@@ -226,10 +226,9 @@ class SettingsViewModel(
         override fun davUseRemote() = container.dav.useRemoteAfterConflict()
         override fun davOpenMerge() = container.dav.openConflictMerge()
         override fun davCancelConflict() = container.dav.cancelPendingConflict()
-        override fun davSetMergeItem(item: SyncItem, fromRemote: Boolean) =
-            container.dav.setMergeItem(item, fromRemote)
         override fun davCloseMerge() = container.dav.closeConflictMerge()
-        override fun davApplyMerge() = container.dav.applyConflictMerge()
+        override fun davMergeWithLocalPrefs() = container.dav.applyConflictMerge(fromRemotePrefs = false)
+        override fun davMergeWithRemotePrefs() = container.dav.applyConflictMerge(fromRemotePrefs = true)
 
         /* 更新 */
         override fun checkUpdate() = container.update.check(versionName)

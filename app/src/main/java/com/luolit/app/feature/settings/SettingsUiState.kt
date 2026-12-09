@@ -321,9 +321,11 @@ interface SettingsActions {
     fun davOpenMerge()
     fun davCancelConflict()
     /** 合并表里某项改用云端（true）或本机（false）。 */
-    fun davSetMergeItem(item: com.luolit.app.core.data.sync.SyncItem, fromRemote: Boolean)
     fun davCloseMerge()
-    fun davApplyMerge()
+    /** 合并：手动考试取并集，设置用本机那份。 */
+    fun davMergeWithLocalPrefs()
+    /** 合并：手动考试取并集，设置用云端那份。 */
+    fun davMergeWithRemotePrefs()
     fun checkUpdate()
     /** 自动检查更新开关：默认关，打开后每天最多查一次。 */
     fun setAutoUpdateCheck(on: Boolean)

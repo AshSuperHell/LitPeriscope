@@ -82,9 +82,9 @@ class SettingsMapperTest {
         override fun davUseRemote() = Unit
         override fun davOpenMerge() = Unit
         override fun davCancelConflict() = Unit
-        override fun davSetMergeItem(item: SyncItem, fromRemote: Boolean) = Unit
         override fun davCloseMerge() = Unit
-        override fun davApplyMerge() = Unit
+        override fun davMergeWithLocalPrefs() = Unit
+        override fun davMergeWithRemotePrefs() = Unit
         override fun checkUpdate() = Unit
         override fun setAutoUpdateCheck(on: Boolean) = Unit
         override fun downloadUpdate() = Unit

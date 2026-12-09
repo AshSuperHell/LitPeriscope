@@ -79,25 +79,51 @@ class DavConflictTest {
     }
 
     @Test
-    fun `合并 只让用户选考试和设置 缓存项一律留本机`() {
+    fun `合并 考试取并集 设置留本机`() {
         store.writeSnapshot(snapshot("本机"))
         store.preference.themeMode = "Dark"
-        // 本机偏好比云端那份新：默认方向应该是「偏好留本机」
+        // 本机偏好比云端那份新：合并框该把「用本机设置」标成推荐
         store.preference.prefAt = 50_000L
+        store.writeManualExams(
+            listOf(Exam(date = "2026-12-25", startTime = "14:00", endTime = "16:00", course = "编译原理", place = "B201")),
+        )
         val container = AppContainer(store)
         TaskViewModel(container)
         container.dav.setConflictForTest(remote(), remoteHash = "hash-remote")
 
         container.dav.openConflictMerge()
         val defaults = container.dav.ui.value.mergeFromRemote!!
-        assertFalse("云端偏好更旧，留本机", SyncItem.PREFS in defaults)
+        assertFalse("云端偏好更旧，默认留本机", SyncItem.PREFS in defaults)
 
-        container.dav.applyConflictMerge()
+        container.dav.applyConflictMerge(fromRemotePrefs = false)
 
         assertEquals("课表是官网缓存，留本机", "本机", store.readSnapshot()?.data?.term?.label)
-        assertEquals("云端那份手动考试要并进来", 1, store.readManualExams().size)
+        assertEquals("两台设备各敲的考试都要留下", 2, store.readManualExams().size)
+        assertTrue(
+            "本机那场不能被合并弄丢",
+            store.readManualExams().any { it.course == "编译原理" },
+        )
+        assertEquals("设置留本机", "Dark", store.preference.themeMode)
         assertNull("合并完要收掉两层", container.dav.ui.value.mergeFromRemote)
         assertNull(container.dav.ui.value.pendingConflict)
+    }
+
+    @Test
+    fun `合并时选云端设置 就用云端那份 但考试仍然并集`() {
+        store.writeSnapshot(snapshot("本机"))
+        store.preference.themeMode = "Light"
+        store.writeManualExams(
+            listOf(Exam(date = "2026-12-25", startTime = "14:00", endTime = "16:00", course = "编译原理", place = "B201")),
+        )
+        val container = AppContainer(store)
+        TaskViewModel(container)
+        container.dav.setConflictForTest(remote(), remoteHash = "hash-remote")
+
+        container.dav.openConflictMerge()
+        container.dav.applyConflictMerge(fromRemotePrefs = true)
+
+        assertEquals("设置用云端那份", "Dark", store.preference.themeMode)
+        assertEquals("考试仍然是并集", 2, store.readManualExams().size)
     }
 
     @Test

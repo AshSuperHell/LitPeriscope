@@ -47,9 +47,10 @@ data class DavUiState(
      */
     val pendingConflict: SyncConflict? = null,
     /**
-     * 非空 = 「合并」选择表正在打开，集合里是**取自云端**的项。
+     * 非空 = 「合并」确认框正在打开。
      *
-     * 默认值由 [SyncMerge.defaultRemoteItems] 按新旧算好，用户只改不同意的那几项。
+     * 里面记的是**默认方向**（云端设置是否更新），按钮会用 `Primary` 标出推荐项；
+     * 真正写盘时用哪一份由用户点的那一下决定，见 `DavController.applyConflictMerge`。
      */
     val mergeFromRemote: Set<SyncItem>? = null,
 ) {

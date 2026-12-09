@@ -563,14 +563,6 @@ class DavController(
         _ui.update { it.copy(mergeFromRemote = defaults) }
     }
 
-    /** 合并表里切某一项用云端还是本机。 */
-    fun setMergeItem(item: SyncItem, fromRemote: Boolean) {
-        val current = _ui.value.mergeFromRemote ?: return
-        _ui.update {
-            it.copy(mergeFromRemote = if (fromRemote) current + item else current - item)
-        }
-    }
-
     /** 合并表里点「取消」：回到冲突提示，不写盘。 */
     fun closeConflictMerge() {
         if (_ui.value.mergeFromRemote == null) return
@@ -601,11 +593,14 @@ class DavController(
      * 上传用 [uploadNow] 的 force 版本：云端「被改过」是用户刚在合并表里看过的前提，
      * 再拦一次只会让按钮点了没反应。
      */
-    fun applyConflictMerge() {
+    fun applyConflictMerge(fromRemotePrefs: Boolean) {
         val remote = conflictRemote ?: return
-        val fromRemote = _ui.value.mergeFromRemote ?: return
         val local = scopeForMerge()
-        val merged = SyncMerge.merge(local, remote, fromRemote)
+        val merged = SyncMerge.merge(
+            local = local,
+            remote = remote,
+            fromRemote = if (fromRemotePrefs) setOf(SyncItem.PREFS) else emptySet(),
+        )
         val scope = _ui.value.scope
         val snapshotOk = writeIncoming(merged, scope)
         val at = System.currentTimeMillis()

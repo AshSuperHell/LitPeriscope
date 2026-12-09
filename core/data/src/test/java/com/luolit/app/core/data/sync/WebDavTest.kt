@@ -469,14 +469,13 @@ class SyncBundleTest {
     // -- 冲突合并 ------------------------------------------------------------ //
 
     @Test
-    fun `合并默认方向只看偏好 考试永远两边都留`() {
+    fun `合并默认方向只看设置 考试永远两边都留`() {
         val remote = bundle(dataAt = 2_000L).copy(prefAt = 500L)
         val defaults = SyncMerge.defaultRemoteItems(remote, localPrefAt = 900L)
         // 偏好更旧：留本机
         assertFalse(SyncItem.PREFS in defaults)
         // 考试不在「二选一」里，它是并集
         assertFalse(SyncItem.EXAMS in defaults)
-        assertTrue("只该让用户选不可再生的东西", SyncMerge.MERGE_ITEMS.size == 2)
 
         val newer = SyncMerge.defaultRemoteItems(remote.copy(prefAt = 5_000L), localPrefAt = 900L)
         assertTrue("云端偏好更新才用云端", SyncItem.PREFS in newer)

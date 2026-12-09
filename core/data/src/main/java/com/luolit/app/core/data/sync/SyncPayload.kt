@@ -301,23 +301,13 @@ object SyncMerge {
     }
 
     /**
-     * 合并时真正需要用户选的项：**只有官网拉不到的东西**。
-     *
-     * 课表、成绩、校园卡余额、电费、澡堂、查寝都是服务端数据的缓存 —— 丢了刷新一次就回来，
-     * 为它们让用户做选择纯属增加负担。真正不可再生的只有用户自己敲的手动考试和调好的设置。
-     */
-    val MERGE_ITEMS: List<SyncItem> = listOf(SyncItem.EXAMS, SyncItem.PREFS)
-
-    /**
      * 合并时每一项的默认方向。
      *
-     * 手动考试不看时间：它是用户自己敲的记录，两边都可能各加了几场，默认全部保留（见 [merge] 的并集）。
-     * 偏好按 `prefAt` 比：用户在这台设备上刚调过主题，不该被云端更旧的设置盖掉。
+     * 手动考试不需要选：两边各敲的都要留（见 [merge] 的并集）。
+     * 所以唯一要用户点头的是设置 —— 按 `prefAt` 比，云端更新才默认用云端。
      */
     fun defaultRemoteItems(remote: SyncBundle, localPrefAt: Long): Set<SyncItem> =
-        MERGE_ITEMS.filter { item ->
-            item == SyncItem.PREFS && remote.prefAt > localPrefAt
-        }.toSet()
+        if (remote.prefAt > localPrefAt) setOf(SyncItem.PREFS) else emptySet()
 
     /**
      * 按项拼一份新包。
