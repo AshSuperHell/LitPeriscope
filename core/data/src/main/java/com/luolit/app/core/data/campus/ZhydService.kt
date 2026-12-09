@@ -114,7 +114,7 @@ object ZhydService {
                 buildName = text("buildName"),
                 room = text("room"),
                 syl = text("syl"),
-                xtbz = if (item.isNull("XTBZ") || !item.has("XTBZ")) "null" else item.opt("XTBZ").toString(),
+                xtbz = if (item.isNull("XTBZ") || !item.has("XTBZ")) "null" else item.opt("XTBZ")?.toString() ?: "null",
             )
         }
         return devices.values.toList()

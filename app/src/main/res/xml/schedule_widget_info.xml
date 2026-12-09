@@ -3,9 +3,11 @@
      尺寸由 SizeMode.Responsive 在代码里决定，这里只给默认拖拽格子。
      默认按双列宽度给（4 格），否则拖上来是两格、只能走单列档。 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:minWidth="250dp" android:minHeight="180dp"
     android:minResizeWidth="180dp" android:minResizeHeight="110dp"
     android:targetCellWidth="4" android:targetCellHeight="3"
+    tools:targetApi="31"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="1800000"

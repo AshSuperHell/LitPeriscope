@@ -1,5 +1,6 @@
 package com.luolit.app.data.settings
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -56,6 +57,7 @@ object LauncherIconSwitcher {
      * 必须带 `MATCH_DISABLED_COMPONENTS`：被禁用的别名默认查不到，而这里恰恰要把
      * 关着的那个也找出来再决定要不要开。
      */
+    @SuppressLint("QueryPermissionsNeeded") // 查的是本包自己的 activity-alias，不受包可见性限制
     private fun launcherComponents(context: Context): Map<String, ComponentName> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setPackage(context.packageName)

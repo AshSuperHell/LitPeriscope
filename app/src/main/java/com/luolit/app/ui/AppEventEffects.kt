@@ -2,7 +2,7 @@ package com.luolit.app.ui
 
 import android.app.Activity
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -97,7 +97,7 @@ internal fun AppEventEffects(
 
                 // 外部下载 / 发行页：交给系统浏览器，不需要应用自己申请安装未知来源权限
                 is AppEvent.OpenExternal -> {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(event.url)).apply {
+                    val intent = Intent(Intent.ACTION_VIEW, event.url.toUri()).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     runCatching { context.startActivity(intent) }.onFailure {

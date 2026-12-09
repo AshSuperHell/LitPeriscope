@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- allowBackup=false 已关闭备份；这份是 Android 12 以下也认的兜底声明 -->
+<full-backup-content>
+    <exclude domain="root" path="." />
+</full-backup-content>
