@@ -43,6 +43,18 @@ sealed interface AppEvent {
     /** 一句提示。等价于旧 `UiState.toast`，但只播一次。 */
     data class Toast(val text: String) : AppEvent
 
+    /**
+     * 云端同步的结果提示。
+     *
+     * 与 [Toast] 分开是为了让外壳能**节流**：自动上传跟着改设置走，连续调几次外观
+     * 就会连弹好几次。同样的文字在短时间内只播一次，用户才不会觉得在刷屏。
+     *
+     * 为什么必须有一条可见的反馈：自动上传是**默认开着**的，它会在用户看不见的地方
+     * 改写云端。全程没有任何提示时，用户对「云端到底有没有我的数据」完全无法建立信任
+     * ——真机上撞到过：新建考试后云端已被改，界面上什么都没发生。
+     */
+    data class SyncToast(val text: String) : AppEvent
+
     /** 需要打开某个网页（查寝官方页、支付页）。旧的各种 `*Request` 计数器的替代。 */
     data class OpenWeb(val url: String, val tag: String = "") : AppEvent
 

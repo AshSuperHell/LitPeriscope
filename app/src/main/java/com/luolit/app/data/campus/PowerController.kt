@@ -41,8 +41,6 @@ class PowerController(
     private val events: AppEvents,
     private val gate: SessionGate,
     private val scope: CoroutineScope,
-    /** 电费读数、明细或房间变化时按开关推一次同步包。 */
-    private val onUploadIfConfigured: () -> Unit = {},
 ) {
 
     private var fetchJob: Job? = null
@@ -211,7 +209,6 @@ class PowerController(
                     store.powerMoney, store.powerSubsidy, store.powerSubsidyMoney,
                 )
                 if (afterPower != beforePower || fetchedDaily.isNotEmpty() || devices != beforeDevices) {
-                    onUploadIfConfigured()
                 }
             } catch (e: CancellationException) {
                 throw e

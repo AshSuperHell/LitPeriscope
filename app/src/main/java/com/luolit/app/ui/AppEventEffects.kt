@@ -66,9 +66,21 @@ internal fun AppEventEffects(
     }
 
     LaunchedEffect(container) {
+        // 同步提示节流：自动上传跟着改设置走，连续调几次就会连弹好几次。
+        // 同样的文字 20 秒内只播一次，用户才不会觉得在刷屏。
+        var lastSyncText: String? = null
+        var lastSyncAt = 0L
         container.events.flow.collect { event ->
             when (event) {
                 is AppEvent.Toast -> toastState.show(event.text)
+                is AppEvent.SyncToast -> {
+                    val now = System.currentTimeMillis()
+                    if (event.text != lastSyncText || now - lastSyncAt > 20_000L) {
+                        lastSyncText = event.text
+                        lastSyncAt = now
+                        toastState.show(event.text)
+                    }
+                }
                 is AppEvent.OpenWeb -> when (event.tag) {
                     // 查寝官方页：有专门的 Activity —— 它会共享 CookieManager、
                     // 自动放行定位权限，并在落地后把新会话写回磁盘。

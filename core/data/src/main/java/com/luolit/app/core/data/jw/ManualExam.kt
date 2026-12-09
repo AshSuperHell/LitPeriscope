@@ -133,11 +133,61 @@ object ManualExam {
      *
      * 只看这三项，不比考场与座位 —— 手写时用户常常还不知道考场，
      * 等教务发布了也要覆盖掉自己那条，而不是并排显示两条。
+     *
+     * 注意它**不判断时间区间重叠**：09:00-11:00 与 09:30-11:30 是两场不同的考试，
+     * 但那两场撞在一起了。后者由 [overlaps] 负责。
      */
     fun sameSlot(a: Exam, b: Exam): Boolean =
         a.date == b.date &&
             a.startTime == b.startTime &&
             a.course.trim() == b.course.trim()
+
+    /** 时间已定（开始与结束都填了）。时间待定的考试不参与重叠判断。 */
+    fun Exam.hasTime(): Boolean = startTime.isNotBlank() && endTime.isNotBlank()
+
+    /**
+     * 与 [others] 里时间撞上的那几场（同一天、区间有交集）。
+     *
+     * 为什么需要它：`sameSlot` 只认「开始时刻完全相同」，09:00 与 09:30 不算同一场，
+     * 于是两条时间重叠的考试会并排留着，用户可能跑去错的那场。手敲考试最容易犯这个错
+     * （改了时间忘了改另一条），同步合并也可能把两台设备各自的时段拼出重叠。
+     *
+     * [excludeId] 用来排除自己（编辑已有记录时不能和自己比）。
+     * **只按「非空且相同」排除**：`id` 为空的两条是不同的记录，不能因为都是空串
+     * 就被当成同一条（真机上撞到过：两条手敲记录 id 都没填，重叠检测直接失效）。
+     * 任一方时间待定就跳过：待定的考试本来就没有可比的时间。
+     */
+    fun overlaps(candidate: Exam, others: List<Exam>, excludeId: String = candidate.id): List<Exam> {
+        if (!candidate.hasTime()) return emptyList()
+        val start = candidate.startMinute
+        val end = candidate.endMinute
+        if (end <= start) return emptyList()
+        return others.filter { other ->
+            !(excludeId.isNotBlank() && other.id == excludeId) &&
+                other.hasTime() &&
+                other.date == candidate.date &&
+                other.startMinute < end &&
+                start < other.endMinute
+        }
+    }
+
+    /**
+     * 一份列表里所有时间重叠的考试（去重后按日期时间排好）。
+     *
+     * 同步导入后要用它复查一次：并集把两台设备的记录拼在一起，可能造出新的重叠，
+     * 而那次合并用户并没有逐条确认过。
+     */
+    fun overlapsIn(exams: List<Exam>): List<Exam> {
+        val hit = LinkedHashSet<Exam>()
+        exams.forEach { exam ->
+            // 用索引排除自己：id 可能为空，靠 id 排除会把「两条 id 都为空」误判成同一条
+            val others = exams.filter { it !== exam }
+            if (overlaps(exam, others, excludeId = exam.id.takeIf { it.isNotBlank() } ?: "").isNotEmpty()) {
+                hit += exam
+            }
+        }
+        return hit.sortedWith(compareBy({ it.date }, { it.startMinute }, { it.course }))
+    }
 
     /**
      * 合并教务考次与手动记录，按日期 / 开始时刻 / 课程名排序。

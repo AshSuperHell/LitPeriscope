@@ -59,7 +59,7 @@ class AppContainer(val store: Store) {
      * 导入成功后要重读的是教务那一块（快照、周次、偏好），那部分还在 `TaskViewModel`
      * 手里，所以由它启动时把 [DavController.onImported] 挂上。
      */
-    val dav: DavController by lazy { DavController(store, appScope) }
+    val dav: DavController by lazy { DavController(store, appScope, events) }
 
     /**
      * 外观与称呼：设备偏好，不随账号变化，所以没有 `reset()`。
@@ -153,11 +153,17 @@ class AppContainer(val store: Store) {
     }
 
     val checkin: CheckinController by lazy {
-        CheckinController(store, events, gate, appScope) { dav.scheduleAutoUpload() }
+        CheckinController(store, events, gate, appScope)
     }
 
+    /**
+     * 手动考试：增删改后**防抖**上传一次。
+     *
+     * 以前这里直接 `uploadIfConfigured()`（立即传），而其它 8 个触发点都走
+     * `scheduleAutoUpload()` 的 1.5 秒防抖 —— 连点两次保存就是两次整包上传。
+     */
     val exams: ExamController by lazy {
-        ExamController(store, events).also { it.onChanged = { dav.uploadIfConfigured() } }
+        ExamController(store, events).also { it.onChanged = { dav.scheduleAutoUpload() } }
     }
 
     val card: CardController by lazy {
@@ -166,18 +172,17 @@ class AppContainer(val store: Store) {
             events = events,
             gate = gate,
             scope = appScope,
-            onUploadIfConfigured = { dav.uploadIfConfigured() },
             onSsoChanged = { sso.reload() },
         )
     }
 
     val power: PowerController by lazy {
-        PowerController(store, events, gate, appScope) { dav.scheduleAutoUpload() }
+        PowerController(store, events, gate, appScope)
     }
 
     /** 澡堂用水码：和校园卡共用会话，续签走 [card]。 */
     val bath: BathController by lazy {
-        BathController(store, events, gate, appScope, card) { dav.scheduleAutoUpload() }
+        BathController(store, events, gate, appScope, card)
     }
 
     val sso: SsoController by lazy { SsoController(store, events, gate, appScope) }

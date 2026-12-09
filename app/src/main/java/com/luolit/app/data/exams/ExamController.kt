@@ -51,7 +51,24 @@ class ExamController(
             return
         }
         _manual.value = next
-        events.toast(if (isNew) "已添加考试" else "已保存修改")
+        /*
+         * 时间重叠只提示、不阻止。
+         *
+         * 一门课确实可能在同一时段排期中与期末、正考与补考；硬拦会让用户无法录入真实数据。
+         * 但完全不提也不行：09:00-11:00 与 09:30-11:30 会并排留在列表里，
+         * 概览的「下一场考试」按开始时间排，用户可能跑去错的那场。
+         *
+         * 排除自己（编辑已有记录时不能和自己比）。
+         */
+        val clashes = ManualExam.overlaps(entry, next, excludeId = entry.id)
+        val base = if (isNew) "已添加考试" else "已保存修改"
+        if (clashes.isNotEmpty()) {
+            val names = clashes.take(2).joinToString("、") { it.course }
+            val more = if (clashes.size > 2) " 等 ${clashes.size} 场" else ""
+            events.toast("$base，但与 $names$more 时间重叠")
+        } else {
+            events.toast(base)
+        }
         onChanged?.invoke()
     }
 

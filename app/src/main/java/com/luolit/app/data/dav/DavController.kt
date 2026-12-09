@@ -2,6 +2,7 @@ package com.luolit.app.data.dav
 
 import android.os.Build
 import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.sync.DavConfig
 import com.luolit.app.core.data.sync.SyncBundle
@@ -12,6 +13,8 @@ import com.luolit.app.core.data.sync.SyncPrefs
 import com.luolit.app.core.data.sync.SyncScope
 import com.luolit.app.core.data.sync.WebDav
 import com.luolit.app.core.data.sync.WebDavClient
+import com.luolit.app.data.AppEvent
+import com.luolit.app.data.AppEvents
 import com.luolit.app.data.Store
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
@@ -44,6 +47,13 @@ import kotlinx.coroutines.withContext
 class DavController(
     private val store: Store,
     private val scope: CoroutineScope,
+    /**
+     * 一次性事件通道：自动上传成功要给一句可见提示。
+     *
+     * 默认给一个空实现是为了让单测能直接 `DavController(store, scope)` ——
+     * 那些测试只关心落盘结果，不关心提示。
+     */
+    private val events: AppEvents = AppEvents(),
 ) {
 
     private val _ui = MutableStateFlow(read(store))
@@ -242,6 +252,7 @@ class DavController(
                     localExams = store.readManualExams(),
                     localPrefs = store.preference.exportPrefs(),
                     remoteHash = remoteHash,
+                    scope = _ui.value.scope,
                 )
             }
             ok {
@@ -261,6 +272,9 @@ class DavController(
      * 一致时任何一条路径（首次配置、手动取回、自动上传被拦）都不该弹三选框：
      * 两份数据一样，「用本机覆盖云端」和「用云端覆盖本机」的结果完全相同，
      * 问了也只是让用户闭眼点一个。真正的差别只在文件的打包时间与设备名。
+     *
+     * 注意它只回答「**会写的那几项**一样吗」。没勾的项可能不同，那由
+     * [skippedHint] 单独补一句 —— 否则就变成「云端 4 场、本机 5 场，却说一致」。
      */
     private suspend fun isSameContent(remote: SyncBundle): Boolean = withContext(Dispatchers.IO) {
         SyncMerge.sameContent(
@@ -269,6 +283,22 @@ class DavController(
             remote = remote,
             scope = _ui.value.scope,
         )
+    }
+
+    /**
+     * 「一致」但**没勾的项确实不同**时，补一句实话。
+     *
+     * 返回 null 表示真的没有差别，可以照常说「一致」。
+     * 非空时调用方要把它拼进提示，让用户知道有东西没同步、以及为什么。
+     */
+    private suspend fun skippedHint(remote: SyncBundle): String? = withContext(Dispatchers.IO) {
+        val skipped = SyncMerge.skippedDifferences(
+            localExams = store.readManualExams(),
+            localPrefs = store.preference.exportPrefs(),
+            remote = remote,
+            scope = _ui.value.scope,
+        )
+        if (skipped.isEmpty()) null else "未勾选、这次不处理：${skipped.joinToString("、")}"
     }
 
     /** 内容一致时把云端哈希记成新基线：否则下一次自动上传又会把这份当成「别处改过」。 */
@@ -429,6 +459,7 @@ class DavController(
                     localExams = localExams,
                     localPrefs = localPrefs,
                     remoteHash = remoteHash,
+                    scope = scope,
                 )
             }
             return ok {
@@ -443,7 +474,7 @@ class DavController(
 
         AuthLog.record(
             "Dav",
-            "upload exams=${bundle.manualExams.size} prefs=${!bundle.prefs.isEmpty}",
+            "upload exams=${bundle.manualExams.size} prefs=${!bundle.prefs.isEmpty} auto=${!force}",
         )
         withContext(Dispatchers.IO) { WebDavClient(config).upload(SyncBundle.encode(bundle)) }
         val at = System.currentTimeMillis()
@@ -452,118 +483,170 @@ class DavController(
             store.preference.davLastRemoteHash = SyncFingerprint.of(SyncBundle.encode(bundle))
             store.preference.davLastRemoteFrom = bundle.from
         }
+        /*
+         * 自动上传必须给一句提示。
+         *
+         * 它是**默认开着**的，会在用户看不见的地方改写云端：新建一场考试、改个主题，
+         * 云端就变了，界面上却什么都不发生。用户对「云端到底有没有我的数据」因此
+         * 无法建立任何信任 —— 真机上撞到过：新建考试后云端已被改，用户以为没同步。
+         *
+         * 手动上传不弹（用户自己点的，设置页已经有结果行）。
+         */
+        if (!force) {
+            events.emit(AppEvent.SyncToast("已自动同步到网盘 · ${summary(bundle, scope)}"))
+        }
         return ok {
             it.copy(
                 tested = true,
                 lastAt = at,
                 pending = null,
                 // 刚把云端的考试取回来时说清这件事：否则用户只看到「已上传」，不知道本机多了几场
-                message = if (adopted > 0) {
-                    "已取回云端 $adopted 场手动考试 · ${summary(bundle, scope)}"
-                } else {
-                    "已上传 · ${summary(bundle, scope)}"
+                message = when {
+                    adopted > 0 -> "已取回云端 $adopted 场手动考试 · ${summary(bundle, scope)}"
+                    !force -> "已自动上传 · ${summary(bundle, scope)}"
+                    else -> "已上传 · ${summary(bundle, scope)}"
                 },
                 messageOk = true,
             )
         }
     }
     /**
-     * 按当前勾选项把本机数据打成一个同步包（上传用，不联网，除了「本机无考试」那一条）。
+     * 按当前勾选项把本机数据打成一个同步包（上传用，不联网，除了要读云端那一条）。
      *
-     * [knownRemote] 是刚读到的那份云端包，传进来就不用为了「本机无考试」再下一次。
+     * **没勾选的项必须原样带过去，不能写空**：上传是整包覆盖，`exams = emptyList()`
+     * 就等于「云端那些考试全删了」。取消勾选「手动考试」再改个主题，云端考试会当场清空
+     * —— 这是整包上传最容易犯的错，比「本机空着覆盖非空」还隐蔽。
+     *
+     * [knownRemote] 是刚读到的那份云端包，传进来就不用为了「沿用云端」再下一次。
      */
     private suspend fun buildLocalBundle(
         config: DavConfig,
         scope: Set<SyncItem>,
         knownRemote: SyncBundle? = null,
     ): SyncBundle {
-        val localExams = if (SyncItem.EXAMS in scope) store.readManualExams() else emptyList()
-        /*
-         * 本机没有手动考试时，不要把空列表写进云端。
-         *
-         * 新装机/重装后一启动就会自动上传，早先这一下用 `exams=0` 的整包覆盖云端，
-         * 另一台设备录入的专业课考试当场被冲掉（真机上就是这么丢的）。
-         * 这时候把云端那份考试带回来一起上传，等于「空不覆盖非空」。
-         * 代价是「把考试全删光」不会同步到云端 —— 比丢数据可接受。
-         */
-        val exams = if (SyncItem.EXAMS in scope && localExams.isEmpty()) {
-            val remote = knownRemote ?: runCatching {
+        val remote = if (SyncItem.EXAMS !in scope || SyncItem.PREFS !in scope) {
+            knownRemote ?: runCatching {
                 WebDavClient(config).download()?.body?.let { SyncBundle.decode(it) }
             }.getOrNull()
-            val kept = remote?.manualExams?.map { it.copy(manual = true) }.orEmpty()
-            if (kept.isNotEmpty()) AuthLog.record("Dav", "upload 本机无考试，沿用云端 ${kept.size} 场")
-            kept
         } else {
-            localExams
+            knownRemote
         }
+
+        val localExams = if (SyncItem.EXAMS in scope) store.readManualExams() else emptyList()
+        val exams = when {
+            // 没勾：原样沿用云端，绝不写空
+            SyncItem.EXAMS !in scope -> {
+                val kept = remote?.manualExams.orEmpty()
+                if (kept.isNotEmpty()) AuthLog.record("Dav", "upload 未勾考试，沿用云端 ${kept.size} 场")
+                kept
+            }
+            /*
+             * 勾了但本机一场都没有：也不要把空列表写进云端。
+             *
+             * 新装机/重装后一启动就会自动上传，早先这一下用 `exams=0` 的整包覆盖云端，
+             * 另一台设备录入的专业课考试当场被冲掉（真机上就是这么丢的）。
+             * 这时候把云端那份考试带回来一起上传，等于「空不覆盖非空」。
+             * 代价是「把考试全删光」不会同步到云端 —— 比丢数据可接受。
+             */
+            localExams.isEmpty() -> {
+                val kept = remote?.manualExams?.map { it.copy(manual = true) }.orEmpty()
+                if (kept.isNotEmpty()) AuthLog.record("Dav", "upload 本机无考试，沿用云端 ${kept.size} 场")
+                kept
+            }
+            else -> localExams
+        }
+
         return SyncBundle(
             at = System.currentTimeMillis(),
             from = Build.MODEL.orEmpty(),
             prefAt = store.preference.prefAt,
             manualExams = exams,
-            prefs = if (SyncItem.PREFS in scope) store.preference.exportPrefs() else SyncPrefs(),
+            // 同理：没勾设置就沿用云端那份，别把整组设置清空
+            prefs = if (SyncItem.PREFS in scope) {
+                store.preference.exportPrefs()
+            } else {
+                remote?.prefs ?: SyncPrefs()
+            },
         )
     }
 
-    fun download() = launch("正在下载…") {
-        val config = config()
-        config.problem()?.let { return@launch fail(it) }
-        val file = withContext(Dispatchers.IO) { WebDavClient(config).download() }
-            ?: return@launch fail("云端还没有同步文件，先在这台设备上传一次")
-        val bundle = SyncBundle.decode(file.body)
-            ?: return@launch fail("云端文件不是洛理Lite的同步包")
-        AuthLog.record(
-            "Dav",
-            "download exams=${bundle.manualExams.size} prefs=${!bundle.prefs.isEmpty}",
-        )
-        val remoteHash = SyncFingerprint.of(file.body)
+    fun download() {
         /*
-         * 「本机一场都没有、云端有」必须弹框，不能判成一致。
+         * 一个都没勾时直接说清楚，别去比「一致」。
          *
-         * [isSameContent] 按**勾选项**比较：没勾「手动考试」时考试根本不参与，
-         * 只要设置相同就返回「一致」。于是云端 4 场、本机 0 场，界面上却说
-         * 「不需要导入」，那 4 场永远进不来（真机上撞到过）。
-         * 这种情况必须越过勾选判断，让用户看到并选择。
+         * 上传那条路早就有这道拦截，取回没有：两个 if 都不进，`sameContent` 恒为 true，
+         * 于是点多少次取回都只得到「云端与本机一致」。
+         *
+         * 放在协程外面是为了**立刻**给出反馈：这条判断纯本地，不该等一个网络任务排队。
          */
-        val localExamsNow = withContext(Dispatchers.IO) { store.readManualExams() }
-        val missingExams = localExamsNow.isEmpty() && bundle.manualExams.isNotEmpty()
-        if (!missingExams && isSameContent(bundle)) {
-            return@launch ok {
-                rememberRemoteBaseline(remoteHash, bundle)
+        if (_ui.value.scope.isEmpty()) {
+            _ui.update {
+                it.copy(message = "同步内容一个都没勾选，先选要取回什么", messageOk = false)
+            }
+            return
+        }
+        launch("正在下载…") {
+            val config = config()
+            config.problem()?.let { return@launch fail(it) }
+            val file = withContext(Dispatchers.IO) { WebDavClient(config).download() }
+                ?: return@launch fail("云端还没有同步文件，先在这台设备上传一次")
+            val bundle = SyncBundle.decode(file.body)
+                ?: return@launch fail("云端文件不是洛理Lite的同步包")
+            AuthLog.record(
+                "Dav",
+                "download exams=${bundle.manualExams.size} prefs=${!bundle.prefs.isEmpty}",
+            )
+            val remoteHash = SyncFingerprint.of(file.body)
+            /*
+             * 「本机一场都没有、云端有」必须弹框，不能判成一致。
+             *
+             * [isSameContent] 按**勾选项**比较：没勾「手动考试」时考试根本不参与，
+             * 只要设置相同就返回「一致」。于是云端 4 场、本机 0 场，界面上却说
+             * 「不需要导入」，那 4 场永远进不来（真机上撞到过）。
+             * 这种情况必须越过勾选判断，让用户看到并选择。
+             */
+            val localExamsNow = withContext(Dispatchers.IO) { store.readManualExams() }
+            val missingExams = localExamsNow.isEmpty() && bundle.manualExams.isNotEmpty()
+            if (!missingExams && isSameContent(bundle)) {
+                val skipped = skippedHint(bundle)
+                return@launch ok {
+                    rememberRemoteBaseline(remoteHash, bundle)
+                    it.copy(
+                        tested = true,
+                        message = skipped?.let { "云端与本机一致；$it" }
+                            ?: "云端与本机一致，不需要导入",
+                        messageOk = true,
+                    )
+                }
+            }
+            val plan = withContext(Dispatchers.IO) {
+                SyncMerge.plan(
+                    remote = bundle,
+                    localPrefAt = store.preference.prefAt,
+                    localExams = store.readManualExams(),
+                    localPrefs = store.preference.exportPrefs(),
+                    remoteHash = remoteHash,
+                    scope = _ui.value.scope,
+                )
+            }
+            ok {
                 it.copy(
                     tested = true,
-                    message = "云端与本机一致，不需要导入",
-                    messageOk = true,
+                    pending = SyncChoice(plan, SyncChoice.Reason.Download),
+                    // 点名要导入什么，别只说「有数据」：用户下一步要判断「值不值得覆盖本机」
+                    message = when {
+                        missingExams && SyncItem.EXAMS !in _ui.value.scope ->
+                            // 没勾手动考试时下载进来也不会写，必须先说清楚
+                            "云端有 ${plan.remoteExamCount} 场考试，但「同步内容」里没勾选"
+                        plan.remoteExamCount > 0 && plan.localExamCount == 0 ->
+                            "云端有 ${plan.remoteExamCount} 场手动考试，本机还没有"
+                        else -> "云端有可导入的数据，确认后生效"
+                    },
+                    messageOk = !(missingExams && SyncItem.EXAMS !in _ui.value.scope),
                 )
             }
         }
-        val plan = withContext(Dispatchers.IO) {
-            SyncMerge.plan(
-                remote = bundle,
-                localPrefAt = store.preference.prefAt,
-                localExams = store.readManualExams(),
-                localPrefs = store.preference.exportPrefs(),
-                remoteHash = remoteHash,
-            )
-        }
-        ok {
-            it.copy(
-                tested = true,
-                pending = SyncChoice(plan, SyncChoice.Reason.Download),
-                // 点名要导入什么，别只说「有数据」：用户下一步要判断「值不值得覆盖本机」
-                message = when {
-                    missingExams && SyncItem.EXAMS !in _ui.value.scope ->
-                        // 没勾手动考试时下载进来也不会写，必须先说清楚
-                        "云端有 ${plan.remoteExamCount} 场考试，但「同步内容」里没勾选"
-                    plan.remoteExamCount > 0 && plan.localExamCount == 0 ->
-                        "云端有 ${plan.remoteExamCount} 场手动考试，本机还没有"
-                    else -> "云端有可导入的数据，确认后生效"
-                },
-                messageOk = !(missingExams && SyncItem.EXAMS !in _ui.value.scope),
-            )
-        }
     }
-
     /* ---------------- 导入 ---------------- */
 
     /**
@@ -578,6 +661,8 @@ class DavController(
     private fun writeIncoming(bundle: SyncBundle, scope: Set<SyncItem>): ImportResult {
         var examCount = 0
         var examFailed = false
+        var overlapCount = 0
+        var duplicateCount = 0
         /*
          * 云端这一份本来就只装手动考试，导入时不再看 `manual` 标记：
          * 早先按 `filter { it.manual }` 过滤，旧包一旦缺这个字段（反序列化成 false）
@@ -587,21 +672,34 @@ class DavController(
          */
         if (SyncItem.EXAMS in scope) {
             val before = store.readManualExams()
+            val overwritten = SyncMerge.conflictingDuplicates(before, bundle.manualExams).size
             val merged = SyncMerge.unionExams(before, bundle.manualExams)
             examFailed = !store.writeManualExams(merged)
             // 写后读一次：磁盘满了、目录只读这类失败 writeText 不一定抛，只有读回来才知道
             val after = if (examFailed) before.size else store.readManualExams().size
             examCount = after
+            /*
+             * 并集可能造出新的时间重叠：两台设备各自录了一条，合起来撞在一起，
+             * 而用户并没有逐条确认过合并结果。所以导入后再查一次，有重叠就说出来。
+             */
+            if (!examFailed) {
+                overlapCount = ManualExam.overlapsIn(store.readManualExams()).size
+            }
             AuthLog.record(
                 "Dav",
-                "import exams before=${before.size} merged=${merged.size} after=$after ok=${!examFailed}",
+                "import exams before=${before.size} merged=${merged.size} after=$after " +
+                    "overlaps=$overlapCount overwritten=$overwritten ok=${!examFailed}",
             )
+            // 同 id 被本机版本盖掉的场次也要让用户知道，否则另一台设备的修改等于凭空消失
+            duplicateCount = overwritten
         }
         if (SyncItem.PREFS in scope) store.preference.importPrefs(bundle.prefs)
         return ImportResult(
             examsInScope = SyncItem.EXAMS in scope,
             examCount = examCount,
             examFailed = examFailed,
+            overlapCount = overlapCount,
+            duplicateCount = duplicateCount,
         )
     }
 
@@ -617,14 +715,25 @@ class DavController(
         /** 写完之后本机一共有几场。 */
         val examCount: Int,
         val examFailed: Boolean,
+        /** 导入后时间重叠的场数。并集可能把两台设备的记录拼成冲突，必须让用户知道。 */
+        val overlapCount: Int = 0,
+        /** 同 id 但内容不同、最终保留本机版本的场数。 */
+        val duplicateCount: Int = 0,
     ) {
         /** 把结果拼成一句能让人判断的话；[remoteCount] 是云端带了几场。 */
-        fun describe(remoteCount: Int): String = when {
-            examFailed -> "手动考试写入失败，请检查存储空间后重试"
-            !examsInScope && remoteCount > 0 ->
-                "「同步内容」里没勾选手动考试，所以 ${remoteCount} 场没有导入"
-            remoteCount > 0 -> "本机现有 $examCount 场手动考试"
-            else -> "没有手动考试"
+        fun describe(remoteCount: Int): String {
+            val head = when {
+                examFailed -> "手动考试写入失败，请检查存储空间后重试"
+                !examsInScope && remoteCount > 0 ->
+                    "「同步内容」里没勾选手动考试，所以 ${remoteCount} 场没有导入"
+                remoteCount > 0 -> "本机现有 $examCount 场手动考试"
+                else -> "没有手动考试"
+            }
+            val notes = buildList {
+                if (duplicateCount > 0) add("$duplicateCount 场与云端同 id，已保留本机版本")
+                if (overlapCount > 0) add("其中 $overlapCount 场时间重叠")
+            }
+            return if (notes.isEmpty()) head else "$head（${notes.joinToString("；")}）"
         }
 
         val ok: Boolean get() = !examFailed
@@ -796,6 +905,7 @@ class DavController(
             localExams = store.readManualExams(),
             localPrefs = store.preference.exportPrefs(),
             remoteHash = remoteHash,
+            scope = _ui.value.scope,
         )
         _ui.update { it.copy(pending = SyncChoice(plan, reason)) }
     }

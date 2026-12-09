@@ -133,6 +133,26 @@ class EventConsumerTest {
         )
     }
 
+    /**
+     * 自动上传的提示必须有消费方。
+     *
+     * 自动上传默认开着，会在用户看不见的地方改写云端；没有这条提示时，
+     * 用户对「云端到底有没有我的数据」完全无法建立信任 —— 真机上撞到过：
+     * 新建考试后云端已被改，屏幕上什么都没发生。
+     */
+    @Test
+    fun `同步提示事件有消费方`() {
+        val text = requireConsumer()
+        assertTrue(
+            "事件消费方应处理 SyncToast（自动上传提示）",
+            text.contains("is AppEvent.SyncToast ->"),
+        )
+        assertTrue(
+            "同步提示要落到 toast，否则发了也没人看见",
+            text.contains("toastState.show(event.text)"),
+        )
+    }
+
     private fun requireConsumer(): String {
         val file = eventConsumer
         assertNotNull("找不到任何 `events.flow.collect` 订阅方", file)

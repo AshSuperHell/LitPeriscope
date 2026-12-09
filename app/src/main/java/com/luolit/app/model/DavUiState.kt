@@ -141,6 +141,10 @@ data class SyncChoice(
                 if (isEmpty()) {
                     add("本机没有可覆盖的内容，会把云端那份直接写入")
                 }
+                // 没勾的项这次不会写：必须明说，否则用户以为点完就全同步了
+                if (plan.skipped.isNotEmpty()) {
+                    add("${plan.skipped.joinToString("、")}这次不会处理（同步内容里没勾选）")
+                }
             }
             return "$lead，$base。\n${effects.joinToString("；")}。"
         }

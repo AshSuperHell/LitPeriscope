@@ -40,8 +40,6 @@ class CheckinController(
     private val events: AppEvents,
     private val gate: SessionGate,
     private val scope: CoroutineScope,
-    /** 查寝状态缓存变化时按开关推一次同步包。 */
-    private val onUploadIfConfigured: () -> Unit = {},
 ) {
 
     @Volatile
@@ -122,7 +120,6 @@ class CheckinController(
                     store.checkinLastStatus = newBadge
                     store.checkinLastAt = now
                 }
-                if (prevCheckin != (status.kqrq to newBadge)) onUploadIfConfigured()
                 val fix = if (withLocation && DeviceLocation.hasPermission(store.appContext)) {
                     DeviceLocation.locate(store.appContext)
                 } else {
@@ -277,7 +274,6 @@ class CheckinController(
                     store.checkinLastStatus = newBadge
                     store.checkinLastAt = now
                 }
-                if (prevCheckin != (verified.kqrq to newBadge)) onUploadIfConfigured()
                 val tip = if (verified.hasQd) {
                     "查寝签到成功${if (verified.qdsj.isNotBlank()) "（${verified.qdsj}）" else ""}"
                 } else {

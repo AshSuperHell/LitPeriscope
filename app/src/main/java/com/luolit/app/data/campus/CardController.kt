@@ -43,8 +43,6 @@ class CardController(
     private val events: AppEvents,
     private val gate: SessionGate,
     private val scope: CoroutineScope,
-    /** 卡信息变了要按开关推一次同步包。 */
-    private val onUploadIfConfigured: () -> Unit = {},
     /** 卡失效/绑定会改统一身份的「阻断原因」，通知那边重读一次。 */
     private val onSsoChanged: () -> Unit = {},
 ) {
@@ -176,7 +174,6 @@ class CardController(
                 )
                 reload()
                 runCatching { KeepAliveScheduler.sync(store.appContext, store) }
-                if (changed) onUploadIfConfigured()
             } catch (e: ApiException) {
                 if (!gate.isCurrent(gen)) return@launch
                 onSsoChanged()

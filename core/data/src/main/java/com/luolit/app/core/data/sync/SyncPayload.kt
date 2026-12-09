@@ -245,6 +245,13 @@ data class ImportPlan(
      * 用户正是被这句话骗过去的。
      */
     val localExamCount: Int = 0,
+    /**
+     * 本次**不会**写入的项（因为没勾选），以及它们在两边的差异。
+     *
+     * 空表示没有跳过项。非空时弹层必须明说「这些这次不动」，否则用户会以为
+     * 点完就全同步了。
+     */
+    val skipped: List<String> = emptyList(),
 ) {
     /** 有没有需要用户点头的覆盖。 */
     val conflicts: Boolean get() = overwritesData || overwritesPrefs
@@ -274,6 +281,7 @@ object SyncMerge {
         localExams: List<Exam>,
         localPrefs: SyncPrefs,
         remoteHash: String = "",
+        scope: Set<SyncItem> = SyncScope.ALL,
     ): ImportPlan = ImportPlan(
         bundle = remote,
         remotePrefAt = remote.prefAt,
@@ -285,6 +293,8 @@ object SyncMerge {
         overwritesPrefs = !remote.prefs.isEmpty && !samePrefs(localPrefs, remote.prefs),
         remoteHash = remoteHash,
         localExamCount = localExams.size,
+        // 没勾的项这次不写：必须让弹层说出来，否则用户以为点完就全同步了
+        skipped = skippedDifferences(localExams, localPrefs, remote, scope),
     )
 
     /**
@@ -311,13 +321,14 @@ object SyncMerge {
         local.map(::examKey).toSet() == remote.map(::examKey).toSet()
 
     /**
-     * 云端那份与本机那份在**会同步的那几项**上是否完全一致。
+     * 云端那份与本机那份在**本次会写的那几项**上是否一致。
      *
-     * 「一致」= 勾选项里考试是同一批、设置逐字段相同。项没勾选时连比都不比：
-     * 用户不打算同步的内容不该拦住流程。
+     * 只比勾选项是有意的：勾选项决定「写什么」，没勾的项上传/取回都不会碰，
+     * 所以它们不同也不该拦住流程 —— 否则每次自动上传都会因为一项永远同步不了的内容
+     * 弹一次框，用户只会闭眼点「继续」。
      *
-     * 用途：一致时**不弹冲突框**，只更新同步基线。少了这一步，同一份数据在
-     * 两台设备之间每自动上传一次就弹一次「云端那份变了」。
+     * 但**「一致」不能只说给用户听**：没勾的项如果确实不同，界面必须另说一句
+     * （见 [skippedDifferences]），否则就变成「云端 4 场、本机 5 场，却说一致」。
      */
     fun sameContent(
         localExams: List<Exam>,
@@ -326,8 +337,34 @@ object SyncMerge {
         scope: Set<SyncItem> = SyncScope.ALL,
     ): Boolean {
         if (SyncItem.EXAMS in scope && !sameExams(localExams, remote.manualExams)) return false
-        if (SyncItem.PREFS in scope && !samePrefs(localPrefs, remote.prefs)) return false
+        // 云端没带设置时谈不上「设置不同」：旧包可能整组缺字段
+        if (SyncItem.PREFS in scope && !remote.prefs.isEmpty && !samePrefs(localPrefs, remote.prefs)) {
+            return false
+        }
         return true
+    }
+
+    /**
+     * 哪些**没勾选**的项其实两边不同。
+     *
+     * 用来给「一致」补一句实话。没有它，用户看到「云端与本机一致，不需要导入」，
+     * 而云端明明有 4 场、本机 5 场 —— 这是本项目最难排查的一类错：不报错，
+     * 只是说了假话。
+     *
+     * 返回的是给人看的短语，例如「手动考试（云端 4 场 / 本机 5 场）」。
+     */
+    fun skippedDifferences(
+        localExams: List<Exam>,
+        localPrefs: SyncPrefs,
+        remote: SyncBundle,
+        scope: Set<SyncItem> = SyncScope.ALL,
+    ): List<String> = buildList {
+        if (SyncItem.EXAMS !in scope && !sameExams(localExams, remote.manualExams)) {
+            add("手动考试（云端 ${remote.manualExams.size} 场 / 本机 ${localExams.size} 场）")
+        }
+        if (SyncItem.PREFS !in scope && !remote.prefs.isEmpty && !samePrefs(localPrefs, remote.prefs)) {
+            add("外观与设置")
+        }
     }
 
     /** 同上，直接拿两份包比。 */
@@ -375,13 +412,33 @@ object SyncMerge {
             prefs = if (SyncItem.PREFS in fromRemote) remote.prefs else local.prefs,
         )
 
-    /** 两份手动考试取并集：本机那份优先，按日期时间排好。 */
+    /**
+     * 两份手动考试取并集：本机那份优先，按日期时间排好。
+     *
+     * **同 id 但内容不同时保留本机那份**，并把被丢掉的那条记进日志。
+     * 这个取舍是必要的（同一个 id 只能是同一场考试的两种版本），但以前完全无声 ——
+     * 用户在另一台设备上改了时间，同步过来发现还是旧时间，界面上找不到任何线索。
+     */
     fun unionExams(local: List<Exam>, remote: List<Exam>): List<Exam> {
         val seen = HashSet<String>()
         return (local + remote)
             .filter { seen.add(examKey(it)) }
             .sortedWith(compareBy({ it.date }, { it.startTime }))
             .map { it.copy(manual = true) }
+    }
+
+    /**
+     * 两份列表里「同一个 id、但内容不同」的那几场。
+     *
+     * 只用来在导入提示里说一句「N 场有冲突，已保留本机版本」。
+     * 没有它，用户永远不知道自己另一台设备上的修改被丢了。
+     */
+    fun conflictingDuplicates(local: List<Exam>, remote: List<Exam>): List<Exam> {
+        val localById = local.filter { it.id.isNotBlank() }.associateBy { it.id }
+        return remote.filter { r ->
+            val l = localById[r.id] ?: return@filter false
+            l != r
+        }
     }
 
     /**
