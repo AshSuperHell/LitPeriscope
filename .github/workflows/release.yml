@@ -64,7 +64,14 @@ jobs:
         run: |
           APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          "$APKSIGNER" verify --print-certs "$APK"
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
+          # 只打印不判等于没校验：Secret 配错时会静默发出一个装不上的包。
+          # 指纹取自 keystore.properties 的注释（与平板上已装的版本一致，可直接覆盖安装）。
+          EXPECTED_SHA256=52742511d658ec2cc579303639a2c3d98425a9a46ee154772e9f65352c6c2762
+          if ! grep -qi "certificate SHA-256 digest: $EXPECTED_SHA256" /tmp/certs.txt; then
+            echo "::error::APK 签名指纹与预期不符，拒绝发布（装了会 INSTALL_FAILED_UPDATE_INCOMPATIBLE）"
+            exit 1
+          fi
 
       - name: 生成 Release 说明
         if: startsWith(github.ref, 'refs/tags/')
