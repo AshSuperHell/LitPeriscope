@@ -1,5 +1,7 @@
 # 洛理Lite
 
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
 洛阳理工学院教务客户端。采用 **Kotlin 能力层 + Jetpack Compose（mochi-compose）原生表现层 + Glance 桌面小组件**架构，只读访问教务接口，不修改任何教务数据。
 
 > 当前版本见 `gradle.properties` 的 `luolit.versionName`（唯一来源，本文不重复写）。
@@ -166,3 +168,10 @@ docs/                     # 文档索引：README / ARCHITECTURE / DEFECTS / HIS
 构建方式、分层规则、数据流、扩展点与技术债见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)；
 参与开发（编译、单测、提交约定）见 [`AGENTS.md`](AGENTS.md)；
 全部文档与阅读顺序见 [`docs/README.md`](docs/README.md)。
+
+## 开源协议
+
+本项目采用 [Apache License 2.0](LICENSE) 开源。
+
+第三方依赖保留各自的许可证与版权声明；项目层面的版权与归属见 [`NOTICE`](NOTICE)，
+依赖清单见 `gradle/libs.versions.toml`。

@@ -1,0 +1,11 @@
+洛理Lite
+Copyright 2026 洛理Lite contributors
+
+This product is licensed under the Apache License, Version 2.0.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Third-party components retain their own licenses and notices; see the
+dependencies declared in gradle/libs.versions.toml and their upstream
+repositories for details.
