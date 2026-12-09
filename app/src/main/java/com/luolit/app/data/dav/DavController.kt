@@ -517,8 +517,17 @@ class DavController(
             "download exams=${bundle.manualExams.size} prefs=${!bundle.prefs.isEmpty}",
         )
         val remoteHash = SyncFingerprint.of(file.body)
-        // 与本机逐项一致就没什么可导入的：直接说「一致」，别弹一个只有一个正确选项的框。
-        if (isSameContent(bundle)) {
+        /*
+         * 「本机一场都没有、云端有」必须弹框，不能判成一致。
+         *
+         * [isSameContent] 按**勾选项**比较：没勾「手动考试」时考试根本不参与，
+         * 只要设置相同就返回「一致」。于是云端 4 场、本机 0 场，界面上却说
+         * 「不需要导入」，那 4 场永远进不来（真机上撞到过）。
+         * 这种情况必须越过勾选判断，让用户看到并选择。
+         */
+        val localExamsNow = withContext(Dispatchers.IO) { store.readManualExams() }
+        val missingExams = localExamsNow.isEmpty() && bundle.manualExams.isNotEmpty()
+        if (!missingExams && isSameContent(bundle)) {
             return@launch ok {
                 rememberRemoteBaseline(remoteHash, bundle)
                 it.copy(
@@ -542,12 +551,15 @@ class DavController(
                 tested = true,
                 pending = SyncChoice(plan, SyncChoice.Reason.Download),
                 // 点名要导入什么，别只说「有数据」：用户下一步要判断「值不值得覆盖本机」
-                message = if (plan.remoteExamCount > 0 && plan.localExamCount == 0) {
-                    "云端有 ${plan.remoteExamCount} 场手动考试，本机还没有"
-                } else {
-                    "云端有可导入的数据，确认后生效"
+                message = when {
+                    missingExams && SyncItem.EXAMS !in _ui.value.scope ->
+                        // 没勾手动考试时下载进来也不会写，必须先说清楚
+                        "云端有 ${plan.remoteExamCount} 场考试，但「同步内容」里没勾选"
+                    plan.remoteExamCount > 0 && plan.localExamCount == 0 ->
+                        "云端有 ${plan.remoteExamCount} 场手动考试，本机还没有"
+                    else -> "云端有可导入的数据，确认后生效"
                 },
-                messageOk = true,
+                messageOk = !(missingExams && SyncItem.EXAMS !in _ui.value.scope),
             )
         }
     }
@@ -558,8 +570,14 @@ class DavController(
      * 把一份包按当前勾选项写进磁盘。
      *
      * 只处理两项：手动考试（**并集**，不覆盖本机已有的）与偏好。
+     *
+     * 返回写盘结果，而不是 `Unit`：这个仓库最常见的坏法是「静默失效」——
+     * 写盘失败只记一行日志，界面照样说「已导入」，用户看到的就是
+     * 「点了取回但考试没回来」（真机上撞到过）。调用方必须能把失败说出来。
      */
-    private fun writeIncoming(bundle: SyncBundle, scope: Set<SyncItem>) {
+    private fun writeIncoming(bundle: SyncBundle, scope: Set<SyncItem>): ImportResult {
+        var examCount = 0
+        var examFailed = false
         /*
          * 云端这一份本来就只装手动考试，导入时不再看 `manual` 标记：
          * 早先按 `filter { it.manual }` 过滤，旧包一旦缺这个字段（反序列化成 false）
@@ -568,11 +586,48 @@ class DavController(
          * 用并集而不是覆盖：两台设备各敲的考试都该留下。
          */
         if (SyncItem.EXAMS in scope) {
-            val merged = SyncMerge.unionExams(store.readManualExams(), bundle.manualExams)
-            val ok = store.writeManualExams(merged)
-            AuthLog.record("Dav", "import exams=${merged.size} ok=$ok")
+            val before = store.readManualExams()
+            val merged = SyncMerge.unionExams(before, bundle.manualExams)
+            examFailed = !store.writeManualExams(merged)
+            // 写后读一次：磁盘满了、目录只读这类失败 writeText 不一定抛，只有读回来才知道
+            val after = if (examFailed) before.size else store.readManualExams().size
+            examCount = after
+            AuthLog.record(
+                "Dav",
+                "import exams before=${before.size} merged=${merged.size} after=$after ok=${!examFailed}",
+            )
         }
         if (SyncItem.PREFS in scope) store.preference.importPrefs(bundle.prefs)
+        return ImportResult(
+            examsInScope = SyncItem.EXAMS in scope,
+            examCount = examCount,
+            examFailed = examFailed,
+        )
+    }
+
+    /**
+     * 一次导入到底写进去了什么。
+     *
+     * 存在的理由：用户点完「用云端覆盖本机」，界面必须能回答「那几场考试去哪了」。
+     * 只说「已导入」而不说条数，写盘失败和没勾选看起来一模一样。
+     */
+    private data class ImportResult(
+        /** 「同步内容」里勾了手动考试。没勾时考试那部分本来就不该动。 */
+        val examsInScope: Boolean,
+        /** 写完之后本机一共有几场。 */
+        val examCount: Int,
+        val examFailed: Boolean,
+    ) {
+        /** 把结果拼成一句能让人判断的话；[remoteCount] 是云端带了几场。 */
+        fun describe(remoteCount: Int): String = when {
+            examFailed -> "手动考试写入失败，请检查存储空间后重试"
+            !examsInScope && remoteCount > 0 ->
+                "「同步内容」里没勾选手动考试，所以 ${remoteCount} 场没有导入"
+            remoteCount > 0 -> "本机现有 $examCount 场手动考试"
+            else -> "没有手动考试"
+        }
+
+        val ok: Boolean get() = !examFailed
     }
 
     fun confirmImport() {
@@ -582,7 +637,7 @@ class DavController(
         // 只写用户勾选的内容：没勾的那几项连碰都不碰
         val scope = _ui.value.scope
 
-        writeIncoming(bundle, scope)
+        val result = writeIncoming(bundle, scope)
         val at = System.currentTimeMillis()
         store.preference.davLastSyncAt = at
         /*
@@ -602,8 +657,9 @@ class DavController(
                 busy = false,
                 busyLabel = "",
                 lastAt = at,
-                message = "已导入 · ${summary(bundle, scope)}",
-                messageOk = true,
+                // 说清写进去了几场：只说「已导入」的话，写盘失败和没勾选看起来一模一样
+                message = "已导入 · ${result.describe(bundle.manualExams.size)}",
+                messageOk = result.ok,
             )
         }
     }
@@ -642,7 +698,7 @@ class DavController(
         val plan = _ui.value.pending?.plan ?: return
         val remote = plan.bundle
         val scope = _ui.value.scope
-        writeIncoming(remote, scope)
+        val result = writeIncoming(remote, scope)
         val at = System.currentTimeMillis()
         store.preference.davLastSyncAt = at
         if (plan.remoteHash.isNotEmpty()) store.preference.davLastRemoteHash = plan.remoteHash
@@ -655,8 +711,8 @@ class DavController(
                 busy = false,
                 busyLabel = "",
                 lastAt = at,
-                message = "已用云端覆盖本机 · ${summary(remote, scope)}",
-                messageOk = true,
+                message = "已用云端覆盖本机 · ${result.describe(remote.manualExams.size)}",
+                messageOk = result.ok,
             )
         }
     }
@@ -690,7 +746,7 @@ class DavController(
             fromRemote = if (fromRemotePrefs) setOf(SyncItem.PREFS) else emptySet(),
         )
         val scope = _ui.value.scope
-        writeIncoming(merged, scope)
+        val result = writeIncoming(merged, scope)
         val at = System.currentTimeMillis()
         store.preference.davLastSyncAt = at
         onImported()
@@ -699,11 +755,15 @@ class DavController(
                 pending = null,
                 mergeFromRemote = null,
                 lastAt = at,
-                message = "已合并，正在上传…",
-                messageOk = true,
+                message = if (result.ok) {
+                    "已合并 · ${result.describe(merged.manualExams.size)}，正在上传…"
+                } else {
+                    "合并写入失败 · ${result.describe(merged.manualExams.size)}"
+                },
+                messageOk = result.ok,
             )
         }
-        uploadNow(force = true)
+        if (result.ok) uploadNow(force = true)
     }
 
     /** 合并用的「本机这一份」：按当前勾选项打包，不联网。 */
