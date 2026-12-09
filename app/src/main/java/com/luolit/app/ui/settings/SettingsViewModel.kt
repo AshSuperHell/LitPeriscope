@@ -218,6 +218,7 @@ class SettingsViewModel(
         override fun inspectRemote() = container.dav.inspectRemote()
         override fun dismissRemoteStats() = container.dav.dismissRemoteStats()
         override fun davTest() = container.dav.test()
+        override fun davConfigDone() = container.dav.onConfigDone()
         override fun davUpload() = container.dav.upload()
         override fun davDownload() = container.dav.download()
         override fun davConfirmImport() = container.dav.confirmImport()

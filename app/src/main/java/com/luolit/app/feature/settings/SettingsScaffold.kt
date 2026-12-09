@@ -169,12 +169,18 @@ internal fun SettingsScaffold(
         // 结果每敲一个字符就被重置回空 —— 界面上连圆点都不出现，落盘的只有最后一个字符。
         // 「不回显明文」要的是「关掉这张 sheet 后不留在屏幕上」，不是「输入时看不见自己打的字」。
         var davPassDraft by remember { mutableStateOf("") }
-        MochiSheet(state = sheetState, onDismiss = { davEdit = false }) {
+        // 关表 = 配好了。两个关闭入口（「完成」和下滑/点外面）都要走同一个收尾，
+        // 否则下滑关掉的人会以为已经生效，而其实什么都没发生。
+        val closeEditor = {
+            davEdit = false
+            actions.davConfigDone()
+        }
+        MochiSheet(state = sheetState, onDismiss = closeEditor) {
             MochiSheetHeader(
                 title = "WebDAV 配置",
                 actions = {
                     MochiButton(
-                        onClick = { davEdit = false },
+                        onClick = closeEditor,
                         style = MochiButtonStyle.Text,
                         minHeight = 36.dp,
                         contentPadding = PaddingValues(horizontal = 12.dp),

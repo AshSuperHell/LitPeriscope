@@ -218,6 +218,54 @@ class DavController(
         _ui.update { it.copy(remoteStats = null) }
     }
 
+    /**
+     * 配置表关掉时调一次：**配好就该开始同步**，不能让用户对着「已经配好」的页面猜下一步。
+     *
+     * 但方向不能替他决定，所以按云端有没有东西分两条路：
+     *  - 云端没有文件 → 本机就是唯一一份，直接传上去；
+     *  - 云端已有文件 → 不覆盖，拉下来走导入确认（有冲突时还会再问一次）。
+     *
+     * 放在这里而不是 [setPassword]：密码是逐字符输入的，每敲一个字就试一次连接，
+     * 只会在密码还没输完时报一串错。
+     */
+    fun onConfigDone() {
+        if (!_ui.value.configured) return
+        if (_ui.value.busy || _ui.value.pendingConflict != null || _ui.value.pendingImport != null) return
+        launch("正在检查云端…") {
+            val config = config()
+            config.problem()?.let { return@launch fail(it) }
+            val file = withContext(Dispatchers.IO) {
+                runCatching { WebDavClient(config).download() }.getOrNull()
+            }
+            if (file == null) {
+                // 云端空着：本机这份就是唯一的数据，直接传，不用问
+                uploadNow(force = true)
+                return@launch ok { it }
+            }
+            val bundle = SyncBundle.decode(file.body)
+                ?: return@launch fail("云端文件不是洛理Lite的同步包")
+            val plan = withContext(Dispatchers.IO) {
+                SyncMerge.plan(
+                    remote = bundle,
+                    localDataAt = store.dataAt,
+                    localHasSnapshot = store.readSnapshot() != null ||
+                        store.readManualExams().isNotEmpty(),
+                    localPrefs = store.preference.exportPrefs(),
+                    remoteHash = SyncFingerprint.of(file.body),
+                )
+            }
+            // 走与「从网盘取回」完全相同的确认路径：用户点头才覆盖本机
+            ok {
+                it.copy(
+                    tested = true,
+                    pendingImport = plan,
+                    message = "云端已有同步包，确认后导入",
+                    messageOk = true,
+                )
+            }
+        }
+    }
+
     /* ---------------- 连接与同步 ---------------- */
 
     fun test() = launch("正在连接…") {

@@ -311,6 +311,8 @@ interface SettingsActions {
     fun inspectRemote()
     fun dismissRemoteStats()
     fun davTest()
+    /** 配置表关掉时调一次：配好就开始同步，方向按云端有没有文件决定。 */
+    fun davConfigDone()
     fun davUpload()
     fun davDownload()
     fun davConfirmImport()

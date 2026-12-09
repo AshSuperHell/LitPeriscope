@@ -151,4 +151,15 @@ class DavConflictTest {
         container.dav.scheduleAutoUpload(delayMs = 0)
         assertNotNull("冲突提示要留着等用户决定", container.dav.ui.value.pendingConflict)
     }
+
+    @Test
+    fun `配置没填完时关掉配置表不会发起同步`() {
+        // 只有服务器、没有账号密码：配不上就不该联网，也不该报错
+        store.preference.davServer = "https://dav.jianguoyun.com/dav"
+        val container = AppContainer(store)
+        container.dav.onConfigDone()
+        assertNull("没配全时不该挂任何待确认", container.dav.ui.value.pendingImport)
+        assertNull(container.dav.ui.value.pendingConflict)
+        assertFalse("也不该显示忙", container.dav.ui.value.busy)
+    }
 }
