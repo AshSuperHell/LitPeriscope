@@ -237,9 +237,20 @@ data class ImportPlan(
     val overwritesPrefs: Boolean,
     /** 下载到的那份云端文件的内容哈希；导入后记下来，作为下次自动上传的冲突基线。 */
     val remoteHash: String = "",
+    /**
+     * 本机真实的手动考试场数。
+     *
+     * 只用来写弹层正文：本机 0 场、云端 4 场时，必须说「会导入 4 场」，
+     * 而不是「本机没有可合并的内容」——后者读起来像「两边一样、什么都不用做」，
+     * 用户正是被这句话骗过去的。
+     */
+    val localExamCount: Int = 0,
 ) {
     /** 有没有需要用户点头的覆盖。 */
     val conflicts: Boolean get() = overwritesData || overwritesPrefs
+
+    /** 云端那份里有几场手动考试。 */
+    val remoteExamCount: Int get() = bundle.manualExams.size
 }
 
 /**
@@ -273,6 +284,7 @@ object SyncMerge {
         // 云端偏好与本机不同才算覆盖：不然每次下载都弹确认，用户只会闭眼点「继续」
         overwritesPrefs = !remote.prefs.isEmpty && !samePrefs(localPrefs, remote.prefs),
         remoteHash = remoteHash,
+        localExamCount = localExams.size,
     )
 
     /**

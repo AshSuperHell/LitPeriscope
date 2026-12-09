@@ -356,6 +356,35 @@ class DavController(
         val remoteHash = SyncFingerprint.of(remoteFile?.body.orEmpty())
         val remoteBundle = remoteFile?.body?.let { SyncBundle.decode(it) }
         val lastHash = store.preference.davLastRemoteHash
+        // 本机真实数据（不是打包结果）：下面所有「一致 / 要不要导入」的判断都基于它
+        var localExams = withContext(Dispatchers.IO) { store.readManualExams() }
+        val localPrefs = withContext(Dispatchers.IO) { store.preference.exportPrefs() }
+        /*
+         * 云端有手动考试、本机一场都没有：**直接取回，不问**。
+         *
+         * 这是同步规则里「白捡」那一条的落地。规则早就写在 [SyncMerge.plan] 的注释里
+         * （本机空着谈不上覆盖），但代码从来没真的写过盘 —— 只有 [buildLocalBundle] 的
+         * 兜底把云端那几场抄进包里原样传回去。结果是提示「已上传 · 4 场手动考试」，
+         * 本机却还是 0 场，用户看到「云端有 4 场、本地没有、却说一致」。
+         *
+         * 直接写入是安全的：本机没有可以丢的东西，两边也不可能「各有各的」。
+         */
+        val adopted = if (SyncItem.EXAMS in scope && localExams.isEmpty()) {
+            val remoteExams = remoteBundle?.manualExams.orEmpty()
+            if (remoteExams.isNotEmpty() && withContext(Dispatchers.IO) {
+                    store.writeManualExams(remoteExams.map { it.copy(manual = true) })
+                }
+            ) {
+                AuthLog.record("Dav", "upload 本机无考试，先取回云端 ${remoteExams.size} 场")
+                localExams = withContext(Dispatchers.IO) { store.readManualExams() }
+                remoteExams.size
+            } else {
+                0
+            }
+        } else {
+            0
+        }
+
         val conflict = !force && (
             SyncFingerprint.conflicts(lastHash, remoteHash) ||
                 SyncFingerprint.firstSyncNeedsConfirm(
@@ -371,10 +400,18 @@ class DavController(
         }
         if (conflict) {
             val remote = remoteBundle ?: return fail("云端文件不是洛理Lite的同步包")
+            /*
+             * 比的是**本机真实数据**，不是 [bundle]。
+             *
+             * [buildLocalBundle] 有一条「本机没有考试就把云端那份抄进来」的兜底（防止空包
+             * 冲掉云端）。拿它去跟云端比，本机 0 场、云端 4 场时会得出「完全一致」，
+             * 于是既不导入也不上传，还提示「云端与本机一致」—— 用户看到的就是
+             * 「云端有 4 场，本地没有，却说一致」。这个判断必须用本机那份原始列表。
+             */
             // 哈希变了只说明**文件**变了（打包时间、设备名都算），不代表数据变了。
             // 逐项比过：考试是同一批、设置逐字段相同，就没有「用哪一份」这回事，
             // 记下新基线即可 —— 否则每次同步都会因为时间戳变化弹一次冲突框。
-            if (SyncMerge.sameContent(bundle, remote, scope)) {
+            if (SyncMerge.sameContent(localExams, localPrefs, remote, scope)) {
                 withContext(Dispatchers.IO) { rememberRemoteBaseline(remoteHash, remote) }
                 return ok {
                     it.copy(
@@ -389,8 +426,8 @@ class DavController(
                 SyncMerge.plan(
                     remote = remote,
                     localPrefAt = store.preference.prefAt,
-                    localExams = store.readManualExams(),
-                    localPrefs = store.preference.exportPrefs(),
+                    localExams = localExams,
+                    localPrefs = localPrefs,
                     remoteHash = remoteHash,
                 )
             }
@@ -420,7 +457,12 @@ class DavController(
                 tested = true,
                 lastAt = at,
                 pending = null,
-                message = "已上传 · ${summary(bundle, scope)}",
+                // 刚把云端的考试取回来时说清这件事：否则用户只看到「已上传」，不知道本机多了几场
+                message = if (adopted > 0) {
+                    "已取回云端 $adopted 场手动考试 · ${summary(bundle, scope)}"
+                } else {
+                    "已上传 · ${summary(bundle, scope)}"
+                },
                 messageOk = true,
             )
         }
@@ -499,7 +541,12 @@ class DavController(
             it.copy(
                 tested = true,
                 pending = SyncChoice(plan, SyncChoice.Reason.Download),
-                message = "云端有可导入的数据，确认后生效",
+                // 点名要导入什么，别只说「有数据」：用户下一步要判断「值不值得覆盖本机」
+                message = if (plan.remoteExamCount > 0 && plan.localExamCount == 0) {
+                    "云端有 ${plan.remoteExamCount} 场手动考试，本机还没有"
+                } else {
+                    "云端有可导入的数据，确认后生效"
+                },
                 messageOk = true,
             )
         }

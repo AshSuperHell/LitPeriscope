@@ -118,16 +118,30 @@ data class SyncChoice(
                 Reason.FirstSetup -> "云端那份 $whenText 由 $who 上传"
             }
             /*
-             * 「会覆盖什么」必须写出来：用户点「用云端覆盖本机」前唯一能判断的依据。
-             * 包里只有手动考试与设置，考试还是并集，所以真正会被换掉的只有设置。
+             * 「会导入 / 会覆盖什么」必须写出来：用户点按钮前唯一能判断的依据。
+             *
+             * 这里必须点名**手动考试的场数**。早先只有一句「本机没有可合并的内容，直接写入」，
+             * 云端有 4 场、本机 0 场时读起来像「两边一样、没什么可做」——
+             * 用户以为数据一致，点完发现本机还是 0 场（真机上就是这么被误会的）。
              */
-            val scope = when {
-                plan.overwritesData && plan.overwritesPrefs ->
-                    "手动考试会两边合并保留；外观与提醒设置会用云端那份"
-                plan.overwritesData -> "手动考试会两边合并保留，不会丢"
-                plan.overwritesPrefs -> "用云端会覆盖本机的外观与提醒设置"
-                else -> "本机没有可合并的内容，直接写入"
+            val effects = buildList {
+                if (plan.remoteExamCount > 0 && plan.localExamCount == 0) {
+                    add("云端有 ${plan.remoteExamCount} 场手动考试，导入后本机也会有了")
+                } else if (plan.overwritesData) {
+                    add(
+                        "手动考试会两边合并保留、不会丢" +
+                            "（本机 ${plan.localExamCount} 场 + 云端 ${plan.remoteExamCount} 场）",
+                    )
+                } else if (plan.remoteExamCount > 0) {
+                    add("两边的手动考试相同，共 ${plan.remoteExamCount} 场")
+                }
+                if (plan.overwritesPrefs) {
+                    add("用云端会覆盖本机的外观与提醒设置")
+                }
+                if (isEmpty()) {
+                    add("本机没有可覆盖的内容，会把云端那份直接写入")
+                }
             }
-            return "$lead，$base。\n$scope。"
+            return "$lead，$base。\n${effects.joinToString("；")}。"
         }
 }

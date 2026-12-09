@@ -19,12 +19,27 @@ class DavUiStateTest {
         localPrefAt: Long = 0L,
         overwritesData: Boolean = false,
         overwritesPrefs: Boolean = false,
+        localExamCount: Int = 0,
+        remoteExams: Int = 0,
     ) = ImportPlan(
-        bundle = SyncBundle(prefAt = remotePrefAt),
+        bundle = SyncBundle(
+            prefAt = remotePrefAt,
+            manualExams = List(remoteExams) {
+                com.luolit.app.core.model.Exam(
+                    date = "2026-07-0${it + 1}",
+                    startTime = "09:00",
+                    endTime = "11:00",
+                    course = "考试$it",
+                    place = "X1",
+                    manual = true,
+                )
+            },
+        ),
         remotePrefAt = remotePrefAt,
         localPrefAt = localPrefAt,
         overwritesData = overwritesData,
         overwritesPrefs = overwritesPrefs,
+        localExamCount = localExamCount,
     )
 
     private fun choice(
@@ -70,6 +85,25 @@ class DavUiStateTest {
 
         assertTrue("这时候谈不上覆盖：$text", text.contains("直接写入"))
         assertTrue("不该说会覆盖：$text", !text.contains("会覆盖"))
+    }
+
+    @Test
+    fun `云端有考试而本机没有时必须说清会导入几场`() {
+        // 真机上撞到过：云端 4 场、本机 0 场，弹层只说「本机没有可合并的内容，直接写入」，
+        // 用户读成「两边一致」，点完发现本机还是 0 场。
+        val text = choice(plan(remoteExams = 4)).message
+
+        assertTrue("必须点名场数：$text", text.contains("4 场"))
+        assertTrue("要说导入后本机也会有：$text", text.contains("导入后本机也会有"))
+        assertTrue("不能再说「没有可合并的内容」这种像「一致」的话：$text", !text.contains("没有可合并"))
+    }
+
+    @Test
+    fun `两边考试相同时说共几场而不是要合并`() {
+        val text = choice(plan(localExamCount = 3, remoteExams = 3)).message
+
+        assertTrue("相同就说相同：$text", text.contains("相同"))
+        assertTrue(text.contains("3 场"))
     }
 
     @Test
