@@ -21,7 +21,7 @@ data class GithubContributor(
  * 从 GitHub 项目直接读取贡献者（头像 + login + 提交数）。
  *
  * 注意：只有**提交邮箱关联了 GitHub 账号**的人才会出现在这里。
- * 本仓库里 Rhys / ShuaiDeZhuoJi 的历史提交用的是 Gitee 邮箱，GitHub 不会把他们算进 contributors。
+ * 历史提交里的旧邮箱（如 Rhys 早期的 Gitee / QQ 邮箱）已直接改写为 GitHub noreply 邮箱。
  *
  * 10 分钟内存缓存：设置页可能反复打开，GitHub 匿名 API 限 60 次/小时。
  */
