@@ -237,9 +237,9 @@ class DavController(
                 runCatching { WebDavClient(config).download() }.getOrNull()
             }
             if (file == null) {
-                // 云端空着：本机这份就是唯一的数据，直接传，不用问
-                uploadNow(force = true)
-                return@launch ok { it }
+                // 云端空着：本机这份就是唯一的数据，直接传，不用问。
+                // 走实体而不是 uploadNow：后者会再进一次 launch，被 busy 挡掉。
+                return@launch uploadBody(force = true)
             }
             val bundle = SyncBundle.decode(file.body)
                 ?: return@launch fail("云端文件不是洛理Lite的同步包")
@@ -323,11 +323,18 @@ class DavController(
         uploadNow(force = true)
     }
 
-    private fun uploadNow(force: Boolean) = launch("正在上传…") {
+    private fun uploadNow(force: Boolean) = launch("正在上传…") { uploadBody(force) }
+
+    /**
+     * 上传的实体。抽出来是为了让 [onConfigDone] 在「云端空着」时直接复用，
+     * 而不是在 `launch` 里再调一次 [uploadNow] —— 那会被 `launch` 开头的
+     * `if (busy) return` 挡掉，表现就是「配好网盘什么都没发生」。
+     */
+    private suspend fun uploadBody(force: Boolean): Outcome {
         val config = config()
-        config.problem()?.let { return@launch fail(it) }
+        config.problem()?.let { return fail(it) }
         val scope = _ui.value.scope
-        if (scope.isEmpty()) return@launch fail("同步内容一个都没勾选，先选要上传什么")
+        if (scope.isEmpty()) return fail("同步内容一个都没勾选，先选要上传什么")
 
         // 上传前先看一眼云端：上次同步之后别处改过就先停下来问用户
         val remoteFile = withContext(Dispatchers.IO) {
@@ -341,18 +348,17 @@ class DavController(
                 SyncFingerprint.firstSyncNeedsConfirm(lastHash, remoteBundle?.dataAt ?: 0L, store.dataAt)
             )
         if (conflict) {
-            val remoteBundle = remoteFile?.body?.let { SyncBundle.decode(it) }
-                ?: return@launch fail("云端文件不是洛理Lite的同步包")
+            val remote = remoteBundle ?: return fail("云端文件不是洛理Lite的同步包")
             val plan = withContext(Dispatchers.IO) {
                 SyncMerge.plan(
-                    remote = remoteBundle,
+                    remote = remote,
                     localDataAt = store.dataAt,
                     localHasSnapshot = store.readSnapshot() != null,
                     localPrefs = store.preference.exportPrefs(),
                     remoteHash = remoteHash,
                 )
             }
-            return@launch ok {
+            return ok {
                 it.copy(
                     tested = true,
                     pending = SyncChoice(plan, SyncChoice.Reason.Conflict),
@@ -364,7 +370,7 @@ class DavController(
 
         val bundle = withContext(Dispatchers.IO) { buildLocalBundle(config, scope) }
         if (!bundle.hasData && bundle.prefs.isEmpty) {
-            return@launch fail("勾选项里本机都没有数据，先刷新一次教务")
+            return fail("勾选项里本机都没有数据，先刷新一次教务")
         }
         AuthLog.record(
             "Dav",
@@ -377,7 +383,7 @@ class DavController(
             store.preference.davLastRemoteHash = SyncFingerprint.of(SyncBundle.encode(bundle))
             store.preference.davLastRemoteFrom = bundle.from
         }
-        ok {
+        return ok {
             it.copy(
                 tested = true,
                 lastAt = at,
@@ -387,7 +393,6 @@ class DavController(
             )
         }
     }
-
     /** 按当前勾选项把本机数据打成一个同步包（上传用，不联网，除了「本机无考试」那一条）。 */
     private suspend fun buildLocalBundle(config: DavConfig, scope: Set<SyncItem>): SyncBundle {
         val localExams = if (SyncItem.EXAMS in scope) store.readManualExams() else emptyList()

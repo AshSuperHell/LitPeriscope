@@ -52,21 +52,6 @@ data class DavUiState(
     /** 配置是否完整到可以发起请求。 */
     val configured: Boolean
         get() = server.isNotBlank() && user.isNotBlank() && hasPassword
-
-    /** 待选方向的弹层正文。`null` = 没有待选择的事。 */
-    val pendingMessage: String?
-        get() {
-            val plan = pending?.plan ?: return null
-            val freshness = SyncMerge.freshnessLabel(plan.remoteDataAt, plan.localDataAt)
-            val scope = when {
-                plan.overwritesData && plan.overwritesPrefs ->
-                    "会覆盖本机的课表、手动考试、校园卡余额，以及外观与提醒设置"
-                plan.overwritesData -> "会覆盖本机的课表、手动考试与校园卡余额"
-                plan.overwritesPrefs -> "会覆盖本机的外观与提醒设置"
-                else -> "本机还没有这些数据，直接写入"
-            }
-            return "$freshness。$scope。"
-        }
 }
 
 /**
@@ -115,7 +100,7 @@ data class SyncChoice(
             Reason.FirstSetup -> "云端已有同步数据"
         }
 
-    /** 弹层正文：谁改的、什么时候、哪份更新。 */
+    /** 弹层正文：谁改的、什么时候、哪份更新、**会覆盖什么**。 */
     val message: String
         get() {
             val base = SyncMerge.freshnessLabel(plan.remoteDataAt, plan.localDataAt)
@@ -133,6 +118,17 @@ data class SyncChoice(
                 Reason.Conflict -> "云端那份 $whenText 由 $who 上传，和上次同步时不一样了"
                 Reason.FirstSetup -> "云端那份 $whenText 由 $who 上传"
             }
-            return "$lead，$base。\n选一份继续，或先合并。"
+            /*
+             * 「会覆盖什么」必须写出来：用户点「用云端覆盖本机」前唯一能判断的依据。
+             * 只说「比本机新/旧」等于让他闭眼选 —— 这一句是重构时差点丢掉的。
+             */
+            val scope = when {
+                plan.overwritesData && plan.overwritesPrefs ->
+                    "用云端会覆盖本机的课表、手动考试、校园卡余额，以及外观与提醒设置"
+                plan.overwritesData -> "用云端会覆盖本机的课表、手动考试与校园卡余额"
+                plan.overwritesPrefs -> "用云端会覆盖本机的外观与提醒设置"
+                else -> "本机还没有这些数据，用云端等于直接写入"
+            }
+            return "$lead，$base。\n$scope。"
         }
 }
