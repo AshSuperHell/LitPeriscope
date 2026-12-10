@@ -29,6 +29,7 @@
 | [`HISTORY.md`](HISTORY.md) | D1–D26 修了什么、旧设计为什么删除 | 只追加，不改写 |
 | [`PERFORMANCE.md`](PERFORMANCE.md) | 基线数字、测法、已知性能取舍 | 新增基线或性能结论时 |
 | [`NAMING.md`](NAMING.md) | 文件、类型、函数怎么命名 | 新增命名规则或豁免时 |
+| [`TASKS.md`](TASKS.md) | 任务日程做成什么样、现在到哪一步、还差什么 | 任务功能的模型、交互或排期变化时 |
 | [`ROADMAP.md`](ROADMAP.md) | 剩余工作、明确不做的事、验收标准 | 排期或完成一项时 |
 
 ## 改哪里要同步什么
