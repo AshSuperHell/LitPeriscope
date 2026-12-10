@@ -66,13 +66,17 @@ fun LitTheme(
     //     全屏 GraphicsLayer 录制 + ClipOp.Difference + 高斯模糊 + 双 pass AGSL 遮罩，且结果
     //     还会被顶栏玻璃按钮再跑一遍 AGSL 金字塔模糊，形成双重离屏渲染。设为 null 后顶栏改用
     //     零离屏层的柔和渐隐，底栏、顶栏控件、下拉菜单和弹窗仍保留完整 AGSL 液态玻璃。
+    //  3. `sheet = null`：半屏 / 全屏 MochiSheet（添加/编辑考试、课程详情、余额明细、设置弹层等）
+    //     占屏面积达 50%–95%，且表面几乎全部被不透明分组卡片与表单盖住；若保留 sheet 玻璃，
+    //     弹层拉起、滑动与收起的每一帧都要在底层白跑整屏 4-pass AGSL 模糊，直接打穿 120Hz 预算
+    //     导致掉帧。这里统一关掉大面积 sheet 玻璃，底部导航栏、菜单与确认弹窗仍保持完整液态玻璃。
     val materials = remember(glass) {
         if (glass) {
             mochiGlassMaterials(
                 glass = LitRegularGlass,
                 menu = LitThickGlass,
                 scrollEdge = null,
-            )
+            ).copy(sheet = null)
         } else {
             MochiMaterials(scrollEdge = null)
         }
