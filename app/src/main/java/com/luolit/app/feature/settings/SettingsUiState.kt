@@ -320,31 +320,23 @@ interface SettingsActions {
     fun setDavDirectory(value: String)
     fun setDavUser(value: String)
     fun setDavPassword(value: String)
-    fun setDavFile(value: String)
+    /** 自动同步开关：开着时考试页下拉、保存/删除考试会自动同步。 */
     fun setDavAutoUpload(on: Boolean)
-    /** 勾选某项同步内容：上传与取回都只处理勾选的项。 */
-    fun setSyncItem(item: com.luolit.app.core.data.sync.SyncItem, on: Boolean)
-    /** 展开 / 收起「同步内容」明细。 */
-    fun toggleDavScopeExpanded()
-    /** 读云端包并统计各类数据条数；只读，不导入。 */
+    /** 读云端三个文件并列出具体内容；纯只读，不写盘不上传。 */
     fun inspectRemote()
     fun dismissRemoteStats()
     fun davTest()
-    /** 配置表关掉时调一次：配好就开始同步，方向按云端有没有文件决定。 */
-    fun davConfigDone()
-    fun davUpload()
-    fun davDownload()
-    /** 三选：用本机覆盖云端 / 用云端覆盖本机 / 合并 / 取消。 */
-    fun davUseLocal()
-    fun davUseRemote()
-    fun davOpenMerge()
-    fun davCancelPending()
-    /** 合并表里某项改用云端（true）或本机（false）。 */
-    fun davCloseMerge()
-    /** 合并：手动考试取并集，设置用本机那份。 */
-    fun davMergeWithLocalPrefs()
-    /** 合并：手动考试取并集，设置用云端那份。 */
-    fun davMergeWithRemotePrefs()
+    /** 手动「本地覆盖云端」：先弹确认层，确认后才上传。 */
+    fun davOverwriteCloud()
+    /** 关掉「上传本机」确认层，什么都不做。 */
+    fun davCancelOverwrite()
+    /** 确认层里拖完滑块：真的开始上传。 */
+    fun davConfirmOverwrite()
+    /** 云端设置与本机不同时，选一份。 */
+    fun davUseRemotePrefs()
+    fun davUseLocalPrefs()
+    /** 关掉设置冲突弹层，什么都不做（点外面 / 返回键）。 */
+    fun davCancelPendingPrefs()
     fun checkUpdate()
     /** 自动检查更新开关：默认关，打开后每天最多查一次。 */
     fun setAutoUpdateCheck(on: Boolean)

@@ -1,6 +1,7 @@
 package com.luolit.app.data
 
 import android.content.res.Configuration
+import com.luolit.app.core.data.sync.SyncChannel
 import com.luolit.app.data.campus.BathController
 import com.luolit.app.data.campus.CampusCoordinator
 import com.luolit.app.data.campus.CardController
@@ -69,7 +70,8 @@ class AppContainer(val store: Store) {
      */
     val appearance: AppearanceController by lazy {
         AppearanceController(store, systemDark = systemDarkNow()).also {
-            it.onChanged = { dav.scheduleAutoUpload() }
+            // 外观只属于设置那一路：不能顺手把考试和课表也重传一遍
+            it.onChanged = { dav.autoSync(setOf(SyncChannel.Prefs)) }
         }
     }
 
@@ -82,7 +84,7 @@ class AppContainer(val store: Store) {
         store.preference.scheduleViewMode = modeKey
         store.preference.prefAt = System.currentTimeMillis()
         _scheduleViewMode.value = modeKey
-        dav.scheduleAutoUpload()
+        dav.autoSync(setOf(SyncChannel.Prefs))
     }
 
     fun reloadScheduleViewMode() {
@@ -105,7 +107,7 @@ class AppContainer(val store: Store) {
                 card.reload()
                 power.reload()
             }
-            it.onChanged = { dav.scheduleAutoUpload() }
+            it.onChanged = { dav.autoSync(setOf(SyncChannel.Prefs)) }
         }
     }
 
@@ -121,7 +123,8 @@ class AppContainer(val store: Store) {
      */
     val refresh: RefreshController by lazy {
         RefreshController(store, events).also {
-            it.onChanged = { dav.scheduleAutoUpload() }
+            // 定时刷新的开关也是设置，不该带上考试与课表
+            it.onChanged = { dav.autoSync(setOf(SyncChannel.Prefs)) }
         }
     }
 
@@ -163,7 +166,10 @@ class AppContainer(val store: Store) {
      * `scheduleAutoUpload()` 的 1.5 秒防抖 —— 连点两次保存就是两次整包上传。
      */
     val exams: ExamController by lazy {
-        ExamController(store, events).also { it.onChanged = { dav.scheduleAutoUpload() } }
+        ExamController(store, events).also {
+            // 考试那一路只同步考试：不带上设置与课表
+            it.onChanged = { dav.autoSync(setOf(SyncChannel.Exams)) }
+        }
     }
 
     val card: CardController by lazy {

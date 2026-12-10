@@ -5,6 +5,8 @@ import com.luolit.app.core.data.jw.DataService
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.core.data.sync.SyncChannel
+import com.luolit.app.core.model.shouldAutoRefreshOnStart
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.CasAutoAuth
@@ -98,9 +100,25 @@ class EduController(
         )
         // 失效标记与缓存一起判断：失效过但没缓存（比如清过数据）等于从没登录过
         val expired = store.session.sessionExpired && snapshot != null
-        // 这次启动会不会触发一次全量刷新（下面 refresh 负责，卡片也一并在里面刷）
-        val willRefresh = loggedIn &&
-            (snapshot == null || (System.currentTimeMillis() - store.dataAt) / 1000 > 300)
+        /*
+         * 这次启动会不会自动刷一次。
+         *
+         * **必须由「自动刷新」开关决定**：那是设置里用户自己拨的开关，默认关。
+         * 以前这里只看「缓存超过 5 分钟」，等于每次打开 App 都会悄悄打一遍教务，
+         * 用户明明关掉了自动刷新也照刷 —— 开关形同虚设。
+         *
+         * 唯一的例外是**根本没有缓存**：那种情况界面是空的，不刷就只能显示
+         * 「加载中」，用户会以为坏了。这不是「自动刷新」，是首次加载。
+         *
+         * 判据在 [shouldAutoRefreshOnStart] 里，单测钉住。
+         */
+        val ageSeconds = if (snapshot != null) (System.currentTimeMillis() - store.dataAt) / 1000 else null
+        val willRefresh = shouldAutoRefreshOnStart(
+            loggedIn = loggedIn,
+            hasSnapshot = snapshot != null,
+            autoRefreshOn = store.preference.autoEduRefreshOn,
+            ageSeconds = ageSeconds,
+        )
         _ui.update {
             when {
                 loggedIn && snapshot != null -> it.copy(
@@ -126,7 +144,20 @@ class EduController(
                 else -> it.copy(phase = Phase.NeedLogin, readOnly = false)
             }
         }
-        if (willRefresh) refresh(silent = true)
+        /*
+         * 启动刷新（只在「自动刷新」开着时才走到这里，见上面的 [willRefresh]）。
+         *
+         * 刷完把课表那一路同步上去：这是**定时/自动刷新**，用户没有主动下拉，
+         * 所以只处理课表 —— 考试与设置不会因为一次后台刷新而改变。
+         */
+        if (willRefresh) {
+            refresh(
+                silent = true,
+                onFinished = { changed ->
+                    if (changed) dav.autoSync(setOf(SyncChannel.Timetable))
+                },
+            )
+        }
         // 会话丢失但本机仍存有教务凭证（未主动退出）：启动时静默补登一次。
         if (!willRefresh && !loggedIn && auth.canAutoLogin()) auth.retryWithAuto()
         // 校园卡：绑过且数据陈旧或会话已清空时顺手更新/静默续登一次，
@@ -152,8 +183,19 @@ class EduController(
 
         // 统一身份不做开机静默重登：失效后由用户去设置里手动登录。
         //
-        // 新装机器不再自动拉云端：同步包里只有手动考试与设置，拉下来也补不回课表 ——
-        // 课表要靠登录教务自己拉。所以开机时什么都不做，比静默写一遍偏好更干净。
+        // **本机缺数据时就该从网盘补一次。**
+        //
+        // 一台没登录教务的设备（平板、备用机）拿不到任何官网数据，网盘是它唯一的来源。
+        // 以前这里只同步课表，于是考试永远是空的 —— 云端 4 场，页面上一场都没有，
+        // 而用户完全看不出是「少同步了一路」。
+        //
+        // 判断条件用「缺什么补什么」：没快照 → 课表；没有手动考试 → 考试。
+        // 设置不在这里补：它需要用户二选一，开机就弹框太打扰。
+        val missing = buildSet {
+            if (store.readSnapshot() == null) add(SyncChannel.Timetable)
+            if (store.readManualExams().isEmpty()) add(SyncChannel.Exams)
+        }
+        if (missing.isNotEmpty()) dav.autoSync(missing)
     }
 
     // ------------------------------------------------------------------ 刷新
@@ -165,8 +207,16 @@ class EduController(
      *  - 任一账户能刷成功 → [RefreshMark.Ok]（对号）
      *  - **登录过但失效**（异常）→ [RefreshMark.Warn]（黄三角 + 展开原因）
      *  - 从没登录过、也没缓存 → 不算异常，回登录门
+     *
+     * [onFinished] 在刷新**真正跑完之后**调用，参数是这次有没有刷到新内容。
+     * 需要「刷完再同步网盘」的调用方传它，而不是先调 [refresh] 再立刻 `autoSync`
+     * —— 后者只有 1.5 秒防抖，教务那边还没回来，同步会把**旧课表**传上去。
      */
-    fun refresh(silent: Boolean = false, withCard: Boolean = true) {
+    fun refresh(
+        silent: Boolean = false,
+        withCard: Boolean = true,
+        onFinished: ((changed: Boolean) -> Unit)? = null,
+    ) {
         // **互斥**：一次刷新要串行打几十个接口（枚举学期 + 每学期一次日历 + 成绩），
         // 连点两下就并发跑两遍，不会更快，只会更容易被学校当成爬虫。
         //
@@ -244,6 +294,7 @@ class EduController(
                     // 教务失效时不再读云端兜底：课表本来就是官网数据，本地那份仍在；
                     // 同步包里也不再装快照，读了也补不回课表。
                     if (!silent) clearMarkLater()
+                    onFinished?.invoke(false)
                     return@launch
                 }
 
@@ -330,10 +381,10 @@ class EduController(
                     if (cardFailed) cardResult.exceptionOrNull()?.message?.let { add(it) }
                 }.joinToString("；")
 
-                // 数据层照常：刷到的就落盘。[dataChanged] 决定这次要不要传网盘
-                var dataChanged = false
+                // 数据层照常：刷到的就落盘。落盘是否成功这里不再关心是否要同步，
+                // 同步的触发点已经收归到考试页下拉与本地考试变化。
                 if (snapshot != null) {
-                    dataChanged = withContext(Dispatchers.IO) { store.writeSnapshot(snapshot) }
+                    withContext(Dispatchers.IO) { store.writeSnapshot(snapshot) }
                     store.session.sessionExpired = false
                     runCatching { ClassReminderScheduler.sync(store.appContext, store) }
                 }
@@ -386,13 +437,16 @@ class EduController(
                 if (withCard && (store.session.zhydBound || store.session.cardEverBound)) power.fetch()
                 // 校园卡会话失效不自动重登：状态里已经提示去设置手动登录
                 if (!silent) clearMarkLater()
-                // 刷到了新内容才上传一次：没变就不传，省流量也避免云端 mtime 频繁跳动
-                if (anySuccess) {
-                    notify.refreshHealth()
-                    if (dataChanged) dav.uploadIfConfigured()
-                }
+                // 刷到了新内容就告诉界面刷新状态。
+                //
+                // **这里不再自己调 `dav.autoSync()`**：教务刷新会在启动、下拉、定时任务里
+                // 各跑一遍，把它无条件接上网盘同步就等于「打开 App 就同步」。
+                // 要不要同步由调用方决定，并通过 [onFinished] 在刷完之后再说 ——
+                // 这样同步看到的是**这一轮的新数据**，不是上一轮的旧课表。
+                if (anySuccess) notify.refreshHealth()
                 // 两个已登录账户都失败时不再读云端兜底：课表、余额这些官网能重新拉，
                 // 同步包里只有手动考试与设置，救不了「看不到课表」这件事。
+                onFinished?.invoke(anySuccess)
             } finally {
                 refreshGuard.set(false)
             }

@@ -15,7 +15,6 @@ import com.luolit.app.model.RefreshUiState
 import com.luolit.app.model.ThemeMode
 import com.luolit.app.model.UpdateUiState
 import com.luolit.app.core.data.support.UpdateInfo
-import com.luolit.app.core.data.sync.SyncItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -69,23 +68,16 @@ class SettingsMapperTest {
         override fun setDavDirectory(value: String) = Unit
         override fun setDavUser(value: String) = Unit
         override fun setDavPassword(value: String) = Unit
-        override fun setDavFile(value: String) = Unit
         override fun setDavAutoUpload(on: Boolean) = Unit
-            override fun setSyncItem(item: com.luolit.app.core.data.sync.SyncItem, on: Boolean) = Unit
-        override fun toggleDavScopeExpanded() = Unit
         override fun inspectRemote() = Unit
         override fun dismissRemoteStats() = Unit
         override fun davTest() = Unit
-        override fun davConfigDone() = Unit
-        override fun davUpload() = Unit
-        override fun davDownload() = Unit
-        override fun davUseLocal() = Unit
-        override fun davUseRemote() = Unit
-        override fun davOpenMerge() = Unit
-        override fun davCancelPending() = Unit
-        override fun davCloseMerge() = Unit
-        override fun davMergeWithLocalPrefs() = Unit
-        override fun davMergeWithRemotePrefs() = Unit
+        override fun davOverwriteCloud() = Unit
+        override fun davCancelOverwrite() = Unit
+        override fun davConfirmOverwrite() = Unit
+        override fun davUseRemotePrefs() = Unit
+        override fun davUseLocalPrefs() = Unit
+        override fun davCancelPendingPrefs() = Unit
         override fun checkUpdate() = Unit
         override fun setAutoUpdateCheck(on: Boolean) = Unit
         override fun downloadUpdate() = Unit

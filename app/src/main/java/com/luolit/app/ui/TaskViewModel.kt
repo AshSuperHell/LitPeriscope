@@ -6,10 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.CasSso
+import com.luolit.app.core.data.sync.SyncChannel
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
-import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewSection
 import com.luolit.app.feature.settings.OverviewLayoutWriter
@@ -118,7 +118,18 @@ open class TaskViewModel(
     private val autoRefreshScheduler = AutoRefreshScheduler(
         store = store,
         scope = viewModelScope,
-        onRefreshEdu = { container.edu.refresh(silent = true, withCard = false) },
+        // 定时刷新也是「教务刷新」：刷完之后课表可能变了，同步课表那一路。
+        // 用户拨的是「自动刷新」，不是「自动同步」，所以这里只同步课表 ——
+        // 考试与设置不会因为一次定时刷新而改变。
+        onRefreshEdu = {
+            container.edu.refresh(
+                silent = true,
+                withCard = false,
+                onFinished = { changed ->
+                    if (changed) container.dav.autoSync(setOf(SyncChannel.Timetable))
+                },
+            )
+        },
         onRefreshCard = { container.card.refresh() },
         onRefreshPower = {
             if (store.session.zhydBound || CasSso.hasTgc(CasSso.readIdsCookie())) {
@@ -262,10 +273,16 @@ open class TaskViewModel(
     /** 成绩 Repository 等其他数据源写入快照后，重新同步只读状态。 */
     open fun reloadSnapshotFromStore() = container.edu.reloadFromStore()
 
-    /** 测试入口：直接放入一份「已下载、待确认」的同步包。 */
-    internal var pendingImportForTest: SyncBundle?
-        get() = container.dav.ui.value.pending?.plan?.bundle
-        set(value) = container.dav.setPendingForTest(value)
+    /**
+     * 测试入口：造一个「云端设置与本机不同」的现场。
+     *
+     * 真实流程里这由同步时的设置比对产生；测试只需要这个状态本身。
+     */
+    internal var pendingImportForTest: com.luolit.app.core.data.sync.SyncPrefs?
+        get() = container.dav.ui.value.pendingPrefs
+        set(value) {
+            container.dav.setPendingPrefsForTest(value)
+        }
 
     // ------------------------------------------------------------------ WebDAV
 
@@ -359,7 +376,7 @@ open class TaskViewModel(
             at = System.currentTimeMillis(),
         )
         _state.update { it.copy(overview = next) }
-        container.dav.scheduleAutoUpload()
+        container.dav.autoSync(setOf(SyncChannel.Prefs))
     }
 
     /* ---- 标签栏页面显隐（`PageLayoutWriter` 的实现） ---------------- */
@@ -380,7 +397,7 @@ open class TaskViewModel(
         if (next == _state.value.pages) return
         store.preference.navHidden = next.encode()
         _state.update { it.copy(pages = next) }
-        container.dav.scheduleAutoUpload()
+        container.dav.autoSync(setOf(SyncChannel.Prefs))
     }
 
     // ------------------------------------------------------------------ 网盘导入后的界面重读

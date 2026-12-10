@@ -3,11 +3,13 @@ package com.luolit.app.ui.schedule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.luolit.app.core.data.sync.SyncChannel
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.edu.EduController
 import com.luolit.app.feature.schedule.ScheduleUiState
 import com.luolit.app.feature.schedule.ScheduleViewMode
 import com.luolit.app.feature.schedule.scheduleUiStateOf
+import com.luolit.app.model.Phase
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -15,8 +17,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-
-import com.luolit.app.model.Phase
 
 /**
  * 课表页的 ViewModel：把教务快照与「现在」合成一条页面状态，把页面意图转回去。
@@ -31,6 +31,7 @@ import com.luolit.app.model.Phase
  */
 class ScheduleViewModel(
     private val edu: EduController,
+    private val dav: com.luolit.app.data.dav.DavController,
     private val scheduleViewMode: StateFlow<String>,
     private val onSelectViewMode: (String) -> Unit,
 ) : ViewModel() {
@@ -85,8 +86,37 @@ class ScheduleViewModel(
 
     fun backToThisWeek() = edu.jumpToToday()
 
-    /** 课表与考试同在教务日历里，刷新走同一块。 */
-    fun refresh() = edu.refresh()
+    /**
+     * 课表下拉。
+     *
+     * **最小刷新**：只重拉教务（课表是教务数据），刷完之后只同步课表那一路 ——
+     * 这一页与考试、设置无关，不该顺手把它们的云端文件也重写一遍。
+     *
+     * 同步放在 [EduController.refresh] 的 `onFinished` 里，而不是「先 refresh 再
+     * autoSync」：后者只有 1.5 秒防抖，教务还没回来，传上去的是**旧课表**。
+     *
+     * **没登录教务时必须照样同步。**
+     * 那种情况 `edu.refresh()` 什么都刷不到（它连 cookie 都没有），`changed` 永远是
+     * false —— 以前就因此永远不触发同步，而这一页恰恰是「只靠网盘看课表」的
+     * 那台设备唯一能拿到课表的地方。真机上撞到过：云端 19 周课表，本地一片空白。
+     */
+    fun refresh() {
+        val eduReady = edu.ui.value.phase != Phase.NeedLogin
+        if (!eduReady) {
+            // 没登录教务：直接按课表那一路同步，云端有就取回来
+            dav.autoSync(setOf(SyncChannel.Timetable))
+            return
+        }
+        edu.refresh(
+            onFinished = { changed ->
+                // 教务没刷到新内容也要同步一次：本地课表可能还没同步过，
+                // 或者云端有另一台设备刚传上来的课表。
+                if (changed || edu.ui.value.snapshot == null) {
+                    dav.autoSync(setOf(SyncChannel.Timetable))
+                }
+            },
+        )
+    }
 
     companion object {
         private const val CLOCK_TICK_MS = 30_000L
@@ -96,6 +126,7 @@ class ScheduleViewModel(
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 ScheduleViewModel(
                     edu = container.edu,
+                    dav = container.dav,
                     scheduleViewMode = container.scheduleViewMode,
                     onSelectViewMode = container::setScheduleViewMode,
                 ) as T

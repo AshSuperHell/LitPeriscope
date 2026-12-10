@@ -264,11 +264,13 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     // 操作结果：成功一个绿勾、失败一个警示，别和「配置」「测试」混成同一个形状
     "dav-message-ok" -> LitIcons.Success
     "dav-message-err" -> LitIcons.Warning
-    // 「自动」两条用方向箭头，手动两条用云+箭头，取回那对不跟上上传撞形状。
+    // 同步内容：三样东西一起同步，用「清单」的形状
+    "dav-scope-all" -> LitIcons.Exams
+    // 网盘数据：看的是云端存了什么，用「下载」的形状（数据从云上读下来）
+    "dav-stats" -> LitIcons.Download
+    // 本地覆盖云端：数据从本机往上走，用「上传」的形状
+    "dav-overwrite" -> LitIcons.Upload
     "dav-auto-upload" -> LitIcons.AutoUpload
-    "dav-auto-download" -> LitIcons.AutoDownload
-    "dav-upload" -> LitIcons.Upload
-    "dav-download" -> LitIcons.Download
     "about-update" -> LitIcons.Update
     "about-app" -> LitIcons.Info
     "diag-version" -> LitIcons.Info

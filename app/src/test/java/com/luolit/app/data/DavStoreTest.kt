@@ -4,8 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.security.SyncSecret
-import com.luolit.app.core.data.sync.SyncBundle
 import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.core.data.sync.SyncChannel
+import com.luolit.app.core.data.sync.SyncCodec
 import com.luolit.app.core.data.sync.SyncPrefs
 import com.luolit.app.core.data.sync.WebDav
 import com.luolit.app.core.model.Exam
@@ -47,9 +48,67 @@ class DavStoreTest {
         val store = Store(context)
         assertEquals(WebDav.JIANGUOYUN_URL, store.preference.davServer)
         assertEquals("/luolit", store.preference.davDirectory)
-        assertEquals(WebDav.DEFAULT_REMOTE_FILE, store.preference.davFile)
         assertFalse("默认没有密码", store.preference.davHasPassword)
-        assertTrue("自动上传默认开：开关接线前就是每次刷新都传，升级不该让老用户的云端存档静默停掉", store.preference.davAutoUpload)
+        assertTrue("自动同步默认开：开关接线前就是每次刷新都传，升级不该让老用户的云端存档静默停掉", store.preference.davAutoUpload)
+    }
+
+    @Test
+    fun `三个通道各有独立的基线`() {
+        val store = Store(context)
+        // 分开记的理由：改主题只该让设置那一路的基线失效，考试的基线要留着
+        store.preference.davExamsHash = "exams-hash"
+        store.preference.davPrefsHash = "prefs-hash"
+        store.preference.davTimetableHash = "table-hash"
+
+        assertEquals("exams-hash", store.preference.davBaseline(SyncChannel.Exams.key))
+        assertEquals("prefs-hash", store.preference.davBaseline(SyncChannel.Prefs.key))
+        assertEquals("table-hash", store.preference.davBaseline(SyncChannel.Timetable.key))
+        assertEquals("", store.preference.davBaseline("nope"))
+
+        store.preference.setDavBaseline(SyncChannel.Prefs.key, "changed")
+        assertEquals("changed", store.preference.davPrefsHash)
+        assertEquals("exams-hash", store.preference.davExamsHash)
+    }
+
+    @Test
+    fun `清掉网盘配置时基线一起清`() {
+        val store = Store(context)
+        store.preference.davExamsHash = "e"
+        store.preference.davPrefsHash = "p"
+        store.preference.davTimetableHash = "t"
+        store.preference.clearDav()
+
+        assertEquals("换了账号后旧基线毫无意义，留着会误判成「云端没变」", "", store.preference.davExamsHash)
+        assertEquals("", store.preference.davPrefsHash)
+        assertEquals("", store.preference.davTimetableHash)
+    }
+
+    @Test
+    fun `清掉网盘配置时已执行的覆盖指令一起清`() {
+        val store = Store(context)
+        store.preference.davExamsCoverDone = "cover-e"
+        store.preference.davPrefsCoverDone = "cover-p"
+        store.preference.davTimetableCoverDone = "cover-t"
+
+        store.preference.clearDav()
+
+        assertEquals(
+            "换了账号后那些编号不再对应任何云端文件，留着会让新账号的指令被误判成执行过",
+            "",
+            store.preference.davExamsCoverDone,
+        )
+        assertEquals("", store.preference.davPrefsCoverDone)
+        assertEquals("", store.preference.davTimetableCoverDone)
+    }
+
+    @Test
+    fun `覆盖指令编号按通道分开记`() {
+        val store = Store(context)
+        store.preference.setDavCoverDone(SyncChannel.Exams.key, "exams-cover")
+
+        assertEquals("exams-cover", store.preference.davCoverDone(SyncChannel.Exams.key))
+        assertEquals("考试那一路的指令不该影响设置", "", store.preference.davCoverDone(SyncChannel.Prefs.key))
+        assertEquals("", store.preference.davCoverDone("nope"))
     }
 
     @Test
@@ -142,7 +201,7 @@ class DavStoreTest {
     /**
      * 老版本的包里带一批后来删掉的偏好字段（字号、dock、触感、导航排布……）。
      *
-     * `SyncBundle` 的 Json 配了 `ignoreUnknownKeys`，所以读到多余字段不会抛异常 ——
+     * 解码器配了 `ignoreUnknownKeys`，所以读到多余字段不会抛异常 ——
      * 这条测试守住「删字段不会让老包解析失败」，这是删它们而不留空壳字段的前提。
      */
     @Test
@@ -154,7 +213,7 @@ class DavStoreTest {
               "scheduleViewMode":"Grid","scheduleDays":"5","hideEmptyWeekend":"on"
             }}
         """.trimIndent()
-        val bundle = SyncBundle.decode(legacy)
+        val bundle = SyncCodec.decodePrefs(legacy)
         assertTrue("跳过未知字段后应当解析成功", bundle != null)
         assertEquals("Dark", bundle!!.prefs.themeMode)
     }

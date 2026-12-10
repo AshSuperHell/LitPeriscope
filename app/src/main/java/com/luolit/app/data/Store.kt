@@ -81,6 +81,28 @@ class Store(private val context: Context) {
     }
 
     /**
+     * 直接写入一份来自网盘的课表（不经过教务刷新）。
+     *
+     * 只替换课表相关字段，保留本机已有的成绩：成绩不在同步包里，
+     * 拿云端那份整体覆盖会把本机成绩清空。
+     */
+    fun writeSyncedTimetable(sync: com.luolit.app.core.data.sync.TimetableSync): Boolean {
+        val current = readSnapshot()
+        val data = (current?.data ?: com.luolit.app.core.model.TimetableData()).copy(
+            term = sync.term,
+            currentWeek = sync.currentWeek,
+            today = sync.today,
+            span = sync.span,
+            weeks = sync.weeks,
+        )
+        val next = Snapshot(
+            data = data,
+            user = if (sync.user.name.isNotBlank() || sync.user.id.isNotBlank()) sync.user else current?.user ?: com.luolit.app.core.model.User(),
+        )
+        return writeSnapshot(next)
+    }
+
+    /**
      * 写入快照，返回内容是否真的变了。
      *
      * `dataAt` 表示「最近一次成功读到」，即使内容没变也会更新（下拉刷新时间要准）；

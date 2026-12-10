@@ -4,7 +4,6 @@ import android.content.pm.PackageManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.luolit.app.core.data.sync.SyncItem
 import com.luolit.app.data.AppContainer
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewSection
@@ -224,24 +223,16 @@ class SettingsViewModel(
         override fun setDavDirectory(value: String) = container.dav.setDirectory(value)
         override fun setDavUser(value: String) = container.dav.setUser(value)
         override fun setDavPassword(value: String) = container.dav.setPassword(value)
-        override fun setDavFile(value: String) = container.dav.setFile(value)
-        override fun setDavAutoUpload(on: Boolean) = container.dav.setAutoUpload(on)
-        override fun setSyncItem(item: com.luolit.app.core.data.sync.SyncItem, on: Boolean) =
-            container.dav.setSyncItem(item, on)
-        override fun toggleDavScopeExpanded() = container.dav.toggleScopeExpanded()
+        override fun setDavAutoUpload(on: Boolean) = container.dav.setAutoSync(on)
         override fun inspectRemote() = container.dav.inspectRemote()
         override fun dismissRemoteStats() = container.dav.dismissRemoteStats()
         override fun davTest() = container.dav.test()
-        override fun davConfigDone() = container.dav.onConfigDone()
-        override fun davUpload() = container.dav.upload()
-        override fun davDownload() = container.dav.download()
-        override fun davUseLocal() = container.dav.useLocal()
-        override fun davUseRemote() = container.dav.useRemote()
-        override fun davOpenMerge() = container.dav.openMerge()
-        override fun davCancelPending() = container.dav.cancelPending()
-        override fun davCloseMerge() = container.dav.closeMerge()
-        override fun davMergeWithLocalPrefs() = container.dav.applyMerge(fromRemotePrefs = false)
-        override fun davMergeWithRemotePrefs() = container.dav.applyMerge(fromRemotePrefs = true)
+        override fun davOverwriteCloud() = container.dav.overwriteCloud()
+    override fun davCancelOverwrite() = container.dav.cancelOverwrite()
+    override fun davConfirmOverwrite() = container.dav.confirmOverwrite()
+        override fun davUseRemotePrefs() = container.dav.useRemotePrefs()
+        override fun davUseLocalPrefs() = container.dav.useLocalPrefs()
+        override fun davCancelPendingPrefs() = container.dav.cancelPendingPrefs()
 
         /* 更新 */
         override fun checkUpdate() = container.update.check(versionName)

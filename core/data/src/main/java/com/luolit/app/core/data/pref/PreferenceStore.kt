@@ -197,20 +197,76 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_UPDATE_NOTIFIED_VERSION)
         set(value) = prefs.edit { putString(KEY_UPDATE_NOTIFIED_VERSION, value) }
 
-    /**
-     * 上次成功同步时云端文件的内容哈希。
+    /*
+     * 分通道基线：三类数据分开存、分开判断，所以各自记一份「上次同步完成时的云端内容哈希」。
      *
-     * 用来发现「上次同步后云端被别的设备改过」——只看 `davLastSyncAt` 看不出这件事。
-     * 空串 = 还没成功同步过，此时不做冲突拦截。
+     * 为什么不能共用一个：改主题只该影响设置那一路。共用时设置一变，考试的基线也跟着失效，
+     * 于是每次改外观都会把考试判成「云端变过」，走一遍没必要的合并。
      */
-    var davLastRemoteHash: String
-        get() = str(KEY_DAV_LAST_HASH)
-        set(value) = prefs.edit { putString(KEY_DAV_LAST_HASH, value) }
+    var davExamsHash: String
+        get() = str(KEY_DAV_EXAMS_HASH)
+        set(value) = prefs.edit { putString(KEY_DAV_EXAMS_HASH, value) }
 
-    /** 上次同步时云端那份包来自哪台设备、什么时候打的（只用于界面说明）。 */
-    var davLastRemoteFrom: String
-        get() = str(KEY_DAV_LAST_FROM)
-        set(value) = prefs.edit { putString(KEY_DAV_LAST_FROM, value) }
+    var davPrefsHash: String
+        get() = str(KEY_DAV_PREFS_HASH)
+        set(value) = prefs.edit { putString(KEY_DAV_PREFS_HASH, value) }
+
+    var davTimetableHash: String
+        get() = str(KEY_DAV_TIMETABLE_HASH)
+        set(value) = prefs.edit { putString(KEY_DAV_TIMETABLE_HASH, value) }
+
+    /*
+     * 已执行过的一次性覆盖指令编号（见 `CoverNext`）。
+     *
+     * 两个作用，缺一不可：
+     *  1. 上传方点「上传本机」后立刻把编号记成自己的 —— 否则它下次同步会看到
+     *     自己写的标记，执行一遍、再清掉，另一台设备永远看不到这条指令；
+     *  2. 接收方执行完记下编号 —— 清标记要上传，上传失败时标记还挂着，
+     *     没有这个记录就会每同步一次覆盖一遍本机，把用户新加的东西抹掉。
+     */
+    var davExamsCoverDone: String
+        get() = str(KEY_DAV_EXAMS_COVER)
+        set(value) = prefs.edit { putString(KEY_DAV_EXAMS_COVER, value) }
+
+    var davPrefsCoverDone: String
+        get() = str(KEY_DAV_PREFS_COVER)
+        set(value) = prefs.edit { putString(KEY_DAV_PREFS_COVER, value) }
+
+    var davTimetableCoverDone: String
+        get() = str(KEY_DAV_TIMETABLE_COVER)
+        set(value) = prefs.edit { putString(KEY_DAV_TIMETABLE_COVER, value) }
+
+    /** 某一路已执行过的覆盖指令编号；[channelKey] 见 `SyncChannel.key`。 */
+    fun davCoverDone(channelKey: String): String = when (channelKey) {
+        "exams" -> davExamsCoverDone
+        "prefs" -> davPrefsCoverDone
+        "timetable" -> davTimetableCoverDone
+        else -> ""
+    }
+
+    fun setDavCoverDone(channelKey: String, coverId: String) {
+        when (channelKey) {
+            "exams" -> davExamsCoverDone = coverId
+            "prefs" -> davPrefsCoverDone = coverId
+            "timetable" -> davTimetableCoverDone = coverId
+        }
+    }
+
+    /** 某一路的基线；[channelKey] 见 `SyncChannel.key`。 */
+    fun davBaseline(channelKey: String): String = when (channelKey) {
+        "exams" -> davExamsHash
+        "prefs" -> davPrefsHash
+        "timetable" -> davTimetableHash
+        else -> ""
+    }
+
+    fun setDavBaseline(channelKey: String, hash: String) {
+        when (channelKey) {
+            "exams" -> davExamsHash = hash
+            "prefs" -> davPrefsHash = hash
+            "timetable" -> davTimetableHash = hash
+        }
+    }
 
     /* ---- 定时刷新与提醒 ----------------------------------------------- */
 
@@ -355,10 +411,6 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_DAV_USER)
         set(value) = prefs.edit { putString(KEY_DAV_USER, value) }
 
-    var davFile: String
-        get() = str(KEY_DAV_FILE, WebDav.DEFAULT_REMOTE_FILE)
-        set(value) = prefs.edit { putString(KEY_DAV_FILE, value) }
-
     /**
      * 应用密码（坚果云「生成应用密码」那串，不是登录密码）。
      *
@@ -381,16 +433,6 @@ class PreferenceStore(context: Context) {
     var davAutoUpload: Boolean
         get() = str(KEY_DAV_AUTO_UP, "on") == "on"
         set(value) = prefs.edit { putString(KEY_DAV_AUTO_UP, if (value) "on" else "off") }
-
-    /**
-     * 同步内容的勾选（见 `SyncScope`）。
-     *
-     * 空串 = 全选，老用户没有这个键，升级后与以前完全一致。
-     * 解析交给 `SyncScope.parse`，这里只负责存取原始串。
-     */
-    var davSyncScope: String
-        get() = str(KEY_DAV_SCOPE, "")
-        set(value) = prefs.edit { putString(KEY_DAV_SCOPE, value) }
 
     var davLastSyncAt: Long
         get() = num(KEY_DAV_LAST, 0L)
@@ -552,10 +594,17 @@ class PreferenceStore(context: Context) {
     fun clearDav() {
         prefs.edit {
             remove(KEY_DAV_USER)
-            remove(KEY_DAV_FILE)
             remove(KEY_DAV_PASS)
             remove(KEY_DAV_AUTO_UP)
             remove(KEY_DAV_LAST)
+            // 基线一起清：换了账号后旧账号的哈希毫无意义，留着会让第一次同步误判成「云端没变」
+            remove(KEY_DAV_EXAMS_HASH)
+            remove(KEY_DAV_PREFS_HASH)
+            remove(KEY_DAV_TIMETABLE_HASH)
+            // 已执行过的覆盖指令编号也要清：新账号下那些编号不再对应任何云端文件
+            remove(KEY_DAV_EXAMS_COVER)
+            remove(KEY_DAV_PREFS_COVER)
+            remove(KEY_DAV_TIMETABLE_COVER)
         }
     }
 
@@ -579,8 +628,12 @@ class PreferenceStore(context: Context) {
         const val KEY_AUTO_UPDATE_CHECK = "autoUpdateCheck"
         const val KEY_UPDATE_LAST_CHECK_DATE = "updateLastCheckDate"
         const val KEY_UPDATE_NOTIFIED_VERSION = "updateNotifiedVersion"
-        const val KEY_DAV_LAST_HASH = "davLastRemoteHash"
-        const val KEY_DAV_LAST_FROM = "davLastRemoteFrom"
+        const val KEY_DAV_EXAMS_HASH = "davExamsHash"
+        const val KEY_DAV_PREFS_HASH = "davPrefsHash"
+        const val KEY_DAV_TIMETABLE_HASH = "davTimetableHash"
+        const val KEY_DAV_EXAMS_COVER = "davExamsCover"
+        const val KEY_DAV_PREFS_COVER = "davPrefsCover"
+        const val KEY_DAV_TIMETABLE_COVER = "davTimetableCover"
         const val KEY_AUTO_EDU_ON = "autoEduRefreshOn"
         const val KEY_AUTO_EDU_MIN = "autoEduRefreshMinutes"
         const val KEY_AUTO_EDU_AT = "autoEduRefreshAt"
@@ -610,10 +663,8 @@ class PreferenceStore(context: Context) {
         const val KEY_DAV_SERVER = "davServer"
         const val KEY_DAV_DIR = "davDirectory"
         const val KEY_DAV_USER = "davUser"
-        const val KEY_DAV_FILE = "davFile"
         const val KEY_DAV_PASS = "davPassword"
         const val KEY_DAV_AUTO_UP = "davAutoUpload"
-        const val KEY_DAV_SCOPE = "davSyncScope"
         const val KEY_DAV_LAST = "davLastSyncAt"
         const val KEY_PREF_AT = "prefAt"
         const val KEY_ONBOARDING_STATE = "onboardingState"

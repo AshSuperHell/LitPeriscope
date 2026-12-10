@@ -1,16 +1,9 @@
 package com.luolit.app.feature.settings
 
-import com.luolit.app.core.data.sync.SyncItem
 import com.luolit.app.model.DavUiState
 import com.luolit.app.model.RefreshUiState
 
 /** 设置页的自动刷新与网盘同步两组。入口仍由 `SettingsMapper` 组装。 */
-
-/** 同步内容的勾选项与显示名。顺序即界面顺序。 */
-internal val SYNC_ITEMS = listOf(
-    SyncItem.EXAMS to "手动考试",
-    SyncItem.PREFS to "外观与设置",
-)
 
 /**
  * 后台定时刷新：教务、校园卡各一套开关 + 间隔。
@@ -113,6 +106,21 @@ internal fun davSection(
                 ),
             )
         }
+        /*
+         * 进行中也单独占一行。
+         *
+         * 以前是把 `busyLabel` 塞进「测试连接」那一行的标题里，于是点「网盘数据」时
+         * 界面上会出现一行「正在读取网盘…」配着「可用」——既看不出是哪个操作在跑，
+         * 也看不出「可用」是上一次测试的旧结果（真机截图就是这么误导的）。
+         */
+        if (dav.busy) {
+            add(
+                SettingsRowUi.Info(
+                    key = "dav-busy",
+                    title = dav.busyLabel.ifBlank { "处理中…" },
+                ),
+            )
+        }
         // 配置入口放在最前：没配好之前，下面那些同步按钮点了也只会报错
         add(
             SettingsRowUi.Action(
@@ -124,11 +132,12 @@ internal fun davSection(
         add(
             SettingsRowUi.Action(
                 key = "dav-test",
-                title = if (dav.busy) dav.busyLabel.ifBlank { "处理中…" } else "测试连接",
-                value = when (dav.tested) {
-                    true -> "可用"
-                    false -> "不可用"
-                    null -> null
+                title = "测试连接",
+                value = when {
+                    dav.busy -> null
+                    dav.tested == true -> "可用"
+                    dav.tested == false -> "不可用"
+                    else -> null
                 },
                 onClick = actions::davTest,
             ),
@@ -136,70 +145,45 @@ internal fun davSection(
         add(
             SettingsRowUi.Toggle(
                 key = "dav-auto-upload",
-                title = "自动上传",
+                title = "自动同步",
+                subtitle = if (dav.autoUpload) "刷新与改考试时" else "仅手动",
                 checked = dav.autoUpload,
                 onChange = actions::setDavAutoUpload,
             ),
         )
         /*
-         * 同步内容：上传与取回都只处理勾选的项。
-         * 以前是整包同步，「只想要课表」的人会连设置一起被覆盖，
-         * 「只想要设置」的人又会把课表冲掉。
+         * 同步内容：三类数据现在**永远全同步**，不再有勾选。
          *
-         * 七项全铺开会把这一页撑长一倍，所以收成一行，点开才展开明细。
+         * 勾选当年是为了「只要课表、不要设置」这种诉求，但它带来一个更糟的问题：
+         * 没勾的项在两台设备上会越走越远，而界面上又看不出「这一项没同步」。
+         * 现在改成三类都传、各自判断，用户只需要关心「自动同步」一个开关。
          */
         add(
-            SettingsRowUi.Action(
-                key = "dav-scope",
+            SettingsRowUi.Info(
+                key = "dav-scope-all",
                 title = "同步内容",
-                value = if (dav.scope.size >= SYNC_ITEMS.size) {
-                    "全部"
-                } else {
-                    "${dav.scope.size} / ${SYNC_ITEMS.size} 项"
-                },
-                onClick = actions::toggleDavScopeExpanded,
+                subtitle = "考试 · 课程表 · 设置",
             ),
         )
-        if (dav.scopeExpanded) {
-            SYNC_ITEMS.forEach { (item, title) ->
-                add(
-                    SettingsRowUi.Toggle(
-                        key = "dav-scope-${item.key}",
-                        title = title,
-                        checked = item in dav.scope,
-                        onChange = { on -> actions.setSyncItem(item, on) },
-                    ),
-                )
-            }
-        }
         add(
             SettingsRowUi.Action(
                 key = "dav-stats",
                 title = "网盘数据",
-                subtitle = "查看云端各类型数据条数",
+                subtitle = "查看云端内容",
                 onClick = actions::inspectRemote,
             ),
         )
         add(
             SettingsRowUi.Action(
-                key = "dav-upload",
-                title = "立即上传",
-                value = if (dav.lastAt > 0L) SettingsMapper.syncTimeLabel(dav.lastAt, System.currentTimeMillis()) else null,
-                onClick = actions::davUpload,
-            ),
-        )
-        add(
-            SettingsRowUi.Action(
-                key = "dav-download",
-                title = "从网盘取回",
-                onClick = actions::davDownload,
+                key = "dav-overwrite",
+                title = "上传本机",
+                subtitle = "不比对，直接覆盖",
+                onClick = actions::davOverwriteCloud,
             ),
         )
     }
     val footer = when {
-        dav.pending != null -> "云端那份已读到：在上面的弹层里选本机、云端或合并。"
-        // 一个都没勾时说出来：否则「上传」按钮点了只会提示失败，看不出是勾选的问题
-        dav.scope.isEmpty() -> "一个都没勾选，上传与取回都不会处理任何内容。"
+        dav.pendingPrefs != null -> "设置存在差异，请在上方选择。"
         else -> null
     }
     return SettingsSectionUi(

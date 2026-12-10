@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.luolit.app.core.model.Exam
+import com.luolit.app.core.data.sync.SyncChannel
 import com.luolit.app.data.AppContainer
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewUiState
@@ -158,7 +159,17 @@ class OverviewViewModel(
                 layout = layout,
                 appearance = container.appearance.ui,
                 refreshAll = {
-                    container.edu.refresh()
+                    // 概览下拉 = **全刷新**：教务、校园卡、电费、澡堂、查寝各拉一次。
+                    // 这一页是「我什么都想知道最新」的入口，所以不做最小化。
+                    //
+                    // 网盘同步挂在教务刷完的回调里：教务是异步的，先 autoSync 的话
+                    // 1.5 秒后传上去的是**旧课表**。全刷新连带三路都同步 ——
+                    // 这一页确实是「什么都可能变」。
+                    container.edu.refresh(
+                        onFinished = {
+                            container.dav.autoSync(SyncChannel.entries.toSet())
+                        },
+                    )
                     container.card.refresh()
                     container.power.fetch()
                     container.bath.refresh()

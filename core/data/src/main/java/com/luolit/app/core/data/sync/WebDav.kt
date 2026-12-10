@@ -39,8 +39,8 @@ object WebDav {
     /** 坚果云 WebDAV 的服务地址，用作新建配置时的默认值。 */
     const val JIANGUOYUN_URL = "https://dav.jianguoyun.com/dav/"
 
-    /** 同步文件落在网盘上的名字。带前缀是为了不和用户自己的文件混在一起。 */
-    const val DEFAULT_REMOTE_FILE = "luolit-sync.json"
+    /** 同步文件落在网盘上的名字前缀。带前缀是为了不和用户自己的文件混在一起。 */
+    const val FILE_PREFIX = "luolit-"
 
     /** 单份快照的上限。成绩与课表全量也就几百 KB，超过这个数基本是打到了别人的文件。 */
     const val MAX_BYTES = 8L * 1024 * 1024
@@ -136,11 +136,7 @@ data class DavConfig(
     val directory: String,
     val user: String,
     val password: String,
-    val file: String = WebDav.DEFAULT_REMOTE_FILE,
 ) {
-    /** 补全后的远端路径，形如 `/dav/luolit-sync.json`。 */
-    val remotePath: String get() = WebDav.remotePath(directory, file)
-
     /** 配置是否够用；返回 null 表示可以发起请求。 */
     fun problem(): String? {
         if (WebDav.parseServer(server) == null) {
@@ -256,8 +252,8 @@ class WebDavClient(
 
     private val auth: String = WebDav.basicAuth(config.user, config.password)
 
-    /** 同步文件地址：主机 + (地址自带路径 + 用户目录) + 文件名。 */
-    private fun fileUrl(): String = parsed.origin + parsed.root + "/" + config.file.trimStart('/')
+    /** 某个通道的文件地址：主机 + (地址自带路径 + 用户目录) + 文件名。 */
+    private fun fileUrl(name: String): String = parsed.origin + parsed.root + "/" + name.trimStart('/')
 
     private suspend fun send(
         method: String,
@@ -284,14 +280,14 @@ class WebDavClient(
         when {
             response.code == 401 -> throw ApiException(
                 true,
-                "账号或应用密码不对：坚果云要用「安全选项 → 添加应用 → 生成应用密码」那串，不是登录密码",
+                "账号或应用密码错误。请使用坚果云「安全选项 → 添加应用 → 生成应用密码」，不是登录密码",
             )
             // 403：没开 WebDAV / 超额；410：账号没验证邮箱或应用被禁用。
             // 实测坚果云对「用户名不存在」的请求回的是 410 而不是 401，两者对用户
             // 的意义完全一样（去检查账号），所以并入 auth。
             response.code == 403 || response.code == 410 -> throw ApiException(
                 true,
-                "坚果云拒绝了这次请求：确认用户名是登录邮箱、已生成应用密码并开启 WebDAV，且本月流量未超额",
+                "网盘拒绝了请求。请确认用户名为登录邮箱、已生成应用密码并开启 WebDAV，且本月流量未超额",
             )
             response.code == 404 && method != "PUT" -> Unit
             response.code in 400..499 -> throw ApiException(false, "同步失败：HTTP ${response.code}")
@@ -302,10 +298,10 @@ class WebDavClient(
     /** 连得上即可：写一个探活文件，再确认元数据读得到。 */
     suspend fun test(): DavMeta = probe()
 
-    /** 远端文件的元数据。PROPFIND 不被支持时回落成一次 GET。 */
-    suspend fun meta(): DavMeta {
+    /** 某个通道文件的元数据。PROPFIND 不被支持时按「文件不存在」处理。 */
+    suspend fun meta(name: String): DavMeta {
         val response = try {
-            send("PROPFIND", fileUrl(), extra = mapOf("Depth" to "0"))
+            send("PROPFIND", fileUrl(name), extra = mapOf("Depth" to "0"))
         } catch (e: ApiException) {
             // 401 / 403 是账号问题，必须原样抛给用户；其余（断连接、超时）才当作
             // 「服务端不支持 PROPFIND」
@@ -325,11 +321,11 @@ class WebDavClient(
         val body = response.text()
         if (body.isBlank()) return DavMeta(false, 0, "")
         // 目录的 PROPFIND 也会返回 getcontentlength=0，但它带 resourcetype/collection。
-        // 我们要回答的是「同步文件在不在」，所以在响应的 href 里认一下文件名：
-        // 坚果云的 href 是完整路径（`/dav/luolit/luolit-sync.json`），最可靠。
+        // 我们要回答的是「这个文件在不在」，所以在响应的 href 里认一下文件名：
+        // 坚果云的 href 是完整路径（`/dav/luolit/luolit-exams.json`），最可靠。
         val href = Regex("""<d:href>\s*([^<]+)\s*</d:href>""", RegexOption.IGNORE_CASE)
             .find(body)?.groupValues?.get(1)?.trim().orEmpty()
-        val exists = href.isNotBlank() && href.endsWith(config.file)
+        val exists = href.isNotBlank() && href.endsWith(name)
         if (!exists) return DavMeta(false, 0, "")
         val length = Regex("""getcontentlength[^>]*>\s*(\d+)""")
             .find(body)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
@@ -338,35 +334,14 @@ class WebDavClient(
         return DavMeta(exists = true, length = length, lastModified = modified)
     }
 
-    /**
-     * 上传整份快照。
-     *
-     * 先 `ensureDirectory`：目录不存在时坚果云对 PUT 文件也会返回 2xx，但那是把
-     * 「luolit」当成文件名建在根下，之后按 `/luolit/luolit-sync.json` 读就永远是 404。
-     */
-    suspend fun upload(body: String) {
-        createDirectory()
-        val bytes = body.toByteArray(Charsets.UTF_8)
-        val response = send(
-            method = "PUT",
-            url = fileUrl(),
-            body = bytes,
-            extra = mapOf(
-                "Content-Type" to "application/json; charset=utf-8",
-            ),
-        )
-        check(response, "PUT")
-        if (response.code !in 200..299) throw ApiException(false, "上传失败：HTTP ${response.code}")
-    }
-
     /** 建目录；2xx 与 405（已存在）都算成功。 */
     private suspend fun createDirectory() {
         if (!ensureDirectory()) throw ApiException(false, "目录建不出来，检查远程目录名是否有写权限")
     }
 
-    /** 下载整份快照；云端没有（404）或内容为空时返回 null。 */
-    suspend fun download(): DavFile? {
-        val response = send("GET", fileUrl())
+    /** 按文件名下载一个通道；不存在时返回 null。 */
+    suspend fun download(name: String): DavFile? {
+        val response = send("GET", fileUrl(name))
         check(response, "GET")
         if (response.code == 404) return null
         val body = response.text()
@@ -376,6 +351,19 @@ class WebDavClient(
             length = response.body.size.toLong(),
             lastModified = response.header("Last-Modified"),
         )
+    }
+
+    /** 按文件名上传一个通道。 */
+    suspend fun upload(name: String, body: String) {
+        createDirectory()
+        val response = send(
+            method = "PUT",
+            url = fileUrl(name),
+            body = body.toByteArray(Charsets.UTF_8),
+            extra = mapOf("Content-Type" to "application/json; charset=utf-8"),
+        )
+        check(response, "PUT")
+        if (response.code !in 200..299) throw ApiException(false, "上传失败：HTTP ${response.code}")
     }
 
     /**
@@ -424,7 +412,8 @@ class WebDavClient(
         if (response.code !in 200..299) throw ApiException(false, "写入失败：HTTP ${response.code}")
         // 探活文件用完即删；删不掉不影响结论
         runCatching { send("DELETE", probeUrl) }
-        return meta()
+        // 顺便回答「云端到底有没有同步数据」：以考试那一路为准（三路同时存在才是常态）
+        return meta(SyncChannel.Exams.file)
     }
 
     private companion object {
