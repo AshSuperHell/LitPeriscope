@@ -19,22 +19,14 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 
-/**
- * 「校园生活」页：澡堂与查寝两个入口。
- *
- * 从设置里挪出来成为独立标签页：这两件事都属于「宿舍楼里的事」，一周要用好几次，
- * 藏在「设置 → 校园生活」里点两次才到，比放在底部标签栏里多一层。
- *
- * 页面本身只列两个入口，真正的操作在各自的详情页（[com.luolit.app.feature.bath.BathScreen] /
- * [com.luolit.app.feature.checkin.CheckinScreen]）。**不在这里塞操作按钮**：
- * 澡堂要选浴室选时段、查寝要定位，一页里放两套交互会变成两屏。
- */
+/** 校园生活入口页，具体操作在各自的详情页。 */
 @Composable
 fun CampusScreen(
     bathState: BathUiState,
     checkinState: CheckinUiState,
     onOpenBath: () -> Unit,
     onOpenCheckin: () -> Unit,
+    onOpenTasks: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onRefresh: (() -> Unit)? = null,
@@ -45,7 +37,7 @@ fun CampusScreen(
     val busy = rememberUpdatedState(bathState.busy || checkinState.busy)
     MochiLazyLargeTitleScaffold(
         title = "校园生活",
-        subtitle = "澡堂与查寝",
+        subtitle = "任务、澡堂与查寝",
         modifier = modifier,
         actions = { LitSettingsButton(onClick = onOpenSettings) },
         onRefresh = onRefresh?.let { refresh ->
@@ -68,6 +60,7 @@ fun CampusScreen(
             checkinState = checkinState,
             onOpenBath = onOpenBath,
             onOpenCheckin = onOpenCheckin,
+            onOpenTasks = onOpenTasks,
         )
     }
 }
@@ -77,10 +70,18 @@ private fun LazyListScope.campusItems(
     checkinState: CheckinUiState,
     onOpenBath: () -> Unit,
     onOpenCheckin: () -> Unit,
+    onOpenTasks: () -> Unit,
 ) {
     val rows = CampusMapper.of(bathState, checkinState)
     item(key = "campus") {
         MochiListSection {
+            MochiListRow(
+                title = "任务日程",
+                subtitle = "安排待办，查看一周排期",
+                leading = { LitIcon(LitIcons.Exams, size = 22.dp) },
+                chevron = true,
+                onClick = onOpenTasks,
+            )
             rows.forEach { entry ->
                 MochiListRow(
                     title = entry.title,
@@ -110,6 +111,7 @@ private fun CampusPreview() {
             checkinState = CheckinUiState(),
             onOpenBath = {},
             onOpenCheckin = {},
+            onOpenTasks = {},
             onOpenSettings = {},
         )
     }
@@ -130,6 +132,7 @@ private fun CampusDarkPreview() {
             ),
             onOpenBath = {},
             onOpenCheckin = {},
+            onOpenTasks = {},
             onOpenSettings = {},
         )
     }
@@ -144,6 +147,7 @@ private fun CampusLargeFontPreview() {
             checkinState = CheckinUiState(bound = true, loaded = true, statusText = "未到时段"),
             onOpenBath = {},
             onOpenCheckin = {},
+            onOpenTasks = {},
             onOpenSettings = {},
         )
     }

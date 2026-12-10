@@ -52,9 +52,10 @@ fun SettingsHomeScreen(
     nowMillis: Long = System.currentTimeMillis(),
     onOpenBath: (() -> Unit)? = null,
     onOpenCheckin: (() -> Unit)? = null,
+    onOpenTasks: (() -> Unit)? = null,
 ) {
-    val sections = remember(state, nowMillis, onOpenPage, onOpenBath, onOpenCheckin) {
-        SettingsMapper.homeSections(state, nowMillis, onOpenPage, onOpenBath, onOpenCheckin)
+    val sections = remember(state, nowMillis, onOpenPage, onOpenBath, onOpenCheckin, onOpenTasks) {
+        SettingsMapper.homeSections(state, nowMillis, onOpenPage, onOpenBath, onOpenCheckin, onOpenTasks)
     }
     MochiLazyCompactTitleScaffold(
         title = "设置",

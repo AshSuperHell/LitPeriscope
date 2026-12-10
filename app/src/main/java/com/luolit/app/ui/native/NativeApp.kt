@@ -62,6 +62,7 @@ private const val BathRoute = "bath"
 
 /** 查寝打卡页的路由（推入页）。 */
 private const val CheckinRoute = "checkin"
+private const val TasksRoute = "tasks"
 
 /**
  * 设置分组页的路由前缀。
@@ -90,7 +91,8 @@ private fun String.isInSettings(): Boolean =
  * 曾经只有设置算推入页，判断写成 `isInSettings()`；再加两个页面时如果照抄
  * 那个写法，会出现「从澡堂点通知回课表」时澡堂页还压在栈里、返回键退不干净的怪事。
  */
-private fun String.isPushedPage(): Boolean = isInSettings() || this == BathRoute || this == CheckinRoute
+private fun String.isPushedPage(): Boolean =
+    isInSettings() || this == BathRoute || this == CheckinRoute || this == TasksRoute
 
 /**
  * 把外面传进来的 hint 归一成栈里真实存在的路由。
@@ -127,6 +129,7 @@ fun NativeApp(
     bathActions: BathActions,
     checkinState: CheckinUiState,
     checkinActions: CheckinActions,
+    taskSchedule: @Composable () -> Unit,
     onOverviewRefresh: () -> Unit,
     onOverviewJumpToWeek: (Int) -> Unit,
     onOverviewOpenTarget: (OverviewTarget) -> Unit,
@@ -296,6 +299,7 @@ fun NativeApp(
                         onOpenPage = { nav.push(settingsPageRoute(it)) },
                         onOpenBath = { nav.push(BathRoute) },
                         onOpenCheckin = { nav.push(CheckinRoute) },
+                        onOpenTasks = { nav.push(TasksRoute) },
                     )
                 }
             }
@@ -305,6 +309,7 @@ fun NativeApp(
                 onOpenPage = { nav.push(settingsPageRoute(it)) },
                 onOpenBath = { nav.push(BathRoute) },
                 onOpenCheckin = { nav.push(CheckinRoute) },
+                onOpenTasks = { nav.push(TasksRoute) },
             )
 
             route == BathRoute -> {
@@ -329,6 +334,8 @@ fun NativeApp(
                     actions = checkinActions,
                 )
             }
+
+            route == TasksRoute -> taskSchedule()
 
             else -> MochiTabScaffold(
                 items = items,
@@ -384,7 +391,7 @@ fun NativeApp(
                         )
 
                         NavPage.Campus -> {
-                            // 这一页只列两个入口，行尾却是「用水码 / 今日签到状态」这类会过期的值。
+                            // 澡堂和查寝的行尾是「用水码 / 今日签到状态」这类会过期的值。
                             // 进页面刷一次，免得用户看到昨天那条「已签到」——两个 Controller 的
                             // 初始状态都是空的，不刷就永远停在「还没读到」。
                             LaunchedEffect(Unit) {
@@ -396,6 +403,7 @@ fun NativeApp(
                                 checkinState = checkinState,
                                 onOpenBath = { nav.push(BathRoute) },
                                 onOpenCheckin = { nav.push(CheckinRoute) },
+                                onOpenTasks = { nav.push(TasksRoute) },
                                 onOpenSettings = { nav.push(SettingsRoute) },
                                 onRefresh = {
                                     bathActions.refresh()

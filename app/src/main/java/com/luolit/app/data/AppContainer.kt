@@ -7,6 +7,7 @@ import com.luolit.app.data.campus.CampusCoordinator
 import com.luolit.app.data.campus.CardController
 import com.luolit.app.data.campus.PowerController
 import com.luolit.app.data.campus.SsoController
+import com.luolit.app.data.campus.TaskScheduleController
 import com.luolit.app.data.checkin.CheckinController
 import com.luolit.app.data.dav.DavController
 import com.luolit.app.data.edu.EduAuthController
@@ -154,6 +155,8 @@ class AppContainer(val store: Store) {
             eduAuth.onRefreshRequested = { silent -> it.refresh(silent = silent) }
         }
     }
+
+    val tasks by lazy { TaskScheduleController(store.appContext) }
 
     val checkin: CheckinController by lazy {
         CheckinController(store, events, gate, appScope)

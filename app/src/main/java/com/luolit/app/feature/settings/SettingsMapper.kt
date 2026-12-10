@@ -84,6 +84,7 @@ object SettingsMapper {
         onOpenPage: (SettingsPage) -> Unit,
         onOpenBath: (() -> Unit)? = null,
         onOpenCheckin: (() -> Unit)? = null,
+        onOpenTasks: (() -> Unit)? = null,
     ): List<SettingsSectionUi> {
         val rows = SettingsPage.entries.map { page ->
             SettingsRowUi.Action(
@@ -107,7 +108,7 @@ object SettingsMapper {
             // 查寝要 `bound && loaded`，而人恰恰是没订单、没绑定时才最需要进去）。
             // 所以只有它被关掉时，这里才回落出这一组，保证任何配置下都没有死路。
             if (!state.pages.isVisible(NavPage.Campus)) {
-                lifeSection(onOpenBath, onOpenCheckin)
+                lifeSection(onOpenBath, onOpenCheckin, onOpenTasks)
             } else {
                 null
             },
@@ -115,17 +116,20 @@ object SettingsMapper {
     }
 
     /**
-     * 「校园生活」的兜底入口：澡堂与查寝各一行。
+     * 「校园生活」标签隐藏时的兜底入口。
      *
-     * 只在底部标签页被关掉时出现（见 [homeSections]）。两个回调都可空：
-     * 预览与「一次性看全」场景不接它们，这时整组不出现，而不是留两个点了不动的位置。
+     * 只加入调用方实际接通的入口。
      */
     fun lifeSection(
         onOpenBath: (() -> Unit)?,
         onOpenCheckin: (() -> Unit)?,
+        onOpenTasks: (() -> Unit)? = null,
     ): SettingsSectionUi? {
-        if (onOpenBath == null && onOpenCheckin == null) return null
+        if (onOpenBath == null && onOpenCheckin == null && onOpenTasks == null) return null
         val rows = buildList {
+            if (onOpenTasks != null) {
+                add(SettingsRowUi.Action(key = "life-tasks", title = "任务日程", onClick = onOpenTasks))
+            }
             if (onOpenBath != null) {
                 add(
                     SettingsRowUi.Action(

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import com.luolit.app.feature.tasks.TaskScheduleScreen
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -196,6 +197,16 @@ class MainActivity : ComponentActivity() {
                                 bathActions = bathVm.actions,
                                 checkinState = checkinState,
                                 checkinActions = checkinVm.actions,
+                                taskSchedule = {
+                                    val controller = container.tasks
+                                    val tasks by controller.tasks.collectAsState()
+                                    TaskScheduleScreen(
+                                        tasks = tasks,
+                                        onSave = controller::save,
+                                        onComplete = controller::complete,
+                                        onDelete = controller::delete,
+                                    )
+                                },
                                 onOverviewRefresh = overviewVm::refresh,
                                 onOverviewJumpToWeek = { index ->
                                     // 概览的学期进度点某一周：先把课表切到那一周，再翻到课表页。
