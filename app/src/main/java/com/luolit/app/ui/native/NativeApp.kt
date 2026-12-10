@@ -30,8 +30,6 @@ import com.luolit.app.feature.overview.OverviewUiState
 import com.luolit.app.feature.schedule.ScheduleScreen
 import com.luolit.app.feature.schedule.ScheduleUiState
 import com.luolit.app.feature.schedule.ScheduleViewMode
-import com.luolit.app.feature.settings.DavConflictHost
-import com.luolit.app.feature.settings.DavOverwriteSheet
 import com.luolit.app.feature.settings.SettingsActions
 import com.luolit.app.feature.settings.SettingsHomeScreen
 import com.luolit.app.feature.settings.SettingsPage
@@ -417,14 +415,6 @@ fun NativeApp(
                 }
             }
         }
-    }
-
-    // 云端冲突可能在任何页面触发（自动上传跟着改设置走），所以挂在外壳这一层。
-    DavConflictHost(dav = settingsState.dav, actions = settingsActions)
-
-    // 「上传本机」的二次确认：会下发一次性覆盖指令，必须明确表态才执行。
-    if (settingsState.dav.pendingOverwrite) {
-        DavOverwriteSheet(actions = settingsActions)
     }
 
     // 应用内更新：确认 → 下载 → 安装。同样挂在外壳，避免自动检查完成后看不到弹层。

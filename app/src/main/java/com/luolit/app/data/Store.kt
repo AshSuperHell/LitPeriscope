@@ -14,6 +14,10 @@ import com.luolit.app.core.data.sync.SyncBath
 import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.core.data.sync.SyncCheckin
 import com.luolit.app.core.data.sync.SyncMerge
+import com.luolit.app.core.data.sync.ExamRecords
+import com.luolit.app.core.data.sync.RecordSync
+import com.luolit.app.core.data.sync.SyncRecords
+import com.luolit.app.core.data.sync.TimetableRecords
 import com.luolit.app.core.data.sync.SyncPower
 import com.luolit.app.core.data.sync.TimetableSync
 import com.luolit.app.core.model.Exam
@@ -21,7 +25,11 @@ import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.time.LocalDate
+import java.util.UUID
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -53,7 +61,7 @@ class Store(private val context: Context) {
      * 而偏好会在构造 ViewModel 时同步读一次。
      */
     private val examFile = File(context.filesDir, "manual-exams.json")
-    private val examListCodec = ListSerializer(Exam.serializer())
+    private val examRecordFile = File(context.filesDir, "manual-exams-v2.json")
     private val powerHistoryFile = File(context.filesDir, "power-history.json")
     private val powerHistoryCodec = ListSerializer(PowerSample.serializer())
     private val powerDailyFile = File(context.filesDir, "power-daily.json")
@@ -64,6 +72,16 @@ class Store(private val context: Context) {
 
     /** 给需要 Context 的协作者用（例如 OCR 读 assets）；只取 applicationContext。 */
     val appContext: Context get() = context.applicationContext
+
+    /** 不跟系统备份到另一台设备，确保一个网盘写入文件只有一个拥有者。 */
+    fun davWriterId(): String = synchronized(davWriterLock) {
+        val file = File(context.noBackupFilesDir, "webdav-writer-id")
+        val saved = if (file.isFile) file.readText().trim() else ""
+        if (saved.matches(Regex("[0-9a-f]{32}"))) return@synchronized saved
+        val id = UUID.randomUUID().toString().replace("-", "")
+        file.writeText(id)
+        id
+    }
 
     private fun str(key: String, def: String = ""): String = prefs.all[key] as? String ?: def
 
@@ -88,6 +106,22 @@ class Store(private val context: Context) {
      * 拿云端那份整体覆盖会把本机成绩清空。
      */
     fun writeSyncedTimetable(sync: TimetableSync): Boolean = commitSnapshot { current ->
+        mergeTimetable(current, sync)
+    }.second
+
+    fun readTimetableRecords(): SyncRecords = synchronized(snapshotLock) {
+        TimetableRecords.snapshotRecords(readSnapshot(), dataAt)
+    }
+
+    fun mergeTimetableRecords(incoming: SyncRecords): Boolean = synchronized(snapshotLock) {
+        val current = readSnapshot()
+        val merged = RecordSync.merge(TimetableRecords.snapshotRecords(current, dataAt), incoming)
+        val timetable = TimetableRecords.timetable(merged) ?: return@synchronized false
+        val next = mergeTimetable(current, timetable).copy(timetableRecordFile = RecordSync.encode(merged))
+        if (next != current) commitSnapshot(merged) { next }.second else false
+    }
+
+    private fun mergeTimetable(current: Snapshot?, sync: TimetableSync): Snapshot {
         val localId = current?.user?.id.orEmpty()
         val remoteId = sync.user.id
         if (localId.isNotBlank() && remoteId.isNotBlank() && !localId.equals(remoteId, ignoreCase = true)) {
@@ -100,11 +134,11 @@ class Store(private val context: Context) {
             span = sync.span,
             weeks = sync.weeks,
         )
-        Snapshot(
+        return Snapshot(
             data = data,
             user = if (remoteId.isNotBlank() || current == null) sync.user else current.user,
         )
-    }.second
+    }
 
     /**
      * 写入快照，返回内容是否真的变了。
@@ -114,20 +148,29 @@ class Store(private val context: Context) {
      */
     fun writeSnapshot(snapshot: Snapshot): Boolean = commitSnapshot { snapshot }.second
 
-    fun updateSnapshot(transform: (Snapshot?) -> Snapshot): Snapshot = commitSnapshot(transform).first
+    fun updateSnapshot(transform: (Snapshot?) -> Snapshot): Snapshot = commitSnapshot(transform = transform).first
 
-    private fun commitSnapshot(transform: (Snapshot?) -> Snapshot): Pair<Snapshot, Boolean> = synchronized(snapshotLock) {
+    private fun commitSnapshot(
+        incomingRecords: SyncRecords? = null,
+        transform: (Snapshot?) -> Snapshot,
+    ): Pair<Snapshot, Boolean> = synchronized(snapshotLock) {
         val current = readSnapshot()
-        val snapshot = transform(current)
+        val next = transform(current)
+        val now = System.currentTimeMillis()
+        val sameOwner = current?.user?.id.orEmpty().isBlank() || next.user.id.isBlank() ||
+            current?.user?.id.equals(next.user.id, ignoreCase = true)
+        val before = if (sameOwner) TimetableRecords.snapshotRecords(current, dataAt) else emptyMap()
+        val records = incomingRecords ?: TimetableRecords.refresh(before, TimetableRecords.of(next), now)
+        val snapshot = next.copy(timetableRecordFile = if (records.isEmpty()) "" else RecordSync.encode(records))
         if (!snapshotStorage.write(snapshot)) throw IOException("无法保存教务数据")
         prefs.edit {
             putInt(KEY_SCHEMA, SCHEMA)
-            putLong(KEY_AT, System.currentTimeMillis())
+            putLong(KEY_AT, now)
         }
         session.userName = snapshot.user.name
         session.userId = snapshot.user.id
         com.luolit.app.widget.ScheduleWidgets.refresh(context)
-        snapshot to (current != snapshot)
+        snapshot to (current?.data != snapshot.data || current?.user != snapshot.user)
     }
 
     fun clearData() = synchronized(snapshotLock) {
@@ -148,13 +191,18 @@ class Store(private val context: Context) {
      * `getOrDefault(emptyList())` 把整个文件判成空 —— 用户看到的是「手动考试全没了」，
      * 而文件其实还在。现在坏哪条跳哪条，并在诊断日志里留痕。
      */
-    fun readManualExams(): List<Exam> {
-        if (!examFile.exists()) return emptyList()
-        val raw = runCatching { examFile.readText() }.getOrNull().orEmpty()
+    fun readManualExams(): List<Exam> = runCatching { ExamRecords.exams(readExamRecords()) }
+        .onFailure { AuthLog.record("Store", "手动考试读取失败：${it.message}") }.getOrDefault(emptyList())
+
+    fun readExamRecords(): SyncRecords = synchronized(examLock) {
+        if (examRecordFile.exists()) {
+            return RecordSync.decode(examRecordFile.readText()) ?: throw IOException("本机考试同步记录无法读取")
+        }
+        if (!examFile.exists()) return emptyMap()
+        val raw = examFile.readText()
         val array = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull()
         if (array == null) {
-            AuthLog.record("Store", "manual-exams.json 解析失败，按空处理")
-            return emptyList()
+            throw IOException("本机考试文件无法读取")
         }
         val out = ArrayList<Exam>(array.size)
         array.forEach { element ->
@@ -177,14 +225,45 @@ class Store(private val context: Context) {
         if (deduped.size != out.size) {
             AuthLog.record("Store", "手动考试有 ${out.size - deduped.size} 条完全重复，读取时已合并")
         }
-        return deduped
+        RecordSync.seed(ExamRecords.values(deduped), examFile.lastModified())
     }
 
     /** 写入成功才返回 true；失败会让调用方保留旧列表，而不是假装已经存下。 */
-    fun writeManualExams(list: List<Exam>): Boolean =
-        runCatching { examFile.writeText(json.encodeToString(examListCodec, list)) }
-            .onFailure { AuthLog.record("Store", "writeManualExams failed: ${it.message}") }
-            .isSuccess
+    fun writeManualExams(list: List<Exam>): Boolean = editManualExams { list } != null
+
+    fun editManualExams(transform: (List<Exam>) -> List<Exam>): List<Exam>? = synchronized(examLock) {
+        runCatching {
+            val before = try {
+                readExamRecords()
+            } catch (error: IOException) {
+                if (examRecordFile.exists()) throw error
+                // 旧文件仍留在原处。用户可从空列表重新添加考试。
+                emptyMap()
+            }
+            val next = ExamRecords.update(before, transform(ExamRecords.exams(before)), System.currentTimeMillis())
+            if (next != before || !examRecordFile.exists()) saveExamRecords(next)
+            ExamRecords.exams(next)
+        }.onFailure { AuthLog.record("Store", "writeManualExams failed: ${it.message}") }.getOrNull()
+    }
+
+    fun mergeExamRecords(incoming: SyncRecords): Boolean = synchronized(examLock) {
+        val before = readExamRecords()
+        val after = RecordSync.merge(before, incoming)
+        if (after == before) return@synchronized false
+        val exams = ExamRecords.exams(after)
+        saveExamRecords(after)
+        exams != ExamRecords.exams(before)
+    }
+
+    private fun saveExamRecords(records: SyncRecords) {
+        val pending = File.createTempFile("manual-exams-", ".tmp", examRecordFile.parentFile)
+        try {
+            pending.writeText(RecordSync.encode(records))
+            Files.move(pending.toPath(), examRecordFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally {
+            pending.delete()
+        }
+    }
 
     /* ---- 校园卡余额 --------------------------------------------------- */
 
@@ -545,7 +624,10 @@ class Store(private val context: Context) {
     fun clearAll() {
         clearData()
         // 手动考试属于账号数据：换个人登录不该看见上一个人的专业课考试
-        runCatching { examFile.delete() }
+        synchronized(examLock) {
+            examRecordFile.delete()
+            examFile.delete()
+        }
         // 校园卡、电费、查寝都跟着统一身份认证走，一并清掉
         clearCard()
         clearPower()
@@ -559,6 +641,8 @@ class Store(private val context: Context) {
 
     private companion object {
         val snapshotLock = Any()
+        val examLock = Any()
+        val davWriterLock = Any()
         /** 与偏好、凭据共用同一个文件，老用户升级后不需要迁移。 */
         const val FILE = "litkb"
 

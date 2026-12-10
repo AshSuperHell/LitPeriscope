@@ -252,6 +252,38 @@ class WebDavTest {
     }
 
     @Test
+    fun `更新记录文件时带版本条件 遇到冲突后可重新读取`() = runBlocking {
+        val seen = mutableListOf<DavRequest>()
+        val dav = client(DavTransport { request ->
+            seen += request
+            when (request.method) {
+                "GET" -> ok("{}", mapOf("ETag" to "\"rev-2\""))
+                "PUT" -> DavResponse(if ("If-Match" in request.headers) 412 else 201, emptyMap(), ByteArray(0))
+                else -> DavResponse(201, emptyMap(), ByteArray(0))
+            }
+        })
+        val downloaded = requireNotNull(dav.download(anyFile))
+        assertFalse(dav.uploadIfUnchanged(anyFile, "{}", downloaded))
+        assertEquals("\"rev-2\"", seen.last().headers["If-Match"])
+        assertTrue(dav.uploadIfUnchanged(anyFile, "{}", null))
+        assertEquals("*", seen.last().headers["If-None-Match"])
+    }
+
+    @Test
+    fun `没有可比较的版本时拒绝覆盖已有记录文件`() {
+        val seen = mutableListOf<String>()
+        val dav = client(DavTransport { request ->
+            seen += request.method
+            ok("{}")
+        })
+        val error = runCatching {
+            runBlocking { dav.uploadIfUnchanged(anyFile, "{}", dav.download(anyFile)) }
+        }.exceptionOrNull()
+        assertTrue(error is ApiException)
+        assertEquals(listOf("GET"), seen)
+    }
+
+    @Test
     fun `连接测试走探活文件而不是 GET 目录`() {
         // 探活 = 建目录 + PUT 一个探活文件 + 读元数据；不能出现对目录的 GET
         val seen = mutableListOf<String>()

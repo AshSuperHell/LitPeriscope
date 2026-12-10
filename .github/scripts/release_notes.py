@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""根据 git 历史生成 Release 的详细更新说明。
+"""优先使用手写更新日志，缺少时根据 git 历史生成 Release 说明。
 
 用法：release_notes.py <tag> [previous_tag]
 - 不传 previous_tag 时，用 git describe 找当前 tag 之前最近的 tag。
@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 SECTION_BY_TYPE = {
     "feat": "新功能",
@@ -64,6 +65,13 @@ def main() -> int:
     tag = sys.argv[1]
     prev = sys.argv[2] if len(sys.argv) > 2 else previous_tag(tag)
     repo = os.environ.get("GITHUB_REPOSITORY", "AshSuperHell/LitPeriscope")
+    if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        notes = Path(__file__).resolve().parents[1] / "release-notes" / f"{tag}.md"
+        if notes.is_file():
+            print(notes.read_text(encoding="utf-8").rstrip())
+            if prev:
+                print(f"\n[完整提交对比](https://github.com/{repo}/compare/{prev}...{tag})")
+            return 0
 
     sections: dict[str, list[str]] = {name: [] for name in SECTION_ORDER}
     for short, subject in commits(prev, tag):

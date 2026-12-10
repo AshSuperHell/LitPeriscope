@@ -86,39 +86,14 @@ class ScheduleViewModel(
 
     fun backToThisWeek() = edu.jumpToToday()
 
-    /**
-     * 课表下拉。
-     *
-     * **最小刷新**：只重拉教务（课表是教务数据），刷完之后只同步课表那一路 ——
-     * 这一页与考试、设置无关，不该顺手把它们的云端文件也重写一遍。
-     *
-     * 同步放在 [EduController.refresh] 的 `onFinished` 里，而不是「先 refresh 再
-     * autoSync」：后者只有 1.5 秒防抖，教务还没回来，传上去的是**旧课表**。
-     *
-     * **没登录教务时必须照样同步。**
-     * 那种情况 `edu.refresh()` 什么都刷不到（它连 cookie 都没有），`changed` 永远是
-     * false —— 以前就因此永远不触发同步，而这一页恰恰是「只靠网盘看课表」的
-     * 那台设备唯一能拿到课表的地方。真机上撞到过：云端 19 周课表，本地一片空白。
-     */
     fun refresh() {
         if (!edu.canRefreshEdu()) {
-            // 没登录教务：直接按课表那一路同步，云端有就取回来
-            dav.autoSync(setOf(SyncChannel.Timetable))
+            dav.refresh(setOf(SyncChannel.Exams, SyncChannel.Timetable))
             return
         }
-        edu.refresh(
-            onFinished = { changed ->
-                // 教务没刷到新内容也要同步一次：本地课表可能还没同步过，
-                // 或者云端有另一台设备刚传上来的课表。
-                if (changed || !edu.canRefreshEdu() || edu.ui.value.readOnly ||
-                    edu.ui.value.snapshot?.data?.weeks.isNullOrEmpty()
-                ) {
-                    dav.autoSync(setOf(SyncChannel.Timetable))
-                }
-            },
-        )
+        dav.refresh(setOf(SyncChannel.Exams))
+        edu.refresh(onFinished = { dav.refresh(setOf(SyncChannel.Timetable)) })
     }
-
     companion object {
         private const val CLOCK_TICK_MS = 30_000L
 

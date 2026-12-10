@@ -30,6 +30,22 @@ enum class SyncChannel(val key: String, val file: String, val label: String) {
     Exams("exams", "luolit-exams.json", "手动考试"),
     Prefs("prefs", "luolit-prefs.json", "外观与设置"),
     Timetable("timetable", "luolit-timetable.json", "课程表"),
+    ;
+
+    /** 旧客户端仍可读取旧文件，但无法覆盖逐条同步的版本。 */
+    val recordsFile: String get() = file.removeSuffix(".json") + "-v2.json"
+
+    /** 不提供强 ETag 的服务器按安装实例存文件，每个实例只写自己那份。 */
+    private val writerPrefix: String get() = recordsFile.removeSuffix(".json") + "-"
+
+    fun writerFile(writerId: String): String = "$writerPrefix$writerId.json"
+    fun isWriterFile(name: String): Boolean =
+        name.startsWith(writerPrefix) && name.endsWith(".json") &&
+            name.removePrefix(writerPrefix).removeSuffix(".json").matches(WriterId)
+
+    private companion object {
+        val WriterId = Regex("[0-9a-f]{32}")
+    }
 }
 
 /**

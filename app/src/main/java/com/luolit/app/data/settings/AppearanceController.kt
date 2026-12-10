@@ -211,9 +211,9 @@ class AppearanceController(
         private fun loadThemeMode(store: Store): ThemeMode {
             val raw = store.preference.themeMode.trim()
             if (raw.isEmpty()) {
-                val mode = if (legacyDark(store.preference.legacyTheme)) ThemeMode.Dark else ThemeMode.Light
-                store.preference.themeMode = mode.name
-                store.preference.clearLegacyTheme()
+                val legacy = store.preference.legacyTheme
+                val mode = if (legacyDark(legacy)) ThemeMode.Dark else ThemeMode.Light
+                if (legacy != null) store.preference.migrateLegacyTheme(mode.name)
                 return mode
             }
             return when (raw.lowercase()) {
@@ -222,7 +222,7 @@ class AppearanceController(
                 "system" -> ThemeMode.System
                 // 旧版有一段时间把主题名直接写进了模式字段
                 else -> if (legacyDark(raw)) ThemeMode.Dark else ThemeMode.Light
-            }.also { store.preference.themeMode = it.name }
+            }
         }
 
         private fun legacyDark(name: String?): Boolean = when (name?.trim()?.lowercase()) {

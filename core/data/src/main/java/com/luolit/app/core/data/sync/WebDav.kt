@@ -154,7 +154,10 @@ data class DavFile(
     val length: Long,
     /** `Last-Modified` 原始字符串，可为空；只用于界面展示。 */
     val lastModified: String,
-)
+    val etag: String = "",
+) {
+    val hasStrongEtag: Boolean get() = etag.startsWith('"') && etag.endsWith('"') && etag.length >= 2
+}
 
 /** 远端文件元数据。字段缺失时为空。 */
 data class DavMeta(
@@ -255,6 +258,18 @@ class WebDavClient(
     /** 某个通道的文件地址：主机 + (地址自带路径 + 用户目录) + 文件名。 */
     private fun fileUrl(name: String): String = parsed.origin + parsed.root + "/" + name.trimStart('/')
 
+    /** 只接受当前目录下符合通道约定的文件名，忽略服务器返回的目录本身。 */
+    suspend fun listWriterFiles(channel: SyncChannel): List<String> {
+        val response = send("PROPFIND", fileUrl(""), extra = mapOf("Depth" to "1"))
+        check(response, "PROPFIND")
+        if (response.code == 404) return emptyList()
+        if (response.code !in 200..299) throw ApiException(false, "网盘无法列出同步目录（HTTP ${response.code}）")
+        val hrefs = Href.findAll(response.text()).map { it.groupValues[1].trim() }.toList()
+        if (hrefs.isEmpty()) throw ApiException(false, "网盘返回的同步目录无法读取")
+        return hrefs.asSequence().filterNot { it.endsWith('/') }
+            .map { it.substringAfterLast('/') }.filter(channel::isWriterFile).distinct().sorted().toList()
+    }
+
     private suspend fun send(
         method: String,
         url: String,
@@ -350,20 +365,37 @@ class WebDavClient(
             body = body,
             length = response.body.size.toLong(),
             lastModified = response.header("Last-Modified"),
+            etag = response.header("ETag"),
         )
     }
 
     /** 按文件名上传一个通道。 */
     suspend fun upload(name: String, body: String) {
+        put(name, body, emptyMap())
+    }
+
+    /** 只更新刚读取过的版本。并发写入时由调用方重新读取并合并。 */
+    suspend fun uploadIfUnchanged(name: String, body: String, previous: DavFile?): Boolean {
+        val condition = when {
+            previous == null -> "If-None-Match" to "*"
+            previous.hasStrongEtag -> "If-Match" to previous.etag
+            else -> throw ApiException(false, "网盘未提供可校验的文件版本，已保留本机修改")
+        }
+        return put(name, body, mapOf(condition))
+    }
+
+    private suspend fun put(name: String, body: String, condition: Map<String, String>): Boolean {
         createDirectory()
         val response = send(
             method = "PUT",
             url = fileUrl(name),
             body = body.toByteArray(Charsets.UTF_8),
-            extra = mapOf("Content-Type" to "application/json; charset=utf-8"),
+            extra = mapOf("Content-Type" to "application/json; charset=utf-8") + condition,
         )
+        if (condition.isNotEmpty() && response.code in listOf(409, 412)) return false
         check(response, "PUT")
         if (response.code !in 200..299) throw ApiException(false, "上传失败：HTTP ${response.code}")
+        return true
     }
 
     /**
@@ -413,11 +445,12 @@ class WebDavClient(
         // 探活文件用完即删；删不掉不影响结论
         runCatching { send("DELETE", probeUrl) }
         // 顺便回答「云端到底有没有同步数据」：以考试那一路为准（三路同时存在才是常态）
-        return meta(SyncChannel.Exams.file)
+        return meta(SyncChannel.Exams.recordsFile).takeIf { it.exists } ?: meta(SyncChannel.Exams.file)
     }
 
     private companion object {
         /** 探活文件名：以点开头，避免在网盘里显得扎眼。 */
         const val PROBE_FILE = ".luolit-probe"
+        val Href = Regex("""<(?:[\w.-]+:)?href\b[^>]*>\s*([^<]+?)\s*</(?:[\w.-]+:)?href\s*>""", RegexOption.IGNORE_CASE)
     }
 }

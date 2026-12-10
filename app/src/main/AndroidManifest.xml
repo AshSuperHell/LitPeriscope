@@ -13,6 +13,18 @@
     <!-- 应用内下载更新包后交给系统安装器；仍需用户在系统里允许「安装未知应用」 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!--
+        任务日程要从已安装应用里选跳转目标。
+        Android 11+ 不开包可见性时 queryIntentActivities 只返回自己，列表会是空的；
+        这里只声明「桌面图标级别的应用」，不用 QUERY_ALL_PACKAGES。
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".LitApplication"
         android:allowBackup="false"

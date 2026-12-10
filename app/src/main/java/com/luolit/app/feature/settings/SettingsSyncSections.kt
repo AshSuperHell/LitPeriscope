@@ -175,22 +175,17 @@ internal fun davSection(
         )
         add(
             SettingsRowUi.Action(
-                key = "dav-overwrite",
-                title = "上传本机",
-                subtitle = "不比对，直接覆盖",
-                onClick = actions::davOverwriteCloud,
+                key = "dav-sync",
+                title = "立即同步",
+                subtitle = "逐条合并本机与网盘",
+                onClick = actions::davSync,
             ),
         )
-    }
-    val footer = when {
-        dav.pendingPrefs != null -> "设置存在差异，请在上方选择。"
-        else -> null
     }
     return SettingsSectionUi(
         key = "dav",
         // 页面标题已经写着 WebDAV 配置，组头再写一遍是重复
         header = null,
         rows = rows,
-        footer = footer,
     )
 }

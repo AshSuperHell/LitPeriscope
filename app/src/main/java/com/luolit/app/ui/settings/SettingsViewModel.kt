@@ -227,12 +227,7 @@ class SettingsViewModel(
         override fun inspectRemote() = container.dav.inspectRemote()
         override fun dismissRemoteStats() = container.dav.dismissRemoteStats()
         override fun davTest() = container.dav.test()
-        override fun davOverwriteCloud() = container.dav.overwriteCloud()
-    override fun davCancelOverwrite() = container.dav.cancelOverwrite()
-    override fun davConfirmOverwrite() = container.dav.confirmOverwrite()
-        override fun davUseRemotePrefs() = container.dav.useRemotePrefs()
-        override fun davUseLocalPrefs() = container.dav.useLocalPrefs()
-        override fun davCancelPendingPrefs() = container.dav.cancelPendingPrefs()
+        override fun davSync() = container.dav.sync()
 
         /* 更新 */
         override fun checkUpdate() = container.update.check(versionName)

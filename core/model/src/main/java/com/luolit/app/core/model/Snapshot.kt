@@ -115,4 +115,5 @@ data class User(
 data class Snapshot(
     val data: TimetableData,
     val user: User = User(),
+    val timetableRecordFile: String = "",
 )

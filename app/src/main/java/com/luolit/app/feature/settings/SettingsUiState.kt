@@ -326,17 +326,7 @@ interface SettingsActions {
     fun inspectRemote()
     fun dismissRemoteStats()
     fun davTest()
-    /** 手动「本地覆盖云端」：先弹确认层，确认后才上传。 */
-    fun davOverwriteCloud()
-    /** 关掉「上传本机」确认层，什么都不做。 */
-    fun davCancelOverwrite()
-    /** 确认层里拖完滑块：真的开始上传。 */
-    fun davConfirmOverwrite()
-    /** 云端设置与本机不同时，选一份。 */
-    fun davUseRemotePrefs()
-    fun davUseLocalPrefs()
-    /** 关掉设置冲突弹层，什么都不做（点外面 / 返回键）。 */
-    fun davCancelPendingPrefs()
+    fun davSync()
     fun checkUpdate()
     /** 自动检查更新开关：默认关，打开后每天最多查一次。 */
     fun setAutoUpdateCheck(on: Boolean)

@@ -1,10 +1,18 @@
 package com.luolit.app.core.data.pref
 
 import android.content.Context
+import android.content.SharedPreferences
+import java.io.IOException
 import androidx.core.content.edit
 import com.luolit.app.core.data.security.SyncSecret
 import com.luolit.app.core.data.sync.SyncPrefs
+import com.luolit.app.core.data.sync.RecordSync
+import com.luolit.app.core.data.sync.SyncRecord
+import com.luolit.app.core.data.sync.SyncRecords
 import com.luolit.app.core.data.sync.WebDav
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 
 /**
  * 用户偏好：主题、卡片排布、提醒开关、WebDAV 配置。
@@ -26,12 +34,77 @@ class PreferenceStore(context: Context) {
 
     private fun num(key: String, def: Long): Long = (prefs.all[key] as? Number)?.toLong() ?: def
 
+    fun readPrefRecords(): SyncRecords = synchronized(prefSyncLock) {
+        val stored = RecordSync.decode(str(KEY_PREF_RECORDS)).orEmpty()
+        val current = prefs.all
+        val legacyAt = prefAt.coerceAtLeast(0)
+        SyncablePrefs.mapNotNull { key ->
+            val value = when (val raw = current[key]) {
+                is String -> JsonPrimitive(raw)
+                is Number -> JsonPrimitive(raw.toLong())
+                else -> null
+            }
+            val old = stored[key]
+            when {
+                old != null && old.value == value -> key to old
+                value != null -> key to SyncRecord(legacyAt, value)
+                else -> null
+            }
+        }.toMap()
+    }
+
+    private fun writeSyncPref(key: String, value: JsonPrimitive) = synchronized(prefSyncLock) {
+        val before = readPrefRecords()
+        val after = RecordSync.update(before, RecordSync.values(before) + (key to value), System.currentTimeMillis())
+        if (before != after) writePrefRecords(after, setOf(key))
+    }
+
+    fun mergePrefRecords(incoming: SyncRecords): Boolean = synchronized(prefSyncLock) {
+        val valid = incoming.filter { (key, record) -> key in SyncablePrefs && validSyncValue(key, record) }
+        val before = readPrefRecords()
+        val after = RecordSync.merge(before, valid)
+        val changed = after.keys.filter { before[it]?.value != after[it]?.value }.toSet()
+        if (before != after) writePrefRecords(after, changed)
+        changed.isNotEmpty()
+    }
+
+    private fun validSyncValue(key: String, record: SyncRecord): Boolean {
+        if (record.value == null) return true
+        val value = record.value as? JsonPrimitive ?: return false
+        return when (key) {
+            KEY_THEME_SEED -> !value.isString && value.longOrNull != null
+            KEY_AUTO_EDU_MIN, KEY_AUTO_CARD_MIN -> !value.isString && value.intOrNull?.let { it in 15..1440 } == true
+            KEY_DYNAMIC_COLOR, KEY_GLASS_EFFECT, KEY_AUTO_EDU_ON, KEY_AUTO_CARD_ON,
+            KEY_CLASS_REMINDER_ON, KEY_POWER_LOW_ALERT_ON, KEY_CHECKIN_REMINDER_ON, KEY_KEEP_ALIVE_ON ->
+                value.isString && value.content in setOf("on", "off")
+            KEY_SCHEDULE_VIEW_MODE -> value.isString && value.content in setOf("week", "day")
+            else -> value.isString
+        }
+    }
+
+    private fun writePrefRecords(records: SyncRecords, keys: Set<String>) {
+        val edit = prefs.edit()
+        keys.forEach { key -> edit.putSyncValue(key, records[key]?.value as? JsonPrimitive) }
+        edit.putString(KEY_PREF_RECORDS, RecordSync.encode(records))
+        if (keys.isNotEmpty()) edit.putLong(KEY_PREF_AT, System.currentTimeMillis())
+        if (!edit.commit()) throw IOException("无法保存设置同步记录")
+    }
+
+    private fun SharedPreferences.Editor.putSyncValue(key: String, value: JsonPrimitive?) {
+        when {
+            value == null -> remove(key)
+            key == KEY_THEME_SEED -> putLong(key, requireNotNull(value.longOrNull))
+            key == KEY_AUTO_EDU_MIN || key == KEY_AUTO_CARD_MIN -> putInt(key, requireNotNull(value.intOrNull))
+            else -> putString(key, value.content)
+        }
+    }
+
     /* ---- 外观 --------------------------------------------------------- */
 
     /** `system` / `light` / `dark`。空串表示还没迁移过，由界面用 [legacyTheme] 翻译一次后写回。 */
     var themeMode: String
         get() = str(KEY_THEME_MODE)
-        set(value) = prefs.edit { putString(KEY_THEME_MODE, value) }
+        set(value) = writeSyncPref(KEY_THEME_MODE, JsonPrimitive(value))
 
     /**
      * 界面**已经算好**的深浅结果，给桌面小组件用。
@@ -67,6 +140,12 @@ class PreferenceStore(context: Context) {
 
     fun clearLegacyTheme() = prefs.edit { remove(KEY_THEME_LEGACY) }
 
+    /** 只翻译老设备已有的主题，不把首次启动的缺省值记成一次用户编辑。 */
+    fun migrateLegacyTheme(value: String) = prefs.edit {
+        putString(KEY_THEME_MODE, value)
+        remove(KEY_THEME_LEGACY)
+    }
+
     /**
      * 是否跟随壁纸动态取色，默认开。
      *
@@ -85,12 +164,12 @@ class PreferenceStore(context: Context) {
      */
     var dynamicColor: Boolean
         get() = str(KEY_DYNAMIC_COLOR, "on") != "off"
-        set(value) = prefs.edit { putString(KEY_DYNAMIC_COLOR, if (value) "on" else "off") }
+        set(value) = writeSyncPref(KEY_DYNAMIC_COLOR, JsonPrimitive(if (value) "on" else "off"))
 
     /** 不跟壁纸取色时的主题色（ARGB）。0 = 还没选过，用默认洛理蓝。 */
     var themeSeed: Long
         get() = num(KEY_THEME_SEED, 0L)
-        set(value) = prefs.edit { putLong(KEY_THEME_SEED, value) }
+        set(value) = writeSyncPref(KEY_THEME_SEED, JsonPrimitive(value))
 
     /**
      * 液态玻璃（栏、控件、菜单、面板的模糊与折射）。
@@ -104,12 +183,12 @@ class PreferenceStore(context: Context) {
      */
     var glassEffect: Boolean
         get() = str(KEY_GLASS_EFFECT, "on") != "off"
-        set(value) = prefs.edit { putString(KEY_GLASS_EFFECT, if (value) "on" else "off") }
+        set(value) = writeSyncPref(KEY_GLASS_EFFECT, JsonPrimitive(if (value) "on" else "off"))
 
     /** 课表视图模式：`week` = 整周课表网格，`day` = 单日长条时间轴。由课表页分段切换器直接消费。 */
     var scheduleViewMode: String
         get() = str(KEY_SCHEDULE_VIEW_MODE, "week")
-        set(value) = prefs.edit { putString(KEY_SCHEDULE_VIEW_MODE, value) }
+        set(value) = writeSyncPref(KEY_SCHEDULE_VIEW_MODE, JsonPrimitive(value))
 
     /* ---- 卡片排布 ----------------------------------------------------- */
 
@@ -125,11 +204,11 @@ class PreferenceStore(context: Context) {
      */
     var overviewOrder: String
         get() = str(KEY_OVERVIEW_ORDER)
-        set(value) = prefs.edit { putString(KEY_OVERVIEW_ORDER, value) }
+        set(value) = writeSyncPref(KEY_OVERVIEW_ORDER, JsonPrimitive(value))
 
     var overviewHidden: String
         get() = str(KEY_OVERVIEW_HIDDEN)
-        set(value) = prefs.edit { putString(KEY_OVERVIEW_HIDDEN, value) }
+        set(value) = writeSyncPref(KEY_OVERVIEW_HIDDEN, JsonPrimitive(value))
 
     /**
      * 原子同步落盘概览卡片顺序、隐藏项与偏好时间戳。
@@ -156,17 +235,17 @@ class PreferenceStore(context: Context) {
      */
     var navHidden: String
         get() = str(KEY_NAV_HIDDEN)
-        set(value) = prefs.edit { putString(KEY_NAV_HIDDEN, value) }
+        set(value) = writeSyncPref(KEY_NAV_HIDDEN, JsonPrimitive(value))
 
     /** 概览首行称呼：`real` = 真实姓名，`nick` = 昵称。 */
     var nameMode: String
         get() = str(KEY_NAME_MODE, "real")
-        set(value) = prefs.edit { putString(KEY_NAME_MODE, value) }
+        set(value) = writeSyncPref(KEY_NAME_MODE, JsonPrimitive(value))
 
     /** 昵称。空串 = 没设过，界面回落成「同学」。 */
     var nickname: String
         get() = str(KEY_NICKNAME)
-        set(value) = prefs.edit { putString(KEY_NICKNAME, value) }
+        set(value) = writeSyncPref(KEY_NICKNAME, JsonPrimitive(value))
 
     /**
      * 桌面图标样式（`LauncherIcon.name`）。
@@ -272,12 +351,12 @@ class PreferenceStore(context: Context) {
 
     var autoEduRefreshOn: Boolean
         get() = str(KEY_AUTO_EDU_ON) == "on"
-        set(value) = prefs.edit { putString(KEY_AUTO_EDU_ON, if (value) "on" else "off") }
+        set(value) = writeSyncPref(KEY_AUTO_EDU_ON, JsonPrimitive(if (value) "on" else "off"))
 
     /** 间隔（分钟），限制在 15 分钟到 24 小时之间。 */
     var autoEduRefreshMinutes: Int
         get() = num(KEY_AUTO_EDU_MIN, 60L).toInt().coerceIn(15, 1440)
-        set(value) = prefs.edit { putInt(KEY_AUTO_EDU_MIN, value.coerceIn(15, 1440)) }
+        set(value) = writeSyncPref(KEY_AUTO_EDU_MIN, JsonPrimitive(value.coerceIn(15, 1440)))
 
     var autoEduRefreshAt: Long
         get() = num(KEY_AUTO_EDU_AT, 0L)
@@ -285,11 +364,11 @@ class PreferenceStore(context: Context) {
 
     var autoCardRefreshOn: Boolean
         get() = str(KEY_AUTO_CARD_ON) == "on"
-        set(value) = prefs.edit { putString(KEY_AUTO_CARD_ON, if (value) "on" else "off") }
+        set(value) = writeSyncPref(KEY_AUTO_CARD_ON, JsonPrimitive(if (value) "on" else "off"))
 
     var autoCardRefreshMinutes: Int
         get() = num(KEY_AUTO_CARD_MIN, 60L).toInt().coerceIn(15, 1440)
-        set(value) = prefs.edit { putInt(KEY_AUTO_CARD_MIN, value.coerceIn(15, 1440)) }
+        set(value) = writeSyncPref(KEY_AUTO_CARD_MIN, JsonPrimitive(value.coerceIn(15, 1440)))
 
     var autoCardRefreshAt: Long
         get() = num(KEY_AUTO_CARD_AT, 0L)
@@ -297,7 +376,7 @@ class PreferenceStore(context: Context) {
 
     var classReminderOn: Boolean
         get() = str(KEY_CLASS_REMINDER_ON) == "on"
-        set(value) = prefs.edit { putString(KEY_CLASS_REMINDER_ON, if (value) "on" else "off") }
+        set(value) = writeSyncPref(KEY_CLASS_REMINDER_ON, JsonPrimitive(if (value) "on" else "off"))
 
     /** 已提醒过的那节课，避免同节课重复通知。 */
     var lastClassReminderKey: String
@@ -306,7 +385,7 @@ class PreferenceStore(context: Context) {
 
     var powerLowAlertOn: Boolean
         get() = str(KEY_POWER_LOW_ALERT_ON) == "on"
-        set(value) = prefs.edit { putString(KEY_POWER_LOW_ALERT_ON, if (value) "on" else "off") }
+        set(value) = writeSyncPref(KEY_POWER_LOW_ALERT_ON, JsonPrimitive(if (value) "on" else "off"))
 
     var powerLowAlertAt: Long
         get() = num(KEY_POWER_LOW_ALERT_AT, 0L)
@@ -314,7 +393,7 @@ class PreferenceStore(context: Context) {
 
     var keepAliveOn: Boolean
         get() = str(KEY_KEEP_ALIVE_ON) == "on"
-        set(value) = prefs.edit { putString(KEY_KEEP_ALIVE_ON, if (value) "on" else "off") }
+        set(value) = writeSyncPref(KEY_KEEP_ALIVE_ON, JsonPrimitive(if (value) "on" else "off"))
 
     var keepAliveLastAt: Long
         get() = num(KEY_KEEP_ALIVE_LAST_AT, 0L)
@@ -330,7 +409,7 @@ class PreferenceStore(context: Context) {
 
     var checkinReminderOn: Boolean
         get() = str(KEY_CHECKIN_REMINDER_ON) == "on"
-        set(value) = prefs.edit { putString(KEY_CHECKIN_REMINDER_ON, if (value) "on" else "off") }
+        set(value) = writeSyncPref(KEY_CHECKIN_REMINDER_ON, JsonPrimitive(if (value) "on" else "off"))
 
     var checkinReminderLastDate: String
         get() = str(KEY_CHECKIN_REMINDER_LAST_DATE)
@@ -609,6 +688,14 @@ class PreferenceStore(context: Context) {
     }
 
     private companion object {
+        val prefSyncLock = Any()
+        const val KEY_PREF_RECORDS = "webdavPrefRecordsV2"
+        val SyncablePrefs = setOf(
+            KEY_THEME_MODE, KEY_OVERVIEW_ORDER, KEY_OVERVIEW_HIDDEN, KEY_NAV_HIDDEN, KEY_NAME_MODE, KEY_NICKNAME,
+            KEY_DYNAMIC_COLOR, KEY_THEME_SEED, KEY_GLASS_EFFECT, KEY_SCHEDULE_VIEW_MODE,
+            KEY_CLASS_REMINDER_ON, KEY_POWER_LOW_ALERT_ON, KEY_CHECKIN_REMINDER_ON, KEY_KEEP_ALIVE_ON,
+            KEY_AUTO_EDU_ON, KEY_AUTO_EDU_MIN, KEY_AUTO_CARD_ON, KEY_AUTO_CARD_MIN,
+        )
         /** 与旧版共用同一个文件，老用户的偏好不需要迁移就能读到。 */
         const val FILE = "litkb"
         const val KEY_THEME_MODE = "themeMode"

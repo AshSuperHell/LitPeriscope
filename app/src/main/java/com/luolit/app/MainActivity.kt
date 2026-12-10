@@ -200,11 +200,18 @@ class MainActivity : ComponentActivity() {
                                 taskSchedule = {
                                     val controller = container.tasks
                                     val tasks by controller.tasks.collectAsState()
+                                    val mode by controller.viewMode.collectAsState()
                                     TaskScheduleScreen(
                                         tasks = tasks,
+                                        viewMode = mode,
+                                        onSwitchMode = controller::setViewMode,
                                         onSave = controller::save,
                                         onComplete = controller::complete,
                                         onDelete = controller::delete,
+                                        onMoveOccurrence = controller::moveOccurrence,
+                                        onSetOccurrenceTime = controller::setOccurrenceTime,
+                                        onResetOccurrenceTime = controller::clearDayTime,
+                                        onRemoveOccurrence = controller::removeOccurrence,
                                     )
                                 },
                                 onOverviewRefresh = overviewVm::refresh,

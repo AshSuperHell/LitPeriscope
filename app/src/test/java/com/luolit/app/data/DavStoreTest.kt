@@ -8,10 +8,13 @@ import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.core.data.sync.SyncChannel
 import com.luolit.app.core.data.sync.SyncCodec
 import com.luolit.app.core.data.sync.SyncPrefs
+import com.luolit.app.core.data.sync.ExamRecords
+import com.luolit.app.core.data.sync.RecordSync
 import com.luolit.app.core.data.sync.WebDav
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Grades
 import com.luolit.app.core.model.Week
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -41,6 +44,42 @@ class DavStoreTest {
     fun clear() {
         prefs.edit().clear().commit()
         Store(context).clearAll()
+    }
+
+    @Test
+    fun `离线删考试后重启 旧网盘记录不会重新出现`() {
+        val store = Store(context)
+        val exam = Exam("2026-12-21", "09:00", "10:00", "高数", "A101", manual = true, id = "m1")
+        assertTrue(store.writeManualExams(listOf(exam)))
+        val stale = store.readExamRecords()
+        assertTrue(store.writeManualExams(emptyList()))
+
+        val restarted = Store(context)
+        restarted.mergeExamRecords(stale)
+        assertTrue(restarted.readManualExams().isEmpty())
+        val deletion = restarted.readExamRecords().getValue("id:m1")
+        val newer = RecordSync.seed(ExamRecords.values(listOf(exam.copy(place = "B203"))), deletion.changedAt + 1)
+        assertTrue(restarted.mergeExamRecords(newer))
+        assertEquals("B203", Store(context).readManualExams().single().place)
+    }
+
+    @Test
+    fun `设置写入分别记时间且导入不会重记本机未改的设置`() {
+        val store = Store(context)
+        store.preference.themeMode = "Dark"
+        val theme = store.preference.readPrefRecords().getValue("themeMode")
+        store.preference.nickname = "小罗"
+        val nickname = store.preference.readPrefRecords().getValue("nickname")
+        assertTrue(nickname.changedAt > theme.changedAt)
+        assertEquals(theme, store.preference.readPrefRecords().getValue("themeMode"))
+
+        val cloud = RecordSync.seed(mapOf("nickname" to JsonPrimitive("")), nickname.changedAt + 1)
+        assertTrue(store.preference.mergePrefRecords(cloud))
+        val restarted = Store(context).preference
+        assertEquals("Dark", restarted.themeMode)
+        assertEquals("", restarted.nickname)
+        assertEquals(theme, restarted.readPrefRecords().getValue("themeMode"))
+        assertEquals(cloud.getValue("nickname"), restarted.readPrefRecords().getValue("nickname"))
     }
 
     @Test

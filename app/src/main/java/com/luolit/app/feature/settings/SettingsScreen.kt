@@ -245,12 +245,7 @@ private object PreviewActions : SettingsActions {
     override fun dismissRemoteStats() = Unit
     override fun openDavEditor() = Unit
     override fun davTest() = Unit
-    override fun davOverwriteCloud() = Unit
-    override fun davCancelOverwrite() = Unit
-    override fun davConfirmOverwrite() = Unit
-    override fun davUseRemotePrefs() = Unit
-    override fun davUseLocalPrefs() = Unit
-    override fun davCancelPendingPrefs() = Unit
+    override fun davSync() = Unit
     override fun checkUpdate() = Unit
     override fun setAutoUpdateCheck(on: Boolean) = Unit
     override fun downloadUpdate() = Unit

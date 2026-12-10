@@ -273,34 +273,6 @@ open class TaskViewModel(
     /** 成绩 Repository 等其他数据源写入快照后，重新同步只读状态。 */
     open fun reloadSnapshotFromStore() = container.edu.reloadFromStore()
 
-    /**
-     * 测试入口：造一个「云端设置与本机不同」的现场。
-     *
-     * 真实流程里这由同步时的设置比对产生；测试只需要这个状态本身。
-     */
-    internal var pendingImportForTest: com.luolit.app.core.data.sync.SyncPrefs?
-        get() = container.dav.ui.value.pendingPrefs
-        set(value) {
-            container.dav.setPendingPrefsForTest(value)
-        }
-
-    // ------------------------------------------------------------------ WebDAV
-
-    /*
-     * 这一整块转发（配置、测试连接、上传、下载、导入确认、以及旧的「从网盘恢复」页）
-     * 都删了。
-     *
-     * 它们曾经让「网盘同步到底接没接上」变得不可 `grep` —— 看着有十几个入口，
-     * 实际一个都没被点过。设置页早就直连 `container.dav`，界面点「导入」走的是
-     * `SettingsActions.davConfirmImport`（见 `docs/DEFECTS.md` D6 / D18）。
-     *
-     * 旧流程的 `requestDavImport` / `cancelDavImport` 一起删：它们切到
-     * `Phase.DavSetup`，而那个阶段从 Mochi 界面落地起就没有任何页面渲染它 ——
-     * 又一个「代码齐全、点不到」。
-     *
-     * 唯一保留的是 [pendingImportForTest]：那是测试造现场用的，不冒充界面入口。
-     */
-
     // ------------------------------------------------------------------ 校园卡 & 寝室电费
 
     /*

@@ -43,8 +43,6 @@ class ExamController(
 
     /** 新增或修改一条。`id` 为空视为新增（界面上可能已经生成 id，不能拿空串当判据）。 */
     fun save(exam: Exam) {
-        val current = _manual.value
-        val isNew = current.none { it.id == exam.id }
         val entry = exam.copy(id = exam.id.ifBlank { ManualExam.newId() }, manual = true)
         /*
          * 同内容去重：两条除了 id 之外完全一样，就是同一场考试。
@@ -54,14 +52,15 @@ class ExamController(
          * 编辑已有记录时，把「除了自己以外」的同内容记录清掉。
          */
         val sameContent = SyncMerge.contentKey(entry)
-        val duplicates = current.filter {
-            it.id != entry.id && SyncMerge.contentKey(it) == sameContent
+        var isNew = false
+        var removedDuplicate = false
+        val next = store.editManualExams { current ->
+            isNew = current.none { it.id == entry.id }
+            val duplicates = current.filter { it.id != entry.id && SyncMerge.contentKey(it) == sameContent }
+            removedDuplicate = duplicates.isNotEmpty()
+            (current - duplicates.toSet()).filterNot { it.id == entry.id } + entry
         }
-        val next = (current - duplicates.toSet())
-            .filterNot { it.id == entry.id }
-            .plus(entry)
-            .sorted()
-        if (!store.writeManualExams(next)) {
+        if (next == null) {
             events.toast("保存失败，请检查存储空间")
             return
         }
@@ -77,7 +76,7 @@ class ExamController(
          */
         val clashes = ManualExam.overlaps(entry, next, excludeId = entry.id)
         val base = when {
-            duplicates.isNotEmpty() -> "已合并重复的同一场考试"
+            removedDuplicate -> "已合并重复的同一场考试"
             isNew -> "已添加考试"
             else -> "已保存修改"
         }
@@ -93,8 +92,8 @@ class ExamController(
 
     fun delete(id: String) {
         if (id.isBlank()) return
-        val next = _manual.value.filterNot { it.id == id }
-        if (!store.writeManualExams(next)) {
+        val next = store.editManualExams { current -> current.filterNot { it.id == id } }
+        if (next == null) {
             events.toast("删除失败，请检查存储空间")
             return
         }
@@ -103,6 +102,4 @@ class ExamController(
         onChanged?.invoke()
     }
 
-    private fun List<Exam>.sorted(): List<Exam> =
-        sortedWith(compareBy({ it.date }, { it.startMinute }, { it.course }))
 }

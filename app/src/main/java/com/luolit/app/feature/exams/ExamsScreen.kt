@@ -41,7 +41,6 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiChipDefaults
-import ui.feice.mochi.basic.MochiChipGroup
 import ui.feice.mochi.basic.MochiConfirmationDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
@@ -49,8 +48,6 @@ import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiDropdownDefaults
 import ui.feice.mochi.basic.MochiPopoverButton
-import ui.feice.mochi.effect.content.MochiBlurCrossfade
-import ui.feice.mochi.effect.content.MochiBlurTransitions
 import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
@@ -253,13 +250,11 @@ fun ExamsScreen(
                                         }
                                     },
                                     buttonContent = {
-                                        MochiBlurCrossfade(
-                                            targetState = weekPickerLabel,
-                                            transition = MochiBlurTransitions.Replace,
-                                            contentAlignment = Alignment.CenterStart,
-                                        ) { value ->
-                                            Text(value, style = MochiTheme.textStyles.body, maxLines = 1)
-                                        }
+                                        Text(
+                                            text = weekPickerLabel,
+                                            style = MochiTheme.textStyles.body,
+                                            maxLines = 1,
+                                        )
                                     },
                                 )
                             }
@@ -376,7 +371,14 @@ fun ExamsScreen(
             }
 
             MochiListSection(header = "学期") {
-                MochiChipGroup(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                // 同主列表：避免 MochiChipGroup 自带的 Offscreen + DstOut 遮罩拖慢弹层首帧
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     MochiChip(
                         label = "不填",
                         selected = draft.term.isBlank(),
