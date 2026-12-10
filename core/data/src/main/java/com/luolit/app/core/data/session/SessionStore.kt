@@ -40,6 +40,23 @@ class SessionStore(context: Context) {
 
     val loggedIn: Boolean get() = cookie.contains("JSESSIONID")
 
+    /** 新会话首次拉取完成前，磁盘上的快照仍属于原来的数据来源。 */
+    var eduCachePending: Boolean
+        get() = num(KEY_EDU_CACHE_PENDING, 0L) != 0L
+        set(value) = prefs.edit { putLong(KEY_EDU_CACHE_PENDING, if (value) 1L else 0L) }
+
+    fun startEduSession(cookie: String) {
+        eduCachePending = true
+        this.cookie = cookie
+        sessionExpired = false
+    }
+
+    fun expireEduSession() {
+        eduCachePending = true
+        cookie = ""
+        sessionExpired = true
+    }
+
     /**
      * 登录态被判失效过（教务返回未登录）。
      *
@@ -125,7 +142,10 @@ class SessionStore(context: Context) {
     fun clearCookie() {
         writeSecret(KEY_COOKIE, "")
         sessionExpired = false
-        prefs.edit { remove(KEY_EXPIRED) }
+        prefs.edit {
+            remove(KEY_EXPIRED)
+            remove(KEY_EDU_CACHE_PENDING)
+        }
     }
 
     fun clearXsfw() {
@@ -147,6 +167,7 @@ class SessionStore(context: Context) {
             .forEach { writeSecret(it, "") }
         prefs.edit {
             remove(KEY_EXPIRED)
+            remove(KEY_EDU_CACHE_PENDING)
             remove(KEY_NAME)
             remove(KEY_ID)
         }
@@ -217,6 +238,7 @@ class SessionStore(context: Context) {
         const val SUFFIX = ".enc"
         const val KEY_COOKIE = "cookie"
         const val KEY_EXPIRED = "sessionExpired"
+        const val KEY_EDU_CACHE_PENDING = "eduCachePending"
         const val KEY_NAME = "userName"
         const val KEY_ID = "userId"
         const val KEY_CARD_COOKIE = "cardCookie"

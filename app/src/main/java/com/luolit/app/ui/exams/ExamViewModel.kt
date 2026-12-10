@@ -79,8 +79,7 @@ class ExamViewModel(
      * 唯一能拿到考试的地方（真机上撞到过：云端 4 场，页面一片空白）。
      */
     fun refresh() {
-        val eduReady = edu.ui.value.phase != Phase.NeedLogin
-        if (!eduReady) {
+        if (!edu.canRefreshEdu()) {
             // 没登录教务：直接按考试 + 课表同步，云端有就取回来
             dav.autoSync(setOf(SyncChannel.Exams, SyncChannel.Timetable))
             return
@@ -90,7 +89,7 @@ class ExamViewModel(
                 // 教务没刷到新内容也要同步：本地可能还没同步过，
                 // 或者云端有另一台设备刚传上来的考试。
                 val snapshot = edu.ui.value.snapshot
-                if (changed || snapshot == null || snapshot.data.exams.isEmpty()) {
+                if (changed || edu.ui.value.readOnly || snapshot == null || snapshot.data.exams.isEmpty()) {
                     dav.autoSync(setOf(SyncChannel.Exams, SyncChannel.Timetable))
                 }
             },

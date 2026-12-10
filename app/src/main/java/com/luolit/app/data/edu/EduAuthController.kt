@@ -114,14 +114,11 @@ class EduAuthController(
                     _ui.update { it.copy(busy = false, error = "登录成功，但这台机器存不了密码") }
                     return@launch
                 }
-                withContext(Dispatchers.IO) {
-                    store.session.cookie = session.cookie
-                    store.session.sessionExpired = false
-                    // 存下密码就是同意自动重登，开关跟着打开
-                    store.preference.eduAutoLoginOn = true
-                    store.clearData()
-                }
+                if (!gate.isCurrent(gen)) return@launch
                 gate.bump()
+                store.session.startEduSession(session.cookie)
+                // 存下密码就是同意自动重登，开关跟着打开。
+                store.preference.eduAutoLoginOn = true
                 _ui.update { read(store).copy(busy = false, error = null) }
                 events.toast("教务账号密码已加密存本机，掉线会自动重登")
                 onLoginSucceeded()

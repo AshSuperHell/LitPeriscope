@@ -23,6 +23,7 @@ import com.luolit.app.model.Phase
 import com.luolit.app.model.RefreshMark
 import com.luolit.app.notify.ClassReminderScheduler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,7 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 教务数据块：快照刷新、登录/退出后的阶段流转，其余所有块（校园卡、考试、查寝、
@@ -59,6 +60,9 @@ class EduController(
     private val sso: SsoController,
     private val notify: NotifyController,
     private val auth: EduAuthController,
+    private val fetchEdu: suspend (String) -> DataService.RefreshResult = { cookie ->
+        withContext(Dispatchers.IO) { DataService.build(cookie) }
+    },
 ) {
 
     private val _ui = MutableStateFlow(EduUiState())
@@ -70,8 +74,12 @@ class EduController(
     /** 启动时电费放了半天没更新：顺手拉一次读数。 */
     var onPowerStale: () -> Unit = {}
 
-    /** 刷新的互斥闸门。 */
-    private val refreshGuard = AtomicBoolean(false)
+    /** 同一会话只跑一次刷新。登录换代后可以立即开始首次刷新。 */
+    private val refreshingGeneration = AtomicInteger(-1)
+
+    private val hasEduSession: Boolean get() = store.session.loggedIn
+
+    fun canRefreshEdu(): Boolean = hasEduSession || auth.canAutoLogin()
 
     /** 上一次「几秒后收回刷新标记」的协程，新的标记出现时要把旧的取消掉。 */
     private var clearMarkJob: Job? = null
@@ -113,7 +121,7 @@ class EduController(
          * 判据在 [shouldAutoRefreshOnStart] 里，单测钉住。
          */
         val ageSeconds = if (snapshot != null) (System.currentTimeMillis() - store.dataAt) / 1000 else null
-        val willRefresh = shouldAutoRefreshOnStart(
+        val willRefresh = (loggedIn && store.session.eduCachePending) || shouldAutoRefreshOnStart(
             loggedIn = loggedIn,
             hasSnapshot = snapshot != null,
             autoRefreshOn = store.preference.autoEduRefreshOn,
@@ -124,7 +132,7 @@ class EduController(
                 loggedIn && snapshot != null -> it.copy(
                     phase = Phase.Ready,
                     snapshot = snapshot,
-                    readOnly = false,
+                    readOnly = store.session.eduCachePending,
                     everExpired = false,
                     lastSyncAt = store.dataAt,
                     weekIndex = weekIndexOfToday(snapshot),
@@ -189,10 +197,10 @@ class EduController(
         // 以前这里只同步课表，于是考试永远是空的 —— 云端 4 场，页面上一场都没有，
         // 而用户完全看不出是「少同步了一路」。
         //
-        // 判断条件用「缺什么补什么」：没快照 → 课表；没有手动考试 → 考试。
+        // 分别检查快照里的课表和独立存放的手动考试。
         // 设置不在这里补：它需要用户二选一，开机就弹框太打扰。
         val missing = buildSet {
-            if (store.readSnapshot() == null) add(SyncChannel.Timetable)
+            if (snapshot?.data?.weeks.isNullOrEmpty()) add(SyncChannel.Timetable)
             if (store.readManualExams().isEmpty()) add(SyncChannel.Exams)
         }
         if (missing.isNotEmpty()) dav.autoSync(missing)
@@ -223,8 +231,14 @@ class EduController(
         // 被挡下的若是手动点击，至少要把转圈点亮 —— 启动时那次静默刷新可能正在跑，
         // 用户这时点刷新，如果一点反馈都没有，看上去就是「按钮坏了」。收尾由正在
         // 跑的那次负责（它结束时会写 refreshing = false）。
-        if (!refreshGuard.compareAndSet(false, true)) {
-            if (!silent) _ui.update { it.copy(refreshing = true) }
+        val gen = gate.current()
+        val activeGeneration = refreshingGeneration.getAndUpdate { maxOf(it, gen) }
+        if (activeGeneration >= gen) {
+            if (activeGeneration == gen && !silent) _ui.update { it.copy(refreshing = true) }
+            return
+        }
+        if (!gate.isCurrent(gen)) {
+            refreshingGeneration.compareAndSet(gen, -1)
             return
         }
 
@@ -244,7 +258,7 @@ class EduController(
 
         scope.launch {
             try {
-                val gen = gate.current()
+                if (!gate.isCurrent(gen)) return@launch
                 // 刷新时先给「该登录但会话已失效」的账户一次静默登录机会。
                 // 用户主动退出后凭证已被清掉，因此这里不会把账户又登回去。
                 auth.autoLoginMissing()
@@ -298,19 +312,21 @@ class EduController(
                     return@launch
                 }
 
-                val jwResult = if (hasJw) {
-                    runCatching { withContext(Dispatchers.IO) { DataService.build(cookie) } }
-                        .onFailure {
-                            AuthLog.record("Refresh", "jwError auth=${(it as? ApiException)?.auth} msg=${it.message}")
-                            if ((it as? ApiException)?.auth == true) { store.session.clearCookie(); store.session.sessionExpired = true }
-                        }
+                var jwResult = if (hasJw) {
+                    runCatching { fetchEdu(cookie) }
                 } else {
                     Result.failure(ApiException(true, "教务未登录"))
                 }
                 val jwAuthFailed = (jwResult.exceptionOrNull() as? ApiException)?.auth == true
-                val snapshot = jwResult.getOrNull()
                 // 拉数据这段时间里用户退出了：这次结果已经作废，别往盘上写
-                if (!gate.isCurrent(gen)) return@launch
+                if (!gate.isCurrent(gen) || (hasJw && store.session.cookie != cookie)) return@launch
+                if (hasJw) jwResult.exceptionOrNull()?.let {
+                    if (it is CancellationException) throw it
+                    AuthLog.record("Refresh", "jwError auth=$jwAuthFailed msg=${it.message}")
+                    if (jwAuthFailed && store.session.cookie == cookie) {
+                        store.session.expireEduSession()
+                    }
+                }
                 // 一卡通单独刷余额（不管教务成败）。先走 fetchOrRenew 尝试 CAS 静默续签；
                 // 若仍提示 auth = true，**保留异常**，让界面能如实检测到「登录失效」。
                 //
@@ -359,6 +375,28 @@ class EduController(
                 //  - 教务：有 cookie 或 sessionExpired=true（失效标记还在）都算期望登录；
                 //  - 一卡通：有 cookie 或 cardEverBound=true（这台设备绑过）都算期望登录。
                 // 用户主动退出/解绑会把标记清掉，那时才算「真的没登录」。
+                val snapshot = jwResult.getOrNull()?.let { fetched ->
+                    try {
+                        val saved = withContext(Dispatchers.IO) {
+                            store.updateSnapshot { cached ->
+                                if (!gate.isCurrent(gen) || store.session.cookie != cookie) {
+                                    throw CancellationException()
+                                }
+                                fetched.withCachedExams(cached)
+                            }
+                        }
+                        if (!gate.isCurrent(gen) || store.session.cookie != cookie) return@launch
+                        store.session.eduCachePending = false
+                        store.session.sessionExpired = false
+                        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
+                        saved
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        jwResult = Result.failure(e)
+                        null
+                    }
+                }
                 val jwExpected = hasJw || store.session.sessionExpired
                 // cardExpected 已在上面算过（判 cardResult 时就要用），这里不再重复
                 val jwFailed = jwExpected && snapshot == null
@@ -381,15 +419,9 @@ class EduController(
                     if (cardFailed) cardResult.exceptionOrNull()?.message?.let { add(it) }
                 }.joinToString("；")
 
-                // 数据层照常：刷到的就落盘。落盘是否成功这里不再关心是否要同步，
-                // 同步的触发点已经收归到考试页下拉与本地考试变化。
-                if (snapshot != null) {
-                    withContext(Dispatchers.IO) { store.writeSnapshot(snapshot) }
-                    store.session.sessionExpired = false
-                    runCatching { ClassReminderScheduler.sync(store.appContext, store) }
-                }
+                val cached = store.readSnapshot()
                 _ui.update {
-                    val hasCache = (snapshot ?: it.snapshot) != null
+                    val hasCache = cached != null
                     it.copy(
                         // **登录成功 ≠ 这次一定拉到了数据**。教务刚登录完就赶上网络抖动时，
                         // 旧写法 `anySuccess || hasSnapshot` 会把人送回登录门 —— 用户刚从
@@ -400,19 +432,19 @@ class EduController(
                             jwAuthFailed || !store.session.loggedIn -> Phase.NeedLogin
                             else -> Phase.Failed
                         },
-                        snapshot = snapshot ?: it.snapshot,
+                        snapshot = cached,
                         refreshing = false,
                         error = if (anyFailure) detail.ifBlank { reason } else null,
                         // 只读 = 「没有可用登录态」或「这次没刷到，数据不是实时」；
                         // 有缓存才有得看，没缓存时只读没有意义。
-                        readOnly = hasCache && (jwFailed || !store.session.loggedIn),
+                        readOnly = hasCache && (jwFailed || !hasEduSession || store.session.eduCachePending),
                         everExpired = when {
                             anySuccess -> false
                             jwAuthFailed -> true
                             else -> it.everExpired
                         },
-                        lastSyncAt = if (anySuccess) System.currentTimeMillis() else it.lastSyncAt,
-                        weekIndex = if (snapshot != null) weekIndexOfToday(snapshot) else it.weekIndex,
+                        lastSyncAt = store.dataAt,
+                        weekIndex = if (cached != it.snapshot) weekIndexOfToday(cached) else it.weekIndex,
                         refreshMark = when {
                             silent -> it.refreshMark
                             // 一半成功、一半失败：既不是对号也不是「刷新失败」。
@@ -448,7 +480,7 @@ class EduController(
                 // 同步包里只有手动考试与设置，救不了「看不到课表」这件事。
                 onFinished?.invoke(anySuccess)
             } finally {
-                refreshGuard.set(false)
+                refreshingGeneration.compareAndSet(gen, -1)
             }
         }
     }
@@ -478,6 +510,7 @@ class EduController(
      */
     fun onLoginResult(cookie: String?) {
         if (cookie.isNullOrBlank() || !cookie.contains("JSESSIONID")) {
+            if (hasEduSession) return
             // 只剩只读数据的人点「重新登录」又取消了：不要把已有数据一起收走
             val hasCache = _ui.value.snapshot != null
             _ui.update {
@@ -491,21 +524,11 @@ class EduController(
             return
         }
         AuthLog.record("EduLogin", "onLoginResult keys=${AuthLog.cookieKeys(cookie)}")
-        store.session.cookie = cookie
-        store.session.sessionExpired = false
-        store.clearData()
         // 换了账号：上一个账号还在飞的刷新结果不能再落到这个账号上
         gate.bump()
-        _ui.update {
-            it.copy(
-                phase = Phase.Loading,
-                snapshot = null,
-                readOnly = false,
-                everExpired = false,
-            )
-        }
+        store.session.startEduSession(cookie)
         events.toast("登录成功")
-        refresh(silent = false)
+        refreshAfterLogin(silent = false)
     }
 
     /**
@@ -533,19 +556,29 @@ class EduController(
     }
 
     /**
-     * 自动登录成功换了新会话（凭证保存 / 失效重登）：清掉旧快照回 Loading，补一次静默刷新。
+     * 保存并验证教务凭证后，保留已有缓存并补一次静默刷新。
      * 会话写入与代际推进由 `EduAuthController` 负责，这里只管界面阶段。
      */
-    fun onAutoLoginSucceeded() {
+    fun onAutoLoginSucceeded() = refreshAfterLogin(silent = true)
+
+    private fun refreshAfterLogin(silent: Boolean) {
+        clearMarkJob?.cancel()
+        val cached = store.readSnapshot()
         _ui.update {
             it.copy(
-                phase = Phase.Loading,
-                snapshot = null,
-                readOnly = false,
+                phase = if (cached != null) Phase.Ready else Phase.Loading,
+                snapshot = cached,
+                readOnly = cached != null,
+                lastSyncAt = store.dataAt,
+                weekIndex = if (cached != it.snapshot) weekIndexOfToday(cached) else it.weekIndex,
                 everExpired = false,
+                refreshing = false,
+                error = null,
+                refreshMark = RefreshMark.None,
+                refreshReason = null,
             )
         }
-        refresh(silent = true)
+        refresh(silent = silent)
     }
 
     /**
@@ -561,8 +594,8 @@ class EduController(
                     else -> Phase.NeedLogin
                 },
                 snapshot = snapshot,
-                readOnly = snapshot != null && !store.session.loggedIn,
-                lastSyncAt = if (snapshot != null) store.dataAt else it.lastSyncAt,
+                readOnly = snapshot != null && (!hasEduSession || store.session.eduCachePending),
+                lastSyncAt = store.dataAt,
                 weekIndex = snapshot?.let(::weekIndexOfToday) ?: it.weekIndex,
             )
         }
@@ -578,16 +611,18 @@ class EduController(
      * （考试 / 校园卡 / 外观 / 导航排布的重读由外壳在同一回调里完成。）
      */
     fun onDavImported() {
-        val restored = store.readSnapshot()
+        val restored = store.readSnapshot() ?: return
         _ui.update { current ->
-            // 从没登录过、也没有缓存（换手机、重装）时导入成功要放行到只读态：
-            // 这正是这个入口存在的意义 —— 不用先登录教务就能把数据搬过来。
-            val unblocked = current.phase == Phase.NeedLogin && restored != null
+            val recovered = current.snapshot == null
             current.copy(
-                snapshot = restored ?: current.snapshot,
-                weekIndex = restored?.let(::weekIndexOfToday) ?: current.weekIndex,
-                phase = if (unblocked) Phase.Ready else current.phase,
-                readOnly = if (unblocked) true else current.readOnly,
+                snapshot = restored,
+                weekIndex = if (restored != current.snapshot) weekIndexOfToday(restored) else current.weekIndex,
+                phase = Phase.Ready,
+                readOnly = !hasEduSession || store.session.eduCachePending || current.readOnly || recovered,
+                everExpired = store.session.sessionExpired,
+                error = if (recovered) null else current.error,
+                refreshMark = if (recovered) RefreshMark.None else current.refreshMark,
+                refreshReason = if (recovered) null else current.refreshReason,
                 lastSyncAt = store.dataAt,
             )
         }

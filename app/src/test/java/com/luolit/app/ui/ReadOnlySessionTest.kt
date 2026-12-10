@@ -4,12 +4,24 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.luolit.app.data.AppContainer
 import com.luolit.app.core.model.Exam
+import com.luolit.app.core.model.Lesson
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.Term
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
+import com.luolit.app.core.model.Week
+import com.luolit.app.core.data.jw.DataService
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.sync.TimetableSync
 import com.luolit.app.data.Store
+import com.luolit.app.data.edu.EduController
 import com.luolit.app.model.Phase
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -30,6 +42,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
+@OptIn(ExperimentalCoroutinesApi::class)
 class ReadOnlySessionTest {
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
@@ -138,5 +151,93 @@ class ReadOnlySessionTest {
         val vm = TaskViewModel(container)
         assertEquals(Phase.NeedLogin, container.edu.ui.value.phase)
         assertFalse(container.edu.ui.value.readOnly)
+    }
+
+    @Test
+    fun `WebDAV 课表在登录后首刷失败和重启时仍可阅读`() = runTest {
+        val table = syncedTimetable()
+        store.writeSyncedTimetable(table)
+        val before = store.dataAt
+        val edu = controller(this) { throw ApiException(false, "教务请求超时") }
+        edu.restore()
+        edu.onLoginResult("JSESSIONID=pad")
+
+        assertEquals(Phase.Ready, edu.ui.value.phase)
+        assertEquals(table.weeks, edu.ui.value.snapshot?.data?.weeks)
+        advanceUntilIdle()
+        assertEquals(Phase.Ready, edu.ui.value.phase)
+        assertTrue(edu.ui.value.readOnly)
+        assertEquals("教务请求超时", edu.ui.value.error)
+        assertEquals(before, store.dataAt)
+        assertEquals(table.weeks, Store(context).readSnapshot()?.data?.weeks)
+
+        val reopened = controller(this) { throw ApiException(false, "教务请求超时") }
+        reopened.restore()
+        assertTrue(reopened.ui.value.readOnly)
+        assertEquals(table.weeks, reopened.ui.value.snapshot?.data?.weeks)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `没有快照且首刷失败时导入课表会恢复可读状态`() = runTest {
+        val edu = controller(this) { throw ApiException(false, "教务请求超时") }
+        edu.onLoginResult("JSESSIONID=pad")
+        advanceUntilIdle()
+        assertEquals(Phase.Failed, edu.ui.value.phase)
+
+        val table = syncedTimetable()
+        store.writeSyncedTimetable(table)
+        edu.onDavImported()
+
+        assertEquals(Phase.Ready, edu.ui.value.phase)
+        assertTrue(edu.ui.value.readOnly)
+        assertNull(edu.ui.value.error)
+        assertEquals(table.weeks, edu.ui.value.snapshot?.data?.weeks)
+    }
+
+    @Test
+    fun `旧教务请求未返回时新登录仍会刷新且旧请求失效不会清掉新会话`() = runTest {
+        store.session.cookie = "JSESSIONID=old"
+        val oldRequest = CompletableDeferred<Unit>()
+        val requests = mutableListOf<String>()
+        val edu = controller(this) { cookie ->
+            requests += cookie
+            if (cookie == "JSESSIONID=old") {
+                oldRequest.await()
+                throw ApiException(true, "旧登录已失效")
+            }
+            throw ApiException(false, "教务请求超时")
+        }
+        edu.refresh(withCard = false)
+        runCurrent()
+        edu.onLoginResult("JSESSIONID=new")
+        runCurrent()
+        oldRequest.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("JSESSIONID=old", "JSESSIONID=new"), requests)
+        assertEquals("JSESSIONID=new", store.session.cookie)
+        assertEquals(Phase.Failed, edu.ui.value.phase)
+        assertFalse(edu.ui.value.refreshing)
+    }
+
+    private fun controller(
+        scope: CoroutineScope,
+        fetch: suspend (String) -> DataService.RefreshResult,
+    ) = EduController(
+        store, container.events, container.gate, scope, container.card, container.power,
+        container.dav, container.sso, container.notify, container.eduAuth, fetch,
+    )
+
+    private fun syncedTimetable(): TimetableSync {
+        val lesson = Lesson("2026-06-29", 1, "08:00", "09:40", 1, 2, 2, "高等数学", "李老师", "A101", 19)
+        return TimetableSync(
+            at = 1L,
+            from = "pad",
+            term = Term("202602", "2025-2026 学年第二学期"),
+            currentWeek = 19,
+            weeks = listOf(Week(19, "2026-06-29", "2026-07-05", emptyList(), listOf(lesson))),
+            user = User("李小明", "B24000001"),
+        )
     }
 }

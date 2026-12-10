@@ -3,6 +3,9 @@ package com.luolit.app.core.data
 import com.luolit.app.core.model.Snapshot
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /** 快照持久化端口。实现只负责文件读写，不依赖 Android Context。 */
 interface SnapshotStorage {
@@ -36,8 +39,16 @@ class FileSnapshotStorage(
     }
 
     override fun write(snapshot: Snapshot): Boolean = runCatching {
-        file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(Snapshot.serializer(), snapshot))
+        val target = file.absoluteFile
+        val directory = checkNotNull(target.parentFile)
+        directory.mkdirs()
+        val pending = File.createTempFile("snapshot-", ".tmp", directory)
+        try {
+            pending.writeText(json.encodeToString(Snapshot.serializer(), snapshot))
+            Files.move(pending.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally {
+            pending.delete()
+        }
     }.isSuccess
 
     override fun clear(): Boolean = runCatching {

@@ -41,7 +41,7 @@ class StoreGradesRepository(
             grades = grades,
             updatedAt = if (grades != null) store.dataAt else 0L,
             requiresLogin = grades == null && !loggedIn,
-            readOnly = grades != null && !loggedIn,
+            readOnly = grades != null && (!loggedIn || store.session.eduCachePending),
         )
     }
 
@@ -61,7 +61,7 @@ class StoreGradesRepository(
     override suspend fun refresh() {
         if (!refreshGuard.compareAndSet(false, true)) return
         val cookie = store.session.cookie
-        if (cookie.isBlank()) {
+        if (cookie.isBlank() || store.session.eduCachePending) {
             reloadFromStore()
             refreshGuard.set(false)
             return
@@ -78,17 +78,20 @@ class StoreGradesRepository(
             }
 
             val snapshot = withContext(Dispatchers.IO) {
-                val current = store.readSnapshot() ?: Snapshot(TimetableData(grades = grades))
-                val first = rows.firstOrNull()
-                val user = if (first != null) {
-                    User(LitApi.str(first, "xsxm"), LitApi.str(first, "xsbh"))
-                } else {
-                    current.user
+                store.updateSnapshot { cached ->
+                    if (store.session.cookie != cookie || store.session.eduCachePending) {
+                        throw CancellationException()
+                    }
+                    val user = rows.firstOrNull()?.let { User(LitApi.str(it, "xsxm"), LitApi.str(it, "xsbh")) }
+                    val sameOwner = user?.id.isNullOrBlank() || cached?.user?.id.isNullOrBlank() ||
+                        user.id.equals(cached.user.id, ignoreCase = true)
+                    val current = cached?.takeIf { sameOwner } ?: Snapshot(TimetableData())
+                    SnapshotRecalculator.snapshotOf(
+                        current.copy(data = current.data.copy(grades = grades), user = user ?: current.user),
+                    )
                 }
-                SnapshotRecalculator.snapshotOf(
-                    current.copy(data = current.data.copy(grades = grades), user = user),
-                ).also { store.writeSnapshot(it) }
             }
+            if (store.session.cookie != cookie || store.session.eduCachePending) return
             store.session.sessionExpired = false
             onSnapshotChanged()
             mutableState.update {
@@ -104,9 +107,8 @@ class StoreGradesRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException) {
-            if (e.auth) {
-                store.session.clearCookie()
-                store.session.sessionExpired = true
+            if (e.auth && store.session.cookie == cookie) {
+                store.session.expireEduSession()
             }
             mutableState.update {
                 it.copy(

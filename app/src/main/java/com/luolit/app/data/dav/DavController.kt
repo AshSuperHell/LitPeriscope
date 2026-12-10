@@ -560,6 +560,12 @@ class DavController(
             val baseline = store.preference.davTimetableHash
             val remoteHash = remote?.let(SyncCodec::hashTimetable) ?: ""
             val unchanged = baseline.isNotEmpty() && remoteHash == baseline
+            val localId = snapshot?.user?.id.orEmpty()
+            val remoteId = remote?.user?.id.orEmpty()
+            if (localId.isNotBlank() && remoteId.isNotBlank() && !localId.equals(remoteId, ignoreCase = true)) {
+                notes += "云端课表属于另一个教务账号，已跳过课表同步"
+                return@run
+            }
 
             /*
              * 一次性覆盖指令：只认别处写的。

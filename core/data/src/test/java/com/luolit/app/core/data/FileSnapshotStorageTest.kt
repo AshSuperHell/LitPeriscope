@@ -12,6 +12,7 @@ import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
 import com.luolit.app.core.model.Week
 import com.luolit.app.core.model.WeekDay
+import com.luolit.app.core.data.jw.DataService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -153,5 +154,28 @@ class FileSnapshotStorageTest {
         assertTrue(target.write(sampleSnapshot()))
         assertTrue(target.clear())
         assertNull(target.read())
+    }
+
+    @Test
+    fun `已存在的快照可以完整替换`() {
+        val target = storage()
+        val original = sampleSnapshot()
+        val replacement = original.copy(data = original.data.copy(exams = emptyList()))
+        assertTrue(target.write(original))
+        assertTrue(target.write(replacement))
+        assertEquals(emptyList<Exam>(), target.read()?.data?.exams)
+    }
+
+    @Test
+    fun `同账号保留未更新的考试且接受成功返回的空学期`() {
+        val cached = sampleSnapshot()
+        val term = cached.data.exams.single().term
+        val historicalExam = cached.data.exams.single().copy(term = "2025-2026-2")
+        val history = cached.copy(data = cached.data.copy(exams = cached.data.exams + historicalExam))
+        val current = cached.copy(data = cached.data.copy(exams = emptyList()))
+        val result = DataService.RefreshResult(current, setOf(term))
+
+        assertEquals(listOf(historicalExam), result.withCachedExams(history).data.exams)
+        assertEquals(emptyList<Exam>(), result.withCachedExams(history.copy(user = User("其他人", "B01"))).data.exams)
     }
 }

@@ -50,7 +50,22 @@ object DataService {
     /** 周一锚点：周六、周日算作下一周。实现在 [WeekAnchor]，小组件共用同一份。 */
     fun anchorMonday(today: LocalDate): LocalDate = WeekAnchor.anchorMonday(today)
 
-    suspend fun build(cookie: String): Snapshot {
+    data class RefreshResult(val snapshot: Snapshot, val refreshedExamTerms: Set<String>) {
+        fun withCachedExams(cached: Snapshot?): Snapshot {
+            val id = snapshot.user.id
+            if (cached == null || id.isBlank() || !id.equals(cached.user.id, ignoreCase = true)) {
+                return snapshot
+            }
+            val previousExams = cached.data.exams.filter { it.term !in refreshedExamTerms }
+            if (previousExams.isEmpty()) return snapshot
+            val exams = (snapshot.data.exams + previousExams)
+                .distinctBy { listOf(it.term, it.date, it.startTime, it.course) }
+                .sortedWith(compareBy({ it.date }, { it.startMinute }, { it.course }))
+            return snapshot.copy(data = snapshot.data.copy(exams = exams))
+        }
+    }
+
+    suspend fun build(cookie: String): RefreshResult {
         val api = LitApi(cookie)
         if (!api.alive()) throw ApiException(true, "登录态已失效，请重新登录")
 
@@ -114,21 +129,20 @@ object DataService {
             add(termCode)
             addAll(historyTerms)
         }
-        val examList = coroutineScope {
+        val examsByTerm = coroutineScope {
             val gate = Semaphore(EXAM_CONCURRENCY)
             termCodes.map { code ->
                 async {
-                    if (code.isBlank()) return@async emptyList()
-                    val start = termStart(code) ?: return@async emptyList()
+                    if (code.isBlank()) return@async null
+                    val start = termStart(code) ?: return@async null
                     gate.withPermit {
                         runCatching { api.examEvents(start, start.plusMonths(6)) }
                             .onFailure { if (it.isAuthOrCancel()) throw it }
                             .getOrNull()
-                            .orEmpty()
-                            .map { toExam(it, code) }
+                            ?.let { events -> code to events.map { toExam(it, code) } }
                     }
                 }
-            }.awaitAll().flatten()
+            }.awaitAll().filterNotNull().toMap()
         }
 
         val data = TimetableData(
@@ -138,7 +152,7 @@ object DataService {
             span = Span(spanStart.toString(), spanEnd.toString()),
             weeks = weeks,
             grades = buildGrades(gradeRows),
-            exams = examList.distinctBy { listOf(it.date, it.startTime, it.course) }.sortedWith(
+            exams = examsByTerm.values.flatten().distinctBy { listOf(it.date, it.startTime, it.course) }.sortedWith(
                 compareBy({ it.date }, { it.startMinute }, { it.course })
             ),
             fetchedAt = LocalDateTime.now().format(FMT),
@@ -151,7 +165,7 @@ object DataService {
         } else {
             User()
         }
-        return Snapshot(data, user)
+        return RefreshResult(Snapshot(data, user), examsByTerm.keys)
     }
 
     // -- 周次 / 学期 ------------------------------------------------------ //

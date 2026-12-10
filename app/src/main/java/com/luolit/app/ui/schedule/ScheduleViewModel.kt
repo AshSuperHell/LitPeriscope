@@ -101,8 +101,7 @@ class ScheduleViewModel(
      * 那台设备唯一能拿到课表的地方。真机上撞到过：云端 19 周课表，本地一片空白。
      */
     fun refresh() {
-        val eduReady = edu.ui.value.phase != Phase.NeedLogin
-        if (!eduReady) {
+        if (!edu.canRefreshEdu()) {
             // 没登录教务：直接按课表那一路同步，云端有就取回来
             dav.autoSync(setOf(SyncChannel.Timetable))
             return
@@ -111,7 +110,9 @@ class ScheduleViewModel(
             onFinished = { changed ->
                 // 教务没刷到新内容也要同步一次：本地课表可能还没同步过，
                 // 或者云端有另一台设备刚传上来的课表。
-                if (changed || edu.ui.value.snapshot == null) {
+                if (changed || !edu.canRefreshEdu() || edu.ui.value.readOnly ||
+                    edu.ui.value.snapshot?.data?.weeks.isNullOrEmpty()
+                ) {
                     dav.autoSync(setOf(SyncChannel.Timetable))
                 }
             },

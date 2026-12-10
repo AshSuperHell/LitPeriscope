@@ -4,8 +4,13 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Grades
+import com.luolit.app.core.model.Snapshot
+import com.luolit.app.core.model.TimetableData
+import java.io.File
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,6 +113,22 @@ class StoreTest {
         assertTrue(reopened.session.loggedIn)
         assertEquals("Semester,Timeline", reopened.preference.overviewOrder)
         assertEquals(1794313598108L, reopened.dataAt)
+    }
+
+    @Test
+    fun `快照写入失败不推进刷新时间或缓存版本`() {
+        prefs.edit().clear().commit()
+        val store = Store(context)
+        store.clearData()
+        val blockedTarget = File(context.filesDir, "snapshot.json")
+        assertTrue(blockedTarget.mkdir())
+        try {
+            assertThrows(IOException::class.java) { store.writeSnapshot(Snapshot(TimetableData())) }
+            assertEquals(0L, store.dataAt)
+            assertTrue(!prefs.contains("snapSchema"))
+        } finally {
+            blockedTarget.delete()
+        }
     }
 
     /**

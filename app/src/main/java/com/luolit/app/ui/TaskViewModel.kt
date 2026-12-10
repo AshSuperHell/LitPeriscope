@@ -242,6 +242,7 @@ open class TaskViewModel(
      */
     open fun fullLogout() {
         AuthLog.record("Lifecycle", "fullLogout")
+        gate.bump()
         val overview = _state.value.overview
         store.clearAll()
         store.clearDav()
@@ -259,7 +260,6 @@ open class TaskViewModel(
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         container.notify.refreshHealth()
-        gate.bump()
         container.edu.resetToLogin()
         // 这条提示以前写进 `UiState.toast`，而那个字段**没有任何消费方** ——
         // 于是「完全退出」之后屏幕上一句话都没有，用户不知道刚才发生了什么。

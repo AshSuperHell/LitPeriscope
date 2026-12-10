@@ -7,6 +7,7 @@ import com.luolit.app.core.data.campus.PowerForecast
 import com.luolit.app.core.data.campus.PowerSample
 import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.pref.PreferenceStore
 import com.luolit.app.core.data.session.SessionStore
 import com.luolit.app.core.data.sync.SyncBath
@@ -14,9 +15,12 @@ import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.core.data.sync.SyncCheckin
 import com.luolit.app.core.data.sync.SyncMerge
 import com.luolit.app.core.data.sync.SyncPower
+import com.luolit.app.core.data.sync.TimetableSync
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Snapshot
+import com.luolit.app.core.model.TimetableData
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -71,13 +75,10 @@ class Store(private val context: Context) {
         get() = num(KEY_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_AT, value) }
 
-    private var snapshotSchema: Int
-        get() = num(KEY_SCHEMA, 1L).toInt()
-        set(value) = prefs.edit { putInt(KEY_SCHEMA, value) }
+    private val snapshotSchema: Int get() = num(KEY_SCHEMA, 1L).toInt()
 
-    fun readSnapshot(): Snapshot? {
-        if (snapshotSchema < SCHEMA) return null
-        return snapshotStorage.read()
+    fun readSnapshot(): Snapshot? = synchronized(snapshotLock) {
+        if (snapshotSchema < SCHEMA) null else snapshotStorage.read()
     }
 
     /**
@@ -86,21 +87,24 @@ class Store(private val context: Context) {
      * 只替换课表相关字段，保留本机已有的成绩：成绩不在同步包里，
      * 拿云端那份整体覆盖会把本机成绩清空。
      */
-    fun writeSyncedTimetable(sync: com.luolit.app.core.data.sync.TimetableSync): Boolean {
-        val current = readSnapshot()
-        val data = (current?.data ?: com.luolit.app.core.model.TimetableData()).copy(
+    fun writeSyncedTimetable(sync: TimetableSync): Boolean = commitSnapshot { current ->
+        val localId = current?.user?.id.orEmpty()
+        val remoteId = sync.user.id
+        if (localId.isNotBlank() && remoteId.isNotBlank() && !localId.equals(remoteId, ignoreCase = true)) {
+            throw ApiException(false, "云端课表属于另一个教务账号，已保留本机数据")
+        }
+        val data = (current?.data ?: TimetableData()).copy(
             term = sync.term,
             currentWeek = sync.currentWeek,
             today = sync.today,
             span = sync.span,
             weeks = sync.weeks,
         )
-        val next = Snapshot(
+        Snapshot(
             data = data,
-            user = if (sync.user.name.isNotBlank() || sync.user.id.isNotBlank()) sync.user else current?.user ?: com.luolit.app.core.model.User(),
+            user = if (remoteId.isNotBlank() || current == null) sync.user else current.user,
         )
-        return writeSnapshot(next)
-    }
+    }.second
 
     /**
      * 写入快照，返回内容是否真的变了。
@@ -108,20 +112,30 @@ class Store(private val context: Context) {
      * `dataAt` 表示「最近一次成功读到」，即使内容没变也会更新（下拉刷新时间要准）；
      * 但 WebDAV 自动上传只该在内容变了时触发一次，否则每次刷新都白传一份。
      */
-    fun writeSnapshot(snapshot: Snapshot): Boolean {
-        val changed = readSnapshot() != snapshot
-        snapshotStorage.write(snapshot)
-        snapshotSchema = SCHEMA
-        dataAt = System.currentTimeMillis()
+    fun writeSnapshot(snapshot: Snapshot): Boolean = commitSnapshot { snapshot }.second
+
+    fun updateSnapshot(transform: (Snapshot?) -> Snapshot): Snapshot = commitSnapshot(transform).first
+
+    private fun commitSnapshot(transform: (Snapshot?) -> Snapshot): Pair<Snapshot, Boolean> = synchronized(snapshotLock) {
+        val current = readSnapshot()
+        val snapshot = transform(current)
+        if (!snapshotStorage.write(snapshot)) throw IOException("无法保存教务数据")
+        prefs.edit {
+            putInt(KEY_SCHEMA, SCHEMA)
+            putLong(KEY_AT, System.currentTimeMillis())
+        }
         session.userName = snapshot.user.name
         session.userId = snapshot.user.id
         com.luolit.app.widget.ScheduleWidgets.refresh(context)
-        return changed
+        snapshot to (current != snapshot)
     }
 
-    fun clearData() {
+    fun clearData() = synchronized(snapshotLock) {
+        prefs.edit {
+            remove(KEY_AT)
+            remove(KEY_SCHEMA)
+        }
         snapshotStorage.clear()
-        prefs.edit { remove(KEY_AT) }
         com.luolit.app.widget.ScheduleWidgets.refresh(context)
     }
 
@@ -538,16 +552,13 @@ class Store(private val context: Context) {
         clearCheckin()
         session.clearAll()
         preference.resetSessionScoped()
-        prefs.edit {
-            remove(KEY_AT)
-            remove(KEY_SCHEMA)
-        }
     }
 
     /** 完全退出：连 WebDAV 配置一起清掉。 */
     fun clearDav() = preference.clearDav()
 
     private companion object {
+        val snapshotLock = Any()
         /** 与偏好、凭据共用同一个文件，老用户升级后不需要迁移。 */
         const val FILE = "litkb"
 
