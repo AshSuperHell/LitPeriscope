@@ -74,7 +74,6 @@ class OnboardingViewModel(
         override fun setDavDirectory(value: String) = container.dav.setDirectory(value)
         override fun setDavUser(value: String) = container.dav.setUser(value)
         override fun setDavPassword(value: String) = container.dav.setPassword(value)
-        override fun setDavFile(value: String) = container.dav.setFile(value)
         override fun testDav() = container.dav.test()
 
         override fun setThemeMode(mode: ThemeMode) = container.appearance.setThemeMode(mode)

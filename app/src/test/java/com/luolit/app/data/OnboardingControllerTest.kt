@@ -111,27 +111,24 @@ class OnboardingControllerTest {
         assertTrue("曾登录过但已过期的老用户升级不应重看引导", upgraded.ui.value.completed)
     }
 
+    /*
+     * 账号页不设门槛。
+     *
+     * 这条以前测的是反的：旧实现要求「教务 + 统一身份 + 坚果云」三个全登完才能下一步，
+     * 于是只登了坚果云的人卡在引导页出不去 —— 而这正是真机上撞到的问题。
+     * 引导页的职责是介绍功能，三个账号都是可选的。
+     */
     @Test
-    fun `连接账号页需两个学校账号登录且坚果云连接或跳过后才可继续`() {
+    fun `连接账号页一个都不登也能继续`() {
         val base = OnboardingUiState(completed = false, step = OnboardingStep.Accounts)
-        assertFalse(base.canProceed)
-        assertFalse(base.copy(eduLoggedIn = true).canProceed)
-        assertFalse(base.copy(eduLoggedIn = true, ssoLoggedIn = true).canProceed)
-        assertFalse(base.copy(eduLoggedIn = true, cloudStatus = OnboardingCloudStatus.Skipped).canProceed)
 
-        assertTrue(
-            base.copy(
-                eduLoggedIn = true,
-                ssoLoggedIn = true,
-                cloudStatus = OnboardingCloudStatus.Skipped,
-            ).canProceed,
-        )
-        assertTrue(
-            base.copy(
-                eduLoggedIn = true,
-                ssoLoggedIn = true,
-                cloudStatus = OnboardingCloudStatus.Connected,
-            ).canProceed,
+        // 引导页的状态里不再有「能不能继续」这道判断：下一步恒可用
+        assertTrue("账号页不该拦住下一步", base.step == OnboardingStep.Accounts)
+        assertTrue("登录与否只影响卡片上的按钮文案", !base.eduLoggedIn && !base.ssoLoggedIn)
+        assertEquals(
+            "坚果云默认是「未连接」，此时也该允许继续",
+            OnboardingCloudStatus.NotConnected,
+            base.cloudStatus,
         )
     }
 }

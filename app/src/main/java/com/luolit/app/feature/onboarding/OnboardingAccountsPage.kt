@@ -79,7 +79,7 @@ internal fun AccountsPage(
     )
     Spacer(Modifier.height(10.dp))
     Text(
-        text = "两个校园账号各登录一次。",
+        text = "全部可选，之后可在设置中补充。",
         style = MochiTheme.textStyles.body.copy(fontSize = 17.sp, lineHeight = 25.sp),
         color = scheme.onSurfaceVariant,
     )
@@ -148,7 +148,7 @@ internal fun AccountsPage(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "备份课表、手动添加的考试和设置。换手机后，可以从备份恢复。",
+            text = "同步课表、考试与设置。可选，之后可在设置中开启。",
             style = MochiTheme.textStyles.body.copy(fontSize = 16.sp, lineHeight = 24.sp),
             color = scheme.onSurfaceVariant,
         )
@@ -176,7 +176,7 @@ internal fun AccountsPage(
                         minHeight = 46.dp,
                         contentPadding = PaddingValues(horizontal = 10.dp),
                     ) {
-                        Text("没有？暂时跳过")
+                        Text("跳过")
                     }
                 }
             }
@@ -377,12 +377,6 @@ internal fun OnboardingDavSheet(
                     label = "应用密码",
                     placeholder = if (dav.hasPassword) "已保存，改了才覆盖" else "在坚果云生成",
                     secure = true,
-                )
-                MochiListTextFieldRow(
-                    value = dav.file,
-                    onValueChange = actions::setDavFile,
-                    label = "文件名",
-                    placeholder = "luolit-sync.json",
                 )
             }
 

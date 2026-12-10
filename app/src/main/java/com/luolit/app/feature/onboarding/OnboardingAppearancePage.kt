@@ -82,7 +82,7 @@ internal fun OnboardingAppearancePage(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "点一下，看整页怎么变。",
+            text = "选择后立即预览。",
             style = MochiTheme.textStyles.body.copy(fontSize = 17.sp, lineHeight = 25.sp),
             color = scheme.onSurfaceVariant,
         )

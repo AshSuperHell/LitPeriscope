@@ -38,14 +38,7 @@ data class OnboardingUiState(
     val cloudStatus: OnboardingCloudStatus = OnboardingCloudStatus.NotConnected,
     val dav: DavUiState = DavUiState(),
     val appearance: AppearanceUiState = AppearanceUiState(),
-) {
-    /** 第 3 页必须两个学校账号都已登录、且坚果云已连接或已跳过，才允许进入下一步。 */
-    val canProceed: Boolean
-        get() = when (step) {
-            OnboardingStep.Accounts -> eduLoggedIn && ssoLoggedIn && cloudStatus != OnboardingCloudStatus.NotConnected
-            else -> true
-        }
-}
+)
 
 /** 首次使用引导页的全部用户意图。 */
 interface OnboardingActions {
@@ -64,7 +57,6 @@ interface OnboardingActions {
     fun setDavDirectory(value: String)
     fun setDavUser(value: String)
     fun setDavPassword(value: String)
-    fun setDavFile(value: String)
     fun testDav()
 
     /* 外观预览页（直接作用于全局 AppearanceController / LitTheme） */

@@ -182,7 +182,6 @@ fun OnboardingScreen(
 
         OnboardingFooter(
             step = state.step,
-            canProceed = state.canProceed,
             onPrimaryClick = {
                 if (state.step == OnboardingStep.Appearance) {
                     actions.complete()
@@ -252,7 +251,6 @@ internal fun GlyphBadge(
 @Composable
 private fun OnboardingFooter(
     step: OnboardingStep,
-    canProceed: Boolean,
     onPrimaryClick: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
@@ -303,7 +301,6 @@ private fun OnboardingFooter(
             MochiButton(
                 onClick = onPrimaryClick,
                 style = MochiButtonStyle.Filled,
-                enabled = canProceed,
                 minHeight = 50.dp,
                 contentPadding = PaddingValues(horizontal = 20.dp),
             ) {
