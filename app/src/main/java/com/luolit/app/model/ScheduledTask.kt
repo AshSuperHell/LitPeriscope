@@ -39,6 +39,7 @@ data class ScheduledTask(
     val dayPositions: Map<Long, DayPosition> = emptyMap(),
     /** ARGB 色值。空值使用排期图的默认色板。 */
     val colorArgb: Int? = null,
+    val repeatRule: TaskRepeatRule? = null,
 ) {
     fun occursOn(day: Long): Boolean = day in extraDays || (day in startDay..endDay && day !in excludedDays)
 
@@ -92,6 +93,26 @@ data class ScheduledTask(
         )
     }
 
+    fun withRepeatRule(rule: TaskRepeatRule): ScheduledTask {
+        if (rule == repeatRule) return this
+        val generated = rule.days()
+        val previous = repeatRule
+        val selected = if (previous == null || previous.kind == TaskRepeatKind.Once || rule.kind == TaskRepeatKind.Once) {
+            generated
+        } else {
+            val original = previous.days()
+            val current = occurrenceDays().toSet()
+            val removed = original - current
+            val added = current - original
+            (generated - removed) + added.filter { it in rule.fromDay..rule.lastDay }
+        }
+        return if (selected.isEmpty()) {
+            copy(startDay = rule.fromDay).withSelectedDays(emptySet()).copy(repeatRule = rule)
+        } else {
+            withSelectedDays(selected).copy(repeatRule = rule)
+        }
+    }
+
     /** 仅移除这一天及其完成、时段和排序记录。 */
     fun withoutOccurrence(day: Long): ScheduledTask = copy(
         excludedDays = if (day in startDay..endDay) excludedDays + day else excludedDays,
@@ -103,7 +124,7 @@ data class ScheduledTask(
 
     fun hasSameSchedule(other: ScheduledTask): Boolean =
         startDay == other.startDay && endDay == other.endDay &&
-            excludedDays == other.excludedDays && extraDays == other.extraDays
+            excludedDays == other.excludedDays && extraDays == other.extraDays && repeatRule == other.repeatRule
 
     /** 移动一次发生记录，保留该天的独立时段与打卡。 */
     fun moveDay(from: Long, to: Long, position: Float, revision: Long): ScheduledTask {
@@ -115,8 +136,11 @@ data class ScheduledTask(
         val movedDone = if (from in completedDays) completedDays - from + to else completedDays
         val positions = dayPositions - from + (to to rank)
         if (startDay == endDay && extraDays.isEmpty()) {
+            val movedRule = repeatRule?.let {
+                if (it.kind == TaskRepeatKind.Once) it.copy(fromDay = to, untilDay = maxOf(to, it.untilDay)) else it
+            }
             return copy(startDay = to, endDay = to, dayTimes = movedTimes, completedDays = movedDone,
-                excludedDays = emptySet(), dayPositions = positions)
+                excludedDays = emptySet(), dayPositions = positions, repeatRule = movedRule)
         }
         return copy(
             excludedDays = (if (from in startDay..endDay) excludedDays + from else excludedDays) - to,

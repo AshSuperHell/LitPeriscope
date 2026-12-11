@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
@@ -71,9 +72,6 @@ import com.luolit.app.model.ScheduledTask
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.picker.MochiDate
-import ui.feice.mochi.picker.MochiDateField
-import ui.feice.mochi.picker.toLocalDate
 import ui.feice.mochi.theme.MochiTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -104,6 +102,7 @@ internal fun TaskTimeline(
     var leftDay by rememberSaveable { mutableDoubleStateOf(mondayOf(selectedDay).toDouble()) }
     var top by rememberSaveable { mutableFloatStateOf(0f) }
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var previewYear by rememberSaveable { mutableStateOf<Int?>(null) }
 
     /*
      * 「现在」这根线要自己走，不能只在重组时取一次时间。
@@ -187,46 +186,76 @@ internal fun TaskTimeline(
             top = (timelineAnchorY(lanes, nextLanes, visibleTop + y) - y - delta.y).coerceIn(0f, nextMaxTop)
             zoom = nextZoom
         }
-        val center = Offset(axisWidth + chartWidth / 2, HeaderHeight + bodyHeight / 2)
+        val viewingYear = previewYear
 
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TimelineButton("往前一周", icon = LitIcons.ChevronBack) {
-                    navigateTo(selectedDay - 7)
-                }
-                MochiDateField(
-                    date = MochiDate.fromLocalDate(LocalDate.ofEpochDay(selectedDay)),
-                    onDateChange = { navigateTo(it.toLocalDate().toEpochDay()) },
-                    format = { "${it.month}/${it.day}" },
-                )
-                TimelineButton("往后一周", icon = LitIcons.ChevronBack, reverse = true) {
-                    navigateTo(selectedDay + 7)
+                if (viewingYear != null) {
+                    TimelineButton("上一年", icon = LitIcons.ChevronBack, enabled = viewingYear > TaskFirstDate.year) {
+                        previewYear = viewingYear - 1
+                    }
+                    TaskDateField(
+                        day = LocalDate.ofEpochDay(selectedDay).withYear(viewingYear).toEpochDay(),
+                        modifier = Modifier.semantics { contentDescription = "年览日期" },
+                        format = { "${it.year}年" },
+                    ) { day ->
+                        previewYear = LocalDate.ofEpochDay(day).year
+                        navigateTo(day)
+                    }
+                    TimelineButton("下一年", icon = LitIcons.ChevronBack, reverse = true, enabled = viewingYear < TaskLastDate.year) {
+                        previewYear = viewingYear + 1
+                    }
+                } else {
+                    TimelineButton("往前一周", icon = LitIcons.ChevronBack) {
+                        navigateTo(selectedDay - 7)
+                    }
+                    TaskDateField(
+                        day = selectedDay,
+                        modifier = Modifier.semantics { contentDescription = "排期日期" },
+                        format = { "${it.month}/${it.day}" },
+                        onDayChange = ::navigateTo,
+                    )
+                    TimelineButton("往后一周", icon = LitIcons.ChevronBack, reverse = true) {
+                        navigateTo(selectedDay + 7)
+                    }
                 }
                 Box(Modifier.weight(1f))
-                TimelineButton("今天", text = "今天") { navigateTo(today) }
-                TimelineButton("适配整周", text = "周") {
-                    zoom = 1f
-                    top = 0f
-                    leftDay = mondayOf(selectedDay).toDouble()
+                TimelineButton("定位到今天", icon = LitIcons.Pin) {
+                    previewYear = null
+                    navigateTo(today)
                 }
-                TimelineButton("适配一天", text = "日") {
+                TimelineButton("当日视图", text = "当日") {
+                    previewYear = null
                     // 横向显示完整的一天。
                     zoom = 7f
                     top = 0f
                     leftDay = selectedDay.toDouble()
                 }
-                TimelineButton("缩小排期", text = "−", enabled = zoom > MinimumTimelineZoom) {
-                    transform(1 / 1.6f, Offset.Zero, center)
+                TimelineButton("适配整周", text = "周") {
+                    previewYear = null
+                    zoom = 1f
+                    top = 0f
+                    leftDay = mondayOf(selectedDay).toDouble()
                 }
-                TimelineButton("放大排期", text = "+", enabled = zoom < MaximumTimelineZoom) {
-                    transform(1.6f, Offset.Zero, center)
+                TimelineButton("年视图", text = "年", selected = viewingYear != null) {
+                    previewYear = if (viewingYear == null) {
+                        LocalDate.ofEpochDay(selectedDay).year.coerceIn(TaskFirstDate.year, TaskLastDate.year)
+                    } else null
                 }
             }
 
-            Box(
+            if (viewingYear != null) {
+                TaskYearPreview(viewingYear, tasks, selectedDay, today) { date ->
+                    previewYear = null
+                    zoom = 1f
+                    top = 0f
+                    leftDay = mondayOf(date).toDouble()
+                    onSelectDay(date)
+                }
+            } else Box(
                 Modifier.fillMaxWidth().height((HeaderHeight + bodyHeight).dp)
                     .timelineGestures(axisWidth, transform, allowVerticalPan = maxTop > 0),
             ) {
@@ -667,13 +696,17 @@ private fun TimelineButton(
     icon: String? = null,
     reverse: Boolean = false,
     enabled: Boolean = true,
+    selected: Boolean = false,
     onClick: () -> Unit,
 ) {
     MochiButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.semantics { contentDescription = label },
-        style = MochiButtonStyle.Text,
+        modifier = Modifier.semantics {
+            contentDescription = label
+            if (selected) this.selected = true
+        },
+        style = if (selected) MochiButtonStyle.Tonal else MochiButtonStyle.Text,
         minHeight = 42.dp,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
     ) {
@@ -699,5 +732,5 @@ private fun nowAbsMinute(): Int {
 
 private const val HeaderHeight = 34f
 private val AxisLabelPadding = 6.dp
-private val MinimumDay = LocalDate.of(1900, 1, 1).toEpochDay().toDouble()
-private val MaximumDay = LocalDate.of(2101, 1, 1).toEpochDay().toDouble()
+private val MinimumDay = TaskFirstDate.toEpochDay().toDouble()
+private val MaximumDay = TaskLastDate.plusDays(1).toEpochDay().toDouble()

@@ -30,6 +30,21 @@ class TaskScheduleControllerTest {
     }
 
     @Test
+    fun `重复导入保留本地修改与勾选并加入新的日历实例`() {
+        val firstEvent = ScheduledTask(id = "calendar:42:1000", name = "会议", startDay = first)
+        val nextEvent = firstEvent.copy(id = "calendar:42:2000", startDay = first + 1, endDay = first + 1)
+        val controller = TaskScheduleController(context)
+        assertEquals(1, controller.importCalendarTasks(listOf(firstEvent, firstEvent)))
+        controller.save(firstEvent.copy(name = "已修改的会议"))
+        controller.complete(firstEvent.id, first, true)
+        assertEquals(1, controller.importCalendarTasks(listOf(firstEvent, nextEvent)))
+
+        val persisted = TaskScheduleController(context).tasks.value
+        assertEquals(listOf("已修改的会议", "会议"), persisted.map { it.name })
+        assertEquals(setOf(first), persisted.first().completedDays)
+    }
+
+    @Test
     fun `持续任务包括结束日且每天独立完成 重启后保留类型和勾选`() {
         val controller = TaskScheduleController(context)
         controller.save(ScheduledTask(name = " 背单词 ", startDay = first, endDay = first + 3, category = " 英语 "))

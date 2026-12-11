@@ -55,13 +55,19 @@ class TaskScheduleController(context: Context) {
         val previous = current.getOrNull(index)
         // 即时编辑时，日期字段未改动就沿用排期图最近一次拖动的结果。
         val dateChanged = previousDraft == null || !draft.hasSameSchedule(previousDraft)
-        val schedule = if (dateChanged) draft else previous ?: draft
+        val rule = draft.repeatRule
+        val schedule = when {
+            previous != null && rule != null && rule != previousDraft?.repeatRule -> previous.withRepeatRule(rule)
+            dateChanged -> draft
+            else -> previous ?: draft
+        }
         val range = schedule.startDay..schedule.endDay
         val recurrence = draft.copy(
             startDay = range.first,
             endDay = range.last,
             excludedDays = schedule.excludedDays.filter { it in range }.toSet(),
             extraDays = schedule.extraDays.filterNot { it in range }.toSet(),
+            repeatRule = schedule.repeatRule,
         )
         val task = recurrence.copy(
             id = draft.id.ifBlank { UUID.randomUUID().toString() },
@@ -69,10 +75,10 @@ class TaskScheduleController(context: Context) {
             category = draft.category.trim(),
             note = draft.note.trim(),
             target = draft.target.trim(),
-            // 范围变了之后，落在范围外的完成记录不再有意义
-            completedDays = previous?.completedDays?.filter(recurrence::occursOn)?.toSet().orEmpty(),
-            dayTimes = (previous?.dayTimes ?: draft.dayTimes).filter { recurrence.occursOn(it.day) },
-            dayPositions = (previous?.dayPositions ?: draft.dayPositions).filterKeys(recurrence::occursOn),
+            // 调整重复规则时，暂时隐藏不在排期内的记录；再次选回日期时可继续使用。
+            completedDays = previous?.completedDays?.filter { rule != null || recurrence.occursOn(it) }?.toSet().orEmpty(),
+            dayTimes = (previous?.dayTimes ?: draft.dayTimes).filter { rule != null || recurrence.occursOn(it.day) },
+            dayPositions = (previous?.dayPositions ?: draft.dayPositions).filterKeys { rule != null || recurrence.occursOn(it) },
         )
         write(if (index < 0) current + task else current.toMutableList().apply { this[index] = task })
     }
@@ -134,13 +140,23 @@ class TaskScheduleController(context: Context) {
         write(_tasks.value.filterNot { it.id == id })
     }
 
-    private fun write(tasks: List<ScheduledTask>) {
-        if (tasks == _tasks.value) return
+    /** 同一个日历实例只加入一次，已编辑过的任务也保留。null 表示写入失败。 */
+    @Synchronized
+    fun importCalendarTasks(drafts: List<ScheduledTask>): Int? {
+        val current = _tasks.value
+        val ids = current.mapTo(mutableSetOf()) { it.id }
+        val added = drafts.filter { it.id.isNotBlank() && it.validationError() == null && ids.add(it.id) }
+        return if (write(current + added)) added.size else null
+    }
+
+    private fun write(tasks: List<ScheduledTask>): Boolean {
+        if (tasks == _tasks.value) return true
         val text = json.encodeToString(ListSerializer(ScheduledTask.serializer()), tasks)
         // 用 commit 而不是 apply：这是用户手打的内容，写完就该落盘，
         // 别把「刚建的任务」留在内存里等一个可能永远不会来的刷盘时机。
-        prefs.edit().putString(KEY_TASKS, text).commit()
+        if (!prefs.edit().putString(KEY_TASKS, text).commit()) return false
         _tasks.value = tasks
+        return true
     }
 
     private fun readTasks(): List<ScheduledTask> {

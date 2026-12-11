@@ -44,6 +44,7 @@ internal fun TaskDatePicker(
     days: Set<Long>,
     anchorDay: Long,
     onDaysChange: (Set<Long>) -> Unit,
+    grouped: Boolean = true,
 ) {
     val today = LocalDate.now().toEpochDay()
     var month by remember { mutableStateOf(YearMonth.from(LocalDate.ofEpochDay(anchorDay))) }
@@ -54,10 +55,10 @@ internal fun TaskDatePicker(
     val offset = month.atDay(1).dayOfWeek.value - 1
     val weeks = (offset + month.lengthOfMonth() + 6) / 7
 
-    MochiListSection {
+    val calendar: @Composable () -> Unit = {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("${month.year}年${month.monthValue}月", Modifier.weight(1f), style = MochiTheme.textStyles.navTitle)
+                TaskMonthField(month, Modifier.weight(1f)) { month = it }
                 MochiButton(
                     onClick = { month = month.minusMonths(1) },
                     enabled = month > EarliestMonth,
@@ -167,10 +168,11 @@ internal fun TaskDatePicker(
             }
         }
     }
+    if (grouped) MochiListSection(content = calendar) else calendar()
 }
 
 internal val CalendarDateLabel = DateTimeFormatter.ofPattern("yyyy年M月d日")
 private val DateCellHeight = 36.dp
 private val DateRowSpacing = 3.dp
-private val EarliestMonth = YearMonth.of(1900, 1)
-private val LatestMonth = YearMonth.of(2100, 12)
+private val EarliestMonth = YearMonth.from(TaskFirstDate)
+private val LatestMonth = YearMonth.from(TaskLastDate)

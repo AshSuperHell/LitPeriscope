@@ -21,6 +21,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.data.StoreGradesRepository
+import com.luolit.app.data.campus.readCalendarTasks
 import com.luolit.app.feature.grades.GradesViewModel
 import com.luolit.app.feature.onboarding.OnboardingScreen
 import com.luolit.app.model.RechargeTarget
@@ -42,6 +43,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.icons.MochiIonicons
@@ -206,6 +208,12 @@ class MainActivity : ComponentActivity() {
                                         viewMode = mode,
                                         onSwitchMode = controller::setViewMode,
                                         onSave = controller::save,
+                                        onReadCalendar = { days ->
+                                            withContext(Dispatchers.IO) { readCalendarTasks(contentResolver, days) }
+                                        },
+                                        onImportCalendar = { drafts ->
+                                            withContext(Dispatchers.IO) { controller.importCalendarTasks(drafts) }
+                                        },
                                         onComplete = controller::complete,
                                         onDelete = controller::delete,
                                         onMoveOccurrence = controller::moveOccurrence,

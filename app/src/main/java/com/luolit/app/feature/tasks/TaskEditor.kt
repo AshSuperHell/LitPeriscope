@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.luolit.app.model.ScheduledTask
+import com.luolit.app.model.TaskRepeatRule
 import com.luolit.app.model.TimeSlot
 import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiButton
@@ -86,7 +87,7 @@ internal fun TaskEditor(
     }
 
     TaskEditorFrame(
-        title = if (task.id.isEmpty()) "新建任务" else "编辑整个任务",
+        title = if (task.id.isEmpty()) "任务组编辑/添加" else "任务组编辑",
         sidePane = sidePane,
         onDismiss = onDismiss,
         modifier = modifier,
@@ -94,7 +95,7 @@ internal fun TaskEditor(
     ) {
         MochiListSection {
             MochiListTextFieldRow(draft.name, { update(draft.copy(name = it)) }, label = "名称", placeholder = "例如 背单词")
-            MochiListTextFieldRow(draft.category, { update(draft.copy(category = it)) }, label = "类型", placeholder = "选填")
+            MochiListTextFieldRow(draft.category, { update(draft.copy(category = it)) }, label = "标签", placeholder = "选填")
             if (categories.isNotEmpty()) {
                 MochiChipGroup(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
                     categories.forEach { category ->
@@ -116,7 +117,7 @@ internal fun TaskEditor(
             })
             MochiListRow(
                 title = "排期日期",
-                subtitle = when (dates.size) {
+                subtitle = "${draft.repeatRule?.kind?.label ?: "离散任务"} · " + when (dates.size) {
                     0 -> "未排期"
                     1 -> dateSummary
                     else -> "共 ${dates.size} 天 · 从 $dateSummary 开始"
@@ -130,7 +131,17 @@ internal fun TaskEditor(
             enter = expandVertically(animationSpec = tween(220)) + fadeIn(tween(180)),
             exit = shrinkVertically(animationSpec = tween(200)) + fadeOut(tween(140)),
         ) {
-            TaskDatePicker(dates, firstDay) { update(draft.withSelectedDays(it)) }
+            val rule = draft.repeatRule
+            TaskScheduleDateFields(
+                dates = dates,
+                anchor = firstDay,
+                rule = rule,
+                onRuleChange = { next ->
+                    if (next == null) update(draft.copy(repeatRule = null))
+                    else update(draft.withRepeatRule(next))
+                },
+                onDatesChange = { update(draft.withSelectedDays(it)) },
+            )
         }
 
         val slot = TimeSlot(draft.startTime, draft.endTime)
@@ -212,9 +223,9 @@ internal fun OccurrenceEditor(
     val isOnlyDay = remember(task.startDay, task.endDay, task.excludedDays, task.extraDays) {
         task.occurrenceDays().take(2).count() == 1
     }
-    TaskEditorFrame(date, sidePane, onDismiss, modifier, canHandleBack = !confirmRemove) {
+    TaskEditorFrame("单日编辑", sidePane, onDismiss, modifier, canHandleBack = !confirmRemove) {
         MochiListSection {
-            MochiListRow(title = task.name, subtitle = task.category.ifBlank { null })
+            MochiListRow(title = task.name, subtitle = if (task.category.isBlank()) date else "$date · ${task.category}")
         }
         TaskTimeFields("当天时段", draft) {
             draft = it
@@ -230,7 +241,7 @@ internal fun OccurrenceEditor(
                     onReset()
                 })
             }
-            MochiListRow(title = "编辑整个任务", chevron = true, onClick = onEditTask)
+            MochiListRow(title = "任务组编辑", chevron = true, onClick = onEditTask)
             MochiListButton("移除这一天", onClick = { confirmRemove = true }, destructive = true)
         }
     }

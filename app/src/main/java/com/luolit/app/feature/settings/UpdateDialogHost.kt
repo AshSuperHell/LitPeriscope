@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.luolit.app.model.UpdateUiState
 import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiActivityIndicator
@@ -16,6 +19,8 @@ import ui.feice.mochi.basic.MochiConfirmationDialog
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
+import ui.feice.mochi.basic.MochiDialogScrollContent
+import ui.feice.mochi.basic.MochiDialogScrollContentDefaults
 import ui.feice.mochi.basic.MochiProgressBar
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
@@ -41,11 +46,11 @@ import ui.feice.mochi.theme.MochiTheme
 @Composable
 fun UpdateDialogHost(update: UpdateUiState, actions: SettingsActions) {
     when (update) {
-        is UpdateUiState.Confirm -> MochiConfirmationDialog(
+        is UpdateUiState.Confirm -> MochiDialog(
             visible = true,
             onDismissRequest = actions::dismissUpdate,
             title = "发现新版本 ${update.info.version}",
-            message = notesOf(update.info.notes),
+            dismissOnOutsideTap = true,
             actions = persistentListOf(
                 MochiDialogAction(
                     label = "取消",
@@ -58,7 +63,24 @@ fun UpdateDialogHost(update: UpdateUiState, actions: SettingsActions) {
                     onClick = actions::startUpdateDownload,
                 ),
             ),
-        )
+        ) {
+            val notes = remember(update.info.notes) { notesOf(update.info.notes) }
+            val notesHeight = minOf(
+                MochiDialogScrollContentDefaults.MaxHeight,
+                LocalConfiguration.current.screenHeightDp.dp * .5f,
+            )
+            MochiDialogScrollContent(maxHeight = notesHeight) {
+                Text(
+                    text = notes,
+                    style = MochiTheme.textStyles.bodyLarge.copy(
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        letterSpacing = 0.sp,
+                    ),
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
 
         // 用 visible 而不是把弹层从组合里摘掉：摘掉就没有收起动画，弹层会硬消失。
         // showDialog = false（点过「后台下载」）时让它自己播完收起动画。
@@ -194,9 +216,8 @@ private fun formatBytes(bytes: Long): String {
     }
 }
 
-/** 更新说明取前几段：弹层放不下整篇 Markdown，标题和条目已经够判断「更了什么」。 */
 private fun notesOf(raw: String?): String {
     val blocks = parseReleaseNoteBlocks(raw)
     if (blocks.isEmpty()) return "是否在应用内下载并安装这个版本？"
-    return blocks.take(14).joinToString("\n") { it.text }
+    return blocks.joinToString("\n") { it.text }
 }

@@ -2,9 +2,17 @@ package com.luolit.app.feature.tasks
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -35,23 +43,30 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.CoursePalette
 import com.luolit.app.model.ScheduledTask
+import com.luolit.app.model.TaskRepeatRule
 import com.luolit.app.model.TaskViewMode
 import com.luolit.app.model.TimeSlot
 import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiBarIconDropdown
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiCheckbox
 import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiProgressRing
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.Text
+import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.list.mochiListDivider
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
@@ -76,6 +91,8 @@ fun TaskScheduleScreen(
     viewMode: TaskViewMode,
     onSwitchMode: (TaskViewMode) -> Unit,
     onSave: (ScheduledTask, ScheduledTask) -> Unit,
+    onReadCalendar: suspend (Long) -> List<ScheduledTask>,
+    onImportCalendar: suspend (List<ScheduledTask>) -> Int?,
     onComplete: (String, Long, Boolean) -> Unit,
     onDelete: (String) -> Unit,
     onMoveOccurrence: (String, Long, Long, Float) -> Boolean,
@@ -89,6 +106,14 @@ fun TaskScheduleScreen(
     var editing by remember { mutableStateOf<ScheduledTask?>(null) }
     var editingOccurrence by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var openError by remember { mutableStateOf<String?>(null) }
+    var calendarOpen by rememberSaveable { mutableStateOf(false) }
+    var newMenuOpen by remember { mutableStateOf(false) }
+    val calendarPermission = android.Manifest.permission.READ_CALENDAR
+    val requestCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) calendarOpen = true
+        else openError = "读取系统日历需要日历权限，可在系统设置中开启。"
+    }
+    var expandedNoteId by remember(day, viewMode) { mutableStateOf<String?>(null) }
     val editingEnabled = viewMode == TaskViewMode.Schedule
     val unscheduled = remember(tasks) { tasks.filterNot { it.hasOccurrences } }
     val selectedDate = LocalDate.ofEpochDay(day)
@@ -104,7 +129,15 @@ fun TaskScheduleScreen(
     val listState = rememberLazyListState()
     val openNew = {
         editingOccurrence = null
-        editing = ScheduledTask(startDay = day)
+        editing = ScheduledTask(startDay = day, repeatRule = TaskRepeatRule.starting(day))
+    }
+    val openCalendar = {
+        openError = null
+        editing = null
+        editingOccurrence = null
+        if (ContextCompat.checkSelfPermission(context, calendarPermission) == PackageManager.PERMISSION_GRANTED) {
+            calendarOpen = true
+        } else requestCalendar.launch(calendarPermission)
     }
     val openTask: (ScheduledTask) -> Unit = { task ->
         editingOccurrence = null
@@ -142,6 +175,7 @@ fun TaskScheduleScreen(
                             selectedIndex = if (editingEnabled) 1 else 0,
                             onSelect = { index ->
                                 if ((index == 1) != editingEnabled) {
+                                    newMenuOpen = false
                                     editing = null
                                     editingOccurrence = null
                                 }
@@ -199,35 +233,80 @@ fun TaskScheduleScreen(
                     } else {
                         groups.forEach { group ->
                             item(key = "group-${group.key}") {
-                                MochiListSection(header = group.key.ifEmpty { "未分类" }) {
+                                MochiListSection(
+                                    header = group.key.ifEmpty { "无标签" },
+                                    animateHeight = editingEnabled,
+                                ) {
                                     group.value.forEach { task ->
                                         val summary = if (editingEnabled) {
                                             val duration = task.scheduleDurationDays
                                             val count = task.occurrenceCount
                                             if (duration == count) "历时 $duration 天" else "历时 $duration 天 · 排期 $count 天"
                                         } else task.slotOn(day).label
-                                        MochiListRow(
-                                            title = task.name,
-                                            subtitle = listOf(summary, task.note)
-                                                .filter { it.isNotBlank() }.joinToString(" · ").ifBlank { null },
-                                            onClick = { if (editingEnabled) openTask(task) else openOccurrence(task, day) },
-                                            leading = if (editingEnabled) null else { { checkboxOf(task) } },
-                                            trailing = {
-                                                if (task.target.isNotBlank()) {
-                                                    MochiButton(
-                                                        onClick = {
-                                                            openError = if (openTaskTarget(context, task)) null
-                                                            else if (task.targetIsApp) "无法打开此应用，请确认已安装且包名正确。"
-                                                            else "无法打开此网址。"
-                                                        },
-                                                        style = MochiButtonStyle.Text,
+                                        val hasExpandableNote = !editingEnabled && task.note.isNotBlank()
+                                        val noteExpanded = hasExpandableNote && expandedNoteId == task.id
+                                        val inset = MochiListDefaults.TextRowPadding
+                                        Column(Modifier.fillMaxWidth().mochiListDivider(inset)) {
+                                            MochiListRow(
+                                                title = task.name,
+                                                modifier = if (hasExpandableNote) Modifier.semantics {
+                                                    stateDescription = if (noteExpanded) "备注已展开" else "备注已收起"
+                                                } else Modifier,
+                                                subtitle = if (editingEnabled && task.note.isNotBlank()) {
+                                                    "$summary · ${task.note}"
+                                                } else summary,
+                                                onClick = when {
+                                                    editingEnabled -> ({ openTask(task) })
+                                                    hasExpandableNote -> ({
+                                                        expandedNoteId = if (noteExpanded) null else task.id
+                                                    })
+                                                    else -> null
+                                                },
+                                                leading = if (editingEnabled) null else { { checkboxOf(task) } },
+                                                trailing = {
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
                                                     ) {
-                                                        Text(if (task.targetIsApp) "打开应用" else "打开网址")
+                                                        if (task.target.isNotBlank()) {
+                                                            MochiButton(
+                                                                onClick = {
+                                                                    openError = if (openTaskTarget(context, task)) null
+                                                                    else if (task.targetIsApp) "无法打开此应用，请确认已安装且包名正确。"
+                                                                    else "无法打开此网址。"
+                                                                },
+                                                                style = MochiButtonStyle.Text,
+                                                            ) {
+                                                                Text(if (task.targetIsApp) "打开应用" else "打开网址")
+                                                            }
+                                                        }
+                                                        if (hasExpandableNote) {
+                                                            LitIcon(
+                                                                if (noteExpanded) LitIcons.ChevronUp else LitIcons.ChevronDown,
+                                                                size = 16.dp,
+                                                                tint = MochiTheme.colorScheme.onSurfaceVariant,
+                                                            )
+                                                        }
                                                     }
+                                                },
+                                                chevron = editingEnabled,
+                                            )
+                                            if (hasExpandableNote) {
+                                                AnimatedVisibility(
+                                                    visible = noteExpanded,
+                                                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                                                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                                                ) {
+                                                    Text(
+                                                        task.note,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                            .padding(start = inset, end = inset, bottom = inset),
+                                                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                                                        style = MochiTheme.textStyles.subhead,
+                                                    )
                                                 }
-                                            },
-                                            chevron = editingEnabled,
-                                        )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -253,15 +332,17 @@ fun TaskScheduleScreen(
                 }
 
                 if (editingEnabled) {
-                    MochiButton(
-                        onClick = openNew,
+                    MochiBarIconDropdown(
+                        expanded = newMenuOpen,
+                        onExpandedChange = { newMenuOpen = it },
+                        items = NewTaskActions,
+                        onItemClick = { index ->
+                            newMenuOpen = false
+                            if (index == 0) openNew() else openCalendar()
+                        },
                         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 28.dp),
-                        style = MochiButtonStyle.Filled,
-                        cornerRadius = 26.dp,
-                        minHeight = 52.dp,
                     ) {
-                        LitIcon(LitIcons.Add, size = 20.dp)
-                        Text("新建任务")
+                        LitIcon(LitIcons.Add, size = 25.dp, contentDescription = "新建任务")
                     }
                 }
             }
@@ -313,7 +394,25 @@ fun TaskScheduleScreen(
             }
         }
     }
+
+    if (calendarOpen) {
+        CalendarImportSheet(
+            importedTasks = tasks,
+            onDismiss = { calendarOpen = false },
+            onRead = onReadCalendar,
+            onImport = onImportCalendar,
+            onImported = { firstImportedDay ->
+                day = maxOf(today, firstImportedDay)
+                calendarOpen = false
+            },
+        )
+    }
 }
+
+private val NewTaskActions = persistentListOf(
+    MochiItem("手动新建", icon = { tint -> LitIcon(LitIcons.Edit, size = 20.dp, tint = tint) }),
+    MochiItem("导入系统日历", icon = { tint -> LitIcon(LitIcons.Download, size = 20.dp, tint = tint) }),
+)
 
 @Composable
 private fun TaskPageHeader(date: String, dayDone: Long, dayTotal: Long, totalDone: Long, total: Long) {
