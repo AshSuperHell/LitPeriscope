@@ -81,6 +81,7 @@ object CardApi {
 
     private val OPENID_LINKS = listOf(
         openIdParam("/waterpage/waterHomePage"),
+        openIdParam("/selftrade/openQueryCardSelfTrade"),
         openIdParam("/cardpay/openCardPay"),
         openIdParam("/home/openHomePage"),
     )

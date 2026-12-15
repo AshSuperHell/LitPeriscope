@@ -1,22 +1,52 @@
 package com.luolit.app.feature.overview
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.component.emph
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.core.model.CardTrade
+import com.luolit.app.core.model.weekdayLabelOfIso
+import java.time.LocalDate
+import java.util.Locale
+import kotlin.math.abs
+import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetDetent
@@ -27,30 +57,65 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.theme.MochiTheme
 
+private enum class TradeFilter(val label: String) {
+    All("全部"),
+    Expense("支出"),
+    Income("充值"),
+}
+
+private val TRADE_RANGE_OPTIONS = listOf(
+    7 to "近 7 天",
+    30 to "近 30 天",
+    90 to "近 90 天",
+)
+
 /**
- * 校园卡详情弹层：余额、持卡人、卡号，以及充值 / 重新登录。
- *
- * 卡片本身不再放充值按钮：弹层里有完整的上下文（这张卡是谁的、什么时候读到的），
- * 充值与重新登录也都能在同一个地方完成。半屏足够，不挡概览。
- *
- * **没有消费记录**：学校流水接口（`/selftrade/queryCardSelfTradeList`）目前对这套部署
- * 一律返回 `success=false`「服务异常」，连官网页面自己的请求也一样，客户端接不了。
- * 等学校修好或从微哨拿到可用凭证再加，别在这里放一个永远转圈的入口。
+ * 校园卡详情弹层：默认半屏展示余额、持卡人、卡号与充值；
+ * 上拉至全屏（或点击底部轻提示）后才按需展开并加载消费流水。
  */
 @Composable
 internal fun BalanceDetailSheet(
     card: OverviewCardUi.Balance,
     onRecharge: () -> Unit,
     onOpenSettings: () -> Unit,
+    onLoadTrades: (days: Int, force: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
-    val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
+    val sheetState = rememberMochiSheetState(
+        detents = listOf(MochiSheetDetent.Medium, MochiSheetDetent.Large),
+        initial = MochiSheetDetent.Medium,
+    )
     LaunchedEffect(Unit) { sheetState.show() }
 
-    MochiSheet(state = sheetState, onDismiss = onDismiss) {
+    // 初始在半屏态不显示、也不请求流水；上拉到超过半屏阈值或点击底部提示后才展开并懒加载
+    var tradesExpanded by remember { mutableStateOf(false) }
+    var selectedDays by remember { mutableIntStateOf(30) }
+    var filter by remember { mutableStateOf(TradeFilter.All) }
+
+    val density = LocalDensity.current
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val expandTopThresholdPx = screenHeightPx * 0.28f
+
+    LaunchedEffect(tradesExpanded, selectedDays) {
+        if (tradesExpanded) {
+            onLoadTrades(selectedDays, false)
+        }
+    }
+
+    MochiSheet(
+        state = sheetState,
+        onDismiss = onDismiss,
+    ) {
         MochiSheetHeader(
             title = "校园卡",
+            modifier = Modifier.onGloballyPositioned { coords ->
+                val topY = coords.positionInWindow().y
+                // 半屏升起过程中 topY 停在 ~45%-55% 屏高，只有上拉进入 Large 档才会小于 28% 屏高
+                if (!tradesExpanded && topY > 0f && topY < expandTopThresholdPx) {
+                    tradesExpanded = true
+                }
+            },
             actions = {
                 MochiButton(
                     onClick = onDismiss,
@@ -115,8 +180,310 @@ internal fun BalanceDetailSheet(
                     Text("充值")
                 }
             }
-            // 留一点底部空隙，按钮不贴着弹层下沿
+
+            if (!tradesExpanded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { tradesExpanded = true }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LitIcon(
+                        name = LitIcons.ChevronUp,
+                        size = 14.dp,
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "上拉或点此查看消费流水",
+                        style = MochiTheme.textStyles.footnote,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = tradesExpanded,
+                enter = fadeIn() + expandVertically(),
+            ) {
+                CardTradesSection(
+                    card = card,
+                    selectedDays = selectedDays,
+                    filter = filter,
+                    onSelectDays = { days -> selectedDays = days },
+                    onSelectFilter = { next -> filter = next },
+                    onRefresh = { onLoadTrades(selectedDays, true) },
+                )
+            }
+
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+@Composable
+private fun CardTradesSection(
+    card: OverviewCardUi.Balance,
+    selectedDays: Int,
+    filter: TradeFilter,
+    onSelectDays: (Int) -> Unit,
+    onSelectFilter: (TradeFilter) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val scheme = MochiTheme.colorScheme
+    val today = remember { LocalDate.now() }
+    val cutoffDate = remember(today, selectedDays) {
+        today.minusDays((selectedDays - 1).toLong()).toString()
+    }
+    val inRange = remember(card.trades, cutoffDate) {
+        card.trades.filter { it.dateKey.isBlank() || it.dateKey >= cutoffDate }
+    }
+    val filtered = remember(inRange, filter) {
+        when (filter) {
+            TradeFilter.All -> inRange
+            TradeFilter.Expense -> inRange.filter { !it.isIncome }
+            TradeFilter.Income -> inRange.filter { it.isIncome }
+        }
+    }
+    val totalExpense = remember(inRange) {
+        inRange.filter { it.amount < 0.0 }.sumOf { abs(it.amount) }
+    }
+    val totalIncome = remember(inRange) {
+        inRange.filter { it.amount > 0.0 }.sumOf { it.amount }
+    }
+    val grouped = remember(filtered) {
+        filtered.groupBy { it.dateKey }
+            .entries
+            .sortedByDescending { it.key }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // 标题与刷新入口
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "消费流水",
+                style = emph(MochiTheme.textStyles.titleMedium, FontWeight.SemiBold),
+                color = scheme.onSurface,
+            )
+            if (card.tradesBusy) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    MochiActivityIndicator(size = 14.dp)
+                    Text(
+                        text = "刷新中…",
+                        style = MochiTheme.textStyles.footnote,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                MochiButton(
+                    onClick = onRefresh,
+                    style = MochiButtonStyle.Text,
+                    minHeight = 32.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text("刷新")
+                }
+            }
+        }
+
+        // 时间范围与收支筛选（轻量横向滚动，零离屏遮罩）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TRADE_RANGE_OPTIONS.forEach { (days, label) ->
+                MochiChip(
+                    label = label,
+                    selected = selectedDays == days,
+                    onClick = { onSelectDays(days) },
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TradeFilter.entries.forEach { item ->
+                MochiChip(
+                    label = item.label,
+                    selected = filter == item,
+                    onClick = { onSelectFilter(item) },
+                )
+            }
+        }
+
+        // 汇总卡片
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(scheme.surfaceContainer)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SummaryMetric(
+                label = "总支出",
+                value = "¥${formatMoney(totalExpense)}",
+                valueColor = scheme.onSurface,
+            )
+            SummaryMetric(
+                label = "总充值",
+                value = "+¥${formatMoney(totalIncome)}",
+                valueColor = scheme.primary,
+            )
+            SummaryMetric(
+                label = "笔数",
+                value = "${inRange.size} 笔",
+                valueColor = scheme.onSurfaceVariant,
+            )
+        }
+
+        // 错误提示（若有缓存仍保留展示，仅在顶部轻提示）
+        card.tradesError?.takeIf { it.isNotBlank() }?.let { err ->
+            MochiListSection {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = err,
+                        style = MochiTheme.textStyles.footnote,
+                        color = scheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    MochiButton(
+                        onClick = onRefresh,
+                        style = MochiButtonStyle.Text,
+                        minHeight = 32.dp,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text("重试")
+                    }
+                }
+            }
+        }
+
+        // 列表主体
+        when {
+            card.tradesBusy && filtered.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MochiActivityIndicator(size = 24.dp)
+                }
+            }
+
+            filtered.isEmpty() -> {
+                MochiListSection {
+                    Text(
+                        text = if (card.tradesError != null) {
+                            "暂未拉取到消费流水"
+                        } else {
+                            "该时间段内暂无记录"
+                        },
+                        style = MochiTheme.textStyles.footnote,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                    )
+                }
+            }
+
+            else -> {
+                grouped.forEach { (dateKey, items) ->
+                    val daySpent = items.filter { it.amount < 0.0 }.sumOf { abs(it.amount) }
+                    val header = buildString {
+                        append(formatDateGroup(dateKey, today))
+                        if (daySpent > 0.0) {
+                            append(" · 支出 ¥${formatMoney(daySpent)}")
+                        }
+                    }
+                    MochiListSection(header = header) {
+                        items.forEach { trade ->
+                            TradeRow(trade = trade)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryMetric(
+    label: String,
+    value: String,
+    valueColor: androidx.compose.ui.graphics.Color,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MochiTheme.textStyles.footnote,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
+            color = valueColor,
+        )
+    }
+}
+
+@Composable
+private fun TradeRow(trade: CardTrade) {
+    val scheme = MochiTheme.colorScheme
+    MochiListRow(
+        title = trade.merchant,
+        subtitle = trade.clockLabel.ifBlank { trade.time },
+        trailing = {
+            Text(
+                text = trade.amountText,
+                style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
+                color = if (trade.isIncome) scheme.primary else scheme.onSurface,
+            )
+        },
+    )
+}
+
+private fun formatMoney(value: Double): String = String.format(Locale.US, "%.2f", value)
+
+private fun formatDateGroup(dateKey: String, today: LocalDate): String {
+    val date = runCatching { LocalDate.parse(dateKey) }.getOrNull() ?: return dateKey.ifBlank { "未知日期" }
+    val md = "${date.monthValue}月${date.dayOfMonth}日"
+    return when (date) {
+        today -> "今天 · $md"
+        today.minusDays(1) -> "昨天 · $md"
+        else -> "$md ${weekdayLabelOfIso(date.dayOfWeek.value)}"
     }
 }

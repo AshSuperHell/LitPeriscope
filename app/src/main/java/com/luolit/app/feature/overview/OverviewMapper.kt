@@ -444,6 +444,11 @@ private fun buildBalance(
         // 那等于在错误的地方放一个假按钮
         canRecharge = card.canRecharge && card.error == null,
         recharging = card.recharging,
+        trades = card.trades,
+        tradesAt = card.tradesAt,
+        tradesDays = card.tradesDays,
+        tradesBusy = card.tradesBusy,
+        tradesError = card.tradesError,
     )
 }
 

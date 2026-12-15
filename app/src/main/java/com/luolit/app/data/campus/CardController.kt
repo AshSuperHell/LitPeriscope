@@ -3,9 +3,12 @@ package com.luolit.app.data.campus
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.card.CardRechargeService
 import com.luolit.app.core.data.card.CardService
+import com.luolit.app.core.data.card.CardTradeService
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.sync.SyncCard
+import com.luolit.app.core.model.CardTrade
+import java.time.LocalDate
 import com.luolit.app.data.AppEvent
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.CasAutoAuth
@@ -48,6 +51,7 @@ class CardController(
 ) {
 
     private var rechargeJob: Job? = null
+    private var tradesJob: Job? = null
 
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<CardUiState> = _ui.asStateFlow()
@@ -55,6 +59,7 @@ class CardController(
     companion object {
 
         private const val INCOMPLETE = "校园卡未登录或信息不完整，请登录或刷新余额后重试"
+        private const val TRADES_FRESH_MS = 3 * 60 * 1000L
 
         /** 有卡号、有水控 openId、且确实绑定过，才谈得上充值。 */
         fun canRecharge(store: Store): Boolean =
@@ -85,12 +90,18 @@ class CardController(
             busy = if (keepBusy) it.busy else false,
             recharging = it.recharging,
             rechargeError = it.rechargeError,
+            trades = it.trades,
+            tradesAt = it.tradesAt,
+            tradesDays = it.tradesDays,
+            tradesBusy = it.tradesBusy,
+            tradesError = it.tradesError,
         )
     }
 
     /** 退出登录 / 解绑：连瞬时字段一起清掉。 */
     fun reset() {
         rechargeJob?.cancel()
+        tradesJob?.cancel()
         _ui.value = CardUiState()
     }
 
@@ -116,7 +127,9 @@ class CardController(
         val changedSession = cookie != store.session.cardCookie
         if (changedSession) {
             rechargeJob?.cancel()
+            tradesJob?.cancel()
             store.cardWaterOpenId = ""
+            store.clearCardTrades()
         }
         store.session.cardCookie = cookie!!
         store.session.cardEverBound = true
@@ -276,6 +289,139 @@ class CardController(
                 System.currentTimeMillis(),
             ),
         )
+    }
+
+    /* ---------------- 消费流水 ---------------- */
+
+    /**
+     * 按需加载校园卡消费流水（仅在用户上拉/展开详情弹层或切换时间范围时触发）。
+     *
+     *  - 先从本机缓存秒出已有数据（离线也能看）；
+     *  - 非强制刷新且缓存已覆盖目标天数且 3 分钟内拉取过，直接复用缓存；
+     *  - 遇到会话失效（`auth = true`）时自动复用 [fetchOrRenew] 静默换取新 `JSESSIONID` 后重试一次。
+     */
+    fun fetchTrades(days: Int = 30, force: Boolean = false) {
+        val targetDays = days.coerceIn(7, 90)
+        val gen = gate.current()
+        tradesJob?.cancel()
+        tradesJob = scope.launch {
+            // 先读一次磁盘缓存，让用户立刻看到上次记录
+            val cached = if (_ui.value.tradesAt == 0L) {
+                withContext(Dispatchers.IO) {
+                    Triple(store.readCardTrades(), store.cardTradesAt, store.cardTradesDays)
+                }
+            } else {
+                Triple(_ui.value.trades, _ui.value.tradesAt, _ui.value.tradesDays)
+            }
+            if (!gate.isCurrent(gen)) return@launch
+            if (cached.second > 0L && _ui.value.tradesAt == 0L) {
+                _ui.update {
+                    it.copy(
+                        trades = cached.first,
+                        tradesAt = cached.second,
+                        tradesDays = cached.third,
+                    )
+                }
+            }
+            val now = System.currentTimeMillis()
+            val freshEnough = !force &&
+                cached.second > 0L &&
+                cached.third >= targetDays &&
+                (now - cached.second) < TRADES_FRESH_MS
+            if (freshEnough) {
+                _ui.update { it.copy(tradesBusy = false, tradesError = null) }
+                return@launch
+            }
+
+            val idsCookie = CasSso.readIdsCookie()
+            val canRenew = store.session.cardEverBound &&
+                (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store))
+            if (!store.session.cardBound && !canRenew) {
+                _ui.update {
+                    it.copy(
+                        tradesBusy = false,
+                        tradesError = "请先在设置中登录统一身份账号",
+                    )
+                }
+                return@launch
+            }
+
+            _ui.update { it.copy(tradesBusy = true, tradesError = null) }
+            val endDate = LocalDate.now()
+            val beginDate = endDate.minusDays((targetDays - 1).toLong())
+            try {
+                val list = fetchTradesOrRenew(beginDate, endDate, idsCookie, gen)
+                if (!gate.isCurrent(gen)) return@launch
+                val fetchedAt = System.currentTimeMillis()
+                withContext(Dispatchers.IO) {
+                    store.writeCardTrades(list, targetDays, fetchedAt)
+                }
+                if (!gate.isCurrent(gen)) return@launch
+                _ui.update {
+                    it.copy(
+                        trades = list,
+                        tradesAt = fetchedAt,
+                        tradesDays = targetDays,
+                        tradesBusy = false,
+                        tradesError = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (!gate.isCurrent(gen)) return@launch
+                onSsoChanged()
+                if (e.auth) failAuth(e.message)
+                _ui.update {
+                    it.copy(
+                        tradesBusy = false,
+                        tradesError = e.message ?: "读取消费流水失败",
+                    )
+                }
+            } catch (e: Exception) {
+                if (!gate.isCurrent(gen)) return@launch
+                _ui.update {
+                    it.copy(
+                        tradesBusy = false,
+                        tradesError = e.message ?: "读取消费流水失败",
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchTradesOrRenew(
+        beginDate: LocalDate,
+        endDate: LocalDate,
+        idsCookie: String,
+        gen: Int,
+    ): List<CardTrade> {
+        var cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
+        var openId = withContext(Dispatchers.IO) { store.cardWaterOpenId }
+        if (!CardApi.hasSession(cookie) || openId.isBlank()) {
+            val info = fetchOrRenew(cookie, idsCookie, forceRenew = !CardApi.hasSession(cookie))
+            if (!gate.isCurrent(gen)) throw ApiException(false, "登录状态已变化")
+            withContext(Dispatchers.IO) { adoptInfo(info) }
+            cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
+            openId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
+        }
+        val first = runCatching {
+            withContext(Dispatchers.IO) { CardTradeService.fetch(cookie, openId, beginDate, endDate) }
+        }
+        first.getOrNull()?.let { return it }
+        val failure = first.exceptionOrNull()
+        if ((failure as? ApiException)?.auth != true) {
+            throw failure ?: ApiException(false, "读取消费流水失败")
+        }
+        // 会话过期：静默续签后重试一次
+        val info = fetchOrRenew(cookie, idsCookie, forceRenew = true)
+        if (!gate.isCurrent(gen)) throw ApiException(false, "登录状态已变化")
+        withContext(Dispatchers.IO) { adoptInfo(info) }
+        val freshCookie = withContext(Dispatchers.IO) { store.session.cardCookie }
+        val freshOpenId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
+        return withContext(Dispatchers.IO) {
+            CardTradeService.fetch(freshCookie, freshOpenId, beginDate, endDate)
+        }
     }
 
     /** 会话确认失效：清 cookie，并把界面切成「未绑定」。 */
