@@ -20,6 +20,7 @@ import com.luolit.app.core.data.sync.SyncRecords
 import com.luolit.app.core.data.sync.TimetableRecords
 import com.luolit.app.core.data.sync.SyncPower
 import com.luolit.app.core.data.sync.TimetableSync
+import com.luolit.app.core.model.CardTrade
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
@@ -67,6 +68,8 @@ class Store(private val context: Context) {
     private val powerDailyFile = File(context.filesDir, "power-daily.json")
     private val powerDailyCodec = ListSerializer(ZhydService.DailyUsage.serializer())
     private val powerDevicesCodec = ListSerializer(ZhydService.PowerDevice.serializer())
+    private val cardTradesFile = File(context.filesDir, "card-trades.json")
+    private val cardTradesCodec = ListSerializer(CardTrade.serializer())
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val snapshotStorage = FileSnapshotStorage(File(context.filesDir, "snapshot.json"), json)
 
@@ -314,6 +317,35 @@ class Store(private val context: Context) {
     var cardAt: Long
         get() = num(KEY_CARD_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_CARD_AT, value) }
+
+    var cardTradesAt: Long
+        get() = num(KEY_CARD_TRADES_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_CARD_TRADES_AT, value) }
+
+    var cardTradesDays: Int
+        get() = num(KEY_CARD_TRADES_DAYS, 0L).toInt()
+        set(value) = prefs.edit { putLong(KEY_CARD_TRADES_DAYS, value.toLong()) }
+
+    /** 本机校园卡消费流水缓存（不进入 WebDAV 同步包）。 */
+    fun readCardTrades(): List<CardTrade> {
+        if (!cardTradesFile.exists()) return emptyList()
+        return runCatching { json.decodeFromString(cardTradesCodec, cardTradesFile.readText()) }
+            .getOrDefault(emptyList())
+    }
+
+    fun writeCardTrades(list: List<CardTrade>, days: Int, at: Long = System.currentTimeMillis()) {
+        runCatching { cardTradesFile.writeText(json.encodeToString(cardTradesCodec, list)) }
+        cardTradesAt = at
+        cardTradesDays = days
+    }
+
+    fun clearCardTrades() {
+        runCatching { cardTradesFile.delete() }
+        prefs.edit {
+            remove(KEY_CARD_TRADES_AT)
+            remove(KEY_CARD_TRADES_DAYS)
+        }
+    }
 
     /* ---- 澡堂预约（ecard.lit.edu.cn/bathroom） ------------------------- */
 
@@ -599,9 +631,10 @@ class Store(private val context: Context) {
 
     /* ---- 清理 --------------------------------------------------------- */
 
-    /** 解绑校园卡：连同缓存下来的余额一起清，界面上不该留一个没人认领的数字。 */
+    /** 解绑校园卡：连同缓存下来的余额与流水一起清，界面上不该留一个没人认领的数字。 */
     fun clearCard() {
         clearBath()
+        clearCardTrades()
         session.clearCard()
         prefs.edit {
             remove(KEY_CARD_BALANCE)
@@ -658,6 +691,8 @@ class Store(private val context: Context) {
         const val KEY_CARD_VALID = "cardValid"
         const val KEY_CARD_WATER_OPENID = "cardWaterOpenId"
         const val KEY_CARD_AT = "cardAt"
+        const val KEY_CARD_TRADES_AT = "cardTradesAt"
+        const val KEY_CARD_TRADES_DAYS = "cardTradesDays"
         const val KEY_BATH_DEFAULT_CODE = "bathDefaultCode"
         const val KEY_BATH_LAST_CODE = "bathLastCode"
         const val KEY_BATH_ACTIVE_CODE = "bathActiveCode"

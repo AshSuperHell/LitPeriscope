@@ -1,5 +1,6 @@
 package com.luolit.app.feature.overview
 
+import com.luolit.app.core.model.CardTrade
 import com.luolit.app.core.model.mdLabel
 import com.luolit.app.core.model.weekdayLabelOfIso
 import java.time.LocalDate
@@ -128,6 +129,12 @@ sealed interface OverviewCardUi {
         val canRecharge: Boolean = false,
         /** 正在下单。按钮转圈并禁用，避免连点下两次单。 */
         val recharging: Boolean = false,
+        /** 消费流水（仅本机缓存，上拉详情弹层后按需拉取）。 */
+        val trades: List<CardTrade> = emptyList(),
+        val tradesAt: Long = 0L,
+        val tradesDays: Int = 0,
+        val tradesBusy: Boolean = false,
+        val tradesError: String? = null,
     ) : OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Card
     }

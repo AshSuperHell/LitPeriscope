@@ -1,5 +1,7 @@
 package com.luolit.app.model
 
+import com.luolit.app.core.model.CardTrade
+
 /**
  * 校园卡余额的界面状态。
  *
@@ -21,6 +23,12 @@ data class CardUiState(
     val canRecharge: Boolean = false,
     val recharging: Boolean = false,
     val rechargeError: String? = null,
+    /** 校园卡消费流水（仅本机缓存，不进 WebDAV）。 */
+    val trades: List<CardTrade> = emptyList(),
+    val tradesAt: Long = 0L,
+    val tradesDays: Int = 0,
+    val tradesBusy: Boolean = false,
+    val tradesError: String? = null,
 ) {
     /** 有数字可显示。 */
     val hasBalance: Boolean get() = balance.isNotBlank()

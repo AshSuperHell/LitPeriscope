@@ -54,6 +54,7 @@ fun OverviewScreen(
     onOpenTarget: (OverviewTarget) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRecharge: (RechargeTarget) -> Unit,
+    onLoadCardTrades: (days: Int, force: Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     if (state.isLoading) {
@@ -75,6 +76,7 @@ fun OverviewScreen(
         onOpenTarget = onOpenTarget,
         onOpenSettings = onOpenSettings,
         onOpenRecharge = onOpenRecharge,
+        onLoadCardTrades = onLoadCardTrades,
         modifier = modifier,
     )
 }
@@ -87,6 +89,7 @@ private fun OverviewContent(
     onOpenTarget: (OverviewTarget) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRecharge: (RechargeTarget) -> Unit,
+    onLoadCardTrades: (days: Int, force: Boolean) -> Unit,
     modifier: Modifier,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
@@ -140,6 +143,7 @@ private fun OverviewContent(
                 showBalance = false
                 onOpenTarget(OverviewTarget.Card)
             },
+            onLoadTrades = onLoadCardTrades,
             onDismiss = { showBalance = false },
         )
     }

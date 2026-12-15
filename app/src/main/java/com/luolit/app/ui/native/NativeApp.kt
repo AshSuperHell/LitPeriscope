@@ -133,6 +133,7 @@ fun NativeApp(
     onOverviewOpenTarget: (OverviewTarget) -> Unit,
     onOverviewOpenSettings: () -> Unit,
     onOverviewOpenRecharge: (RechargeTarget) -> Unit,
+    onOverviewLoadCardTrades: (Int, Boolean) -> Unit = { _, _ -> },
     onConsumeRouteHint: () -> Unit,
     /** 外部跳转落到了一个被用户关掉的页面时，把它重新打开（否则点了没反应）。 */
     onShowPage: (NavPage) -> Unit,
@@ -359,6 +360,7 @@ fun NativeApp(
                             onOpenTarget = onOverviewOpenTarget,
                             onOpenSettings = { nav.push(SettingsRoute) },
                             onOpenRecharge = onOverviewOpenRecharge,
+                            onLoadCardTrades = onOverviewLoadCardTrades,
                         )
 
                         NavPage.Schedule -> ScheduleScreen(
