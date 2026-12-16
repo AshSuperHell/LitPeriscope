@@ -647,6 +647,8 @@ class Store(private val context: Context) {
             remove(KEY_SSO_AUTO_BLOCKED)
             remove(KEY_SSO_AUTO_FAIL_AT)
         }
+        preference.ssoAutoLoginCount = 0
+        preference.ssoAutoLastOkAt = 0L
     }
 
     /**

@@ -288,6 +288,7 @@ class CheckinWebActivity : ComponentActivity() {
                 pref.ssoAutoLoginOn = true
                 pref.ssoAutoBlockedReason = ""
                 pref.ssoAutoLastFailAt = 0L
+                pref.ssoAutoLoginCount = 0
             }
             AuthLog.record("CheckinWeb", "save sso creds ok=$saved")
         }

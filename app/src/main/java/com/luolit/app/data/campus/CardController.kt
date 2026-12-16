@@ -133,8 +133,7 @@ class CardController(
         }
         store.session.cardCookie = cookie!!
         store.session.cardEverBound = true
-        store.preference.ssoAutoBlockedReason = ""
-        store.preference.ssoAutoLastFailAt = 0L
+        CasAutoAuth.clearAutoBlockState(store)
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         _ui.update {
             it.copy(
@@ -153,7 +152,7 @@ class CardController(
 
     fun refresh() {
         val canRenew = store.session.cardEverBound &&
-            (CasSso.hasTgc(CasSso.readIdsCookie()) || CasAutoAuth.canAttempt(store))
+            (CasSso.hasTgc(CasSso.readIdsCookie()) || CasAutoAuth.canAttempt(store, bypassCooldown = true))
         if (!store.session.cardBound && !canRenew) {
             // **不在这里拉起绑定页**。原来这里 requestBind()，把「下拉刷新」和
             // 「弹出一个 WebView 登录页」绑在一起了：没绑卡的人每次下拉都被打断。
@@ -335,7 +334,7 @@ class CardController(
 
             val idsCookie = CasSso.readIdsCookie()
             val canRenew = store.session.cardEverBound &&
-                (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store))
+                (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store, bypassCooldown = true))
             if (!store.session.cardBound && !canRenew) {
                 _ui.update {
                     it.copy(
@@ -402,6 +401,7 @@ class CardController(
             val info = fetchOrRenew(cookie, idsCookie, forceRenew = !CardApi.hasSession(cookie))
             if (!gate.isCurrent(gen)) throw ApiException(false, "登录状态已变化")
             withContext(Dispatchers.IO) { adoptInfo(info) }
+            reload(keepBusy = _ui.value.busy)
             cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
             openId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
         }
@@ -417,6 +417,7 @@ class CardController(
         val info = fetchOrRenew(cookie, idsCookie, forceRenew = true)
         if (!gate.isCurrent(gen)) throw ApiException(false, "登录状态已变化")
         withContext(Dispatchers.IO) { adoptInfo(info) }
+        reload(keepBusy = _ui.value.busy)
         val freshCookie = withContext(Dispatchers.IO) { store.session.cardCookie }
         val freshOpenId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
         return withContext(Dispatchers.IO) {

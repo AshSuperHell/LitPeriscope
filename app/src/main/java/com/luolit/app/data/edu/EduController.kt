@@ -171,7 +171,7 @@ class EduController(
         // 校园卡：绑过且数据陈旧或会话已清空时顺手更新/静默续登一次，
         // 已经在 refresh 里一起刷过时不要再来一次：两个请求打的是同一个页面。
         val cardCanRenew = store.session.cardEverBound &&
-            (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store))
+            (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store, bypassCooldown = true))
         if (!willRefresh &&
             (
                 (store.session.cardBound && System.currentTimeMillis() - store.cardAt > CARD_STALE_MS) ||
@@ -271,7 +271,7 @@ class EduController(
                 val hasJw = cookie.isNotBlank()
                 val hasCard = withCard && (
                     cardCookie.isNotBlank() ||
-                        (store.session.cardEverBound && (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store)))
+                        (store.session.cardEverBound && (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store, bypassCooldown = true)))
                     )
 
                 if (!hasJw && !hasCard) {

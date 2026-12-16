@@ -416,6 +416,31 @@ class OverviewMapperTest {
     }
 
     @Test
+    fun `校园卡仅在登录态丢失并出错时标为登录已失效`() {
+        val transientErr = state(
+            card = CardUiState(
+                bound = true,
+                balance = "12.62",
+                error = "自动重登冷却中，请稍后再试",
+                canRecharge = true,
+            ),
+        ).cards.filterIsInstance<OverviewCardUi.Balance>().single()
+        assertFalse(transientErr.failed)
+        assertTrue(transientErr.canRecharge)
+
+        val authErr = state(
+            card = CardUiState(
+                bound = false,
+                balance = "12.62",
+                error = "校园卡登录已失效，请重新绑定",
+                canRecharge = false,
+            ),
+        ).cards.filterIsInstance<OverviewCardUi.Balance>().single()
+        assertTrue(authErr.failed)
+        assertFalse(authErr.canRecharge)
+    }
+
+    @Test
     fun `电费读到读数才画`() {
         assertFalse(state(power = PowerUiState()).sections().contains(OverviewSection.Power))
         assertTrue(

@@ -132,7 +132,7 @@ open class TaskViewModel(
         },
         onRefreshCard = { container.card.refresh() },
         onRefreshPower = {
-            if (store.session.zhydBound || CasSso.hasTgc(CasSso.readIdsCookie())) {
+            if (store.session.zhydBound || store.session.cardEverBound || CasSso.hasTgc(CasSso.readIdsCookie())) {
                 container.power.fetch()
             }
         },

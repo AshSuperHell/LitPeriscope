@@ -198,7 +198,7 @@ class KeepAliveProbeJob : JobService() {
                         "bad-creds"
                     }
                     is CasAutoAuth.Result.Failed -> {
-                        withContext(Dispatchers.IO) { store.session.cardCookie = "" }
+                        // 偶发超时或滑块暂未通过不等同于凭证作废：保留现有记录，留给前台或下一轮重试
                         "auto-failed"
                     }
                     is CasAutoAuth.Result.Skipped -> when {
@@ -268,7 +268,6 @@ class KeepAliveProbeJob : JobService() {
                             return@withPowerRenewLock "bad-creds"
                         }
                         is CasAutoAuth.Result.Failed -> {
-                            withContext(Dispatchers.IO) { store.session.zhydCookie = "" }
                             return@withPowerRenewLock "auto-failed"
                         }
                         is CasAutoAuth.Result.Skipped -> {
@@ -350,7 +349,6 @@ class KeepAliveProbeJob : JobService() {
                             return@withXsfwRenewLock "bad-creds"
                         }
                         is CasAutoAuth.Result.Failed -> {
-                            withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                             return@withXsfwRenewLock "auto-failed"
                         }
                         is CasAutoAuth.Result.Skipped -> {

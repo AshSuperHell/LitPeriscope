@@ -77,4 +77,74 @@ class CasAutoAuthThrottleTest {
         assertTrue(CasAutoAuth.MAX_FAILED_LOGINS_PER_DAY == 8)
         assertTrue(CasAutoAuth.MIN_OK_GAP_MS == 20 * 60_000L)
     }
+
+    /* ---------------- 等锁后的会话复用判据 ---------------- */
+
+    @Test
+    fun `残留的旧会话未变化时不许复用`() {
+        // 典型现场：服务端已踢掉旧 TGC 和旧 JSESSIONID，但本地 Cookie 罐仍留着它们；
+        // 协程自己刚拿到锁时两个值都没变，绝不能误判成「已有有效会话」
+        assertFalse(
+            CasAutoAuth.shouldReuseSessionAfterLock(
+                okAtBeforeLock = now - 3_600_000L,
+                currentOkAt = now - 3_600_000L,
+                cardCookieBeforeLock = "JSESSIONID=old-expired",
+                currentCardCookie = "JSESSIONID=old-expired",
+            ),
+        )
+    }
+
+    @Test
+    fun `等锁期间别的协程完成自动重登时允许复用`() {
+        assertTrue(
+            CasAutoAuth.shouldReuseSessionAfterLock(
+                okAtBeforeLock = now - 3_600_000L,
+                currentOkAt = now,
+                cardCookieBeforeLock = "JSESSIONID=old-expired",
+                currentCardCookie = "JSESSIONID=old-expired",
+            ),
+        )
+    }
+
+    @Test
+    fun `等锁期间别的协程换出新会话时允许复用`() {
+        assertTrue(
+            CasAutoAuth.shouldReuseSessionAfterLock(
+                okAtBeforeLock = 0L,
+                currentOkAt = 0L,
+                cardCookieBeforeLock = "JSESSIONID=old-expired",
+                currentCardCookie = "JSESSIONID=fresh-session",
+            ),
+        )
+    }
+
+    @Test
+    fun `等锁期间会话被清空或无效时不复用`() {
+        assertFalse(
+            CasAutoAuth.shouldReuseSessionAfterLock(
+                okAtBeforeLock = 0L,
+                currentOkAt = 0L,
+                cardCookieBeforeLock = "JSESSIONID=old-expired",
+                currentCardCookie = "",
+            ),
+        )
+        assertFalse(
+            CasAutoAuth.shouldReuseSessionAfterLock(
+                okAtBeforeLock = 0L,
+                currentOkAt = 0L,
+                cardCookieBeforeLock = "",
+                currentCardCookie = "theme=light",
+            ),
+        )
+    }
+
+    /* ---------------- 登录落地校验 ---------------- */
+
+    @Test
+    fun `未提交表单且无 TGC 时不把落地首页判成自动登录成功`() {
+        assertFalse(CasAutoAuth.isVerifiedAutoLoginLanding(submitted = false, hasTgc = false))
+        assertTrue(CasAutoAuth.isVerifiedAutoLoginLanding(submitted = true, hasTgc = false))
+        assertTrue(CasAutoAuth.isVerifiedAutoLoginLanding(submitted = false, hasTgc = true))
+        assertTrue(CasAutoAuth.isVerifiedAutoLoginLanding(submitted = true, hasTgc = true))
+    }
 }

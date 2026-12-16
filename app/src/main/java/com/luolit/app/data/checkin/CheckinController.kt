@@ -12,6 +12,7 @@ import com.luolit.app.data.DeviceLocation
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.data.XsfwWebSession
+import com.luolit.app.data.campus.skippedRenewException
 import com.luolit.app.data.hasCampusIdentity
 import com.luolit.app.model.CheckinUiState
 import com.luolit.app.notify.KeepAliveScheduler
@@ -366,7 +367,12 @@ class CheckinController(
                     is CasAutoAuth.Result.DynamicCodeRequired -> throw ApiException(true, autoRes.message)
                     is CasAutoAuth.Result.BadCredentials -> throw ApiException(true, autoRes.message)
                     is CasAutoAuth.Result.Failed -> throw ApiException(true, autoRes.message)
-                    is CasAutoAuth.Result.Skipped -> Unit
+                    is CasAutoAuth.Result.Skipped -> throw skippedRenewException(
+                        reason = autoRes.reason,
+                        transient = autoRes.transient,
+                        blockedReason = store.preference.ssoAutoBlockedReason,
+                        fallback = "请先绑定校园卡或打开官方查寝页登录",
+                    )
                 }
             }
 

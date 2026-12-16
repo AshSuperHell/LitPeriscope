@@ -81,7 +81,7 @@ internal class AutoRefreshScheduler(
             now - prefs.autoCardRefreshAt >= prefs.autoCardRefreshMinutes * 60_000L
         ) {
             prefs.autoCardRefreshAt = now
-            if (store.session.cardBound) onRefreshCard()
+            if (store.session.cardBound || store.session.cardEverBound) onRefreshCard()
             if (store.session.zhydBound || store.session.cardEverBound) onRefreshPower()
             onTick()
         }

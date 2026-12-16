@@ -438,11 +438,12 @@ private fun buildBalance(
         detail = card.cardNo,
         staleLabel = card.at.takeIf { it > 0L }?.let { staleOf(it) }.orEmpty(),
         busy = card.busy,
-        // 有数字 + 有错误 = 「过期但有用」，数字压暗显示；没数字时的空态由卡片自己说
-        failed = card.error != null && card.hasBalance,
+        // 只有「登录态已失效（!bound）且伴随错误」才算登录已失效；
+        // 网络超时或自动重登冷却（bound 仍为 true）不要把整张卡标红成「登录已失效」
+        failed = !card.bound && card.error != null && card.hasBalance,
         // 会话失效时不显示充值按钮：点了也只会弹「请重新登录」，
         // 那等于在错误的地方放一个假按钮
-        canRecharge = card.canRecharge && card.error == null,
+        canRecharge = card.canRecharge && card.bound,
         recharging = card.recharging,
         trades = card.trades,
         tradesAt = card.tradesAt,
