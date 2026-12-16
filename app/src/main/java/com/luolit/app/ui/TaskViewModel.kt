@@ -136,6 +136,7 @@ open class TaskViewModel(
                 container.power.fetch()
             }
         },
+        onRefreshCheckin = { container.checkin.refreshStatus() },
         canAutoLoginEdu = container.eduAuth::canAutoLogin,
         // 调度器改了偏好里的「上次刷新时刻」，设置页那几行要跟着重读
         onTick = container.refresh::refresh,

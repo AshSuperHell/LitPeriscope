@@ -22,6 +22,7 @@ class BootReceiver : BroadcastReceiver() {
         )
         ClassReminderScheduler.sync(appContext, store)
         KeepAliveScheduler.sync(appContext, store)
-        CheckinReminderScheduler.sync(appContext, store)
+        // 开机/时区变更/覆盖安装后闹钟可能已被系统清理，即使 PendingIntent 句柄仍在也要强制重排。
+        CheckinReminderScheduler.sync(appContext, store, forceReschedule = true)
     }
 }

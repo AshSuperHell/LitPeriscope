@@ -229,8 +229,8 @@ object XsfwService {
         val ms = System.currentTimeMillis() - t0
         AuthLog.record(
             "XsfwService",
-            "status ok ms=$ms cqfs=${status.cqfs.ifBlank { "-" }} inDate=${status.inDate} " +
-                "inTime=${status.inTime} hasQd=${status.hasQd} zcgs=${status.isZcgs} " +
+            "status ok ms=$ms cqfs=${status.cqfs.ifBlank { "-" }} kqrq=${status.kqrq.ifBlank { "-" }} " +
+                "inDate=${status.inDate} inTime=${status.inTime} hasQd=${status.hasQd} zcgs=${status.isZcgs} " +
                 "cqmd=${status.isCqmd} qj=${status.isQj} pts=${status.points.size}",
         )
         return live to status
@@ -301,8 +301,10 @@ object XsfwService {
         }
 
         // 菜单本身不参与签到判断，调它只是对齐官方前端的启动顺序；
-        // 失败不影响后续请求，所以不抛。
+        // 失败不影响后续请求，但若带回 Set-Cookie 也合并进来避免丢失最新会话标记。
         runCatching { postPublic(API_MENU, jar, """{"APPNAME":"$APP_NAME"}""") }
+            .getOrNull()
+            ?.let { jar = it.second }
 
         AuthLog.record("XsfwService", "bindAppRole ok keys=${AuthLog.cookieKeys(jar)}")
         return jar
@@ -422,7 +424,11 @@ object XsfwService {
             throw ApiException(false, msg)
         }
         val data = root.optJSONObject("data") ?: JSONObject()
-        val cfg = data.optJSONObject("CONFIG_INFO") ?: JSONObject()
+        val cfg = data.optJSONObject("CONFIG_INFO")
+        if (cfg == null) {
+            AuthLog.record("XsfwService", "parseKqInfo missing CONFIG_INFO hasCqmd=${data.has("IS_CQMD")}")
+        }
+        val cfgObj = cfg ?: JSONObject()
         val qd = data.optJSONObject("QD_INFO") ?: JSONObject()
         val dd = data.optJSONArray("DD_LIST") ?: JSONArray()
         val points = ArrayList<CheckinPoint>(dd.length())
@@ -436,9 +442,9 @@ object XsfwService {
         }
         return CheckinStatus(
             cqfs = cqfs,
-            inDate = optFlag(cfg, "IN_DATE"),
-            inTime = optFlag(cfg, "IN_TIME"),
-            kqrq = cfg.optString("KQRQ").trim(),
+            inDate = optFlag(cfgObj, "IN_DATE"),
+            inTime = optFlag(cfgObj, "IN_TIME"),
+            kqrq = cfgObj.optString("KQRQ").trim(),
             hasQd = optFlag(qd, "hasQd"),
             qdsj = qd.optString("QDSJ").trim().ifBlank { qd.optString("QSSJ").trim() },
             isZcgs = optFlag(qd, "IS_ZCGS"),

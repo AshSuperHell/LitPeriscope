@@ -16,6 +16,9 @@ import com.luolit.app.data.campus.skippedRenewException
 import com.luolit.app.data.hasCampusIdentity
 import com.luolit.app.model.CheckinUiState
 import com.luolit.app.notify.KeepAliveScheduler
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,22 +52,24 @@ class CheckinController(
     private val _ui = MutableStateFlow(initialUi())
     val ui: StateFlow<CheckinUiState> = _ui.asStateFlow()
 
-    private fun initialUi(): CheckinUiState {
-        val status = store.checkinLastStatus
-        val at = store.checkinLastAt
-        return CheckinUiState(
-            bound = store.hasCampusIdentity(),
-            loaded = at > 0L || status.isNotBlank(),
-            hasQd = status.contains("已签到"),
-            kqrq = store.checkinLastDate,
-            statusText = status,
-            at = at,
-        )
-    }
+    private fun initialUi(): CheckinUiState = readCachedState(store)
 
-    /** 导入同步包后从磁盘重读查寝缓存。 */
+    /** 导入同步包或后台探针落盘后，从磁盘重读查寝缓存（保留当前定位距离）。 */
     fun reload() {
-        _ui.value = initialUi()
+        val disk = readCachedState(store)
+        _ui.update { cur ->
+            if (!disk.loaded && cur.loaded && isSameLocalDay(cur.at, LocalDate.now())) {
+                cur.copy(bound = disk.bound)
+            } else {
+                disk.copy(
+                    nearestName = cur.nearestName,
+                    distanceMeters = cur.distanceMeters,
+                    allowMeters = cur.allowMeters,
+                    inRange = cur.inRange,
+                    accuracyMeters = cur.accuracyMeters,
+                )
+            }
+        }
     }
 
     /** 退出登录 / 完全退出时把这一块清回初始值。 */
@@ -106,20 +111,43 @@ class CheckinController(
             return
         }
         val gen = gate.current()
-        _ui.update { it.copy(busy = true, error = null, message = null, messageErr = false) }
+        val today = LocalDate.now()
+        _ui.update { state ->
+            // 进程跨过零点后，内存里还留着昨天的「非考勤日 / 已签到」；
+            // 刷新开始前先清掉跨天旧态，避免这次刷新失败时界面继续拿着昨天状态误导用户。
+            val staleDay = state.loaded && !isTodayCache(state.kqrq, state.at, today)
+            if (staleDay) {
+                state.copy(
+                    busy = true,
+                    loaded = false,
+                    kqrq = "",
+                    inDate = false,
+                    inTime = false,
+                    hasQd = false,
+                    qdsj = "",
+                    isZcgs = false,
+                    isWg = false,
+                    isQj = false,
+                    isCqmd = false,
+                    canSign = false,
+                    statusText = "",
+                    error = null,
+                    message = null,
+                    messageErr = false,
+                )
+            } else {
+                state.copy(busy = true, error = null, message = null, messageErr = false)
+            }
+        }
         scope.launch {
             try {
                 val (cookie, status) = fetchOrRenewStatus()
                 if (!gate.isCurrent(gen)) return@launch
                 cachedPoints = status.points
                 val now = System.currentTimeMillis()
-                val prevCheckin = store.checkinLastDate to store.checkinLastStatus
-                val newBadge = status.statusBadge()
                 withContext(Dispatchers.IO) {
                     store.session.xsfwCookie = cookie
-                    store.checkinLastDate = status.kqrq
-                    store.checkinLastStatus = newBadge
-                    store.checkinLastAt = now
+                    store.saveCheckinStatus(status, now)
                 }
                 val fix = if (withLocation && DeviceLocation.hasPermission(store.appContext)) {
                     DeviceLocation.locate(store.appContext)
@@ -268,12 +296,8 @@ class CheckinController(
                 if (!gate.isCurrent(gen)) return@launch
                 cachedPoints = verified.points
                 val now = System.currentTimeMillis()
-                val prevCheckin = store.checkinLastDate to store.checkinLastStatus
-                val newBadge = verified.statusBadge()
                 withContext(Dispatchers.IO) {
-                    store.checkinLastDate = verified.kqrq
-                    store.checkinLastStatus = newBadge
-                    store.checkinLastAt = now
+                    store.saveCheckinStatus(verified, now)
                 }
                 val tip = if (verified.hasQd) {
                     "查寝签到成功${if (verified.qdsj.isNotBlank()) "（${verified.qdsj}）" else ""}"
@@ -338,6 +362,15 @@ class CheckinController(
             val err = res.exceptionOrNull()
             if ((err as? ApiException)?.auth != true) {
                 throw err ?: ApiException(false, "读取查寝状态失败")
+            }
+            // 存盘 cookie 过期但 WebView 里已有刚刷新过的新会话时先直接试一次，免开隐藏 WebView
+            if (initial == saved && XsfwService.hasSession(webCookie) && webCookie != saved) {
+                val webRes = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(webCookie) } }
+                webRes.getOrNull()?.let { return it }
+                val webErr = webRes.exceptionOrNull()
+                if ((webErr as? ApiException)?.auth != true) {
+                    throw webErr ?: ApiException(false, "读取查寝状态失败")
+                }
             }
         }
 
@@ -423,6 +456,114 @@ class CheckinController(
                 message = message ?: status.statusDetail(),
                 messageErr = messageErr,
                 error = null,
+            )
+        }
+    }
+
+    companion object {
+
+        internal fun isSameLocalDay(
+            atMillis: Long,
+            today: LocalDate,
+            zone: ZoneId = ZoneId.systemDefault(),
+        ): Boolean {
+            if (atMillis <= 0L) return false
+            return Instant.ofEpochMilli(atMillis).atZone(zone).toLocalDate() == today
+        }
+
+        internal fun isTodayCache(
+            kqrq: String,
+            atMillis: Long,
+            today: LocalDate,
+            zone: ZoneId = ZoneId.systemDefault(),
+        ): Boolean {
+            val parsedKqrq = kqrq.trim().take(10).takeIf { it.length == 10 }?.let {
+                runCatching { LocalDate.parse(it) }.getOrNull()
+            }
+            if (parsedKqrq != null && parsedKqrq != today) return false
+            if (atMillis > 0L) return isSameLocalDay(atMillis, today, zone)
+            return parsedKqrq == today
+        }
+
+        /**
+         * 从磁盘读取当日查寝缓存。
+         *
+         * 查寝是按自然日判定的：昨天缓存的「非考勤日」「已签到」绝不能在今天冷启动时直接当成今天画出来；
+         * 当日缓存则完整还原 `inDate / inTime / isCqmd / isZcgs` 等布尔字段（旧版只有文案时按文案反推），
+         * 避免界面标题写「未到时段」、副标题却落到「今天不是考勤日」。
+         */
+        internal fun readCachedState(
+            store: Store,
+            today: LocalDate = LocalDate.now(),
+            zone: ZoneId = ZoneId.systemDefault(),
+        ): CheckinUiState {
+            val bound = store.hasCampusIdentity()
+            val status = store.checkinLastStatus
+            val kqrq = store.checkinLastDate
+            val at = store.checkinLastAt
+            if ((at <= 0L && status.isBlank()) || !isTodayCache(kqrq, at, today, zone)) {
+                return CheckinUiState(bound = bound, loaded = false)
+            }
+            if (store.checkinHasSnapshot) {
+                val snapshot = XsfwService.CheckinStatus(
+                    cqfs = store.checkinLastCqfs,
+                    inDate = store.checkinLastInDate,
+                    inTime = store.checkinLastInTime,
+                    kqrq = kqrq,
+                    hasQd = store.checkinLastHasQd,
+                    qdsj = store.checkinLastQdsj,
+                    isZcgs = store.checkinLastZcgs,
+                    isWg = store.checkinLastWg,
+                    isQj = store.checkinLastQj,
+                    isCqmd = store.checkinLastCqmd,
+                )
+                return CheckinUiState(
+                    bound = bound,
+                    loaded = true,
+                    cqfs = snapshot.cqfs,
+                    kqrq = snapshot.kqrq,
+                    inDate = snapshot.inDate,
+                    inTime = snapshot.inTime,
+                    hasQd = snapshot.hasQd,
+                    qdsj = snapshot.qdsj,
+                    isZcgs = snapshot.isZcgs,
+                    isWg = snapshot.isWg,
+                    isQj = snapshot.isQj,
+                    isCqmd = snapshot.isCqmd,
+                    canSign = snapshot.canSign,
+                    statusText = status.ifBlank { snapshot.statusBadge() },
+                    at = at,
+                )
+            }
+            // 兼容旧版缓存或仅导入文案的场景：根据当日状态文案还原对应布尔标记
+            val hasQd = status.contains("已签到")
+            val isZcgs = status.contains("正常归宿")
+            val isWg = status.contains("晚归")
+            val isQj = status.contains("请假")
+            val notInList = status.contains("不在名单")
+            val notInDate = status.contains("非考勤日")
+            val notInTime = status.contains("未到时段")
+            val canSign = status.contains("可立即签到")
+            val cqfs = when {
+                status.contains("扫码") -> "1"
+                status.contains("非定位") -> "0"
+                else -> "2"
+            }
+            return CheckinUiState(
+                bound = bound,
+                loaded = true,
+                cqfs = cqfs,
+                kqrq = kqrq,
+                inDate = !notInDate && (canSign || notInTime || hasQd || isZcgs || isWg || status.contains("扫码") || status.contains("非定位")),
+                inTime = canSign,
+                hasQd = hasQd,
+                isZcgs = isZcgs,
+                isWg = isWg,
+                isQj = isQj,
+                isCqmd = !notInList,
+                canSign = canSign,
+                statusText = status,
+                at = at,
             )
         }
     }

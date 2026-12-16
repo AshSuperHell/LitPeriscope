@@ -16,7 +16,9 @@ import com.luolit.app.data.Store
 import com.luolit.app.data.campus.CardController
 import com.luolit.app.data.campus.PowerController
 import com.luolit.app.data.campus.SsoController
+import com.luolit.app.data.checkin.CheckinController
 import com.luolit.app.data.dav.DavController
+import com.luolit.app.data.hasCampusIdentity
 import com.luolit.app.data.settings.NotifyController
 import com.luolit.app.model.EduUiState
 import com.luolit.app.model.Phase
@@ -73,6 +75,9 @@ class EduController(
 
     /** 启动时电费放了半天没更新：顺手拉一次读数。 */
     var onPowerStale: () -> Unit = {}
+
+    /** 启动时查寝缓存跨天或放久了没更新：顺手拉一次今日查寝状态。 */
+    var onCheckinStale: () -> Unit = {}
 
     /** 同一会话只跑一次刷新。登录换代后可以立即开始首次刷新。 */
     private val refreshingGeneration = AtomicInteger(-1)
@@ -187,6 +192,14 @@ class EduController(
             (store.session.zhydBound || store.session.cardEverBound)
         ) {
             onPowerStale()
+        }
+        // 查寝：有统一身份时，只要还没拉过今天的查寝状态或距上次已超 30 分钟就顺手补刷，
+        // 避免首页停在昨天的「非考勤日 / 已签到」或一直空白。
+        val today = LocalDate.now()
+        val checkinStale = !CheckinController.isTodayCache(store.checkinLastDate, store.checkinLastAt, today) ||
+            (System.currentTimeMillis() - store.checkinLastAt > CHECKIN_STALE_MS)
+        if (store.hasCampusIdentity() && checkinStale) {
+            onCheckinStale()
         }
 
         // 统一身份不做开机静默重登：失效后由用户去设置里手动登录。
@@ -643,6 +656,9 @@ class EduController(
 
         /** 卡片余额多久算「旧」：超过就顺手在启动时拉一次。 */
         private const val CARD_STALE_MS = 3 * 60 * 60 * 1000L
+
+        /** 查寝状态多久算「旧」：超过 30 分钟或跨天就在启动时顺手刷新。 */
+        private const val CHECKIN_STALE_MS = 30 * 60 * 1000L
 
         fun weekIndexOfToday(snapshot: Snapshot?): Int {
             val data = snapshot?.data ?: return 0

@@ -1,7 +1,10 @@
 package com.luolit.app.data
 
 import com.luolit.app.core.data.campus.XsfwService
+import com.luolit.app.data.checkin.CheckinController
+import com.luolit.app.feature.checkin.CheckinMapper
 import com.luolit.app.notify.CheckinReminderScheduler
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -167,5 +170,67 @@ class XsfwServiceTest {
     fun `没有 Set-Cookie 时原样返回`() {
         val cookie = "_WEU=old; JSESSIONID=abc"
         assertEquals(cookie, XsfwService.mergeSetCookie(cookie, emptyList()))
+    }
+
+    @Test
+    fun `查寝磁盘缓存跨天自动失效且当日快照完整还原布尔状态`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = Store(ctx)
+        val zone = ZoneId.of("Asia/Shanghai")
+        val yesterday = LocalDate.of(2026, 12, 10)
+        val today = LocalDate.of(2026, 12, 11)
+        val yesterdayAt = ZonedDateTime.of(yesterday.atTime(20, 35), zone).toInstant().toEpochMilli()
+        val todayAt = ZonedDateTime.of(today.atTime(19, 0), zone).toInstant().toEpochMilli()
+
+        store.clearCheckin()
+        // 昨天是非考勤日：今天冷启动读缓存不能把昨天的「非考勤日」当成今天展示
+        store.saveCheckinStatus(
+            XsfwService.CheckinStatus(cqfs = "2", inDate = false, inTime = false, kqrq = "2026-12-10", isCqmd = true),
+            at = yesterdayAt,
+        )
+        val staleUi = CheckinController.readCachedState(store, today = today, zone = zone)
+        assertFalse("昨天的查寝状态不得当成今日已加载", staleUi.loaded)
+        assertEquals("", staleUi.statusText)
+
+        // 今天保活探针写入「未到时段」：冷启动还原后 inDate/isCqmd 必须为 true，副标题不能错说成非考勤日
+        store.saveCheckinStatus(
+            XsfwService.CheckinStatus(cqfs = "2", inDate = true, inTime = false, kqrq = "2026-12-11", isCqmd = true),
+            at = todayAt,
+        )
+        val todayUi = CheckinController.readCachedState(store, today = today, zone = zone)
+        assertTrue(todayUi.loaded)
+        assertTrue(todayUi.inDate)
+        assertTrue(todayUi.isCqmd)
+        assertFalse(todayUi.inTime)
+        val mapped = CheckinMapper.of(todayUi)
+        assertEquals("未到时段", mapped.statusText)
+        assertTrue("当日未到时段解释不能误报非考勤日：${mapped.statusDetail}", mapped.statusDetail.contains("到点"))
+
+        // 旧版缓存（无 snapshot 标记、仅有今日文案）也应正确反推布尔值
+        store.checkinHasSnapshot = false
+        val legacyUi = CheckinController.readCachedState(store, today = today, zone = zone)
+        assertTrue(legacyUi.loaded)
+        assertTrue(legacyUi.inDate)
+        assertTrue(legacyUi.isCqmd)
+        assertTrue(CheckinMapper.of(legacyUi).statusDetail.contains("到点"))
+
+        store.clearCheckin()
+    }
+
+    @Test
+    fun `保活探针仅在晚间窗口且今日未提醒且需打卡时触发补检提醒`() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val needSign = XsfwService.CheckinStatus(inDate = true, inTime = true, isCqmd = true)
+        val inWindow = ZonedDateTime.of(LocalDateTime.of(2026, 12, 11, 20, 50), zone).toInstant().toEpochMilli()
+        val beforeWindow = ZonedDateTime.of(LocalDateTime.of(2026, 12, 11, 20, 30), zone).toInstant().toEpochMilli()
+        val afterWindow = ZonedDateTime.of(LocalDateTime.of(2026, 12, 11, 22, 35), zone).toInstant().toEpochMilli()
+
+        assertTrue(CheckinReminderScheduler.shouldCatchUpReminder(inWindow, true, "", needSign, zone))
+        assertFalse(CheckinReminderScheduler.shouldCatchUpReminder(inWindow, true, "2026-12-11", needSign, zone))
+        assertFalse(CheckinReminderScheduler.shouldCatchUpReminder(inWindow, false, "", needSign, zone))
+        assertFalse(CheckinReminderScheduler.shouldCatchUpReminder(beforeWindow, true, "", needSign, zone))
+        assertFalse(CheckinReminderScheduler.shouldCatchUpReminder(afterWindow, true, "", needSign, zone))
+        assertFalse(CheckinReminderScheduler.shouldCatchUpReminder(inWindow, true, "", needSign.copy(hasQd = true), zone))
+        assertFalse(CheckinReminderScheduler.shouldCatchUpReminder(inWindow, true, "", needSign.copy(inDate = false), zone))
     }
 }

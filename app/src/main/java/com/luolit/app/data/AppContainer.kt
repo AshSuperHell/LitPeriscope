@@ -107,6 +107,7 @@ class AppContainer(val store: Store) {
             it.onProbeFinished = {
                 card.reload()
                 power.reload()
+                checkin.reload()
             }
             it.onChanged = { dav.autoSync(setOf(SyncChannel.Prefs)) }
         }
@@ -151,6 +152,7 @@ class AppContainer(val store: Store) {
         EduController(store, events, gate, appScope, card, power, dav, sso, notify, eduAuth).also {
             it.onCardStale = { card.refresh() }
             it.onPowerStale = { power.fetch() }
+            it.onCheckinStale = { checkin.refreshStatus() }
             eduAuth.onLoginSucceeded = { it.onAutoLoginSucceeded() }
             eduAuth.onRefreshRequested = { silent -> it.refresh(silent = silent) }
         }

@@ -47,9 +47,22 @@ class BathController(
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<BathUiState> = _ui.asStateFlow()
 
-    /** 导入同步包后从磁盘重读澡堂缓存。 */
+    /** 导入同步包后从磁盘重读澡堂缓存，同时保留内存里已加载的浴室列表与历史。 */
     fun reload() {
-        _ui.value = read(store)
+        val disk = read(store)
+        _ui.update { cur ->
+            if (!cur.loaded) {
+                disk
+            } else {
+                cur.copy(
+                    bound = disk.bound,
+                    defaultCode = disk.defaultCode.ifBlank { cur.defaultCode },
+                    selectedCode = cur.selectedCode.ifBlank { disk.selectedCode },
+                    activeOrder = disk.activeOrder ?: cur.activeOrder,
+                    at = maxOf(cur.at, disk.at),
+                )
+            }
+        }
     }
 
     /** 退出登录 / 解绑时把这一块清回初始值。 */
@@ -226,6 +239,25 @@ class BathController(
                 }
                 if (gen != gate.current()) return@launch
                 if (!res.ok) {
+                    // 服务端明确提示「已有用水码」时顺手拉一次最新列表，把已有订单拉回界面，
+                    // 避免用户既看不到码又无法退订。
+                    if (res.code == "WATER10007") {
+                        val synced = runCatching {
+                            withBathSession { cookie, openId ->
+                                BathService.fetchOverview(cookie, openId)
+                            }
+                        }.getOrNull()
+                        if (gen != gate.current()) return@launch
+                        if (synced != null) {
+                            applyOverview(
+                                synced,
+                                gen = gen,
+                                message = res.message,
+                                messageErr = true,
+                            )
+                            return@launch
+                        }
+                    }
                     _ui.update {
                         it.copy(ordering = false, message = res.message, messageErr = true)
                     }
@@ -235,10 +267,31 @@ class BathController(
                     store.bathLastCode = code
                     if (store.bathDefaultCode.isBlank()) store.bathDefaultCode = code
                 }
-                val overview = withBathSession { cookie, openId ->
+                val fetched = withBathSession { cookie, openId ->
                     BathService.fetchOverview(cookie, openId)
                 }
                 if (gen != gate.current()) return@launch
+                // 刚下单成功时服务端列表偶尔存在短暂同步延迟：若紧接着那次拉取没带回 activeOrder，
+                // 用 orderBathroom 刚返回的 verificationCode 兜底保留，不把刚约到的码抹掉。
+                val overview = if (fetched.activeOrder == null && res.verificationCode.isNotBlank()) {
+                    val roomName = room?.name
+                        ?: fetched.bathrooms.firstOrNull { it.code == code }?.name
+                        ?: "浴室 $code"
+                    fetched.copy(
+                        activeOrder = BathService.ActiveOrder(
+                            orderNo = "",
+                            bathroomCode = code,
+                            bathroomName = roomName,
+                            orderDate = today,
+                            beginTime = beginTime,
+                            endTime = endTime,
+                            verificationCode = res.verificationCode,
+                            verificationType = "六位预约码",
+                        ),
+                    )
+                } else {
+                    fetched
+                }
                 val tip = if (res.verificationCode.isNotBlank()) {
                     "预约成功 · 用水码 ${res.verificationCode}"
                 } else {
@@ -342,11 +395,6 @@ class BathController(
             else -> selectedRoom.slots.firstOrNull().orEmpty()
         }
 
-        val beforeBath = listOf(
-            store.bathDefaultCode, store.bathLastCode, store.bathActiveCode,
-            store.bathActiveRoom, store.bathActiveRoomCode, store.bathActiveSlot,
-            store.bathActiveDate, store.bathActiveOrderNo,
-        )
         withContext(Dispatchers.IO) {
             store.bathLastAt = now
             if (nextSelected.isNotBlank()) store.bathLastCode = nextSelected
@@ -355,17 +403,13 @@ class BathController(
                 store.bathActiveRoom = active.bathroomName
                 store.bathActiveRoomCode = active.bathroomCode
                 store.bathActiveSlot = "${active.beginTime} - ${active.endTime}"
-                store.bathActiveDate = active.orderDate.take(10).ifBlank { LocalDate.now().toString() }
+                store.bathActiveDate = BathService.parseOrderDate(active.orderDate)?.toString()
+                    ?: active.orderDate.take(10).ifBlank { LocalDate.now().toString() }
                 store.bathActiveOrderNo = active.orderNo
             } else {
                 clearActiveOrderCache()
             }
         }
-        val afterBath = listOf(
-            store.bathDefaultCode, store.bathLastCode, store.bathActiveCode,
-            store.bathActiveRoom, store.bathActiveRoomCode, store.bathActiveSlot,
-            store.bathActiveDate, store.bathActiveOrderNo,
-        )
 
         _ui.update {
             it.copy(
@@ -457,15 +501,12 @@ class BathController(
         /**
          * 从磁盘读一份界面状态。
          *
-         * 缓存里的当前订单**只有当天算数**：浴室预约是按日期下的，昨天的用水码今天刷不出来，
-         * 显示在首页上只会让用户拿着一个过期数字去澡堂。
+         * 只要磁盘上还有未清理的有效用水码缓存就保留展示（跨天长期有效的用水码在服务端
+         * `orderbathroomlist` 依然生效，直到下次刷新确认服务端已无有效单再清理），避免冷启动
+         * 或网盘同步重载把还在用的预约码悄悄清掉。
          */
         fun read(store: Store): BathUiState {
-            val today = LocalDate.now().toString()
-            val cachedOrder = if (
-                store.bathActiveDate == today &&
-                store.bathActiveCode.isNotBlank()
-            ) {
+            val cachedOrder = if (store.bathActiveCode.isNotBlank()) {
                 val slotParts = store.bathActiveSlot.split('-')
                 val begin = slotParts.getOrNull(0)?.trim().orEmpty()
                 val end = slotParts.getOrNull(1)?.trim().orEmpty()
@@ -473,7 +514,7 @@ class BathController(
                     orderNo = store.bathActiveOrderNo,
                     bathroomCode = store.bathActiveRoomCode,
                     bathroomName = store.bathActiveRoom,
-                    orderDate = today,
+                    orderDate = store.bathActiveDate.ifBlank { LocalDate.now().toString() },
                     beginTime = begin,
                     endTime = end,
                     verificationCode = store.bathActiveCode,

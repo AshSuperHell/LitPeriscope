@@ -530,6 +530,25 @@ class OverviewMapperTest {
     }
 
     @Test
+    fun `澡堂全天零点开场正常计算剩余时间且跨天单标明日期`() {
+        val allDay = state(
+            bath = BathUiState(bound = true, activeOrder = activeOrder("00:00", "23:59")),
+            nowMinute = minute(20, 0),
+        ).cards.filterIsInstance<OverviewCardUi.Bath>().single()
+        assertEquals("还剩 3 小时 59 分", allDay.remaining)
+
+        val crossDay = state(
+            bath = BathUiState(
+                bound = true,
+                activeOrder = activeOrder("00:00", "23:59").copy(orderDate = "${today.minusDays(1)} 18:00:00"),
+            ),
+            nowMinute = minute(20, 0),
+        ).cards.filterIsInstance<OverviewCardUi.Bath>().single()
+        assertEquals("", crossDay.remaining)
+        assertEquals("昨天 · 00:00–23:59", crossDay.timeRange)
+    }
+
+    @Test
     fun `查寝没绑定或没加载时不画`() {
         assertFalse(state(checkin = CheckinUiState()).sections().contains(OverviewSection.Checkin))
         assertFalse(

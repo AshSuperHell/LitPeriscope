@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import com.luolit.app.core.data.FileSnapshotStorage
 import com.luolit.app.core.data.campus.PowerForecast
 import com.luolit.app.core.data.campus.PowerSample
+import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
@@ -89,6 +90,8 @@ class Store(private val context: Context) {
     private fun str(key: String, def: String = ""): String = prefs.all[key] as? String ?: def
 
     private fun num(key: String, def: Long): Long = (prefs.all[key] as? Number)?.toLong() ?: def
+
+    private fun bool(key: String, def: Boolean = false): Boolean = (prefs.all[key] as? Boolean) ?: def
 
     /* ---- 快照 --------------------------------------------------------- */
 
@@ -602,6 +605,65 @@ class Store(private val context: Context) {
         get() = num(KEY_CHECKIN_LAST_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_CHECKIN_LAST_AT, value) }
 
+    var checkinHasSnapshot: Boolean
+        get() = bool(KEY_CHECKIN_HAS_SNAPSHOT, false)
+        set(value) = prefs.edit { putBoolean(KEY_CHECKIN_HAS_SNAPSHOT, value) }
+
+    var checkinLastCqfs: String
+        get() = str(KEY_CHECKIN_LAST_CQFS)
+        set(value) = prefs.edit { putString(KEY_CHECKIN_LAST_CQFS, value) }
+
+    var checkinLastQdsj: String
+        get() = str(KEY_CHECKIN_LAST_QDSJ)
+        set(value) = prefs.edit { putString(KEY_CHECKIN_LAST_QDSJ, value) }
+
+    var checkinLastInDate: Boolean
+        get() = bool(KEY_CHECKIN_LAST_IN_DATE, false)
+        set(value) = prefs.edit { putBoolean(KEY_CHECKIN_LAST_IN_DATE, value) }
+
+    var checkinLastInTime: Boolean
+        get() = bool(KEY_CHECKIN_LAST_IN_TIME, false)
+        set(value) = prefs.edit { putBoolean(KEY_CHECKIN_LAST_IN_TIME, value) }
+
+    var checkinLastHasQd: Boolean
+        get() = bool(KEY_CHECKIN_LAST_HAS_QD, false)
+        set(value) = prefs.edit { putBoolean(KEY_CHECKIN_LAST_HAS_QD, value) }
+
+    var checkinLastZcgs: Boolean
+        get() = bool(KEY_CHECKIN_LAST_ZCGS, false)
+        set(value) = prefs.edit { putBoolean(KEY_CHECKIN_LAST_ZCGS, value) }
+
+    var checkinLastWg: Boolean
+        get() = bool(KEY_CHECKIN_LAST_WG, false)
+        set(value) = prefs.edit { putBoolean(KEY_CHECKIN_LAST_WG, value) }
+
+    var checkinLastQj: Boolean
+        get() = bool(KEY_CHECKIN_LAST_QJ, false)
+        set(value) = prefs.edit { putBoolean(KEY_CHECKIN_LAST_QJ, value) }
+
+    var checkinLastCqmd: Boolean
+        get() = bool(KEY_CHECKIN_LAST_CQMD, false)
+        set(value) = prefs.edit { putBoolean(KEY_CHECKIN_LAST_CQMD, value) }
+
+    /** 原子落盘查寝状态完整快照，避免冷启动或保活回写只剩一行文案而丢失 inDate/inTime/isCqmd。 */
+    fun saveCheckinStatus(status: XsfwService.CheckinStatus, at: Long = System.currentTimeMillis()) {
+        prefs.edit {
+            putString(KEY_CHECKIN_LAST_DATE, status.kqrq)
+            putString(KEY_CHECKIN_LAST_STATUS, status.statusBadge())
+            putLong(KEY_CHECKIN_LAST_AT, at)
+            putBoolean(KEY_CHECKIN_HAS_SNAPSHOT, true)
+            putString(KEY_CHECKIN_LAST_CQFS, status.cqfs)
+            putString(KEY_CHECKIN_LAST_QDSJ, status.qdsj)
+            putBoolean(KEY_CHECKIN_LAST_IN_DATE, status.inDate)
+            putBoolean(KEY_CHECKIN_LAST_IN_TIME, status.inTime)
+            putBoolean(KEY_CHECKIN_LAST_HAS_QD, status.hasQd)
+            putBoolean(KEY_CHECKIN_LAST_ZCGS, status.isZcgs)
+            putBoolean(KEY_CHECKIN_LAST_WG, status.isWg)
+            putBoolean(KEY_CHECKIN_LAST_QJ, status.isQj)
+            putBoolean(KEY_CHECKIN_LAST_CQMD, status.isCqmd)
+        }
+    }
+
     /** 导出智能查寝最近记录（不含 xsfwCookie）。 */
     fun exportCheckin(): SyncCheckin? = SyncCheckin(
         lastDate = checkinLastDate,
@@ -616,6 +678,7 @@ class Store(private val context: Context) {
             putString(KEY_CHECKIN_LAST_DATE, checkin.lastDate)
             putString(KEY_CHECKIN_LAST_STATUS, checkin.lastStatus)
             putLong(KEY_CHECKIN_LAST_AT, checkin.lastAt)
+            remove(KEY_CHECKIN_HAS_SNAPSHOT)
         }
     }
 
@@ -626,6 +689,16 @@ class Store(private val context: Context) {
             remove(KEY_CHECKIN_LAST_DATE)
             remove(KEY_CHECKIN_LAST_STATUS)
             remove(KEY_CHECKIN_LAST_AT)
+            remove(KEY_CHECKIN_HAS_SNAPSHOT)
+            remove(KEY_CHECKIN_LAST_CQFS)
+            remove(KEY_CHECKIN_LAST_QDSJ)
+            remove(KEY_CHECKIN_LAST_IN_DATE)
+            remove(KEY_CHECKIN_LAST_IN_TIME)
+            remove(KEY_CHECKIN_LAST_HAS_QD)
+            remove(KEY_CHECKIN_LAST_ZCGS)
+            remove(KEY_CHECKIN_LAST_WG)
+            remove(KEY_CHECKIN_LAST_QJ)
+            remove(KEY_CHECKIN_LAST_CQMD)
         }
     }
 
@@ -719,6 +792,16 @@ class Store(private val context: Context) {
         const val KEY_CHECKIN_LAST_DATE = "checkinLastDate"
         const val KEY_CHECKIN_LAST_STATUS = "checkinLastStatus"
         const val KEY_CHECKIN_LAST_AT = "checkinLastAt"
+        const val KEY_CHECKIN_HAS_SNAPSHOT = "checkinHasSnapshot"
+        const val KEY_CHECKIN_LAST_CQFS = "checkinLastCqfs"
+        const val KEY_CHECKIN_LAST_QDSJ = "checkinLastQdsj"
+        const val KEY_CHECKIN_LAST_IN_DATE = "checkinLastInDate"
+        const val KEY_CHECKIN_LAST_IN_TIME = "checkinLastInTime"
+        const val KEY_CHECKIN_LAST_HAS_QD = "checkinLastHasQd"
+        const val KEY_CHECKIN_LAST_ZCGS = "checkinLastZcgs"
+        const val KEY_CHECKIN_LAST_WG = "checkinLastWg"
+        const val KEY_CHECKIN_LAST_QJ = "checkinLastQj"
+        const val KEY_CHECKIN_LAST_CQMD = "checkinLastCqmd"
         const val KEY_CHECKIN_REMINDER_LAST_DATE = "checkinReminderLastDate"
         const val KEY_SSO_AUTO_BLOCKED = "ssoAutoBlockedReason"
         const val KEY_SSO_AUTO_FAIL_AT = "ssoAutoLastFailAt"

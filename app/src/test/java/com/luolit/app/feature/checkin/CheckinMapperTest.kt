@@ -163,6 +163,13 @@ class CheckinMapperTest {
     }
 
     @Test
+    fun `不在名单`() {
+        val r = raw(isCqmd = false)
+        assertEquals("不在名单", CheckinMapper.statusTextOf(r))
+        assertTrue(CheckinMapper.statusDetailOf(r).contains("不在查寝名单"))
+    }
+
+    @Test
     fun `未到时段`() {
         assertEquals("未到时段", CheckinMapper.statusTextOf(raw(inTime = false)))
     }

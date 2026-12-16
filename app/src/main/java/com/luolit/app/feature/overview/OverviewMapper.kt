@@ -186,8 +186,8 @@ private fun buildCards(
 
     // 澡堂：只有「手上有一个待用订单」才值得占首页一格。
     // 没订单时这张卡只能说「去预约」，那是澡堂页的事
-    bath.activeOrder?.let { order ->
-        out += buildBath(bath = bath, nowMinute = nowMinute)
+    bath.activeOrder?.let {
+        out += buildBath(bath = bath, today = today, nowMinute = nowMinute)
     }
 
     // 查寝：绑过且读到过状态才画
@@ -493,14 +493,33 @@ private fun buildPower(
 
 private fun buildBath(
     bath: com.luolit.app.model.BathUiState,
+    today: LocalDate,
     nowMinute: Int,
 ): OverviewCardUi.Bath {
     val order = bath.activeOrder
+    val orderDay = order?.orderDate?.trim()?.take(10)?.let {
+        runCatching { LocalDate.parse(it) }.getOrNull()
+    }
+    val crossDay = orderDay != null && orderDay != today
     // 时段是「14:00-14:30」这种写法，展示时换成 en dash；拆不开就原样给
-    val range = order?.let { "${it.beginTime}–${it.endTime}" }.orEmpty()
-    val remaining = order?.let { leftMinutesOf(it.beginTime, it.endTime, nowMinute) }?.let { left ->
-        if (left > 0) "还剩 $left 分钟" else ""
-    }.orEmpty()
+    val rawRange = order?.let { "${it.beginTime}–${it.endTime}" }.orEmpty()
+    val range = if (orderDay != null && orderDay != today) {
+        val dayText = if (orderDay == today.minusDays(1)) "昨天" else orderDay.mdLabel()
+        listOf(dayText, rawRange).filter { it.isNotBlank() }.joinToString(" · ")
+    } else {
+        rawRange
+    }
+    val remaining = if (crossDay) {
+        ""
+    } else {
+        order?.let { leftMinutesOf(it.beginTime, it.endTime, nowMinute) }?.let { left ->
+            when {
+                left <= 0 -> ""
+                left >= 60 -> "还剩 ${left / 60} 小时 ${left % 60} 分"
+                else -> "还剩 $left 分钟"
+            }
+        }.orEmpty()
+    }
     val place = listOf(order?.bathroomName.orEmpty(), order?.bathroomCode.orEmpty())
         .filter { it.isNotBlank() }
         .distinct()
@@ -519,15 +538,23 @@ private fun buildBath(
  *
  * 用「结束时刻 - 现在」而不是「开始时刻 + 时长」：教务给的时段就是绝对的钟点，
  * 而且手机跨过零点、订单跨到第二天时，绝对钟点仍然算得对。
- * 解析失败返回 null（脏数据不该让整张卡消失）。
+ * 不能用 `Lesson.minutesOf` 判 `<= 0`：`00:00` 的分钟数就是 `0`，全天预约会被误判成脏数据。
  */
 private fun leftMinutesOf(begin: String, end: String, nowMinute: Int): Int? {
-    val to = Lesson.minutesOf(end)
-    val from = Lesson.minutesOf(begin)
-    if (to <= 0 || from <= 0) return null
+    val from = parseStrictMinute(begin) ?: return null
+    val to = parseStrictMinute(end) ?: return null
     // 跨零点：结束时刻比开始小时说明过了一天
     val endAbs = if (to < from) to + 24 * 60 else to
     return (endAbs - nowMinute).coerceAtLeast(0)
+}
+
+private fun parseStrictMinute(hhmm: String): Int? {
+    val parts = hhmm.trim().split(':')
+    if (parts.size < 2) return null
+    val h = parts[0].trim().toIntOrNull() ?: return null
+    val m = parts[1].trim().toIntOrNull() ?: return null
+    if (h !in 0..23 || m !in 0..59) return null
+    return h * 60 + m
 }
 
 // ---------------------------------------------------------------------------

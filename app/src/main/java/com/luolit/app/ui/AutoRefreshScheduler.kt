@@ -1,6 +1,8 @@
 package com.luolit.app.ui
 
 import com.luolit.app.data.Store
+import com.luolit.app.data.hasCampusIdentity
+import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.KeepAliveScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -27,6 +29,7 @@ internal class AutoRefreshScheduler(
     private val onRefreshEdu: () -> Unit,
     private val onRefreshCard: () -> Unit,
     private val onRefreshPower: () -> Unit,
+    private val onRefreshCheckin: () -> Unit = {},
     /**
      * 教务「会话失效了还能不能自己登回来」。
      *
@@ -65,6 +68,7 @@ internal class AutoRefreshScheduler(
      */
     private fun checkDue() {
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
+        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         val now = System.currentTimeMillis()
         val prefs = store.preference
 
@@ -83,6 +87,7 @@ internal class AutoRefreshScheduler(
             prefs.autoCardRefreshAt = now
             if (store.session.cardBound || store.session.cardEverBound) onRefreshCard()
             if (store.session.zhydBound || store.session.cardEverBound) onRefreshPower()
+            if (store.hasCampusIdentity()) onRefreshCheckin()
             onTick()
         }
     }

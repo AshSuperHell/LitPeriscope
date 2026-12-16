@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.data.sync.SyncChannel
 import com.luolit.app.data.AppContainer
+import com.luolit.app.data.hasCampusIdentity
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewUiState
 import com.luolit.app.feature.overview.nowMinuteOf
@@ -168,8 +169,9 @@ class OverviewViewModel(
                     container.card.refresh()
                     container.power.fetch()
                     container.bath.refresh()
-                    // 概览只在「绑过且读到过状态」时画查寝卡；没身份时不必打这一次接口
-                    if (container.store.session.xsfwBound || container.store.checkinLastAt > 0L) {
+                    // 只要本机持有统一身份，概览下拉就顺手刷新今日查寝状态；
+                    // 避免首次或 xsfwCookie 刚被清时下拉跳过查寝导致一直不更新。
+                    if (container.store.hasCampusIdentity()) {
                         container.checkin.refreshStatus()
                     }
                 },
