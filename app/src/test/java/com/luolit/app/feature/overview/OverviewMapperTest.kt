@@ -329,6 +329,34 @@ class OverviewMapperTest {
     }
 
     @Test
+    fun `今天已结束的考试不再提示今天还有并切回下次安排`() {
+        val doneExam = Exam(
+            date = today.toString(),
+            startTime = "08:00",
+            endTime = "09:40",
+            course = "java web",
+            place = "待定",
+        )
+        val doneLesson = lesson("14:30", "16:10")
+        val after = state(
+            snapshot = snapshot(weeks = listOf(week(lessons = listOf(doneLesson)))),
+            manualExams = listOf(doneExam),
+            nowMinute = minute(21, 53),
+        ).timeline()
+        assertFalse("已结束的考试不应再提示今天还有：${after.hint}", after.hint.contains("今天还有"))
+        assertEquals("下次上课", after.panelTitle)
+
+        // 考试尚未结束且今天没课时，仍应提示「今天还有 1 场考试」
+        val during = state(
+            snapshot = snapshot(),
+            manualExams = listOf(doneExam),
+            nowMinute = minute(8, 30),
+        ).timeline()
+        assertEquals("今天还有 1 场考试", during.hint)
+        assertEquals("今天", during.panelTitle)
+    }
+
+    @Test
     fun `空闲时没有强调色`() {
         val s = state(snapshot = snapshot())
         assertEquals(-1, s.timeline().colorIndex)

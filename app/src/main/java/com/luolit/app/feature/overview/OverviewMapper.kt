@@ -240,12 +240,14 @@ private fun buildTimeline(
     val todayExams = allExams.filter {
         it.date == todayIso && it.startTime.isNotBlank() && it.endTime.isNotBlank()
     }
+    // 已结束的考试不再算「今天还有」，与 OverviewLogic.upcomingExams 的口径保持一致
+    val remainingTodayExams = todayExams.filter { it.endMinute > nowMinute }
     val futureExams = allExams.filter {
         it.date > todayIso && it.startTime.isNotBlank() && it.endTime.isNotBlank()
     }
-    // 有空档但今天还有考试时，展开要看「今天」：考试是今天的事，
-    // 切到「下次上课」会把它藏掉。
-    val showToday = !free || todayExams.isNotEmpty()
+    // 有空档但今天还有未结束的考试时，展开要看「今天」：考试是今天的事，
+    // 切到「下次上课」会把它藏掉；全部考完后直接切回下次安排。
+    val showToday = !free || remainingTodayExams.isNotEmpty()
     val nextDay = if (!showToday) nextClassDay(weeks, today, nowMinute) else null
     // 只有考试、没有课的日子也要能成为「下次安排」，否则手动加的明天考试会消失
     val nextExamDate = if (!showToday) futureExams.minOfOrNull { it.date } else null
@@ -307,8 +309,8 @@ private fun buildTimeline(
     return OverviewCardUi.Timeline(
         headline = headline,
         hint = when {
-            // 空闲但今天还有考试：别让提示只指向「下次上课」，考试就在今天
-            free && todayExams.isNotEmpty() -> "今天还有 ${todayExams.size} 场考试"
+            // 空闲但今天还有未结束的考试：别让提示只指向「下次上课」，考试就在今天
+            free && remainingTodayExams.isNotEmpty() -> "今天还有 ${remainingTodayExams.size} 场考试"
             // 下一次安排是考试日（那天没课）：把考试名和时间放在提示里
             free && nextLessons.isEmpty() && nextExams.isNotEmpty() -> {
                 val exam = nextExams.minByOrNull { it.startMinute }!!
