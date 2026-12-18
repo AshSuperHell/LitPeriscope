@@ -58,11 +58,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 /**
- * 首次使用引导四页主流程：
+ * 首次使用引导五页主流程：
  * 1. 欢迎页（校徽图标 + 欢迎使用洛理Lite + 示例课表）
  * 2. 账号与隐私（三组说明）
- * 3. 连接你的账号（教务、学校统一认证、坚果云同页，一次只开一个流程）
- * 4. 外观预览（原生 LitTheme 整页换色 + 原生 MochiTabBar 玻璃底栏体验）
+ * 3. 连接你的账号（教务与学校统一认证必登，坚果云可选，一次只开一个流程）
+ * 4. 后台保活（开关 + 电池优化白名单与精确闹钟快捷跳转，建议但不强制）
+ * 5. 外观预览（原生 LitTheme 整页换色 + 原生 MochiTabBar 玻璃底栏体验）
  */
 @Composable
 fun OnboardingScreen(
@@ -171,6 +172,14 @@ fun OnboardingScreen(
                         },
                     )
 
+                    OnboardingStep.KeepAlive -> KeepAlivePage(
+                        notify = state.notify,
+                        onBack = actions::back,
+                        onSetKeepAlive = actions::setKeepAlive,
+                        onOpenBatterySettings = actions::openBatterySettings,
+                        onOpenExactAlarmSettings = actions::openExactAlarmSettings,
+                    )
+
                     OnboardingStep.Appearance -> OnboardingAppearancePage(
                         appearance = state.appearance,
                         actions = actions,
@@ -182,7 +191,9 @@ fun OnboardingScreen(
 
         OnboardingFooter(
             step = state.step,
+            primaryEnabled = state.canProceed,
             onPrimaryClick = {
+                if (!state.canProceed) return@OnboardingFooter
                 if (state.step == OnboardingStep.Appearance) {
                     actions.complete()
                 } else {
@@ -251,6 +262,7 @@ internal fun GlyphBadge(
 @Composable
 private fun OnboardingFooter(
     step: OnboardingStep,
+    primaryEnabled: Boolean,
     onPrimaryClick: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
@@ -300,6 +312,7 @@ private fun OnboardingFooter(
 
             MochiButton(
                 onClick = onPrimaryClick,
+                enabled = primaryEnabled,
                 style = MochiButtonStyle.Filled,
                 minHeight = 50.dp,
                 contentPadding = PaddingValues(horizontal = 20.dp),

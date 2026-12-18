@@ -415,6 +415,10 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_CHECKIN_REMINDER_LAST_DATE)
         set(value) = prefs.edit { putString(KEY_CHECKIN_REMINDER_LAST_DATE, value) }
 
+    var checkinReminderNextAt: Long
+        get() = num(KEY_CHECKIN_REMINDER_NEXT_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_CHECKIN_REMINDER_NEXT_AT, value) }
+
     /**
      * 教务自动重登开关。
      *
@@ -658,6 +662,7 @@ class PreferenceStore(context: Context) {
             remove(KEY_POWER_LOW_ALERT_ON)
             remove(KEY_KEEP_ALIVE_ON)
             remove(KEY_CHECKIN_REMINDER_ON)
+            remove(KEY_CHECKIN_REMINDER_NEXT_AT)
             // 自动重登开关与熔断状态：换人登录一并清掉，避免下一个账户继承上一个的开关
             remove(KEY_EDU_AUTO_LOGIN_ON)
             remove(KEY_SSO_AUTO_LOGIN_ON)
@@ -738,6 +743,7 @@ class PreferenceStore(context: Context) {
         const val KEY_KEEP_ALIVE_LAST_SUMMARY = "keepAliveLastSummary"
         const val KEY_CHECKIN_REMINDER_ON = "checkinReminderOn"
         const val KEY_CHECKIN_REMINDER_LAST_DATE = "checkinReminderLastDate"
+        const val KEY_CHECKIN_REMINDER_NEXT_AT = "checkinReminderNextAt"
         const val KEY_SSO_AUTO_LOGIN_ON = "ssoAutoLoginOn"
         const val KEY_SSO_AUTO_BLOCKED = "ssoAutoBlockedReason"
         const val KEY_SSO_AUTO_FAIL_AT = "ssoAutoLastFailAt"

@@ -1,0 +1,147 @@
+package com.luolit.app.feature.onboarding
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.model.NotifyUiState
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.theme.MochiTheme
+
+/* ---------------- 第 4 页：后台保活 ---------------- */
+
+@Composable
+internal fun KeepAlivePage(
+    notify: NotifyUiState,
+    onBack: () -> Unit,
+    onSetKeepAlive: (Boolean) -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
+) {
+    val scheme = MochiTheme.colorScheme
+
+    OnboardingBackButton(onClick = onBack)
+
+    Text(
+        text = "保持登录在线",
+        style = MochiTheme.textStyles.largeTitle.copy(
+            fontSize = 35.sp,
+            lineHeight = 41.sp,
+            fontWeight = FontWeight.ExtraBold,
+        ),
+        color = scheme.onSurface,
+    )
+    Spacer(Modifier.height(10.dp))
+    Text(
+        text = "建议开启后台保活并放开系统限制，减少校园卡、电费与查寝掉线。",
+        style = MochiTheme.textStyles.body.copy(fontSize = 17.sp, lineHeight = 25.sp),
+        color = scheme.onSurfaceVariant,
+    )
+
+    Spacer(Modifier.height(20.dp))
+
+    // 1. 总开关
+    val toggleShape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(toggleShape)
+            .background(scheme.surfaceContainer)
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.65f), toggleShape)
+            .padding(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
+        ) {
+            GlyphBadge(
+                icon = LitIcons.Heartbeat,
+                container = scheme.primaryContainer.copy(alpha = 0.45f),
+                tint = scheme.onPrimaryContainer,
+                size = 42.dp,
+            )
+            Text(
+                text = "统一身份后台保活",
+                style = MochiTheme.textStyles.titleMedium.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold),
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            MochiSwitch(
+                checked = notify.keepAliveOn,
+                onCheckedChange = onSetKeepAlive,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "每 15 分钟静默续一次统一身份会话，不发打扰通知。",
+            style = MochiTheme.textStyles.body.copy(fontSize = 16.sp, lineHeight = 24.sp),
+            color = scheme.onSurfaceVariant,
+        )
+    }
+
+    Spacer(Modifier.height(12.dp))
+
+    // 2. 电池优化白名单
+    AccountConnectCard(
+        icon = LitIcons.Power,
+        iconBg = TealAccent.copy(alpha = 0.18f),
+        iconTint = TealIconTint,
+        title = "电池优化白名单",
+        subtitle = "避免熄屏后系统把后台保活休眠或清理",
+        done = notify.ignoringBatteryOptimizations,
+        doneLabel = "已放行",
+        actionLabel = "去设置",
+        actionEnabled = true,
+        onAction = onOpenBatterySettings,
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    // 3. 精确闹钟
+    AccountConnectCard(
+        icon = LitIcons.Clock,
+        iconBg = scheme.primaryContainer.copy(alpha = 0.48f),
+        iconTint = scheme.onPrimaryContainer,
+        title = "允许精确闹钟",
+        subtitle = "让保活探针与晚间查寝提醒能够按时触发",
+        done = notify.exactAlarmAllowed,
+        doneLabel = "已允许",
+        actionLabel = "去设置",
+        actionEnabled = true,
+        onAction = onOpenExactAlarmSettings,
+    )
+
+    Spacer(Modifier.height(16.dp))
+
+    val missing = buildList {
+        if (!notify.ignoringBatteryOptimizations) add("电池优化白名单")
+        if (!notify.exactAlarmAllowed) add("精确闹钟")
+    }
+    val statusText = when {
+        !notify.keepAliveOn -> "现在也可以先跳过直接点下一步，之后随时可在「设置 → 账户」里开启。"
+        missing.isEmpty() -> "系统限制都已放开，后台保活可以按时续会话。"
+        else -> "还差${missing.joinToString("、")}，建议顺手放开；暂不设置也能先点下一步。"
+    }
+    Text(
+        text = statusText,
+        style = MochiTheme.textStyles.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+        color = if (notify.keepAliveOn && missing.isEmpty()) TealIconTint else scheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
+}

@@ -282,6 +282,7 @@ class MainActivity : ComponentActivity() {
         runCatching {
             val app = application as LitApplication
             com.luolit.app.notify.KeepAliveScheduler.sync(app, app.container.store)
+            app.container.notify.refreshHealth()
             app.container.update.checkAutoIfDue(BuildConfig.VERSION_NAME)
         }
     }

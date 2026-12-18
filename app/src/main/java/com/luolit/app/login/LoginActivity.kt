@@ -629,6 +629,7 @@ class LoginActivity : ComponentActivity() {
                 pref.ssoAutoLoginOn = true
                 pref.ssoAutoBlockedReason = ""
                 pref.ssoAutoLastFailAt = 0L
+                pref.ssoAutoLoginCount = 0
             }
             AuthLog.record("JwLogin", "save sso creds ok=$saved")
         }

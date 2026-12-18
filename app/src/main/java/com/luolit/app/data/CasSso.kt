@@ -22,6 +22,8 @@ internal object CasSso {
 
     private const val CAS_HOST = "ids.lit.edu.cn"
     private const val WEB_TIMEOUT_MS = 20_000L
+    /** 容忍 CAS 跳转时的短宽限：TGC 有效通常 1 秒内会跳回子站，超时仍停在 CAS 说明 TGC 已失效。 */
+    private const val DEFAULT_CAS_REDIRECT_GRACE_MS = 3_000L
     private val webMutex = Mutex()
     private val cardRenewMutex = Mutex()
     private val powerRenewMutex = Mutex()
@@ -71,6 +73,7 @@ internal object CasSso {
         postDelayMs: Long = 0L,
         /** 换票过程中会短暂经过 CAS 页时不要提前判失败（查寝链路会这样）。 */
         tolerateCasRedirect: Boolean = false,
+        casRedirectGraceMs: Long = DEFAULT_CAS_REDIRECT_GRACE_MS,
     ): String? = webMutex.withLock {
         if (requireTgc && !hasTgc(readIdsCookie())) {
             AuthLog.record(logTag, "obtain skip: no TGC after lock")
@@ -82,6 +85,7 @@ internal object CasSso {
             var settled = false
             lateinit var timeout: Runnable
             var pendingCookieCheck: Runnable? = null
+            var pendingCasFail: Runnable? = null
 
             fun settle(cookie: String?, reason: String) {
                 if (settled) return
@@ -90,6 +94,8 @@ internal object CasSso {
                 main.removeCallbacks(timeout)
                 pendingCookieCheck?.let { main.removeCallbacks(it) }
                 pendingCookieCheck = null
+                pendingCasFail?.let { main.removeCallbacks(it) }
+                pendingCasFail = null
                 main.post {
                     view?.stopLoading()
                     view?.destroy()
@@ -121,6 +127,8 @@ internal object CasSso {
                         val host = runCatching { URL(url ?: "").host }.getOrNull()
                         val idsKeys = AuthLog.cookieKeys(readIdsCookie())
                         if (host.equals(targetHost, ignoreCase = true)) {
+                            pendingCasFail?.let { main.removeCallbacks(it) }
+                            pendingCasFail = null
                             val cookie = pickMatchingCookie(url)
                             AuthLog.record(
                                 logTag,
@@ -145,8 +153,17 @@ internal object CasSso {
                                 logTag,
                                 "pageFinished at CAS url=${AuthLog.sanitizeUrl(url)} ids=$idsKeys",
                             )
-                            if (tolerateCasRedirect) {
-                                // CAS 只是换票链路中的一跳，继续等它跳回子站
+                            if (tolerateCasRedirect && casRedirectGraceMs > 0L) {
+                                // CAS 若只是短暂一跳，几秒内会跳回子站；若 TGC 已失效就会一直停在登录页，
+                                // 必须短宽限后立刻结束并释放 webMutex，交给 CasAutoAuth 自动重登，不能死等 20 秒。
+                                if (pendingCasFail == null) {
+                                    val failTask = Runnable {
+                                        pendingCasFail = null
+                                        settle(null, "cas-login-page")
+                                    }
+                                    pendingCasFail = failTask
+                                    main.postDelayed(failTask, casRedirectGraceMs)
+                                }
                             } else {
                                 settle(null, "cas-login-page")
                             }

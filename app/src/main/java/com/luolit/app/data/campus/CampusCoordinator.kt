@@ -71,8 +71,7 @@ class CampusCoordinator(
             events.toast("请先保存统一身份账号密码")
             return
         }
-        store.preference.ssoAutoBlockedReason = ""
-        store.preference.ssoAutoLastFailAt = 0L
+        CasAutoAuth.clearAutoBlockState(store)
         sso.reload()
         val gen = gate.current()
         val t0 = System.currentTimeMillis()
@@ -173,9 +172,8 @@ class CampusCoordinator(
         // 澡堂的用水码挂在校园卡会话上，磁盘字段已由 clearCard() 带走，内存里的也得清
         bath.reset()
         WebSession.clear()
-        // 解绑时清掉熔断标记：下次重新存凭证不该还带着上一次「被动态码挡住」的记忆
-        store.preference.ssoAutoBlockedReason = ""
-        store.preference.ssoAutoLastFailAt = 0L
+        // 解绑时清掉熔断、冷却与日上限：下次重新存凭证不该还带着上一次的阻断记忆
+        CasAutoAuth.clearAutoBlockState(store, clearOkGap = true)
         scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
         store.preference.autoCardRefreshOn = false
         sso.reset()

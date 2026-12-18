@@ -130,15 +130,37 @@ class CasSliderSolverTest {
         store.preference.ssoAutoBlockedReason = CasAutoAuth.BLOCKED_DYNAMIC_CODE
         assertFalse(CasAutoAuth.canAttempt(store, now = 1_000_000L))
 
-        // 解绑 / 清除卡片态会清掉熔断标记
+        // 解绑 / 清除卡片态会清掉熔断标记与当日失败计数
+        store.preference.ssoAutoLoginCount = CasAutoAuth.MAX_FAILED_LOGINS_PER_DAY
+        store.preference.ssoAutoLastOkAt = 1_000_000L
         store.clearCard()
         assertEquals("", store.preference.ssoAutoBlockedReason)
+        assertEquals(0, store.preference.ssoAutoLoginCount)
+        assertEquals(0L, store.preference.ssoAutoLastOkAt)
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L))
+
+        // 人工恢复（手动重登/重存密码/立即重试）会清掉熔断、冷却与日上限
+        store.preference.ssoAutoBlockedReason = CasAutoAuth.BLOCKED_BAD_CREDENTIALS
+        store.preference.ssoAutoLastFailAt = 1_000_000L
+        store.preference.ssoAutoLoginCount = CasAutoAuth.MAX_FAILED_LOGINS_PER_DAY
+        CasAutoAuth.clearAutoBlockState(store)
+        assertEquals("", store.preference.ssoAutoBlockedReason)
+        assertEquals(0L, store.preference.ssoAutoLastFailAt)
+        assertEquals(0, store.preference.ssoAutoLoginCount)
+        assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L + 1_000L))
 
         // 普通滑块/网络失败进入 5 分钟冷却期
         store.preference.ssoAutoLastFailAt = 1_000_000L
         assertFalse(CasAutoAuth.canAttempt(store, now = 1_000_000L + 60_000L))
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L + 6 * 60_000L))
+
+        // 前台主动刷新（bypassCooldown = true）只受 12 秒防抖约束，不被 5 分钟后台冷却拦死
+        assertFalse(CasAutoAuth.canAttempt(store, now = 1_000_000L + 3_000L, bypassCooldown = true))
+        assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L + 60_000L, bypassCooldown = true))
+        // 即使 bypassCooldown = true，风控熔断也绝不放行
+        store.preference.ssoAutoBlockedReason = CasAutoAuth.BLOCKED_DYNAMIC_CODE
+        assertFalse(CasAutoAuth.canAttempt(store, now = 1_000_000L + 60_000L, bypassCooldown = true))
+        store.preference.ssoAutoBlockedReason = ""
 
         // 同一次刷新并发唤醒在 12 秒防抖窗口内不重复撞 CAS
         assertTrue(CasAutoAuth.shouldSkipBurst(now = 1_000_000L + 3_000L, lastFailAt = 1_000_000L))

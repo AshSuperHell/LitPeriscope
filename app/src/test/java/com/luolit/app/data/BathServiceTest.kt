@@ -2,6 +2,7 @@ package com.luolit.app.data
 
 import com.luolit.app.core.data.campus.BathService
 import com.luolit.app.data.Store
+import com.luolit.app.data.campus.BathController
 import java.time.LocalDate
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
@@ -114,14 +115,14 @@ class BathServiceTest {
     }
 
     @Test
-    fun `非当天有效订单不作为当日激活码展示`() {
-        val raw = """
+    fun `跨天仍留在有效列表的订单保留展示并优先当日订单`() {
+        val crossDayRaw = """
             {
               "result": "000000",
               "bantime": {"girl": "9:00-9:01", "boy": "9:00-9:01"},
               "mysex": "1",
               "boilingRoom": "1005",
-              "currTime": "1219",
+              "currTime": "192300",
               "grouptime": {"delay": 0, "girl": 1439, "boy": 1439},
               "data": {
                 "orderbathroomlist": [
@@ -140,12 +141,82 @@ class BathServiceTest {
               }
             }
         """.trimIndent()
-        val overview = BathService.parseBathroomList(
-            rawJson = raw,
+        val crossDay = BathService.parseBathroomList(
+            rawJson = crossDayRaw,
             today = LocalDate.of(2026, 12, 3),
-            now = LocalDateTime.of(2026, 12, 3, 12, 19),
+            now = LocalDateTime.of(2026, 12, 3, 19, 23),
         )
-        assertNull(overview.activeOrder)
+        assertNotNull("跨天仍留在有效订单列表里的码不应被误杀", crossDay.activeOrder)
+        assertEquals("661365", crossDay.activeOrder!!.verificationCode)
+
+        // 同时存在跨天旧单与当日有效单时，优先展示当日单；带秒 currTime 也不得误判全天时段过期
+        val bothRaw = """
+            {
+              "result": "000000",
+              "currTime": "23:59:00",
+              "data": {
+                "orderbathroomlist": [
+                  {
+                    "orderno": 1,
+                    "bathroomcode": "109",
+                    "bathroomname": "开元校区第二浴池",
+                    "orderdatetime": "2026-11-26 18:23:57",
+                    "orderbegintime": "00:00",
+                    "orderendtime": "23:59",
+                    "verificationcodestr": "111111"
+                  },
+                  {
+                    "orderno": 2,
+                    "bathroomcode": "109",
+                    "bathroomname": "开元校区第二浴池",
+                    "orderdatetime": "2026-12-03 18:00:00",
+                    "orderbegintime": "00:00",
+                    "orderendtime": "23:59",
+                    "verificationcodestr": "222222"
+                  }
+                ],
+                "bathroomlist": [],
+                "orderbathroomhislist": []
+              }
+            }
+        """.trimIndent()
+        val both = BathService.parseBathroomList(
+            rawJson = bothRaw,
+            today = LocalDate.of(2026, 12, 3),
+            now = LocalDateTime.of(2026, 12, 3, 23, 59),
+        )
+        assertEquals("222222", both.activeOrder?.verificationCode)
+
+        // 明确标记已取消/已使用的记录仍过滤掉
+        val revokedRaw = """
+            {
+              "result": "000000",
+              "currTime": "1219",
+              "data": {
+                "orderbathroomlist": [
+                  {
+                    "orderno": 3,
+                    "bathroomcode": "109",
+                    "bathroomname": "开元校区第二浴池",
+                    "orderdatetime": "2026-12-03 10:00:00",
+                    "orderbegintime": "00:00",
+                    "orderendtime": "23:59",
+                    "verificationcodestr": "333333",
+                    "revokestr": "已取消"
+                  }
+                ],
+                "bathroomlist": [],
+                "orderbathroomhislist": []
+              }
+            }
+        """.trimIndent()
+        assertNull(
+            BathService.parseBathroomList(
+                rawJson = revokedRaw,
+                today = LocalDate.of(2026, 12, 3),
+                now = LocalDateTime.of(2026, 12, 3, 12, 19),
+            ).activeOrder,
+        )
     }
 
     @Test
@@ -156,14 +227,37 @@ class BathServiceTest {
         )
         val okOrder = BathService.parseOrderResult("""{"success":true,"resultData":{"result":"000000","data":{"verificationcode":"123456"}}}""")
         assertTrue(okOrder.ok)
+        assertEquals("000000", okOrder.code)
         assertEquals("123456", okOrder.verificationCode)
 
         val dupOrder = BathService.parseOrderResult("""{"success":true,"resultData":{"result":"WATER10007"}}""")
         assertFalse(dupOrder.ok)
+        assertEquals("WATER10007", dupOrder.code)
         assertTrue(dupOrder.message.contains("已有用水码"))
 
         val (revOk, _) = BathService.parseRevokeResult("""{"success":true,"resultData":{"result":"000000"}}""")
         assertTrue(revOk)
+    }
+
+    @Test
+    fun `冷启动读取澡堂缓存时保留跨天有效用水码`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = Store(ctx)
+        store.clearBath()
+        store.bathActiveCode = "661365"
+        store.bathActiveRoom = "开元校区第二浴池"
+        store.bathActiveRoomCode = "109"
+        store.bathActiveSlot = "00:00 - 23:59"
+        store.bathActiveDate = "2026-11-26"
+        store.bathActiveOrderNo = "67242076"
+
+        val state = BathController.read(store)
+        val active = state.activeOrder
+        assertNotNull(active)
+        assertEquals("661365", active?.verificationCode)
+        assertEquals("2026-11-26", active?.orderDate)
+
+        store.clearBath()
     }
 
     @Test
@@ -178,5 +272,78 @@ class BathServiceTest {
 
         store.clearBath()
         assertEquals("", Store(ctx).bathDefaultCode)
+    }
+
+    @Test
+    fun `服务端刷新为空时本地保留预约码并标记 retained 仅在显式允许时清空`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = Store(ctx)
+        store.clearBath()
+
+        val initial = BathService.ActiveOrder(
+            orderNo = "ORD-100",
+            bathroomCode = "109",
+            bathroomName = "开元校区第二浴池",
+            orderDate = "2026-12-18",
+            beginTime = "18:00",
+            endTime = "19:00",
+            verificationCode = "836412",
+            verificationType = "六位预约码",
+        )
+        BathController.resolveAndPersistActiveOrder(store, initial, allowClearCached = false, revealDismissed = false)
+        assertFalse(store.bathLocalRetained)
+
+        // 普通刷新服务端已销毁（刷完淋浴）：本地保留供吹风机继续使用
+        val retained = BathController.resolveAndPersistActiveOrder(store, null, allowClearCached = false, revealDismissed = false)
+        assertNotNull(retained)
+        assertEquals("836412", retained?.verificationCode)
+        assertTrue(store.bathLocalRetained)
+
+        // 显式允许清空（手动取消）：立刻清空
+        val cleared = BathController.resolveAndPersistActiveOrder(store, null, allowClearCached = true, revealDismissed = false)
+        assertEquals(null, cleared)
+        assertEquals("", store.bathActiveCode)
+        assertFalse(store.bathLocalRetained)
+
+        store.clearBath()
+    }
+
+    @Test
+    fun `退订异常本地隐藏的订单刷新不再弹回 直到 revealDismissed 或服务端消失`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = Store(ctx)
+        store.clearBath()
+
+        val active = BathService.ActiveOrder(
+            orderNo = "ORD-200",
+            bathroomCode = "109",
+            bathroomName = "开元校区第二浴池",
+            orderDate = "2026-12-18",
+            beginTime = "18:00",
+            endTime = "19:00",
+            verificationCode = "112233",
+            verificationType = "六位预约码",
+        )
+        store.bathDismissedOrderNo = "ORD-200"
+
+        // 普通刷新：继续隐藏
+        val hidden = BathController.resolveAndPersistActiveOrder(store, active, allowClearCached = false, revealDismissed = false)
+        assertEquals(null, hidden)
+        assertEquals("", store.bathActiveCode)
+        assertEquals("ORD-200", store.bathDismissedOrderNo)
+
+        // 再次预约触发 WATER10007：重新显现并清掉隐藏标记
+        val revealed = BathController.resolveAndPersistActiveOrder(store, active, allowClearCached = false, revealDismissed = true)
+        assertNotNull(revealed)
+        assertEquals("112233", revealed?.verificationCode)
+        assertEquals("", store.bathDismissedOrderNo)
+
+        // 再次隐藏后若服务端清空：同步清掉隐藏标记
+        store.bathActiveCode = ""
+        store.bathDismissedOrderNo = "ORD-200"
+        BathController.resolveAndPersistActiveOrder(store, null, allowClearCached = false, revealDismissed = false)
+        assertEquals("", store.bathDismissedOrderNo)
+
+        store.clearBath()
     }
 }

@@ -117,7 +117,7 @@ class PowerController(
             hasTgc && webPowerCookie.contains("JSESSIONID") -> webPowerCookie
             else -> ""
         }
-        if (initialCookie.isBlank() && !hasTgc && !CasAutoAuth.canAttempt(store)) {
+        if (initialCookie.isBlank() && !hasTgc && !CasAutoAuth.canAttempt(store, bypassCooldown = true)) {
             AuthLog.record("PowerMgr", "fetchPower skip: no session and no TGC ids=${AuthLog.cookieKeys(idsCookie)}")
             _ui.update {
                 it.copy(
@@ -256,8 +256,12 @@ class PowerController(
                     is CasAutoAuth.Result.DynamicCodeRequired -> throw ApiException(true, result.message)
                     is CasAutoAuth.Result.BadCredentials -> throw ApiException(true, result.message)
                     is CasAutoAuth.Result.Failed -> throw ApiException(true, result.message)
-                    // 电费这边 `Skipped` 不判死：下面还有 WebView 会话可试
-                    is CasAutoAuth.Result.Skipped -> Unit
+                    is CasAutoAuth.Result.Skipped -> throw skippedRenewException(
+                        reason = result.reason,
+                        transient = result.transient,
+                        blockedReason = store.preference.ssoAutoBlockedReason,
+                        fallback = "统一身份认证需重新登录",
+                    )
                 }
             }
             val renewed = session?.takeIf { it.isNotBlank() }

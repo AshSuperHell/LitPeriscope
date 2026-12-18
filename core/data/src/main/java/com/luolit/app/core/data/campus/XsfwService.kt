@@ -67,6 +67,7 @@ object XsfwService {
     )
 
     private const val CAS_HOST = "ids.lit.edu.cn"
+    private const val GATEWAY_RETRY_DELAY_MS = 400L
     private const val EARTH_RADIUS_M = 6_371_008.8
     private const val A = 6_378_245.0
     private const val EE = 0.00669342162296594323
@@ -215,25 +216,52 @@ object XsfwService {
     /**
      * 读状态，并**带回本次实际生效的 cookie**。
      *
-     * [bindAppRole] 会用 `Set-Cookie` 换掉 `/xsfw` 下的 `_WEU`（带角色）。调用方
-     * 手里那份是旧的，不把它换成新的，下一次调用又要从头绑一遍 —— 每次刷新都多
-     * 三个请求，而且保活探针那边还会失败。关心「下次还能不能用」的调用方请用这个。
+     * 如果手里的 cookie 已经绑定过角色（带角色版 `_WEU`），直接请求业务接口即可，
+     * 省掉每次刷新/探活都重复打 `getUserRoles -> setAppRole -> getMenuInfo`（也能避开
+     * 21:00 查寝高峰期 `swpubapp` 公共网关的 502 拥堵）；仅在首次未选角色或角色态失效
+     * 收到 auth/403 错误时，再自动补跑一次 [bindAppRole] 并重试。
      */
     fun fetchStatusWithCookie(cookie: String): Pair<String, CheckinStatus> {
+        if (!hasSession(cookie)) throw ApiException(true, "查寝未登录")
         val t0 = System.currentTimeMillis()
-        val live = bindAppRole(cookie)
-        val cqfsRaw = postForm(API_CQFS, live, """{"queryFzr":false,"queryCqfs":true}""")
-        val cqfs = parseCqfs(cqfsRaw)
-        val infoRaw = postForm(API_INFO, live, "{}")
-        val status = parseKqInfo(infoRaw, cqfs)
+        val (live, status) = try {
+            cookie to fetchStatusDirect(cookie, retryOnGatewayError = true, logAuthError = false)
+        } catch (e: ApiException) {
+            if (!e.auth) throw e
+            val bound = bindAppRole(cookie)
+            bound to fetchStatusDirect(bound, retryOnGatewayError = true, logAuthError = true)
+        }
         val ms = System.currentTimeMillis() - t0
         AuthLog.record(
             "XsfwService",
-            "status ok ms=$ms cqfs=${status.cqfs.ifBlank { "-" }} inDate=${status.inDate} " +
-                "inTime=${status.inTime} hasQd=${status.hasQd} zcgs=${status.isZcgs} " +
+            "status ok ms=$ms cqfs=${status.cqfs.ifBlank { "-" }} kqrq=${status.kqrq.ifBlank { "-" }} " +
+                "inDate=${status.inDate} inTime=${status.inTime} hasQd=${status.hasQd} zcgs=${status.isZcgs} " +
                 "cqmd=${status.isCqmd} qj=${status.isQj} pts=${status.points.size}",
         )
         return live to status
+    }
+
+    private fun fetchStatusDirect(
+        cookie: String,
+        retryOnGatewayError: Boolean,
+        logAuthError: Boolean,
+    ): CheckinStatus {
+        val cqfsRaw = postForm(
+            url = API_CQFS,
+            cookie = cookie,
+            jsonParams = """{"queryFzr":false,"queryCqfs":true}""",
+            retryOnGatewayError = retryOnGatewayError,
+            logAuthError = logAuthError,
+        )
+        val cqfs = parseCqfs(cqfsRaw)
+        val infoRaw = postForm(
+            url = API_INFO,
+            cookie = cookie,
+            jsonParams = "{}",
+            retryOnGatewayError = retryOnGatewayError,
+            logAuthError = logAuthError,
+        )
+        return parseKqInfo(infoRaw, cqfs)
     }
 
     /**
@@ -301,8 +329,10 @@ object XsfwService {
         }
 
         // 菜单本身不参与签到判断，调它只是对齐官方前端的启动顺序；
-        // 失败不影响后续请求，所以不抛。
+        // 失败不影响后续请求，但若带回 Set-Cookie 也合并进来避免丢失最新会话标记。
         runCatching { postPublic(API_MENU, jar, """{"APPNAME":"$APP_NAME"}""") }
+            .getOrNull()
+            ?.let { jar = it.second }
 
         AuthLog.record("XsfwService", "bindAppRole ok keys=${AuthLog.cookieKeys(jar)}")
         return jar
@@ -327,19 +357,35 @@ object XsfwService {
             body = body,
             headers = mapOf("Cookie" to cookie),
         )
-        val response = LitHttp.blocking(request)
-        return response.use { resp ->
-            val code = resp.code
-            if (code !in 200..299) {
-                AuthLog.record("XsfwService", "public-err url=${AuthLog.sanitizeUrl(url)} code=$code")
-                // 401/403 才是「这个会话不算登录」，5xx 是服务端自己出问题 ——
-                // 后者按登录失效处理会把一个好端端的 cookie 清掉，用户白重新登录一次。
-                throw ApiException(code == 401 || code == 403, "查寝登录校验失败（HTTP $code）")
+        var attempt = 0
+        while (true) {
+            val response = LitHttp.blocking(request)
+            val result = response.use { resp ->
+                val code = resp.code
+                if (code !in 200..299) {
+                    AuthLog.record("XsfwService", "public-err url=${AuthLog.sanitizeUrl(url)} code=$code")
+                    if (isTransientGatewayCode(code) && attempt == 0) {
+                        return@use null
+                    }
+                    throw httpStatusException(code)
+                }
+                val text = resp.body.string()
+                text to mergeSetCookie(cookie, resp.headers("Set-Cookie"))
             }
-            val text = resp.body.string()
-            text to mergeSetCookie(cookie, resp.headers("Set-Cookie"))
+            if (result != null) return result
+            attempt++
+            Thread.sleep(GATEWAY_RETRY_DELAY_MS)
         }
     }
+
+    /** 把非 2xx HTTP 状态码映射为准确的异常：只有 401/403 才算登录失效，502/503/504 明确提示高峰拥堵。 */
+    fun httpStatusException(code: Int): ApiException = when {
+        code == 401 || code == 403 -> ApiException(true, "查寝登录已失效（HTTP $code）")
+        isTransientGatewayCode(code) -> ApiException(false, "查寝服务高峰拥堵（HTTP $code），请稍后重试")
+        else -> ApiException(false, "查寝服务返回 HTTP $code")
+    }
+
+    private fun isTransientGatewayCode(code: Int): Boolean = code == 502 || code == 503 || code == 504
 
     /** 把响应里的 `Set-Cookie` 合并进 [cookie]，返回新串。 */
     fun mergeSetCookie(cookie: String, setCookies: List<String>): String {
@@ -388,15 +434,34 @@ object XsfwService {
         latBd09: Double,
         address: String,
     ): Pair<Pair<Boolean, String>, String> {
+        if (!hasSession(cookie)) throw ApiException(true, "查寝未登录")
         val t0 = System.currentTimeMillis()
-        // 签到同样要先选角色，否则 addKqInfo 也是 403
-        val live = bindAppRole(cookie)
         val payload = JSONObject().apply {
             put("KQWZXX", address)
             put("JDZB", String.format(Locale.US, "%.6f", lngBd09).toDouble())
             put("WDZB", String.format(Locale.US, "%.6f", latBd09).toDouble())
+        }.toString()
+        // 调用方刚读完状态，手里的 cookie 通常已经带角色；直接提交可避开 21:00 高峰期
+        // 多打一轮 getUserRoles/setAppRole 导致的 502。仅遇到 403/auth 时才补绑角色后重试一次。
+        val (live, raw) = try {
+            cookie to postForm(
+                url = API_SIGN,
+                cookie = cookie,
+                jsonParams = payload,
+                retryOnGatewayError = false,
+                logAuthError = false,
+            )
+        } catch (e: ApiException) {
+            if (!e.auth) throw e
+            val bound = bindAppRole(cookie)
+            bound to postForm(
+                url = API_SIGN,
+                cookie = bound,
+                jsonParams = payload,
+                retryOnGatewayError = false,
+                logAuthError = true,
+            )
         }
-        val raw = postForm(API_SIGN, live, payload.toString())
         val (ok, msg) = parseSignResult(raw)
         val ms = System.currentTimeMillis() - t0
         AuthLog.record("XsfwService", "sign ok=$ok ms=$ms msg=${AuthLog.sanitizeMessage(msg)}")
@@ -422,7 +487,11 @@ object XsfwService {
             throw ApiException(false, msg)
         }
         val data = root.optJSONObject("data") ?: JSONObject()
-        val cfg = data.optJSONObject("CONFIG_INFO") ?: JSONObject()
+        val cfg = data.optJSONObject("CONFIG_INFO")
+        if (cfg == null) {
+            AuthLog.record("XsfwService", "parseKqInfo missing CONFIG_INFO hasCqmd=${data.has("IS_CQMD")}")
+        }
+        val cfgObj = cfg ?: JSONObject()
         val qd = data.optJSONObject("QD_INFO") ?: JSONObject()
         val dd = data.optJSONArray("DD_LIST") ?: JSONArray()
         val points = ArrayList<CheckinPoint>(dd.length())
@@ -436,9 +505,9 @@ object XsfwService {
         }
         return CheckinStatus(
             cqfs = cqfs,
-            inDate = optFlag(cfg, "IN_DATE"),
-            inTime = optFlag(cfg, "IN_TIME"),
-            kqrq = cfg.optString("KQRQ").trim(),
+            inDate = optFlag(cfgObj, "IN_DATE"),
+            inTime = optFlag(cfgObj, "IN_TIME"),
+            kqrq = cfgObj.optString("KQRQ").trim(),
             hasQd = optFlag(qd, "hasQd"),
             qdsj = qd.optString("QDSJ").trim().ifBlank { qd.optString("QSSJ").trim() },
             isZcgs = optFlag(qd, "IS_ZCGS"),
@@ -467,7 +536,13 @@ object XsfwService {
         }
     }
 
-    private fun postForm(url: String, cookie: String, jsonParams: String): String {
+    private fun postForm(
+        url: String,
+        cookie: String,
+        jsonParams: String,
+        retryOnGatewayError: Boolean = false,
+        logAuthError: Boolean = true,
+    ): String {
         if (!hasSession(cookie)) {
             throw ApiException(true, "查寝未登录")
         }
@@ -483,33 +558,46 @@ object XsfwService {
             body = body,
             headers = API_HEADERS + mapOf("Cookie" to cookie),
         )
-        val t0 = System.currentTimeMillis()
-        val response = LitHttp.blocking(request)
-        return response.use { resp ->
-            val code = resp.code
-            val ms = System.currentTimeMillis() - t0
-            if (code in 300..399 || code == 401 || code == 403) {
-                // 403 不带 Location，光看状态码分不清「会话失效」「没选角色」和「请求被拦」。
-                // 把响应体开头记下来，真机上才能判断是谁拒的。
-                val snippet = runCatching { resp.peekBody(512).string() }.getOrNull().orEmpty()
-                AuthLog.record(
-                    "XsfwService",
-                    "post auth-err code=$code ms=$ms loc=${AuthLog.sanitizeUrl(resp.header("Location"))} " +
-                        "keys=${AuthLog.cookieKeys(cookie)} ct=${resp.header("Content-Type")} " +
-                        "body=${AuthLog.sanitizeMessage(snippet)}",
-                )
-                throw ApiException(true, "查寝登录已失效")
+        var attempt = 0
+        while (true) {
+            val t0 = System.currentTimeMillis()
+            val response = LitHttp.blocking(request)
+            val result = response.use { resp ->
+                val code = resp.code
+                val ms = System.currentTimeMillis() - t0
+                if (code in 300..399 || code == 401 || code == 403) {
+                    if (logAuthError) {
+                        // 403 不带 Location，光看状态码分不清「会话失效」「没选角色」和「请求被拦」。
+                        // 把响应体开头记下来，真机上才能判断是谁拒的。
+                        val snippet = runCatching { resp.peekBody(512).string() }.getOrNull().orEmpty()
+                        AuthLog.record(
+                            "XsfwService",
+                            "post auth-err code=$code ms=$ms loc=${AuthLog.sanitizeUrl(resp.header("Location"))} " +
+                                "keys=${AuthLog.cookieKeys(cookie)} ct=${resp.header("Content-Type")} " +
+                                "body=${AuthLog.sanitizeMessage(snippet)}",
+                        )
+                    }
+                    throw ApiException(true, "查寝登录已失效")
+                }
+                if (code !in 200..299) {
+                    AuthLog.record("XsfwService", "post http-err code=$code ms=$ms")
+                    if (retryOnGatewayError && isTransientGatewayCode(code) && attempt == 0) {
+                        return@use null
+                    }
+                    throw httpStatusException(code)
+                }
+                val text = resp.body.string()
+                if (text.contains(CAS_HOST) || !text.trimStart().startsWith("{")) {
+                    if (logAuthError) {
+                        AuthLog.record("XsfwService", "post non-json code=$code ms=$ms keys=${AuthLog.cookieKeys(cookie)}")
+                    }
+                    throw ApiException(true, "查寝登录已失效")
+                }
+                text
             }
-            if (code !in 200..299) {
-                AuthLog.record("XsfwService", "post http-err code=$code ms=$ms")
-                throw ApiException(false, "查寝服务返回 HTTP $code")
-            }
-            val text = resp.body.string()
-            if (text.contains(CAS_HOST) || !text.trimStart().startsWith("{")) {
-                AuthLog.record("XsfwService", "post non-json code=$code ms=$ms keys=${AuthLog.cookieKeys(cookie)}")
-                throw ApiException(true, "查寝登录已失效")
-            }
-            text
+            if (result != null) return result
+            attempt++
+            Thread.sleep(GATEWAY_RETRY_DELAY_MS)
         }
     }
 

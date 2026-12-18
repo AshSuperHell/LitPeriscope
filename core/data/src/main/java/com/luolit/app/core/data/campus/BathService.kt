@@ -69,6 +69,7 @@ object BathService {
         val ok: Boolean,
         val verificationCode: String = "",
         val message: String = "",
+        val code: String = "",
     )
 
     fun fetchOverview(
@@ -83,11 +84,17 @@ object BathService {
             put("usertype", "1")
         }
         val raw = postJson(API_LIST, cookie, waterOpenId, body)
+        val rawOrderCount = runCatching {
+            JSONObject(raw).optJSONObject("data")?.optJSONArray("orderbathroomlist")?.length() ?: 0
+        }.getOrDefault(0)
         val parsed = parseBathroomList(raw, today = today, now = now)
         val ms = System.currentTimeMillis() - t0
+        val activeDay = parsed.activeOrder?.orderDate?.take(10)?.ifBlank { "-" } ?: "-"
         AuthLog.record(
             "BathService",
-            "list ok ms=$ms rooms=${parsed.bathrooms.size} active=${parsed.activeOrder != null} hist=${parsed.history.size}",
+            "list ok ms=$ms rooms=${parsed.bathrooms.size} rawOrders=$rawOrderCount " +
+                "active=${parsed.activeOrder != null} activeDay=$activeDay curr=${parsed.currTime.ifBlank { "-" }} " +
+                "hist=${parsed.history.size}",
         )
         return parsed
     }
@@ -228,23 +235,21 @@ object BathService {
             )
         }
 
-        val todayStr = today.toString()
-        val currTimeInt = currTime.toIntOrNull()
-            ?: (now.hour * 100 + now.minute)
+        val currMinutes = parseClockMinutes(currTime) ?: (now.hour * 60 + now.minute)
         val rawOrders = data.optJSONArray("orderbathroomlist") ?: JSONArray()
-        var activeOrder: ActiveOrder? = null
+        var todayOrder: ActiveOrder? = null
+        var fallbackOrder: ActiveOrder? = null
         for (i in 0 until rawOrders.length()) {
             val item = rawOrders.optJSONObject(i) ?: continue
-            val orderDatetime = item.optString("orderdatetime").trim()
-            val orderDay = orderDatetime.take(10)
-            val beginTime = item.optString("orderbegintime").trim()
-            val endTime = item.optString("orderendtime").trim()
-            val endTimeInt = endTime.replace(":", "").toIntOrNull() ?: 2359
-            if (orderDay != todayStr || currTimeInt >= endTimeInt) continue
+            if (isInactiveOrder(item)) continue
             val code = item.optString("verificationcodestr").trim()
                 .ifBlank { item.optString("verificationcode").trim() }
             if (code.isBlank()) continue
-            activeOrder = ActiveOrder(
+            val orderDatetime = item.optString("orderdatetime").trim()
+            val parsedDay = parseOrderDate(orderDatetime)
+            val beginTime = item.optString("orderbegintime").trim()
+            val endTime = item.optString("orderendtime").trim()
+            val candidate = ActiveOrder(
                 orderNo = item.opt("orderno")?.toString()?.takeUnless { it == "null" }?.trim().orEmpty(),
                 bathroomCode = item.optString("bathroomcode").trim(),
                 bathroomName = item.optString("bathroomname").trim(),
@@ -254,8 +259,18 @@ object BathService {
                 verificationCode = code,
                 verificationType = item.optString("verificationtypestr").trim().ifBlank { "六位预约码" },
             )
-            break
+            // 服务端已将有效单放在 orderbathroomlist、历史单放在 orderbathroomhislist。
+            // validtype="0" 场景下未核销用水码会跨天停留在 orderbathroomlist 且阻止再次申请（WATER10007）；
+            // 当天未过时段的单优先展示，若当天时段明确已过则跳过；跨天仍在有效列表里的单保留作兜底展示与退订入口。
+            if (parsedDay == today) {
+                if (isSlotExpiredToday(beginTime, endTime, currMinutes)) continue
+                todayOrder = candidate
+                break
+            } else if (fallbackOrder == null) {
+                fallbackOrder = candidate
+            }
         }
+        val activeOrder = todayOrder ?: fallbackOrder
 
         val rawHistory = data.optJSONArray("orderbathroomhislist") ?: JSONArray()
         val history = ArrayList<HistoryOrder>(minOf(12, rawHistory.length()))
@@ -392,9 +407,9 @@ object BathService {
             val data = rd.optJSONObject("data") ?: JSONObject()
             val code = data.optString("verificationcode").trim()
                 .ifBlank { data.optString("verificationcodestr").trim() }
-            return OrderResult(ok = true, verificationCode = code, message = "预约成功")
+            return OrderResult(ok = true, verificationCode = code, message = "预约成功", code = result)
         }
-        return OrderResult(ok = false, message = errorMessage(result, rd.optString("message")))
+        return OrderResult(ok = false, message = errorMessage(result, rd.optString("message")), code = result)
     }
 
     fun parseRevokeResult(rawJson: String): Pair<Boolean, String> {
@@ -438,6 +453,63 @@ object BathService {
         "WATER10019" -> "浴室信息不存在"
         "WATER10020" -> "订单未提交"
         else -> fallback.trim().ifBlank { "操作失败（$code）" }
+    }
+
+    private fun isInactiveOrder(item: JSONObject): Boolean {
+        val status = listOf(
+            item.optString("revokestr"),
+            item.optString("orderstatusstr"),
+            item.optString("statusstr"),
+        ).joinToString(" ").trim()
+        if (status.isEmpty()) return false
+        return status.contains("已取消") ||
+            status.contains("已退订") ||
+            status.contains("已使用") ||
+            status.contains("已结束") ||
+            status.contains("已过期") ||
+            status.contains("已失效")
+    }
+
+    private fun isSlotExpiredToday(beginTime: String, endTime: String, currMinutes: Int): Boolean {
+        val toMin = parseClockMinutes(endTime) ?: return false
+        val fromMin = parseClockMinutes(beginTime) ?: 0
+        // 全天配置 00:00 - 23:59 在 23:59 当分钟仍有效，不提前一分钟隐藏
+        if (fromMin == 0 && toMin >= 23 * 60 + 59) return false
+        val endAbs = if (toMin < fromMin) toMin + 24 * 60 else toMin
+        return currMinutes >= endAbs
+    }
+
+    /** 兼容 "1219"、"905"、"12:19"、"12:19:30"、"121930" 等服务端时间格式，统一转当日分钟数。 */
+    fun parseClockMinutes(raw: String): Int? {
+        val cleaned = raw.trim()
+        if (cleaned.isEmpty()) return null
+        if (cleaned.contains(':')) {
+            val parts = cleaned.split(':')
+            val h = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: return null
+            val m = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: return null
+            return if (h in 0..23 && m in 0..59) h * 60 + m else null
+        }
+        val digits = cleaned.filter(Char::isDigit)
+        val (h, m) = when (digits.length) {
+            3 -> digits.substring(0, 1).toInt() to digits.substring(1, 3).toInt()
+            4 -> digits.substring(0, 2).toInt() to digits.substring(2, 4).toInt()
+            5 -> digits.substring(0, 1).toInt() to digits.substring(1, 3).toInt()
+            6 -> digits.substring(0, 2).toInt() to digits.substring(2, 4).toInt()
+            else -> return null
+        }
+        return if (h in 0..23 && m in 0..59) h * 60 + m else null
+    }
+
+    /** 兼容 "2026-12-03 12:10:00"、"2026/12/3"、"2026-12-3" 等订单日期格式。 */
+    fun parseOrderDate(raw: String): LocalDate? {
+        val token = raw.trim().substringBefore(' ').substringBefore('T')
+        if (token.isEmpty()) return null
+        val parts = token.replace('/', '-').split('-')
+        if (parts.size != 3) return null
+        val y = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val d = parts[2].toIntOrNull() ?: return null
+        return runCatching { LocalDate.of(y, m, d) }.getOrNull()
     }
 
     private fun parseHm(raw: String): LocalTime? {

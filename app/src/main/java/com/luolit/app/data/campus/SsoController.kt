@@ -2,6 +2,7 @@ package com.luolit.app.data.campus
 
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.AppEvents
+import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.model.AutoLoginUiState
@@ -76,8 +77,7 @@ class SsoController(
                 withContext(Dispatchers.IO) {
                     // 第一次存下密码就等于同意自动重登，开关跟着打开
                     store.preference.ssoAutoLoginOn = true
-                    store.preference.ssoAutoBlockedReason = ""
-                    store.preference.ssoAutoLastFailAt = 0L
+                    CasAutoAuth.clearAutoBlockState(store, clearOkGap = true)
                 }
             }
             _ui.update {

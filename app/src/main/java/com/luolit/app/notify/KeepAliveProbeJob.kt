@@ -15,6 +15,8 @@ import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
 import com.luolit.app.data.XsfwWebSession
 import com.luolit.app.data.ZhydWebSession
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -91,6 +93,7 @@ class KeepAliveProbeJob : JobService() {
         ): ProbeResult = probeMutex.withLock {
             val appContext = context.applicationContext
             AuthLog.attach(appContext)
+            runCatching { CheckinReminderScheduler.sync(appContext, store) }
             val t0 = System.currentTimeMillis()
             val prevAt = withContext(Dispatchers.IO) { store.preference.keepAliveLastAt }
 
@@ -198,7 +201,7 @@ class KeepAliveProbeJob : JobService() {
                         "bad-creds"
                     }
                     is CasAutoAuth.Result.Failed -> {
-                        withContext(Dispatchers.IO) { store.session.cardCookie = "" }
+                        // 偶发超时或滑块暂未通过不等同于凭证作废：保留现有记录，留给前台或下一轮重试
                         "auto-failed"
                     }
                     is CasAutoAuth.Result.Skipped -> when {
@@ -268,7 +271,6 @@ class KeepAliveProbeJob : JobService() {
                             return@withPowerRenewLock "bad-creds"
                         }
                         is CasAutoAuth.Result.Failed -> {
-                            withContext(Dispatchers.IO) { store.session.zhydCookie = "" }
                             return@withPowerRenewLock "auto-failed"
                         }
                         is CasAutoAuth.Result.Skipped -> {
@@ -308,7 +310,7 @@ class KeepAliveProbeJob : JobService() {
                 val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(existing) } }
                 val pair = res.getOrNull()
                 if (pair != null) {
-                    saveXsfwStatus(store, pair.first, pair.second)
+                    saveXsfwStatus(context, store, pair.first, pair.second)
                     return "ok"
                 }
                 val err = res.exceptionOrNull()
@@ -321,7 +323,7 @@ class KeepAliveProbeJob : JobService() {
                     val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(latest) } }
                     val pair = res.getOrNull()
                     if (pair != null) {
-                        saveXsfwStatus(store, pair.first, pair.second)
+                        saveXsfwStatus(context, store, pair.first, pair.second)
                         return@withXsfwRenewLock "ok"
                     }
                     val err = res.exceptionOrNull()
@@ -350,7 +352,6 @@ class KeepAliveProbeJob : JobService() {
                             return@withXsfwRenewLock "bad-creds"
                         }
                         is CasAutoAuth.Result.Failed -> {
-                            withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                             return@withXsfwRenewLock "auto-failed"
                         }
                         is CasAutoAuth.Result.Skipped -> {
@@ -378,21 +379,43 @@ class KeepAliveProbeJob : JobService() {
                     }
                     return@withXsfwRenewLock "net-err"
                 }
-                saveXsfwStatus(store, pair.first, pair.second)
+                saveXsfwStatus(context, store, pair.first, pair.second)
                 if (viaAuto) "auto-relogin" else "renewed"
             }
         }
 
         private suspend fun saveXsfwStatus(
+            context: Context,
             store: Store,
             cookie: String,
             status: XsfwService.CheckinStatus,
         ) {
+            val now = System.currentTimeMillis()
             withContext(Dispatchers.IO) {
                 store.session.xsfwCookie = cookie
-                store.checkinLastDate = status.kqrq
-                store.checkinLastStatus = status.statusBadge()
-                store.checkinLastAt = System.currentTimeMillis()
+                store.saveCheckinStatus(status, now)
+                if (status.hasQd || !status.inDate || !status.inTime) {
+                    AppNotifier.cancelCheckin(context)
+                }
+                // 20:35 闹钟被系统推迟或丢弃时，由保活探针在晚间查寝窗口内补发一次提醒
+                if (CheckinReminderScheduler.shouldCatchUpReminder(
+                        nowMillis = now,
+                        reminderOn = store.preference.checkinReminderOn,
+                        lastNotifiedDate = store.preference.checkinReminderLastDate,
+                        status = status,
+                    )
+                ) {
+                    val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                    store.preference.checkinReminderLastDate = today
+                    val datePrefix = if (status.kqrq.isNotBlank()) "${status.kqrq} " else "今晚"
+                    val tail = if (status.inTime) "当前已在签到时段内，点此一键定位签到" else "点此查看查寝状态"
+                    AuthLog.record("Checkin", "probe catch-up notify date=${status.kqrq} inTime=${status.inTime}")
+                    AppNotifier.notifyCheckin(
+                        context,
+                        "今晚需要查寝签到",
+                        "$datePrefix 在考勤名单内，$tail",
+                    )
+                }
             }
         }
 

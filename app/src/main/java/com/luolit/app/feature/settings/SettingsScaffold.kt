@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,7 +46,6 @@ import com.luolit.app.core.data.support.GithubContributors
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.model.DavPreset
-import java.net.URL
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -403,7 +403,10 @@ internal fun SettingsScaffold(
 
 private sealed interface DeveloperLoad {
     data object Loading : DeveloperLoad
-    data class Ready(val items: List<GithubContributor>) : DeveloperLoad
+    data class Ready(
+        val items: List<GithubContributor>,
+        val staleReason: String? = null,
+    ) : DeveloperLoad
     data class Failed(val message: String) : DeveloperLoad
 }
 
@@ -414,13 +417,16 @@ private sealed interface DeveloperLoad {
  */
 @Composable
 private fun DevelopersSheet(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val cacheDir = remember(context) { context.applicationContext?.cacheDir ?: context.cacheDir }
     val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
     LaunchedEffect(Unit) { sheetState.show() }
     var reload by remember { mutableIntStateOf(0) }
     val load by produceState<DeveloperLoad>(DeveloperLoad.Loading, reload) {
         value = DeveloperLoad.Loading
         value = try {
-            DeveloperLoad.Ready(GithubContributors.list(force = reload > 0))
+            val result = GithubContributors.load(force = reload > 0, cacheDir = cacheDir)
+            DeveloperLoad.Ready(result.items, staleReason = result.staleReason)
         } catch (e: Exception) {
             DeveloperLoad.Failed(e.message ?: "读取失败")
         }
@@ -430,13 +436,24 @@ private fun DevelopersSheet(onDismiss: () -> Unit) {
         MochiSheetHeader(
             title = "开发者",
             actions = {
-                MochiButton(
-                    onClick = onDismiss,
-                    style = MochiButtonStyle.Text,
-                    minHeight = 36.dp,
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                ) {
-                    Text("关闭")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MochiButton(
+                        onClick = { reload++ },
+                        enabled = load !is DeveloperLoad.Loading,
+                        style = MochiButtonStyle.Text,
+                        minHeight = 36.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) {
+                        Text("刷新")
+                    }
+                    MochiButton(
+                        onClick = onDismiss,
+                        style = MochiButtonStyle.Text,
+                        minHeight = 36.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) {
+                        Text("关闭")
+                    }
                 }
             },
         )
@@ -466,13 +483,24 @@ private fun DevelopersSheet(onDismiss: () -> Unit) {
                             MochiListRow(title = "还没有读到贡献者")
                         }
                     } else {
-                        MochiListSection(header = "按提交数排序") {
-                            current.items.forEach { contributor ->
-                                MochiListRow(
-                                    title = contributor.login,
-                                    subtitle = "${contributor.contributions} 次提交",
-                                    leading = { GithubAvatar(contributor) },
-                                )
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (current.staleReason != null) {
+                                MochiListSection {
+                                    MochiListRow(
+                                        title = "当前显示上次缓存",
+                                        subtitle = current.staleReason,
+                                        leading = { LitIcon(LitIcons.Warning) },
+                                    )
+                                }
+                            }
+                            MochiListSection(header = "按提交数排序") {
+                                current.items.forEach { contributor ->
+                                    MochiListRow(
+                                        title = contributor.login,
+                                        subtitle = "${contributor.contributions} 次提交",
+                                        leading = { GithubAvatar(contributor, cacheDir) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -485,19 +513,19 @@ private fun DevelopersSheet(onDismiss: () -> Unit) {
 private val avatarCache = LruCache<String, ImageBitmap>(12)
 
 @Composable
-private fun GithubAvatar(contributor: GithubContributor) {
+private fun GithubAvatar(contributor: GithubContributor, cacheDir: java.io.File?) {
     val bitmap by produceState(
         initialValue = avatarCache.get(contributor.avatarUrl),
         key1 = contributor.avatarUrl,
     ) {
         if (value != null) return@produceState
-        value = withContext(Dispatchers.IO) {
+        val bytes = GithubContributors.fetchAvatarBytes(contributor.avatarUrl, cacheDir = cacheDir)
+            ?: return@produceState
+        value = withContext(Dispatchers.Default) {
             runCatching {
-                URL(contributor.avatarUrl).openStream().use { stream ->
-                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                }
-            }.getOrNull()?.also { avatarCache.put(contributor.avatarUrl, it) }
-        }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }.getOrNull()
+        }?.also { avatarCache.put(contributor.avatarUrl, it) }
     }
 
     Box(

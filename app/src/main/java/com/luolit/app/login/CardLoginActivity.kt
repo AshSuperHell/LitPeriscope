@@ -330,6 +330,7 @@ class CardLoginActivity : ComponentActivity() {
             pref.ssoAutoLoginOn = true
             pref.ssoAutoBlockedReason = ""
             pref.ssoAutoLastFailAt = 0L
+            pref.ssoAutoLoginCount = 0
         }
         AuthLog.record("CardLogin", "save sso creds ok=$saved")
     }

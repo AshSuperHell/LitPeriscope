@@ -108,16 +108,69 @@ internal object CasAutoAuth {
      * **判据是「本机有凭证」且「没被熔断 / 没在冷却期」。**
      * 登录成功即自动落盘凭证，退出或解绑会清除凭证；不再受旧的前端开关位阻挡。
      */
-    fun canAttempt(store: Store, now: Long = System.currentTimeMillis()): Boolean {
+    fun canAttempt(
+        store: Store,
+        now: Long = System.currentTimeMillis(),
+        bypassCooldown: Boolean = false,
+    ): Boolean {
         if (!store.session.secrets.has(SecretStore.Scope.Sso)) return false
         if (store.preference.ssoAutoBlockedReason.isNotBlank()) return false
         val lastFail = store.preference.ssoAutoLastFailAt
-        if (lastFail > 0L && now - lastFail < FAIL_COOLDOWN_MS) return false
+        if (!bypassCooldown && lastFail > 0L && now - lastFail < FAIL_COOLDOWN_MS) return false
+        if (bypassCooldown && shouldSkipBurst(now, lastFail)) return false
         return true
     }
 
     internal fun shouldSkipBurst(now: Long, lastFailAt: Long): Boolean =
         lastFailAt > 0L && now - lastFailAt in 0 until BURST_DEDUP_MS
+
+    /**
+     * 拿到 [autoMutex] 后，只有「等锁期间确实有别的协程完成了重新登录或换出了新会话」
+     * 才允许复用现有会话。绝不能因为 WebView 里还残留着服务端已失效的旧 TGC 和旧
+     * JSESSIONID 就直接返回旧 cookie，否则会跳过滑块自动重登并陷入 302 死循环。
+     */
+    internal fun shouldReuseSessionAfterLock(
+        okAtBeforeLock: Long,
+        currentOkAt: Long,
+        cardCookieBeforeLock: String,
+        currentCardCookie: String,
+    ): Boolean {
+        if (currentOkAt > okAtBeforeLock && currentOkAt > 0L) return true
+        return CardApi.hasSession(currentCardCookie) && currentCardCookie != cardCookieBeforeLock
+    }
+
+    /**
+     * 用户手动重登、重存密码、主动点重试或解绑后，清除熔断、冷却与当日失败计数。
+     * 不清 `ssoAutoLoginCount` 会导致撞满 8 次上限后，改完密码或手动登录当天仍被锁死。
+     */
+    fun clearAutoBlockState(store: Store, clearOkGap: Boolean = false) {
+        store.preference.ssoAutoBlockedReason = ""
+        store.preference.ssoAutoLastFailAt = 0L
+        store.preference.ssoAutoLoginCount = 0
+        if (clearOkGap) store.preference.ssoAutoLastOkAt = 0L
+    }
+
+    /**
+     * `CasAutoAuth.login()` 落地到 `CardApi.HOME` 时是否算一次真正的登录成功：
+     *  - 若确实提交过 CAS 表单（`submitted == true`），视为通过认证；
+     *  - 若未提交表单就落地，必须至少持有 `TGC`（有效 SSO 跳转），绝不能把残留的旧 ecard
+     *    JSESSIONID 直接 200 返回当成成功，否则会跳过 CAS、刷不出新 TGC 且锁死 20 分钟间隔。
+     */
+    internal fun isVerifiedAutoLoginLanding(submitted: Boolean, hasTgc: Boolean): Boolean =
+        submitted || hasTgc
+
+    private fun expireEcardSessionCookie() {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            // 只过期 ecard 域的 JSESSIONID，绝不动 ids.lit.edu.cn 的 browserFingerprint，
+            // 既保住免动态码指纹，又确保进 login() 必定经过 CAS 刷新 TGC。
+            for (path in listOf("/", "/homesso", "/homesso/")) {
+                cm.setCookie(CardApi.BASE, "JSESSIONID=; Max-Age=0; Path=$path")
+                cm.setCookie(CardApi.HOME, "JSESSIONID=; Max-Age=0; Path=$path")
+            }
+            cm.flush()
+        }
+    }
 
     fun blockedMessage(reason: String): String = when (reason) {
         BLOCKED_DYNAMIC_CODE -> "统一身份触发企业微信动态验证码，请手动登录"
@@ -133,6 +186,8 @@ internal object CasAutoAuth {
         force: Boolean = false,
     ): Result {
         if (!force && !store.session.secrets.has(SecretStore.Scope.Sso)) return Result.Skipped("no-creds")
+        val okAtBeforeLock = store.preference.ssoAutoLastOkAt
+        val cardCookieBeforeLock = store.session.cardCookie
         return autoMutex.withLock {
             if (!force && store.preference.ssoAutoBlockedReason.isNotBlank()) {
                 val reason = store.preference.ssoAutoBlockedReason
@@ -143,7 +198,16 @@ internal object CasAutoAuth {
                     else -> Result.Skipped(reason)
                 }
             }
-            if (!force && CasSso.hasTgc(CasSso.readIdsCookie())) {
+            if (
+                !force &&
+                CasSso.hasTgc(CasSso.readIdsCookie()) &&
+                shouldReuseSessionAfterLock(
+                    okAtBeforeLock = okAtBeforeLock,
+                    currentOkAt = store.preference.ssoAutoLastOkAt,
+                    cardCookieBeforeLock = cardCookieBeforeLock,
+                    currentCardCookie = store.session.cardCookie,
+                )
+            ) {
                 val existingCard = store.session.cardCookie
                 if (CardApi.hasSession(existingCard)) {
                     AuthLog.record("CasAuto", "reuse active session after lock")
@@ -372,7 +436,10 @@ internal object CasAutoAuth {
                             val check = Runnable {
                                 if (settled) return@Runnable
                                 val cookie = CookieManager.getInstance().getCookie(CardApi.BASE)
-                                if (CardApi.hasSession(cookie)) {
+                                val hasTgc = CasSso.hasTgc(CasSso.readIdsCookie())
+                                if (!isVerifiedAutoLoginLanding(submitted = submitted, hasTgc = hasTgc)) {
+                                    settle(Result.Failed("未经过统一身份登录页，未能刷新凭据"), "skipped-cas-without-tgc")
+                                } else if (CardApi.hasSession(cookie)) {
                                     settle(Result.Success(cookie!!), "login-ok")
                                 } else {
                                     settle(Result.Failed("已回到校园卡页面但未取到会话"), "no-ecard-cookie")
@@ -414,6 +481,7 @@ internal object CasAutoAuth {
                     }
                 }
 
+                expireEcardSessionCookie()
                 web.loadUrl(CardApi.HOME)
             }
 

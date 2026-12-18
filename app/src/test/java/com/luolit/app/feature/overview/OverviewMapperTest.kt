@@ -329,6 +329,34 @@ class OverviewMapperTest {
     }
 
     @Test
+    fun `今天已结束的考试不再提示今天还有并切回下次安排`() {
+        val doneExam = Exam(
+            date = today.toString(),
+            startTime = "08:00",
+            endTime = "09:40",
+            course = "java web",
+            place = "待定",
+        )
+        val doneLesson = lesson("14:30", "16:10")
+        val after = state(
+            snapshot = snapshot(weeks = listOf(week(lessons = listOf(doneLesson)))),
+            manualExams = listOf(doneExam),
+            nowMinute = minute(21, 53),
+        ).timeline()
+        assertFalse("已结束的考试不应再提示今天还有：${after.hint}", after.hint.contains("今天还有"))
+        assertEquals("下次上课", after.panelTitle)
+
+        // 考试尚未结束且今天没课时，仍应提示「今天还有 1 场考试」
+        val during = state(
+            snapshot = snapshot(),
+            manualExams = listOf(doneExam),
+            nowMinute = minute(8, 30),
+        ).timeline()
+        assertEquals("今天还有 1 场考试", during.hint)
+        assertEquals("今天", during.panelTitle)
+    }
+
+    @Test
     fun `空闲时没有强调色`() {
         val s = state(snapshot = snapshot())
         assertEquals(-1, s.timeline().colorIndex)
@@ -413,6 +441,31 @@ class OverviewMapperTest {
         val card = s.cards.filterIsInstance<OverviewCardUi.Balance>().single()
         assertEquals("2026270011", card.detail)
         assertEquals("陈国豪", card.holder)
+    }
+
+    @Test
+    fun `校园卡仅在登录态丢失并出错时标为登录已失效`() {
+        val transientErr = state(
+            card = CardUiState(
+                bound = true,
+                balance = "12.62",
+                error = "自动重登冷却中，请稍后再试",
+                canRecharge = true,
+            ),
+        ).cards.filterIsInstance<OverviewCardUi.Balance>().single()
+        assertFalse(transientErr.failed)
+        assertTrue(transientErr.canRecharge)
+
+        val authErr = state(
+            card = CardUiState(
+                bound = false,
+                balance = "12.62",
+                error = "校园卡登录已失效，请重新绑定",
+                canRecharge = false,
+            ),
+        ).cards.filterIsInstance<OverviewCardUi.Balance>().single()
+        assertTrue(authErr.failed)
+        assertFalse(authErr.canRecharge)
     }
 
     @Test
@@ -502,6 +555,25 @@ class OverviewMapperTest {
         val card = s.cards.filterIsInstance<OverviewCardUi.Bath>().single()
         assertEquals("", card.remaining)
         assertEquals("坏掉–数据", card.timeRange)
+    }
+
+    @Test
+    fun `澡堂全天零点开场正常计算剩余时间且跨天单标明日期`() {
+        val allDay = state(
+            bath = BathUiState(bound = true, activeOrder = activeOrder("00:00", "23:59")),
+            nowMinute = minute(20, 0),
+        ).cards.filterIsInstance<OverviewCardUi.Bath>().single()
+        assertEquals("还剩 3 小时 59 分", allDay.remaining)
+
+        val crossDay = state(
+            bath = BathUiState(
+                bound = true,
+                activeOrder = activeOrder("00:00", "23:59").copy(orderDate = "${today.minusDays(1)} 18:00:00"),
+            ),
+            nowMinute = minute(20, 0),
+        ).cards.filterIsInstance<OverviewCardUi.Bath>().single()
+        assertEquals("", crossDay.remaining)
+        assertEquals("昨天 · 00:00–23:59", crossDay.timeRange)
     }
 
     @Test

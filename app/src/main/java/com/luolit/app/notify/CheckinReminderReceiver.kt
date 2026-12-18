@@ -39,6 +39,7 @@ class CheckinReminderReceiver : BroadcastReceiver() {
             AuthLog.record("Checkin", "20:35 skip already notified today")
             return
         }
+        AuthLog.record("Checkin", "20:35 receiver fired")
 
         val wakeLock = runCatching {
             appContext.getSystemService(PowerManager::class.java)
@@ -52,8 +53,19 @@ class CheckinReminderReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                withTimeoutOrNull(TIMEOUT_MS) {
+                val finished = withTimeoutOrNull(TIMEOUT_MS) {
                     evaluateAndNotify(appContext, store, today)
+                    true
+                }
+                // 超时不能静默吞掉：换票或网络慢时回退到兜底通知，避免考勤日完全漏提醒。
+                if (finished == null && store.preference.checkinReminderLastDate != today) {
+                    AuthLog.record("Checkin", "20:35 timeout fallback notify")
+                    store.preference.checkinReminderLastDate = today
+                    AppNotifier.notifyCheckin(
+                        appContext,
+                        "晚间查寝提醒",
+                        "已到 20:35 查寝时间，网络核对超时，点此确认今晚是否需要定位签到",
+                    )
                 }
             } finally {
                 try {
@@ -69,12 +81,12 @@ class CheckinReminderReceiver : BroadcastReceiver() {
 
     private suspend fun evaluateAndNotify(context: Context, store: Store, today: String) {
         var cookie = store.session.xsfwCookie
-        var status = if (XsfwService.hasSession(cookie)) {
-            runCatching { XsfwService.fetchStatus(cookie) }.getOrNull()
+        var fetched = if (XsfwService.hasSession(cookie)) {
+            runCatching { XsfwService.fetchStatusWithCookie(cookie) }.getOrNull()
         } else {
             null
         }
-        if (status == null) {
+        if (fetched == null) {
             val obtained = CasSso.withXsfwRenewLock {
                 val hasTgc = CasSso.hasTgc(CasSso.readIdsCookie())
                 var session = if (hasTgc) XsfwWebSession.obtain(context) else null
@@ -87,14 +99,11 @@ class CheckinReminderReceiver : BroadcastReceiver() {
             }
             if (!obtained.isNullOrBlank()) {
                 cookie = obtained
-                status = runCatching { XsfwService.fetchStatus(cookie) }.getOrNull()
-                if (status != null) {
-                    store.session.xsfwCookie = cookie
-                }
+                fetched = runCatching { XsfwService.fetchStatusWithCookie(cookie) }.getOrNull()
             }
         }
 
-        if (status == null) {
+        if (fetched == null) {
             AuthLog.record("Checkin", "20:35 fallback notify (session unavailable)")
             store.preference.checkinReminderLastDate = today
             AppNotifier.notifyCheckin(
@@ -105,9 +114,9 @@ class CheckinReminderReceiver : BroadcastReceiver() {
             return
         }
 
-        store.checkinLastDate = status.kqrq
-        store.checkinLastStatus = status.statusBadge()
-        store.checkinLastAt = System.currentTimeMillis()
+        val (liveCookie, status) = fetched
+        store.session.xsfwCookie = liveCookie
+        store.saveCheckinStatus(status)
 
         if (status.needsReminderTonight) {
             AuthLog.record("Checkin", "20:35 notify required date=${status.kqrq} inTime=${status.inTime}")

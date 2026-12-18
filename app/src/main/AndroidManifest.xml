@@ -161,6 +161,11 @@
             android:name="com.luolit.app.notify.CheckinReminderReceiver"
             android:exported="false" />
 
+        <!-- 澡堂预约码通知栏「取消预约」动作接收器 -->
+        <receiver
+            android:name="com.luolit.app.notify.BathNotificationActionReceiver"
+            android:exported="false" />
+
         <!-- 开机/改时区/权限变更后重排课前提醒与保活探针 -->
         <receiver
             android:name="com.luolit.app.notify.BootReceiver"

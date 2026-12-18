@@ -3,14 +3,16 @@ package com.luolit.app.feature.onboarding
 import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.DavPreset
 import com.luolit.app.model.DavUiState
+import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.ThemeMode
 
-/** 首次使用引导的四页顺序。 */
+/** 首次使用引导的五页顺序。 */
 enum class OnboardingStep(val index: Int) {
     Welcome(0),
     Privacy(1),
     Accounts(2),
-    Appearance(3),
+    KeepAlive(3),
+    Appearance(4),
     ;
 
     companion object {
@@ -37,8 +39,13 @@ data class OnboardingUiState(
     val ssoLoggedIn: Boolean = false,
     val cloudStatus: OnboardingCloudStatus = OnboardingCloudStatus.NotConnected,
     val dav: DavUiState = DavUiState(),
+    val notify: NotifyUiState = NotifyUiState(),
     val appearance: AppearanceUiState = AppearanceUiState(),
-)
+) {
+    /** 当前步骤是否允许点击底部「下一步」：账号页必须完成教务与统一认证登录，坚果云可选。 */
+    val canProceed: Boolean
+        get() = step != OnboardingStep.Accounts || (eduLoggedIn && ssoLoggedIn)
+}
 
 /** 首次使用引导页的全部用户意图。 */
 interface OnboardingActions {
@@ -58,6 +65,11 @@ interface OnboardingActions {
     fun setDavUser(value: String)
     fun setDavPassword(value: String)
     fun testDav()
+
+    /* 后台保活页（复用 NotifyController） */
+    fun setKeepAlive(on: Boolean)
+    fun openBatterySettings()
+    fun openExactAlarmSettings()
 
     /* 外观预览页（直接作用于全局 AppearanceController / LitTheme） */
     fun setThemeMode(mode: ThemeMode)

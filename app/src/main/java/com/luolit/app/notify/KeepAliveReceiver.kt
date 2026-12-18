@@ -63,6 +63,6 @@ class KeepAliveReceiver : BroadcastReceiver() {
 
     private companion object {
         const val PROBE_TIMEOUT_MS = 9_200L
-        const val AUTO_LOGIN_TIMEOUT_MS = 8_200L
+        const val AUTO_LOGIN_TIMEOUT_MS = 8_800L
     }
 }
