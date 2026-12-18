@@ -14,15 +14,17 @@ import com.luolit.app.MainActivity
 import com.luolit.app.R
 
 /**
- * 本地通知发送与渠道管理（课前 15 分钟提醒、寝室低电费提醒）。
+ * 本地通知发送与渠道管理（课前 15 分钟提醒、寝室低电费提醒、晚间查寝与澡堂预约码）。
  */
 object AppNotifier {
 
     const val CHANNEL_CLASS = "class_reminder"
     const val CHANNEL_POWER = "power_alert"
     const val CHANNEL_CHECKIN = "checkin_reminder"
+    const val CHANNEL_BATH = "bath_order"
     private const val POWER_NOTIFICATION_ID = 2001
     private const val CHECKIN_NOTIFICATION_ID = 2002
+    private const val BATH_NOTIFICATION_ID = 2003
 
     fun canPostNotifications(context: Context): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
@@ -59,6 +61,13 @@ object AppNotifier {
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
                 description = "考勤日晚间 20:35 提醒查寝定位签到"
+            },
+            NotificationChannel(
+                CHANNEL_BATH,
+                "澡堂预约码",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "预约澡堂后在通知栏常驻显示 6 位用水码与取消按钮"
             },
         )
         channels.forEach { nm.createNotificationChannel(it) }
@@ -108,6 +117,49 @@ object AppNotifier {
         nm.notify(POWER_NOTIFICATION_ID, notification)
     }
 
+    /**
+     * 在通知栏展示澡堂预约码（`ongoing = true`，Android 14+ 解锁后仍可手动划掉），
+     * 并附带「取消预约」按钮。返回是否实际发出了通知。
+     */
+    fun showBath(
+        context: Context,
+        code: String,
+        roomName: String,
+        timeRange: String,
+        orderNo: String,
+    ): Boolean {
+        val cleanCode = code.trim()
+        if (cleanCode.isEmpty() || !canPostNotifications(context)) return false
+        ensureChannels(context)
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        val detail = listOf(roomName.trim(), timeRange.trim())
+            .filter { it.isNotEmpty() }
+            .joinToString(" · ")
+            .ifEmpty { "点击查看预约详情" }
+        val notification = NotificationCompat.Builder(context, CHANNEL_BATH)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("澡堂预约码 · $cleanCode")
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(false)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setContentIntent(openAppIntent(context, "overview", 1004))
+            .addAction(0, "取消预约", revokeBathIntent(context, orderNo))
+            .build()
+        nm.notify(BATH_NOTIFICATION_ID, notification)
+        return true
+    }
+
+    fun cancelBath(context: Context) {
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.cancel(BATH_NOTIFICATION_ID)
+        }
+    }
+
     fun notifyCheckin(context: Context, title: String, text: String) {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
@@ -117,7 +169,10 @@ object AppNotifier {
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             // 查寝没有独立页面，查寝卡在概览首页上 —— 点通知落到概览，
             // 那里能直接看到签到状态。写 "checkin" 的话新界面没有这个目的地，
@@ -125,6 +180,25 @@ object AppNotifier {
             .setContentIntent(openAppIntent(context, "overview", 1003))
             .build()
         nm.notify(CHECKIN_NOTIFICATION_ID, notification)
+    }
+
+    fun cancelCheckin(context: Context) {
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.cancel(CHECKIN_NOTIFICATION_ID)
+        }
+    }
+
+    private fun revokeBathIntent(context: Context, orderNo: String): PendingIntent {
+        val intent = Intent(context, BathNotificationActionReceiver::class.java).apply {
+            action = BathNotificationActionReceiver.ACTION_REVOKE
+            putExtra(BathNotificationActionReceiver.EXTRA_ORDER_NO, orderNo)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            1005,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun openAppIntent(context: Context, route: String, requestCode: Int): PendingIntent {

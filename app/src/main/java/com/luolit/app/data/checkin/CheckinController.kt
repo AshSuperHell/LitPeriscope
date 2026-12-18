@@ -15,6 +15,7 @@ import com.luolit.app.data.XsfwWebSession
 import com.luolit.app.data.campus.skippedRenewException
 import com.luolit.app.data.hasCampusIdentity
 import com.luolit.app.model.CheckinUiState
+import com.luolit.app.notify.AppNotifier
 import com.luolit.app.notify.KeepAliveScheduler
 import java.time.Instant
 import java.time.LocalDate
@@ -74,6 +75,7 @@ class CheckinController(
 
     /** 退出登录 / 完全退出时把这一块清回初始值。 */
     fun reset() {
+        AppNotifier.cancelCheckin(store.appContext)
         cachedPoints = emptyList()
         _ui.value = initialUi()
     }
@@ -428,6 +430,9 @@ class CheckinController(
         message: String? = null,
         messageErr: Boolean = false,
     ) {
+        if (status.hasQd || !status.inDate || !status.inTime) {
+            AppNotifier.cancelCheckin(store.appContext)
+        }
         _ui.update { cur ->
             cur.copy(
                 bound = bound,

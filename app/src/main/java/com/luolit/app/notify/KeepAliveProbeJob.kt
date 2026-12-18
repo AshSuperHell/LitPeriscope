@@ -394,6 +394,9 @@ class KeepAliveProbeJob : JobService() {
             withContext(Dispatchers.IO) {
                 store.session.xsfwCookie = cookie
                 store.saveCheckinStatus(status, now)
+                if (status.hasQd || !status.inDate || !status.inTime) {
+                    AppNotifier.cancelCheckin(context)
+                }
                 // 20:35 闹钟被系统推迟或丢弃时，由保活探针在晚间查寝窗口内补发一次提醒
                 if (CheckinReminderScheduler.shouldCatchUpReminder(
                         nowMillis = now,

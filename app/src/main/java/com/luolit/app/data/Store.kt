@@ -394,6 +394,11 @@ class Store(private val context: Context) {
         get() = str(KEY_BATH_DISMISSED_ORDER_NO)
         set(value) = prefs.edit { putString(KEY_BATH_DISMISSED_ORDER_NO, value) }
 
+    /** 最近一次已弹出常驻通知的预约标识；用户手动划掉同一条码的通知后，普通刷新不再重复弹回。 */
+    var bathNotifiedKey: String
+        get() = str(KEY_BATH_NOTIFIED_KEY)
+        set(value) = prefs.edit { putString(KEY_BATH_NOTIFIED_KEY, value) }
+
     var bathLastAt: Long
         get() = num(KEY_BATH_LAST_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_BATH_LAST_AT, value) }
@@ -425,6 +430,7 @@ class Store(private val context: Context) {
             putString(KEY_BATH_ACTIVE_ORDER_NO, bath.activeOrderNo)
             putBoolean(KEY_BATH_LOCAL_RETAINED, false)
             putString(KEY_BATH_DISMISSED_ORDER_NO, "")
+            putString(KEY_BATH_NOTIFIED_KEY, "")
             putLong(KEY_BATH_LAST_AT, bath.lastAt)
         }
     }
@@ -441,6 +447,7 @@ class Store(private val context: Context) {
             remove(KEY_BATH_ACTIVE_ORDER_NO)
             remove(KEY_BATH_LOCAL_RETAINED)
             remove(KEY_BATH_DISMISSED_ORDER_NO)
+            remove(KEY_BATH_NOTIFIED_KEY)
             remove(KEY_BATH_LAST_AT)
         }
     }
@@ -792,6 +799,7 @@ class Store(private val context: Context) {
         const val KEY_BATH_ACTIVE_ORDER_NO = "bathActiveOrderNo"
         const val KEY_BATH_LOCAL_RETAINED = "bathLocalRetained"
         const val KEY_BATH_DISMISSED_ORDER_NO = "bathDismissedOrderNo"
+        const val KEY_BATH_NOTIFIED_KEY = "bathNotifiedKey"
         const val KEY_BATH_LAST_AT = "bathLastAt"
         const val KEY_POWER_BUILDING = "powerBuilding"
         const val KEY_POWER_ROOM = "powerRoom"

@@ -11,10 +11,12 @@ import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.data.hasCampusIdentity
 import com.luolit.app.model.BathUiState
+import com.luolit.app.notify.AppNotifier
 import java.net.URLEncoder
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +49,15 @@ class BathController(
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<BathUiState> = _ui.asStateFlow()
 
+    init {
+        // 冷启动/升级后若本机已有尚未通知过的有效预约码，立即在通知栏补挂一次
+        _ui.value.activeOrder?.let { existing ->
+            scope.launch(Dispatchers.IO) {
+                syncBathNotification(existing, force = false)
+            }
+        }
+    }
+
     /** 导入同步包后从磁盘重读澡堂缓存，同时保留内存里已加载的浴室列表与历史。 */
     fun reload() {
         val disk = read(store)
@@ -67,6 +78,7 @@ class BathController(
 
     /** 退出登录 / 解绑时把这一块清回初始值。 */
     fun reset() {
+        runCatching { AppNotifier.cancelBath(store.appContext) }
         _ui.value = read(store)
     }
 
@@ -263,6 +275,7 @@ class BathController(
                                 message = dupMsg,
                                 messageErr = true,
                                 revealDismissed = true,
+                                forceNotify = true,
                             )
                             return@launch
                         }
@@ -308,7 +321,14 @@ class BathController(
                 } else {
                     "预约成功"
                 }
-                applyOverview(overview, gen = gen, message = tip, messageErr = false, toast = tip)
+                applyOverview(
+                    overview,
+                    gen = gen,
+                    message = tip,
+                    messageErr = false,
+                    toast = tip,
+                    forceNotify = true,
+                )
             } catch (e: Exception) {
                 if (gen != gate.current()) return@launch
                 // 同上：澡堂失败不动一卡通凭据
@@ -325,16 +345,25 @@ class BathController(
     }
 
     fun revoke(orderNoInput: String) {
+        launchRevoke(orderNoInput)
+    }
+
+    /** 供通知栏广播接收器等待智能取消完成，避免进程被过早回收。 */
+    suspend fun revokeAndAwait(orderNoInput: String) {
+        launchRevoke(orderNoInput)?.join()
+    }
+
+    private fun launchRevoke(orderNoInput: String): Job? {
         val cur = _ui.value
-        if (cur.revoking || cur.ordering || cur.busy) return
-        val active = cur.activeOrder ?: return
+        if (cur.revoking || cur.ordering || cur.busy) return null
+        val active = cur.activeOrder ?: return null
         val orderNo = orderNoInput.trim().ifBlank { active.orderNo }
         val orderKey = orderKeyOf(orderNo, active.verificationCode)
         val gen = gate.current()
         _ui.update {
             it.copy(revoking = true, error = null, message = null, messageErr = false)
         }
-        scope.launch {
+        return scope.launch {
             val localRetained = withContext(Dispatchers.IO) { store.bathLocalRetained }
             // 1. 已确认学校端销毁（仅本地留着供吹风机等继续使用）或缺少订单号：不调学校接口，直接本地清除
             if (localRetained || orderNo.isBlank()) {
@@ -452,6 +481,7 @@ class BathController(
         message: String,
         toast: String,
     ) {
+        runCatching { AppNotifier.cancelBath(store.appContext) }
         _ui.update {
             it.copy(
                 revoking = false,
@@ -478,6 +508,7 @@ class BathController(
         toast: String? = null,
         allowClearCached: Boolean = false,
         revealDismissed: Boolean = false,
+        forceNotify: Boolean = false,
     ) {
         val now = System.currentTimeMillis()
         val serverActive = overview.activeOrder
@@ -488,12 +519,14 @@ class BathController(
 
         val active = withContext(Dispatchers.IO) {
             store.bathLastAt = now
-            resolveAndPersistActiveOrder(
+            val resolved = resolveAndPersistActiveOrder(
                 store = store,
                 serverActive = serverActive,
                 allowClearCached = allowClearCached,
                 revealDismissed = revealDismissed,
             )
+            syncBathNotification(resolved, force = forceNotify)
+            resolved
         }
 
         val currentSelected = _ui.value.selectedCode
@@ -590,6 +623,31 @@ class BathController(
         }
     }
 
+    private fun syncBathNotification(order: BathService.ActiveOrder?, force: Boolean) {
+        if (order == null || order.verificationCode.isBlank()) {
+            AppNotifier.cancelBath(store.appContext)
+            store.bathNotifiedKey = ""
+            return
+        }
+        val key = orderKeyOf(order.orderNo, order.verificationCode)
+        if (!force && key.isNotBlank() && key == store.bathNotifiedKey) return
+        val timeRange = listOf(order.beginTime.trim(), order.endTime.trim())
+            .filter { it.isNotEmpty() }
+            .joinToString("–")
+        val posted = runCatching {
+            AppNotifier.showBath(
+                context = store.appContext,
+                code = order.verificationCode,
+                roomName = order.bathroomName,
+                timeRange = timeRange,
+                orderNo = order.orderNo,
+            )
+        }.getOrDefault(false)
+        if (posted && key.isNotBlank()) {
+            store.bathNotifiedKey = key
+        }
+    }
+
     private fun clearActiveOrderCache() {
         store.bathActiveCode = ""
         store.bathActiveRoom = ""
@@ -598,6 +656,7 @@ class BathController(
         store.bathActiveDate = ""
         store.bathActiveOrderNo = ""
         store.bathLocalRetained = false
+        store.bathNotifiedKey = ""
     }
 
     companion object {
