@@ -75,9 +75,12 @@ class OnboardingControllerTest {
         val container = AppContainer(store)
         val vm = TaskViewModel(container)
 
-        container.onboarding.next()
-        container.onboarding.next()
-        container.onboarding.next()
+        container.onboarding.next() // -> 1 (隐私)
+        container.onboarding.next() // -> 2 (账号)
+        container.onboarding.next() // -> 3 (后台保活)
+        assertEquals(3, container.onboarding.ui.value.step)
+        container.onboarding.next() // -> 4 (外观)
+        assertEquals(4, container.onboarding.ui.value.step)
         container.onboarding.complete()
         assertTrue(container.onboarding.ui.value.completed)
 
@@ -111,24 +114,23 @@ class OnboardingControllerTest {
         assertTrue("曾登录过但已过期的老用户升级不应重看引导", upgraded.ui.value.completed)
     }
 
-    /*
-     * 账号页不设门槛。
-     *
-     * 这条以前测的是反的：旧实现要求「教务 + 统一身份 + 坚果云」三个全登完才能下一步，
-     * 于是只登了坚果云的人卡在引导页出不去 —— 而这正是真机上撞到的问题。
-     * 引导页的职责是介绍功能，三个账号都是可选的。
-     */
     @Test
-    fun `连接账号页一个都不登也能继续`() {
+    fun `连接账号页必须登录教务与统一认证才能继续 坚果云可选`() {
         val base = OnboardingUiState(completed = false, step = OnboardingStep.Accounts)
-
-        // 引导页的状态里不再有「能不能继续」这道判断：下一步恒可用
-        assertTrue("账号页不该拦住下一步", base.step == OnboardingStep.Accounts)
-        assertTrue("登录与否只影响卡片上的按钮文案", !base.eduLoggedIn && !base.ssoLoggedIn)
-        assertEquals(
-            "坚果云默认是「未连接」，此时也该允许继续",
-            OnboardingCloudStatus.NotConnected,
-            base.cloudStatus,
+        assertFalse("未登录任何账号不能继续", base.canProceed)
+        assertFalse("只登教务不能继续", base.copy(eduLoggedIn = true).canProceed)
+        assertFalse("只登统一认证不能继续", base.copy(ssoLoggedIn = true).canProceed)
+        assertFalse(
+            "只连坚果云不能继续",
+            base.copy(cloudStatus = OnboardingCloudStatus.Connected).canProceed,
+        )
+        assertTrue(
+            "教务与统一认证都登录后 即使未连坚果云也应允许继续",
+            base.copy(eduLoggedIn = true, ssoLoggedIn = true).canProceed,
+        )
+        assertTrue(
+            "后台保活页未开启也允许继续",
+            OnboardingUiState(completed = false, step = OnboardingStep.KeepAlive).canProceed,
         )
     }
 }

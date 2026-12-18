@@ -80,7 +80,7 @@ internal fun AccountsPage(
     )
     Spacer(Modifier.height(10.dp))
     Text(
-        text = "全部可选，之后可在设置中补充。",
+        text = "请先登录教务系统与学校统一认证，坚果云为可选项。",
         style = MochiTheme.textStyles.body.copy(fontSize = 17.sp, lineHeight = 25.sp),
         color = scheme.onSurfaceVariant,
     )
@@ -210,10 +210,24 @@ internal fun AccountsPage(
             }
         }
     }
+
+    if (!eduLoggedIn || !ssoLoggedIn) {
+        val pending = buildList {
+            if (!eduLoggedIn) add("教务系统")
+            if (!ssoLoggedIn) add("学校统一认证")
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "还差登录：${pending.joinToString("、")}（完成后即可点击下一步）",
+            style = MochiTheme.textStyles.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
 }
 
 @Composable
-private fun AccountConnectCard(
+internal fun AccountConnectCard(
     icon: String,
     iconBg: Color,
     iconTint: Color,

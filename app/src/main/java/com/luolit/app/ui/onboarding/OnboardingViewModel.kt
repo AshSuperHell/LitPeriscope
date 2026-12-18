@@ -8,7 +8,10 @@ import com.luolit.app.feature.onboarding.OnboardingActions
 import com.luolit.app.feature.onboarding.OnboardingCloudStatus
 import com.luolit.app.feature.onboarding.OnboardingStep
 import com.luolit.app.feature.onboarding.OnboardingUiState
+import com.luolit.app.model.AppearanceUiState
 import com.luolit.app.model.DavPreset
+import com.luolit.app.model.DavUiState
+import com.luolit.app.model.NotifyUiState
 import com.luolit.app.model.ThemeMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,13 +31,22 @@ class OnboardingViewModel(
 
     private val initial = buildUiState()
 
+    // combine 最多 5 条流，先把配置类状态打包后再与进度和账号流合并
+    private val prefsFlow = combine(
+        container.dav.ui,
+        container.notify.ui,
+        container.appearance.ui,
+    ) { dav, notify, appearance ->
+        OnboardingPrefs(dav = dav, notify = notify, appearance = appearance)
+    }
+
     val ui: StateFlow<OnboardingUiState> = combine(
         container.onboarding.ui,
         container.edu.ui,
         container.card.ui,
-        container.dav.ui,
-        container.appearance.ui,
-    ) { progress, _, _, dav, appearance ->
+        prefsFlow,
+    ) { progress, _, _, prefs ->
+        val dav = prefs.dav
         val session = container.store.session
         val cloudConnected = dav.configured && (dav.tested == true || dav.lastAt > 0L)
         if (cloudConnected && progress.cloudSkipped) {
@@ -52,7 +64,8 @@ class OnboardingViewModel(
             ssoLoggedIn = session.cardBound,
             cloudStatus = cloudStatus,
             dav = dav,
-            appearance = appearance,
+            notify = prefs.notify,
+            appearance = prefs.appearance,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -61,7 +74,10 @@ class OnboardingViewModel(
     )
 
     val actions: OnboardingActions = object : OnboardingActions {
-        override fun next() = container.onboarding.next()
+        override fun next() {
+            if (!ui.value.canProceed) return
+            container.onboarding.next()
+        }
         override fun back() = container.onboarding.back()
         override fun complete() = container.onboarding.complete()
 
@@ -75,6 +91,10 @@ class OnboardingViewModel(
         override fun setDavUser(value: String) = container.dav.setUser(value)
         override fun setDavPassword(value: String) = container.dav.setPassword(value)
         override fun testDav() = container.dav.test()
+
+        override fun setKeepAlive(on: Boolean) = container.notify.setKeepAlive(on)
+        override fun openBatterySettings() = container.notify.openBatterySettings()
+        override fun openExactAlarmSettings() = container.notify.openExactAlarmSettings()
 
         override fun setThemeMode(mode: ThemeMode) = container.appearance.setThemeMode(mode)
         override fun setDynamicColor(on: Boolean) = container.appearance.setDynamicColor(on)
@@ -98,9 +118,16 @@ class OnboardingViewModel(
             ssoLoggedIn = session.cardBound,
             cloudStatus = cloudStatus,
             dav = dav,
+            notify = container.notify.ui.value,
             appearance = container.appearance.ui.value,
         )
     }
+
+    private data class OnboardingPrefs(
+        val dav: DavUiState,
+        val notify: NotifyUiState,
+        val appearance: AppearanceUiState,
+    )
 
     companion object {
         fun factory(

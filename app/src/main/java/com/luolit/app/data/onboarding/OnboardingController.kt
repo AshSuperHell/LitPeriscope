@@ -89,7 +89,7 @@ class OnboardingController(
         const val STATE_ACTIVE = "active"
         const val STATE_DONE = "done"
         const val FIRST_STEP = 0
-        const val LAST_STEP = 3
+        const val LAST_STEP = 4
 
         /**
          * 首次启动时判断本机是「全新安装」「未完成引导」还是「已有记录的旧版升级」。
