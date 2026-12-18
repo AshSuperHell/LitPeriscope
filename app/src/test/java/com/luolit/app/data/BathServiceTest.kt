@@ -273,4 +273,77 @@ class BathServiceTest {
         store.clearBath()
         assertEquals("", Store(ctx).bathDefaultCode)
     }
+
+    @Test
+    fun `服务端刷新为空时本地保留预约码并标记 retained 仅在显式允许时清空`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = Store(ctx)
+        store.clearBath()
+
+        val initial = BathService.ActiveOrder(
+            orderNo = "ORD-100",
+            bathroomCode = "109",
+            bathroomName = "开元校区第二浴池",
+            orderDate = "2026-12-18",
+            beginTime = "18:00",
+            endTime = "19:00",
+            verificationCode = "836412",
+            verificationType = "六位预约码",
+        )
+        BathController.resolveAndPersistActiveOrder(store, initial, allowClearCached = false, revealDismissed = false)
+        assertFalse(store.bathLocalRetained)
+
+        // 普通刷新服务端已销毁（刷完淋浴）：本地保留供吹风机继续使用
+        val retained = BathController.resolveAndPersistActiveOrder(store, null, allowClearCached = false, revealDismissed = false)
+        assertNotNull(retained)
+        assertEquals("836412", retained?.verificationCode)
+        assertTrue(store.bathLocalRetained)
+
+        // 显式允许清空（手动取消）：立刻清空
+        val cleared = BathController.resolveAndPersistActiveOrder(store, null, allowClearCached = true, revealDismissed = false)
+        assertEquals(null, cleared)
+        assertEquals("", store.bathActiveCode)
+        assertFalse(store.bathLocalRetained)
+
+        store.clearBath()
+    }
+
+    @Test
+    fun `退订异常本地隐藏的订单刷新不再弹回 直到 revealDismissed 或服务端消失`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = Store(ctx)
+        store.clearBath()
+
+        val active = BathService.ActiveOrder(
+            orderNo = "ORD-200",
+            bathroomCode = "109",
+            bathroomName = "开元校区第二浴池",
+            orderDate = "2026-12-18",
+            beginTime = "18:00",
+            endTime = "19:00",
+            verificationCode = "112233",
+            verificationType = "六位预约码",
+        )
+        store.bathDismissedOrderNo = "ORD-200"
+
+        // 普通刷新：继续隐藏
+        val hidden = BathController.resolveAndPersistActiveOrder(store, active, allowClearCached = false, revealDismissed = false)
+        assertEquals(null, hidden)
+        assertEquals("", store.bathActiveCode)
+        assertEquals("ORD-200", store.bathDismissedOrderNo)
+
+        // 再次预约触发 WATER10007：重新显现并清掉隐藏标记
+        val revealed = BathController.resolveAndPersistActiveOrder(store, active, allowClearCached = false, revealDismissed = true)
+        assertNotNull(revealed)
+        assertEquals("112233", revealed?.verificationCode)
+        assertEquals("", store.bathDismissedOrderNo)
+
+        // 再次隐藏后若服务端清空：同步清掉隐藏标记
+        store.bathActiveCode = ""
+        store.bathDismissedOrderNo = "ORD-200"
+        BathController.resolveAndPersistActiveOrder(store, null, allowClearCached = false, revealDismissed = false)
+        assertEquals("", store.bathDismissedOrderNo)
+
+        store.clearBath()
+    }
 }

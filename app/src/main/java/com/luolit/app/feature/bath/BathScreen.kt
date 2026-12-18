@@ -105,7 +105,7 @@ fun BathScreen(
         visible = confirmRevoke,
         onDismissRequest = { confirmRevoke = false },
         title = "取消这次预约？",
-        message = "退订后用水码立刻失效，需要重新约。已经被用过的话退不掉。",
+        message = "若学校端仍有效会尝试同步退订；已使用或接口异常时仅从本地清除。",
         actions = persistentListOf(
             MochiDialogAction(
                 label = "留着",
@@ -113,7 +113,7 @@ fun BathScreen(
                 onClick = { confirmRevoke = false },
             ),
             MochiDialogAction(
-                label = "退订",
+                label = "确认取消",
                 role = MochiDialogActionRole.Destructive,
                 onClick = {
                     confirmRevoke = false

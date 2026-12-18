@@ -242,6 +242,9 @@ class BathController(
                     // 服务端明确提示「已有用水码」时顺手拉一次最新列表，把已有订单拉回界面，
                     // 避免用户既看不到码又无法退订。
                     if (res.code == "WATER10007") {
+                        val hadDismissed = withContext(Dispatchers.IO) {
+                            store.bathDismissedOrderNo.isNotBlank()
+                        }
                         val synced = runCatching {
                             withBathSession { cookie, openId ->
                                 BathService.fetchOverview(cookie, openId)
@@ -249,11 +252,17 @@ class BathController(
                         }.getOrNull()
                         if (gen != gate.current()) return@launch
                         if (synced != null) {
+                            val dupMsg = if (hadDismissed) {
+                                "学校端仍有未退订的预约码，已重新显示；如需退订请再试或前往官方澡堂页"
+                            } else {
+                                res.message
+                            }
                             applyOverview(
                                 synced,
                                 gen = gen,
-                                message = res.message,
+                                message = dupMsg,
                                 messageErr = true,
+                                revealDismissed = true,
                             )
                             return@launch
                         }
@@ -266,6 +275,8 @@ class BathController(
                 withContext(Dispatchers.IO) {
                     store.bathLastCode = code
                     if (store.bathDefaultCode.isBlank()) store.bathDefaultCode = code
+                    store.bathLocalRetained = false
+                    store.bathDismissedOrderNo = ""
                 }
                 val fetched = withBathSession { cookie, openId ->
                     BathService.fetchOverview(cookie, openId)
@@ -316,49 +327,141 @@ class BathController(
     fun revoke(orderNoInput: String) {
         val cur = _ui.value
         if (cur.revoking || cur.ordering || cur.busy) return
-        val orderNo = orderNoInput.trim().ifBlank { cur.activeOrder?.orderNo.orEmpty() }
-        if (orderNo.isBlank()) {
-            _ui.update { it.copy(message = "未找到订单号，请先刷新预约状态", messageErr = true) }
-            return
-        }
+        val active = cur.activeOrder ?: return
+        val orderNo = orderNoInput.trim().ifBlank { active.orderNo }
+        val orderKey = orderKeyOf(orderNo, active.verificationCode)
         val gen = gate.current()
         _ui.update {
             it.copy(revoking = true, error = null, message = null, messageErr = false)
         }
         scope.launch {
-            try {
-                val (ok, msg) = withBathSession { cookie, openId ->
-                    BathService.revokeOrder(cookie, openId, orderNo)
+            val localRetained = withContext(Dispatchers.IO) { store.bathLocalRetained }
+            // 1. 已确认学校端销毁（仅本地留着供吹风机等继续使用）或缺少订单号：不调学校接口，直接本地清除
+            if (localRetained || orderNo.isBlank()) {
+                withContext(Dispatchers.IO) {
+                    clearActiveOrderCache()
+                    store.bathDismissedOrderNo = ""
                 }
                 if (gen != gate.current()) return@launch
-                if (!ok) {
-                    _ui.update { it.copy(revoking = false, message = msg, messageErr = true) }
-                    return@launch
-                }
-                withContext(Dispatchers.IO) { clearActiveOrderCache() }
-                val overview = withBathSession { cookie, openId ->
+                AuthLog.record("BathMgr", "revoke local-only retained=$localRetained")
+                finishLocalClear(
+                    message = "已清除预约码",
+                    toast = "已清除预约码",
+                )
+                return@launch
+            }
+
+            // 2. 先核对学校端是否仍挂着这单：若已销毁就不调退订接口；接口异常则直接兜底本地隐藏
+            val latest = runCatching {
+                withBathSession { cookie, openId ->
                     BathService.fetchOverview(cookie, openId)
                 }
-                if (gen != gate.current()) return@launch
+            }.getOrNull()
+            if (gen != gate.current()) return@launch
+
+            if (latest == null) {
+                AuthLog.record("BathMgr", "revoke fallback local-dismiss reason=overview-failed")
+                dismissLocally(
+                    orderKey = orderKey,
+                    message = "已从本地清除，学校接口暂时异常；如无法重新预约请进官方澡堂页处理",
+                    toast = "已从本地清除预约码",
+                )
+                return@launch
+            }
+
+            val serverActive = latest.activeOrder
+            if (serverActive == null || serverActive.orderNo != orderNo) {
+                AuthLog.record("BathMgr", "revoke local-only reason=already-gone-on-server")
+                withContext(Dispatchers.IO) {
+                    clearActiveOrderCache()
+                    store.bathDismissedOrderNo = ""
+                }
+                applyOverview(
+                    latest,
+                    gen = gen,
+                    message = "已清除预约码",
+                    messageErr = false,
+                    toast = "已清除预约码",
+                    allowClearCached = true,
+                )
+                return@launch
+            }
+
+            // 3. 学校端仍有效（例如未刷水选错了浴室）：走真实退订接口；失败或异常时兜底本地清除并隐藏
+            val revokeRes = runCatching {
+                withBathSession { cookie, openId ->
+                    BathService.revokeOrder(cookie, openId, orderNo)
+                }
+            }
+            if (gen != gate.current()) return@launch
+
+            val (ok, msg) = revokeRes.getOrElse { e ->
+                false to (e.message ?: "网络异常")
+            }
+            if (!ok) {
+                AuthLog.record("BathMgr", "revoke fallback local-dismiss reason=$msg")
+                dismissLocally(
+                    orderKey = orderKey,
+                    message = "已从本地清除（学校端未确认退订：$msg）；如无法重新预约请进官方澡堂页处理",
+                    toast = "已从本地清除预约码",
+                )
+                return@launch
+            }
+
+            withContext(Dispatchers.IO) {
+                clearActiveOrderCache()
+                store.bathDismissedOrderNo = ""
+            }
+            val overview = runCatching {
+                withBathSession { cookie, openId ->
+                    BathService.fetchOverview(cookie, openId)
+                }
+            }.getOrNull()
+            if (gen != gate.current()) return@launch
+            if (overview != null) {
                 applyOverview(
                     overview,
                     gen = gen,
                     message = "已取消浴室预约",
                     messageErr = false,
                     toast = "已取消浴室预约",
+                    allowClearCached = true,
                 )
-            } catch (e: Exception) {
-                if (gen != gate.current()) return@launch
-                _ui.update {
-                    it.copy(
-                        bound = store.hasCampusIdentity(),
-                        revoking = false,
-                        message = e.message ?: "取消预约失败",
-                        messageErr = true,
-                    )
-                }
+            } else {
+                finishLocalClear(
+                    message = "已取消浴室预约",
+                    toast = "已取消浴室预约",
+                )
             }
         }
+    }
+
+    private suspend fun dismissLocally(
+        orderKey: String,
+        message: String,
+        toast: String,
+    ) {
+        withContext(Dispatchers.IO) {
+            clearActiveOrderCache()
+            store.bathDismissedOrderNo = orderKey
+        }
+        finishLocalClear(message = message, toast = toast)
+    }
+
+    private fun finishLocalClear(
+        message: String,
+        toast: String,
+    ) {
+        _ui.update {
+            it.copy(
+                revoking = false,
+                activeOrder = null,
+                message = message,
+                messageErr = false,
+                error = null,
+            )
+        }
+        events.toast(toast)
     }
 
     /**
@@ -373,13 +476,26 @@ class BathController(
         message: String? = null,
         messageErr: Boolean = false,
         toast: String? = null,
+        allowClearCached: Boolean = false,
+        revealDismissed: Boolean = false,
     ) {
         val now = System.currentTimeMillis()
-        val active = overview.activeOrder
+        val serverActive = overview.activeOrder
         val rooms = overview.bathrooms
         val defaultCode = store.bathDefaultCode
             .takeIf { c -> c.isNotBlank() && rooms.any { it.code == c } }
             .orEmpty()
+
+        val active = withContext(Dispatchers.IO) {
+            store.bathLastAt = now
+            resolveAndPersistActiveOrder(
+                store = store,
+                serverActive = serverActive,
+                allowClearCached = allowClearCached,
+                revealDismissed = revealDismissed,
+            )
+        }
+
         val currentSelected = _ui.value.selectedCode
         val nextSelected = when {
             rooms.any { it.code == currentSelected } -> currentSelected
@@ -394,21 +510,8 @@ class BathController(
             prevSlot.isNotBlank() && selectedRoom.slots.contains(prevSlot) -> prevSlot
             else -> selectedRoom.slots.firstOrNull().orEmpty()
         }
-
-        withContext(Dispatchers.IO) {
-            store.bathLastAt = now
-            if (nextSelected.isNotBlank()) store.bathLastCode = nextSelected
-            if (active != null) {
-                store.bathActiveCode = active.verificationCode
-                store.bathActiveRoom = active.bathroomName
-                store.bathActiveRoomCode = active.bathroomCode
-                store.bathActiveSlot = "${active.beginTime} - ${active.endTime}"
-                store.bathActiveDate = BathService.parseOrderDate(active.orderDate)?.toString()
-                    ?: active.orderDate.take(10).ifBlank { LocalDate.now().toString() }
-                store.bathActiveOrderNo = active.orderNo
-            } else {
-                clearActiveOrderCache()
-            }
+        if (nextSelected.isNotBlank()) {
+            withContext(Dispatchers.IO) { store.bathLastCode = nextSelected }
         }
 
         _ui.update {
@@ -494,40 +597,95 @@ class BathController(
         store.bathActiveSlot = ""
         store.bathActiveDate = ""
         store.bathActiveOrderNo = ""
+        store.bathLocalRetained = false
     }
 
     companion object {
 
+        internal fun orderKeyOf(orderNo: String, verificationCode: String): String =
+            orderNo.trim().ifBlank { verificationCode.trim() }
+
+        /**
+         * 合并服务端返回与本地缓存的预约单，并落盘。
+         *
+         *  - 服务端有单：若与用户因退订异常而本地隐藏的订单一致（且非 `revealDismissed`），继续隐藏；
+         *    否则覆盖写入并清除本地保留/隐藏标记。
+         *  - 服务端无单：仅在 `allowClearCached`（已确认取消）或本地本就无缓存时清空；
+         *    普通刷新保留本地缓存并标记 `bathLocalRetained = true`，防止刷完淋浴后预约码消失导致无法刷吹风机。
+         */
+        internal fun resolveAndPersistActiveOrder(
+            store: Store,
+            serverActive: BathService.ActiveOrder?,
+            allowClearCached: Boolean,
+            revealDismissed: Boolean,
+        ): BathService.ActiveOrder? {
+            if (serverActive != null) {
+                val key = orderKeyOf(serverActive.orderNo, serverActive.verificationCode)
+                if (!revealDismissed && key.isNotBlank() && key == store.bathDismissedOrderNo) {
+                    store.bathActiveCode = ""
+                    store.bathActiveRoom = ""
+                    store.bathActiveRoomCode = ""
+                    store.bathActiveSlot = ""
+                    store.bathActiveDate = ""
+                    store.bathActiveOrderNo = ""
+                    store.bathLocalRetained = false
+                    return null
+                }
+                store.bathActiveCode = serverActive.verificationCode
+                store.bathActiveRoom = serverActive.bathroomName
+                store.bathActiveRoomCode = serverActive.bathroomCode
+                store.bathActiveSlot = "${serverActive.beginTime} - ${serverActive.endTime}"
+                store.bathActiveDate = BathService.parseOrderDate(serverActive.orderDate)?.toString()
+                    ?: serverActive.orderDate.take(10).ifBlank { LocalDate.now().toString() }
+                store.bathActiveOrderNo = serverActive.orderNo
+                store.bathLocalRetained = false
+                store.bathDismissedOrderNo = ""
+                return serverActive
+            }
+            store.bathDismissedOrderNo = ""
+            if (allowClearCached || store.bathActiveCode.isBlank()) {
+                store.bathActiveCode = ""
+                store.bathActiveRoom = ""
+                store.bathActiveRoomCode = ""
+                store.bathActiveSlot = ""
+                store.bathActiveDate = ""
+                store.bathActiveOrderNo = ""
+                store.bathLocalRetained = false
+                return null
+            }
+            store.bathLocalRetained = true
+            return readCachedOrder(store)
+        }
+
+        private fun readCachedOrder(store: Store): BathService.ActiveOrder? {
+            if (store.bathActiveCode.isBlank()) return null
+            val slotParts = store.bathActiveSlot.split('-')
+            val begin = slotParts.getOrNull(0)?.trim().orEmpty()
+            val end = slotParts.getOrNull(1)?.trim().orEmpty()
+            return BathService.ActiveOrder(
+                orderNo = store.bathActiveOrderNo,
+                bathroomCode = store.bathActiveRoomCode,
+                bathroomName = store.bathActiveRoom,
+                orderDate = store.bathActiveDate.ifBlank { LocalDate.now().toString() },
+                beginTime = begin,
+                endTime = end,
+                verificationCode = store.bathActiveCode,
+                verificationType = "六位预约码",
+            )
+        }
+
         /**
          * 从磁盘读一份界面状态。
          *
-         * 只要磁盘上还有未清理的有效用水码缓存就保留展示（跨天长期有效的用水码在服务端
-         * `orderbathroomlist` 依然生效，直到下次刷新确认服务端已无有效单再清理），避免冷启动
-         * 或网盘同步重载把还在用的预约码悄悄清掉。
+         * 只要磁盘上还有未清理的有效用水码缓存就保留展示（包含服务端刷完自动销毁后本地主动保留的码，
+         * 直到用户手动取消或预约新码），避免冷启动、网盘同步重载或刷新把还在用的预约码悄悄清掉。
          */
         fun read(store: Store): BathUiState {
-            val cachedOrder = if (store.bathActiveCode.isNotBlank()) {
-                val slotParts = store.bathActiveSlot.split('-')
-                val begin = slotParts.getOrNull(0)?.trim().orEmpty()
-                val end = slotParts.getOrNull(1)?.trim().orEmpty()
-                BathService.ActiveOrder(
-                    orderNo = store.bathActiveOrderNo,
-                    bathroomCode = store.bathActiveRoomCode,
-                    bathroomName = store.bathActiveRoom,
-                    orderDate = store.bathActiveDate.ifBlank { LocalDate.now().toString() },
-                    beginTime = begin,
-                    endTime = end,
-                    verificationCode = store.bathActiveCode,
-                    verificationType = "六位预约码",
-                )
-            } else {
-                null
-            }
             return BathUiState(
                 bound = store.hasCampusIdentity(),
                 defaultCode = store.bathDefaultCode,
                 selectedCode = store.bathDefaultCode,
-                activeOrder = cachedOrder,
+                activeOrder = readCachedOrder(store),
                 at = store.bathLastAt,
             )
         }

@@ -384,6 +384,16 @@ class Store(private val context: Context) {
         get() = str(KEY_BATH_ACTIVE_ORDER_NO)
         set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_ORDER_NO, value) }
 
+    /** 服务端已销毁该预约（如刷完淋浴），但本地仍主动保留供继续使用（如吹风机），直到用户手动取消。 */
+    var bathLocalRetained: Boolean
+        get() = bool(KEY_BATH_LOCAL_RETAINED, false)
+        set(value) = prefs.edit { putBoolean(KEY_BATH_LOCAL_RETAINED, value) }
+
+    /** 退订失败/接口异常时由用户本地隐藏的订单标识，避免后续刷新把它重新拉回。 */
+    var bathDismissedOrderNo: String
+        get() = str(KEY_BATH_DISMISSED_ORDER_NO)
+        set(value) = prefs.edit { putString(KEY_BATH_DISMISSED_ORDER_NO, value) }
+
     var bathLastAt: Long
         get() = num(KEY_BATH_LAST_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_BATH_LAST_AT, value) }
@@ -413,6 +423,8 @@ class Store(private val context: Context) {
             putString(KEY_BATH_ACTIVE_SLOT, bath.activeSlot)
             putString(KEY_BATH_ACTIVE_DATE, bath.activeDate)
             putString(KEY_BATH_ACTIVE_ORDER_NO, bath.activeOrderNo)
+            putBoolean(KEY_BATH_LOCAL_RETAINED, false)
+            putString(KEY_BATH_DISMISSED_ORDER_NO, "")
             putLong(KEY_BATH_LAST_AT, bath.lastAt)
         }
     }
@@ -427,6 +439,8 @@ class Store(private val context: Context) {
             remove(KEY_BATH_ACTIVE_SLOT)
             remove(KEY_BATH_ACTIVE_DATE)
             remove(KEY_BATH_ACTIVE_ORDER_NO)
+            remove(KEY_BATH_LOCAL_RETAINED)
+            remove(KEY_BATH_DISMISSED_ORDER_NO)
             remove(KEY_BATH_LAST_AT)
         }
     }
@@ -776,6 +790,8 @@ class Store(private val context: Context) {
         const val KEY_BATH_ACTIVE_SLOT = "bathActiveSlot"
         const val KEY_BATH_ACTIVE_DATE = "bathActiveDate"
         const val KEY_BATH_ACTIVE_ORDER_NO = "bathActiveOrderNo"
+        const val KEY_BATH_LOCAL_RETAINED = "bathLocalRetained"
+        const val KEY_BATH_DISMISSED_ORDER_NO = "bathDismissedOrderNo"
         const val KEY_BATH_LAST_AT = "bathLastAt"
         const val KEY_POWER_BUILDING = "powerBuilding"
         const val KEY_POWER_ROOM = "powerRoom"
