@@ -21,9 +21,17 @@ object CheckinReminderScheduler {
     const val REQUEST_CODE = 3102
     const val REMIND_HOUR = 20
     const val REMIND_MINUTE = 35
-    private const val STALE_GRACE_MS = 60_000L
+    /**
+     * 闹钟过期宽限（2 小时，覆盖 20:35 ~ 22:35 整个晚间查寝窗口）：
+     * 无精确闹钟权限退化到 `setAndAllowWhileIdle` 或 Doze 息屏时，20:35 闹钟可能被系统
+     * 推迟十几分钟甚至更久。若 60 秒后就判 stale 并用同一个 PendingIntent 重排到明天 20:35，
+     * 会亲手取消掉今晚延迟但尚未送达的提醒；等晚间窗口彻底结束后再重排，既不误杀迟到闹钟，
+     * 又能修复确实断链的闹钟。
+     */
+    internal const val STALE_GRACE_MS = 2 * 60 * 60_000L
     private val CATCH_UP_START: LocalTime = LocalTime.of(REMIND_HOUR, REMIND_MINUTE)
     private val CATCH_UP_END: LocalTime = LocalTime.of(22, 30)
+    private val WINDOW_PROTECT_END: LocalTime = CATCH_UP_START.plusHours(2)
 
     fun nextTriggerMillis(
         nowMillis: Long = System.currentTimeMillis(),
@@ -47,16 +55,35 @@ object CheckinReminderScheduler {
         ) != null
     }
 
-    /** 闹钟句柄丢失、从未记录目标时间，或目标触发时刻已过宽限期，均视为需要重排。 */
+    /** 纯函数判定闹钟是否已过期，覆盖延迟送达保护与升级兼容边界。 */
+    internal fun isAlarmStale(
+        scheduled: Boolean,
+        nextAt: Long,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (!scheduled) return true
+        if (nextAt <= 0L) {
+            // 老版本升级上来尚未记录 nextAt 但旧 PendingIntent 仍在：
+            // 若此刻正好处于 20:35 ~ 22:35 保护窗内，不覆写，给旧闹钟延迟送达的机会。
+            val nowTime = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), zone).toLocalTime()
+            return nowTime.isBefore(CATCH_UP_START) || !nowTime.isBefore(WINDOW_PROTECT_END)
+        }
+        return nextAt <= nowMillis - STALE_GRACE_MS
+    }
+
+    /** 闹钟句柄丢失、从未记录目标时间（保护窗外），或已超出晚间查寝宽限期仍未触发，才视为需要重排。 */
     fun isAlarmStale(
         context: Context,
         store: Store,
         nowMillis: Long = System.currentTimeMillis(),
-    ): Boolean {
-        if (!isScheduled(context)) return true
-        val nextAt = store.preference.checkinReminderNextAt
-        return nextAt <= nowMillis - STALE_GRACE_MS
-    }
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean = isAlarmStale(
+        scheduled = isScheduled(context),
+        nextAt = store.preference.checkinReminderNextAt,
+        nowMillis = nowMillis,
+        zone = zone,
+    )
 
     /**
      * 后台保活探针在晚间查寝窗口（20:35 ~ 22:30）内拉到最新查寝状态时的补检判定：
@@ -94,7 +121,8 @@ object CheckinReminderScheduler {
         val pi = buildPendingIntent(appContext)
         val mode = scheduleExactAlarm(am, triggerAt, pi)
         store.preference.checkinReminderNextAt = triggerAt
-        AuthLog.record("Checkin", "reminder scheduled mode=$mode at=20:35")
+        val day = Instant.ofEpochMilli(triggerAt).atZone(ZoneId.systemDefault()).toLocalDate()
+        AuthLog.record("Checkin", "reminder scheduled mode=$mode day=$day at=20:35")
     }
 
     fun scheduleNextDay(context: Context, store: Store) {
@@ -110,7 +138,8 @@ object CheckinReminderScheduler {
         val pi = buildPendingIntent(appContext)
         val mode = scheduleExactAlarm(am, triggerAt, pi)
         store.preference.checkinReminderNextAt = triggerAt
-        AuthLog.record("Checkin", "reminder next-day scheduled mode=$mode at=20:35")
+        val day = Instant.ofEpochMilli(triggerAt).atZone(ZoneId.systemDefault()).toLocalDate()
+        AuthLog.record("Checkin", "reminder next-day scheduled mode=$mode day=$day at=20:35")
     }
 
     private fun cancel(context: Context, am: AlarmManager) {

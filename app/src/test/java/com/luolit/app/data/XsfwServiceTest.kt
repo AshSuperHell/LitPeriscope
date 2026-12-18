@@ -233,4 +233,50 @@ class XsfwServiceTest {
         assertFalse(CheckinReminderScheduler.shouldCatchUpReminder(inWindow, true, "", needSign.copy(hasQd = true), zone))
         assertFalse(CheckinReminderScheduler.shouldCatchUpReminder(inWindow, true, "", needSign.copy(inDate = false), zone))
     }
+
+    @Test
+    fun `isAlarmStale 在晚间查寝延迟窗口内不得把今晚闹钟覆写成明天`() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val tonight2035 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 16, 20, 35), zone).toInstant().toEpochMilli()
+        val at2036 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 16, 20, 36), zone).toInstant().toEpochMilli()
+        val at2050 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 16, 20, 50), zone).toInstant().toEpochMilli()
+        val at2234 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 16, 22, 34), zone).toInstant().toEpochMilli()
+        val at2235 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 16, 22, 35), zone).toInstant().toEpochMilli()
+        val nextMorning = ZonedDateTime.of(LocalDateTime.of(2026, 12, 17, 8, 0), zone).toInstant().toEpochMilli()
+
+        // 未排闹钟必须重排
+        assertTrue(CheckinReminderScheduler.isAlarmStale(scheduled = false, nextAt = tonight2035, nowMillis = at2036, zone = zone))
+
+        // 无精确闹钟权限 / Doze 推迟时，20:36 ~ 22:34 绝不能判 stale 覆写成明天
+        assertFalse(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = tonight2035, nowMillis = at2036, zone = zone))
+        assertFalse(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = tonight2035, nowMillis = at2050, zone = zone))
+        assertFalse(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = tonight2035, nowMillis = at2234, zone = zone))
+
+        // 22:35 窗口彻底结束后，若仍未触发则视为断链，安全重排到次日 20:35
+        assertTrue(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = tonight2035, nowMillis = at2235, zone = zone))
+        assertTrue(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = tonight2035, nowMillis = nextMorning, zone = zone))
+
+        // 老版本升级上来 nextAt == 0 但旧 PendingIntent 仍在：晚间窗口内不误杀，窗口外补排
+        assertFalse(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = 0L, nowMillis = at2036, zone = zone))
+        assertTrue(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = 0L, nowMillis = nextMorning, zone = zone))
+        assertTrue(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = 0L, nowMillis = at2235, zone = zone))
+    }
+
+    @Test
+    fun `httpStatusException 区分 401_403 登录失效与 502_503_504 网关高峰拥堵`() {
+        val e401 = XsfwService.httpStatusException(401)
+        assertTrue(e401.auth)
+        val e403 = XsfwService.httpStatusException(403)
+        assertTrue(e403.auth)
+
+        for (code in listOf(502, 503, 504)) {
+            val e = XsfwService.httpStatusException(code)
+            assertFalse("HTTP $code 不得判定为登录失效", e.auth)
+            assertTrue("HTTP $code 应明确提示高峰拥堵：${e.message}", e.message.orEmpty().contains("拥堵"))
+            assertFalse("HTTP $code 不得误导为登录校验失败：${e.message}", e.message.orEmpty().contains("登录"))
+        }
+
+        val e500 = XsfwService.httpStatusException(500)
+        assertFalse(e500.auth)
+    }
 }
