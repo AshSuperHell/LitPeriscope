@@ -47,6 +47,33 @@ class PowerForecastTest {
     }
 
     @Test
+    fun `充值金额按当前电价推算预计可用时间`() {
+        val t0 = LocalDateTime.of(2026, 12, 20, 10, 0).atZone(zone).toInstant().toEpochMilli()
+        val est = PowerForecast.estimateAfterRecharge(
+            currentKwh = 50.0,
+            currentMoney = 28.0,
+            dailyKwh = 2.5,
+            rechargeYuan = 50.0,
+            nowAt = t0,
+            zone = zone,
+        )
+        // 电价 0.56 元/度：充值后 50 + 50/0.56 = 139.29 度，按 2.5 度/天约 56 天
+        assertNotNull(est)
+        assertEquals(56, est!!.daysLeft)
+        assertTrue(est.summary.contains("预计用到"))
+        assertTrue(est.summary.contains("56 天"))
+    }
+
+    @Test
+    fun `充值预测缺少日均或读数时不硬算`() {
+        val t0 = LocalDateTime.of(2026, 12, 20, 10, 0).atZone(zone).toInstant().toEpochMilli()
+        assertNull(PowerForecast.estimateAfterRecharge(50.0, 28.0, null, 50.0, t0, zone))
+        assertNull(PowerForecast.estimateAfterRecharge(50.0, 28.0, 0.0, 50.0, t0, zone))
+        assertNull(PowerForecast.estimateAfterRecharge(null, 28.0, 2.5, 50.0, t0, zone))
+        assertNull(PowerForecast.estimateAfterRecharge(50.0, 28.0, 2.5, 0.0, t0, zone))
+    }
+
+    @Test
     fun `更换宿舍房间后清掉旧房间历史`() {
         val t0 = 1_764_000_000_000L
         val old = listOf(PowerSample(t0, 50.0, room = "A101"))

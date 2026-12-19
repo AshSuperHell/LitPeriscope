@@ -39,6 +39,9 @@ object PowerForecast {
     private const val LOOKBACK_MS = 14L * 24 * 60 * 60_000L
     private const val RECHARGE_EPS = 0.3
     private const val MIN_DAILY_KWH = 0.05
+    private const val DEFAULT_PRICE_PER_KWH = 0.56
+    private const val MIN_PRICE_PER_KWH = 0.2
+    private const val MAX_PRICE_PER_KWH = 2.0
     private val DATE_FMT = DateTimeFormatter.ofPattern("MM-dd")
 
     /**
@@ -201,6 +204,46 @@ object PowerForecast {
             depleteDate = dateStr,
             summary = "预计 $dateStr 用完（约 ${daysLeft} 天 · 日均 ${formatOne(dailyKwh)} 度）",
             sampleCount = sorted.size,
+        )
+    }
+
+    /**
+     * 充值金额对应的预计可用时间。
+     *
+     * 电价优先用当前「剩余金额 / 剩余电量」推算，异常时回退学校电价；
+     * 日均为空/为 0、当前电量缺失或充值金额为 0 时返回 null，不硬编日期。
+     */
+    fun estimateAfterRecharge(
+        currentKwh: Double?,
+        currentMoney: Double?,
+        dailyKwh: Double?,
+        rechargeYuan: Double,
+        nowAt: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): PowerEstimate? {
+        val kwh = currentKwh?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        val recharge = rechargeYuan.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        val daily = dailyKwh?.takeIf { it.isFinite() && it >= MIN_DAILY_KWH } ?: return null
+        val price = run {
+            val money = currentMoney?.takeIf { it.isFinite() && it > 0.0 }
+            val inferred = if (kwh > 0.0 && money != null) money / kwh else null
+            if (inferred != null && inferred.isFinite() && inferred in MIN_PRICE_PER_KWH..MAX_PRICE_PER_KWH) {
+                inferred
+            } else {
+                DEFAULT_PRICE_PER_KWH
+            }
+        }
+        val totalKwh = kwh + recharge / price
+        val days = ceil(totalKwh / daily).toInt().coerceIn(1, 999)
+        val dateStr = Instant.ofEpochMilli(nowAt).atZone(zone).toLocalDate()
+            .plusDays(days.toLong())
+            .format(DATE_FMT)
+        return PowerEstimate(
+            dailyKwh = roundOneDecimal(daily),
+            daysLeft = days,
+            depleteDate = dateStr,
+            summary = "充值后预计用到 $dateStr（约 $days 天）",
+            sampleCount = 0,
         )
     }
 

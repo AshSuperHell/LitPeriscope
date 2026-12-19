@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.luolit.app.core.data.campus.PowerForecast
 import com.luolit.app.core.designsystem.money.LitRechargeAmounts
 import com.luolit.app.model.RechargeTarget
 import com.luolit.app.model.RechargeUiState
@@ -192,6 +193,28 @@ fun LitRechargeSheet(
                         }
                     }
                 }
+            }
+
+            if (state.target == RechargeTarget.Power && totalAmount > 0) {
+                val snapshot = state.powerSnapshot
+                val estimate = remember(snapshot, totalAmount) {
+                    if (snapshot == null) {
+                        null
+                    } else {
+                        PowerForecast.estimateAfterRecharge(
+                            currentKwh = snapshot.currentKwh,
+                            currentMoney = snapshot.currentMoney,
+                            dailyKwh = snapshot.dailyKwh,
+                            rechargeYuan = totalAmount.toDouble(),
+                        )
+                    }
+                }
+                Text(
+                    text = estimate?.summary ?: "用电数据不足，暂无法预测可用时间",
+                    style = MochiTheme.textStyles.footnote,
+                    color = if (estimate != null) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                )
             }
 
             if (state.error == null) {

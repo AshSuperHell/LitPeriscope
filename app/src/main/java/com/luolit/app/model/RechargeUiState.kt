@@ -34,8 +34,16 @@ data class RechargeUiState(
     val rooms: List<Room> = emptyList(),
     /** 选中的房间 id；电费且只有一个房间时自动选中它。 */
     val selectedRoomId: String = "",
+    /** 电费充值预测所需快照；校园卡为空。 */
+    val powerSnapshot: PowerSnapshot? = null,
 ) {
     data class Room(val id: String, val label: String)
+
+    data class PowerSnapshot(
+        val currentKwh: Double?,
+        val currentMoney: Double?,
+        val dailyKwh: Double?,
+    )
 
     /** 能不能下单：不忙、有错误也允许重试、电费还得选好房间。 */
     val canSubmit: Boolean

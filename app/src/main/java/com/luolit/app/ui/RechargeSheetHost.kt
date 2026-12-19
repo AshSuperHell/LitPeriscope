@@ -53,13 +53,25 @@ internal fun RechargeSheetHost(
                 error = powerState.rechargeError,
                 rooms = rooms,
                 selectedRoomId = rooms.singleOrNull()?.id.orEmpty(),
+                powerSnapshot = RechargeUiState.PowerSnapshot(
+                    currentKwh = powerState.kwh.trim().toDoubleOrNull(),
+                    currentMoney = powerState.money.trim().toDoubleOrNull(),
+                    dailyKwh = powerState.dailyKwh,
+                ),
             )
         }
     }
     var powerRoom by remember(target) { mutableStateOf("") }
     val effective = if (target == RechargeTarget.Power) {
+        val selected = powerRoom.ifBlank { rechargeState.selectedRoomId }
+        val selectedLabel = rechargeState.rooms.firstOrNull { it.id == selected }?.label.orEmpty()
+        // 多房间时电费读数只对应当前绑定房间；切到别的房间不能套用这间房的预测
+        val snapshotFitsSelected = rechargeState.rooms.size <= 1 ||
+            powerState.room.isBlank() ||
+            selectedLabel.contains(powerState.room)
         rechargeState.copy(
-            selectedRoomId = powerRoom.ifBlank { rechargeState.selectedRoomId },
+            selectedRoomId = selected,
+            powerSnapshot = rechargeState.powerSnapshot.takeIf { snapshotFitsSelected },
         )
     } else {
         rechargeState
