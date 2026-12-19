@@ -163,7 +163,7 @@ internal fun KeepAlivePage(
     }
     val statusText = when {
         !notify.keepAliveOn -> "现在也可以先跳过直接点下一步，之后随时可在「设置 → 账户」里开启。"
-        missing.isEmpty() -> "系统限制都已放开，后台保活可以按时续会话。"
+        missing.isEmpty() -> "基础权限已放行；厂商后台限制请点「允许无限制后台运行」确认。"
         else -> "还差${missing.joinToString("、")}，建议顺手放开；暂不设置也能先点下一步。"
     }
     Text(

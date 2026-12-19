@@ -85,7 +85,7 @@ internal fun WelcomePage() {
     Spacer(Modifier.height(16.dp))
 
     Text(
-        text = "接下来连接校园账号，\n再选择界面样式。",
+        text = "接下来可以连接校园账号（可跳过），\n再选择界面样式。",
         style = MochiTheme.textStyles.body.copy(fontSize = 17.sp, lineHeight = 26.sp),
         color = scheme.onSurfaceVariant,
     )

@@ -80,7 +80,7 @@ internal fun AccountsPage(
     )
     Spacer(Modifier.height(10.dp))
     Text(
-        text = "请先登录教务系统与学校统一认证，坚果云为可选项。",
+        text = "登录后可查看课表、成绩、校园卡与电费；也可以先跳过，之后在设置中登录。坚果云为可选项。",
         style = MochiTheme.textStyles.body.copy(fontSize = 17.sp, lineHeight = 25.sp),
         color = scheme.onSurfaceVariant,
     )
@@ -218,7 +218,7 @@ internal fun AccountsPage(
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            text = "还差登录：${pending.joinToString("、")}（完成后即可点击下一步）",
+            text = "暂未登录：${pending.joinToString("、")}，可以先点下一步，之后在设置中补登。",
             style = MochiTheme.textStyles.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),

@@ -42,9 +42,14 @@ data class OnboardingUiState(
     val notify: NotifyUiState = NotifyUiState(),
     val appearance: AppearanceUiState = AppearanceUiState(),
 ) {
-    /** 当前步骤是否允许点击底部「下一步」：账号页必须完成教务与统一认证登录，坚果云可选。 */
+    /**
+     * 当前步骤始终允许点击底部「下一步」。
+     *
+     * 教务、统一认证与坚果云都只是引导里的可选配置：用户可以登录后继续，也可以先跳过
+     * 直接进入应用，之后随时在设置里补登/连接。
+     */
     val canProceed: Boolean
-        get() = step != OnboardingStep.Accounts || (eduLoggedIn && ssoLoggedIn)
+        get() = true
 }
 
 /** 首次使用引导页的全部用户意图。 */
