@@ -385,6 +385,9 @@ fun NativeApp(
 
             else -> MochiTabScaffold(
                 items = items,
+                // 2.3.2 平板是底部标签栏；0.5.10 默认 600dp 以上会切成左侧导航栏，
+                // 显式关掉以保持原来的平板布局。
+                adaptiveNavigation = false,
                 state = tabState,
                 onSelect = { index -> pages.getOrNull(index)?.let { currentPage = it } },
             ) { index ->

@@ -1,7 +1,10 @@
 package com.luolit.app.core.designsystem.theme
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.Dp
+import ui.feice.mochi.theme.LocalMochiContentMaxWidth
 import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiGlassStyle
 import ui.feice.mochi.theme.MochiMaterials
@@ -82,13 +85,18 @@ fun LitTheme(
         }
     }
 
-    MochiTheme(
-        controller = controller,
-        // 返回的是 Mochi 缓存的单例，不必 remember
-        textStyles = defaultTextStyles().withSerifDisplay(),
-        materials = materials,
-        content = content,
-    )
+    // 2.3.2 使用的 Mochi 0.3.0 在平板上正文铺满可用宽度、导航始终是底部标签栏。
+    // 升级到 0.5.10 后默认变成 640dp 居中正文 + 600dp 以上自动切左侧导航栏，
+    // 平板整页会缩成中间一条、左侧还多出一条侧栏；这里显式恢复原来的平板布局。
+    CompositionLocalProvider(LocalMochiContentMaxWidth provides Dp.Infinity) {
+        MochiTheme(
+            controller = controller,
+            // 返回的是 Mochi 缓存的单例，不必 remember
+            textStyles = defaultTextStyles().withSerifDisplay(),
+            materials = materials,
+            content = content,
+        )
+    }
 }
 
 private val LitRegularGlass = MochiGlass(
