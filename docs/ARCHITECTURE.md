@@ -2,7 +2,7 @@
 
 > 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端）。
 > 本文回答四个问题：代码怎么分层、依赖往哪边走、新功能该往哪加、现在欠了什么。
-> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除，七个页面全部原生。
+> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除，全部页面原生（含充电桩、澡堂、查寝）。
 > 学校登录页仍保留 WebView。
 > 剩余工作与已知缺陷见 `docs/ROADMAP.md`、`docs/DEFECTS.md`，命名规则（文件 / 类型后缀 / 函数动词表）见 `docs/NAMING.md`。
 
@@ -75,27 +75,30 @@ com.luolit.app
 │   │   ├── RefreshController.kt      后台定时刷新的开关与节流
 │   │   ├── DiagnosticController.kt   登录日志、会话与凭证状态
 │   │   └── UpdateController.kt       版本检查
+│   ├── charger/ChargerController.kt  充电桩：本地目录、实时插座状态、校区/搜索/筛选、详情与计费规则
 │   └── campus/                       统一身份域，六件套
-│       ├── CardController.kt         校园卡：余额、静默续签、充值下单
+│       ├── CardController.kt         校园卡：余额、状态、挂失/解挂、流水、静默续签、充值下单
 │       ├── PowerController.kt        电费：读数、用量预测、充值（换票路径与卡不同）
 │       ├── SsoController.kt          统一身份：Keystore 凭证与自动重登熔断
 │       ├── CampusCoordinator.kt      跨域动作：绑定回调、模拟掉线、重登诊断、解绑
-│       ├── BathController.kt         澡堂：浴室列表、选时段、下单、退订
+│       ├── BathController.kt         澡堂：浴室列表、选时段、下单、退订、绑定水控设备与远程开/关阀
 │       └── SsoRenew.kt               自动重登结果 → 异常的统一映射
 ├── model/          与 UI 无关的纯状态模型（AppearancePrefs / *UiState）
 ├── feature/        原生功能垂直切片，一页一个目录，**不许 import app.data**
 │   │               （见 FeatureBoundaryTest）
 │   ├── overview/          OverviewScreen / Mapper / UiState + OverviewLogic / TimelineTouch / NextClassHint
-│   │                      + LitRechargeSheet（校园卡与电费共用的充值弹层）
+│   │                      + OverviewTimelineSection（紧凑状态轴） + LitRechargeSheet（充值弹层）
 │   ├── schedule/          ScheduleScreen / Mapper / UiState
 │   ├── exams/             ExamsScreen / Mapper / UiState
 │   ├── grades/            GradesScreen / Mapper / UiState / GradesViewModel
+│   ├── campus/            CampusScreen / CampusMapper（校园生活入口）
 │   ├── checkin/           CheckinScreen / Mapper / UiState
 │   ├── bath/              BathScreen / Mapper / UiState
+│   ├── charger/           ChargerScreen / ChargerDetailScreen / Mapper / UiState
 │   └── settings/          SettingsScreen / Mapper / UiState
 ├── ui/             原生表现层的公共部分与 ViewModel
 │   ├── native/            Mochi 导航壳（NativeApp：MochiTabScaffold + MochiNavHost）
-│   ├── overview/ schedule/ exams/ checkin/ bath/ settings/
+│   ├── overview/ schedule/ exams/ checkin/ bath/ charger/ settings/
 │   │                      各页 ViewModel：只转发 Controller 的状态与意图
 │   ├── TaskViewModel.kt   跨页共享的界面状态与生命周期动作
 │   └── AutoRefreshScheduler.kt  定时刷新
@@ -107,8 +110,9 @@ core/
 ├── data/
 │   ├── net/                LitHttp（唯一 HTTP 出口，OkHttp 5）、LitApi（教务接口 + 登录失效判定）、ApiException
 │   ├── jw/                 DataService（一次刷新 = 一个 Snapshot）、JwAuth、手动考试、周次锚点、登录日志
-│   ├── card/               CardApi、充值
-│   ├── campus/             洗浴、电费、查寝、用电预测
+│   ├── card/               CardApi、充值、CardLossService（卡状态 / 挂失 / 解挂）
+│   ├── charger/            ChargerService（cdj.topwayzk.com 公开只读接口）
+│   ├── campus/             洗浴、WaterValveService（远程水阀）、电费、查寝、用电预测
 │   ├── sync/               WebDav 客户端、同步包与冲突判定
 │   ├── support/            更新检查
 │   ├── pref/               PreferenceStore：主题、排布、提醒开关、WebDAV 配置
@@ -505,6 +509,12 @@ tone 1/2 展开后不再显示今天的时间轴：今天的课都结束了，�
 - 空闲（课间 / 课前）→ 插一行虚线 `现在 · FREE`，位置在下一节课之前；
 - 课上完 / 全天没课 → 整支换成「下次上课」，此时用户关心的是下一次，不是今天的流水账。
 
+展开后的时间轴采用**紧凑卡片布局**（`OverviewTimelineSection.kt`）：左侧课程 / 考试两根纵轴按真实时间区间
+绘制色块，重叠区间在同一根轴上真实相交；右侧卡片固定紧凑高度、完整显示名称 / 状态 / 时间 / 地点备注，
+真实时间重叠的卡片才横向并列，并按各自开始时间在重叠组内错位；不重叠的卡片占满整行。
+卡片不再按持续时长拉长，避免大片空白。今天的时间轴在当前时刻画「现在」小横条：空闲时为按顺序插入的
+`现在 HH:mm` 分隔行，上课 / 考试进行中则为对应色块内随进度向下移动的横线；「下次上课」视图不画。
+
 `todayAxis` 是纯函数，这三条规则在 `OverviewLogicTest` 里逐条断言。
 四个时段（上课中 / 下一节 / 课间 / 放课后）的界面形态仍靠真机目测，暂无渲染冒烟测试
 （原因见第 6 节）。
@@ -558,6 +568,18 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 状态推导全在 `CardUi` 的三个取值上：`bound`（有没有 cookie）、`hasBalance`（有没有数字）、
 `error`（最近一次失败的原因）。界面按 `when { busy / !bound / else }` 给**唯一一个**动作，
 不做「绑定 + 刷新」并排——没绑定时刷新没有意义。
+
+余额详情里的**实时卡状态与挂失 / 解挂**由 `CardLossService` 负责（只读状态页解析与表单提交；
+提交前界面二次确认，成功后同步新状态）。流水筛选（时间范围 / 类型 / 刷新）只影响本机已缓存的
+消费流水展示，不增加网络写操作。
+
+#### 充电桩与澡堂水控
+
+- **充电桩**：目录固定在内置 `assets/charger-catalog.json`（只保留三个校内校区），
+  实时插座状态每次通过 `ChargerService` 请求 `cdj.topwayzk.com/userapi/chargerstatus` 只读接口；
+  详情与计费规则读单个充电桩接口。定位只用于计算与站点的 GCJ-02 距离，无权限时退回开元校区坐标。
+- **澡堂水控**：`WaterValveService` 复用统一身份换票后的会话，支持查询绑定设备、远程开阀 / 关阀；
+  本地记录当前开启设备与开启时间，解绑 / 关闭只影响本机记录与对应设备，不修改教务数据。
 
 #### 明文流量
 
@@ -803,7 +825,7 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
 
 ## 6. 测试策略
 
-- 纯逻辑（课表时间轴、学期进度、每周课量、下次上课、考试倒计时、学期代码、版本比较、考试解析、手动考试校验与合并、成绩筛选范围、校园卡首页解析与卡片文案）走 JUnit 直测，不碰 Android 框架。
+- 纯逻辑（课表时间轴、学期进度、每周课量、下次上课、考试倒计时、学期代码、版本比较、考试解析、手动考试校验与合并、成绩筛选范围、校园卡首页解析与卡片文案、卡状态/挂失解析、水阀服务、充电桩状态解析）走 JUnit 直测，不碰 Android 框架。
 - 涉及资源与 Context 的走 Robolectric（当前只缓存了 sdk 35 的 `android-all`，`@Config(sdk = [35])`）。
 - **有状态的场景**（登录态失效 → 只读）也让 `TaskViewModel` 在 Robolectric 里跑：用真实的 `Store` 造
   「有缓存 + 无 cookie + 失效标记」的现场，断言阶段、只读标记、写操作是否被拦、刷新是否改成拉登录。
@@ -892,7 +914,7 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
 
 ## 9. 页面「算做完」的标准
 
-七个页面都走这一套验收，新页面照此对齐：
+所有原生页面都走这一套验收，新页面照此对齐：
 
 1. UI 状态与 mapper 有纯单测（不碰 Android 框架）。
 2. 至少浅色、深色、大字号三个 `@Preview`。

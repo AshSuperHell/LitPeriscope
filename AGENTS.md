@@ -7,7 +7,7 @@
 - 分层、数据流、导航、扩展点 → [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - 命名与文件组织（含每条规则的来历） → [`docs/NAMING.md`](docs/NAMING.md)
 - **已知缺陷、结构债与排查陷阱** → [`docs/DEFECTS.md`](docs/DEFECTS.md)
-- 已修缺陷索引 D1–D26 → [`docs/HISTORY.md`](docs/HISTORY.md)
+- 已修缺陷索引 D1–D31 → [`docs/HISTORY.md`](docs/HISTORY.md)
 - 性能基线与测法 → [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)
 - **还剩什么没做** → [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
@@ -73,14 +73,16 @@ LocalDevelopment/
 
 ```bash
 # 1. 改 gradle.properties 的 versionName / versionCode（code = 主*10000 + 次*100 + 修订）
-# 2. git tag v2.1.4   ← 必须与 versionName 同源，checkVersionTag 会挡
-# 3. :app:assembleRelease
-# 4. adb install -r 装到真机，启动一次，看课表页有没有内容
+# 2. 在 .github/release-notes/ 写 vX.Y.Z.md：按「新增功能 / 修复的问题 / 调整的机制」写清用户可见的变化
+# 3. 提交版本号与更新日志，工作区保持干净
+# 4. git tag vX.Y.Z   ← 必须与 versionName 同源，checkVersionTag 会挡
+# 5. git push origin master && git push origin vX.Y.Z
 ```
 
 正式包由 GitHub Actions 出：推 `v*` tag 触发 `.github/workflows/release.yml`，
-官方托管机（`ubuntu-latest`，**不需要自备主机**）装 JDK 21、跑 `assembleRelease`、
-上传 Artifact，并把签名后的 APK 挂到该 tag 的 Release。
+官方托管机（`ubuntu-latest`，**不需要自备主机**）装 JDK 21、跑单测与 lint、`assembleRelease`、
+上传 Artifact，并把签名后的 APK 和 `.github/release-notes/` 里对应的更新日志挂到该 tag 的 Release。
+推完 tag 即可，不用持续轮询远端 Action；构建失败时再按 Actions 日志修。
 签名从仓库 **Secrets** 注入（Settings → Secrets and variables → Actions）：
 
 | 变量 | 内容 |

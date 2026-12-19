@@ -1,8 +1,8 @@
 # 洛理Lite 缺陷与遗留
 
-> 更新于 2026-12-09。这份文档只记**现在不对的东西**：未修的缺陷、结构性问题、排查时踩过的坑。
+> 更新于 2026-12-20。这份文档只记**现在不对的东西**：未修的缺陷、结构性问题、排查时踩过的坑。
 >
-> - 已修缺陷 D1–D26 → [`HISTORY.md`](HISTORY.md)
+> - 已修缺陷 D1–D31 → [`HISTORY.md`](HISTORY.md)
 > - 性能基线与测法 → [`PERFORMANCE.md`](PERFORMANCE.md)
 > - 以后想做什么 → [`ROADMAP.md`](ROADMAP.md)
 > - 分层与机制 → [`ARCHITECTURE.md`](ARCHITECTURE.md)

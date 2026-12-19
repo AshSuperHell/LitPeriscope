@@ -1,4 +1,4 @@
-# 已修缺陷索引（D1–D26）
+# 已修缺陷索引（D1–D31）
 
 > 历史文档，不用逐条读。这里只留「问题 → 根因 / 修法」，完整推演与真机验证数据用编号去
 > `git log --grep`。
@@ -33,6 +33,12 @@
 | D24 | 四个 WebView Activity 各复制一份样板（P2） | 系统栏/insets/dp 抽到 `WebViewChrome.kt`，CAS 填表脚本抽到 `CasFill.kt`，保存回调经参数区分 |
 | D25 | `MainActivity` 一个文件装 4 个 launcher 与全部副作用（P2） | 登录/绑卡拆到 `LoginLaunchEffects.kt`，事件与查寝/支付启动拆到 `AppEventEffects.kt`，充值弹层拆到 `RechargeSheetHost.kt`；16 条状态流仍留在入口（页面本身需要） |
 | D26 | `OverviewSection.Grades` 那一格放的是「寝室电费」（P2） | 枚举改名 `Power`，`OverviewLayout.parse` 把旧偏好里的 `Grades` 映射回来（顺序与显隐都不丢） |
+| D27 | 检查更新点「取消下载」后后台仍在下载，留下半成品临时文件（P0） | 取消时真正取消下载任务并清理临时文件，界面退回「有新版本」 |
+| D28 | 已结束考试仍计入概览状态轴考试数，考完还显示「还有考试」（P1） | `buildTimeline` 只保留 `endMinute > nowMinute` 的当天考试，再进入时间轴计数与节点 |
+| D29 | 状态轴卡片按持续时长被拉长、大片空白，且重叠考试条/卡片对齐与错位不对（P0） | 改为紧凑卡片布局：双轨色块对齐卡片、真实时间重叠的卡片横向并列并按开始时间错位、不重叠占满整行、完整显示内容；恢复随当前时间移动的「现在」小横条 |
+| D30 | 平板/宽屏恢复 Mochi 0.5.10 侧栏布局，内容被收窄到居中列且缺底部标签栏（P0） | `LitTheme` 恢复 `LocalMochiContentMaxWidth = Dp.Infinity`，`NativeApp` 关闭自适应侧栏，恢复全宽与底部标签栏 |
+| D31 | 充电桩页底部搜索/定位栏出现实色渐隐遮住列表（P2） | 去掉实色遮罩，恢复液态玻璃背景 |
 
 D1–D6、D8–D9、D15–D22、D26 都有对应的回归测试；D7 / D10 是发布流程与本机环境，
 D21 / D23 / D24 是删除死代码或纯搬移，D25 保留 `EventConsumerTest` 的消费者守卫，都没有新增测试。
+D27–D31 中，D28 有 `OverviewMapperTest` 覆盖考试过滤；其余是界面布局/交互修复，按真机截图与复现步骤验证。
