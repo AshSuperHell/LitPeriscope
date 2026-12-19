@@ -11,11 +11,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,12 +38,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.component.emph
 import com.luolit.app.core.designsystem.component.litCardPadding
@@ -168,7 +168,7 @@ internal fun TimelineCard(card: OverviewCardUi.Timeline) {
                     PanelHeader(title = card.panelTitle, meta = card.panelMeta)
                     Spacer(Modifier.height(10.dp))
                     if (card.nodes.isNotEmpty()) {
-                        TimelineAxis(card.nodes, card.axisNowMinute)
+                        TimelineAxis(card.nodes)
                     }
                     if (card.moreHint.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
@@ -229,17 +229,13 @@ private val AXIS_INSET = 17.dp
 private val AXIS_TRACK_GAP = 4.dp
 private val AXIS_CONTENT_GAP = 8.dp
 private val AXIS_COLUMN_GAP = 6.dp
-private val AXIS_CLUSTER_GAP = 6.dp
-private const val AXIS_DP_PER_MINUTE = 0.28f
-
-private data class AxisPlacedEvent(
-    val node: TimelineNodeUi.Lesson,
-    val column: Int,
-)
+private val AXIS_CLUSTER_GAP = 8.dp
+private val TIMELINE_CARD_HEIGHT = 88.dp
+private val TIMELINE_CARD_GAP = 8.dp
+private val TIMELINE_STAGGER_MAX = 56.dp
 
 private data class AxisCluster(
-    val events: List<AxisPlacedEvent>,
-    val columnCount: Int,
+    val columns: List<List<TimelineNodeUi.Lesson>>,
 )
 
 /** 按真实时间区间分重叠组，组内贪心分列：只有真正重叠的卡片才横向并列。 */
@@ -260,7 +256,7 @@ private fun axisClusters(nodes: List<TimelineNodeUi>): List<AxisCluster> {
             i++
         }
         val columnEnds = ArrayList<Int>()
-        val assigned = ArrayList<AxisPlacedEvent>(group.size)
+        val columns = ArrayList<MutableList<TimelineNodeUi.Lesson>>()
         group.forEach { node ->
             val nodeEnd = maxOf(node.endMinute, node.startMinute)
             val existing = columnEnds.indexOfFirst { it <= node.startMinute }
@@ -269,43 +265,85 @@ private fun axisClusters(nodes: List<TimelineNodeUi>): List<AxisCluster> {
                 existing
             } else {
                 columnEnds.add(nodeEnd)
+                columns.add(mutableListOf())
                 columnEnds.lastIndex
             }
-            assigned += AxisPlacedEvent(node = node, column = column)
+            columns[column].add(node)
         }
-        out += AxisCluster(events = assigned, columnCount = columnEnds.size)
+        out += AxisCluster(columns = columns)
     }
     return out
+}
+
+private data class PlacedTimelineCard(
+    val node: TimelineNodeUi.Lesson,
+    val column: Int,
+    val columnCount: Int,
+    val y: Dp,
+)
+
+private data class TimelineGeometry(
+    val cards: List<PlacedTimelineCard>,
+    val height: Dp,
+)
+
+/**
+ * 紧凑纵向排期几何：
+ *  - 不同重叠组上下紧挨，不留按真实时长撑出的空档；
+ *  - 同组不同列按各自开始时间在重叠组内轻微错位；
+ *  - 同一列内卡片按先后直接向下堆叠，高度为内容高度。
+ */
+private fun timelineGeometry(clusters: List<AxisCluster>): TimelineGeometry {
+    val cards = ArrayList<PlacedTimelineCard>()
+    var top = 0.dp
+    clusters.forEach { cluster ->
+        val all = cluster.columns.flatten()
+        if (all.isEmpty()) return@forEach
+        val clusterStart = all.minOf { it.startMinute }
+        val clusterEnd = all.maxOf { maxOf(it.endMinute, it.startMinute) }
+        val span = (clusterEnd - clusterStart).coerceAtLeast(1)
+        var clusterBottom = top
+        cluster.columns.forEachIndexed { columnIndex, column ->
+            val firstStart = column.minOfOrNull { it.startMinute } ?: clusterStart
+            val stagger = TIMELINE_STAGGER_MAX * ((firstStart - clusterStart).toFloat() / span)
+            var cursor = top + stagger
+            column.sortedBy { it.startMinute }.forEach { node ->
+                cards += PlacedTimelineCard(
+                    node = node,
+                    column = columnIndex,
+                    columnCount = cluster.columns.size,
+                    y = cursor,
+                )
+                cursor += TIMELINE_CARD_HEIGHT + TIMELINE_CARD_GAP
+            }
+            val bottom = cursor - TIMELINE_CARD_GAP
+            if (bottom > clusterBottom) clusterBottom = bottom
+        }
+        top = clusterBottom + AXIS_CLUSTER_GAP
+    }
+    val height = if (cards.isEmpty()) 0.dp else top - AXIS_CLUSTER_GAP
+    return TimelineGeometry(cards = cards, height = height)
 }
 
 /**
  * 今天 / 下次上课的时间轴。
  *
- * 左侧两根纵轴按真实时间比例绘制，重叠的考试色块在同一根轴上真实重叠；
- * 右侧卡片按开始时刻定位，时间真正重叠的卡片横向并列，卡片高度按内容自然收缩，
- * 不再被持续时长拉出大片空白。
+ * 左侧课程 / 考试两根纵轴连续绘制；每个色块与对应卡片同高、同纵向位置，
+ * 重叠日程的色块也在同一根轴上按错位关系相交。右侧卡片按内容自然高度排布，
+ * 时间真正重叠的卡片横向并列，不重叠的卡片占满整行。
  */
 @Composable
-private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
+private fun TimelineAxis(nodes: List<TimelineNodeUi>) {
     val scheme = MochiTheme.colorScheme
-    val density = LocalDensity.current
     val lessons = remember(nodes) { nodes.filterIsInstance<TimelineNodeUi.Lesson>() }
     if (lessons.isEmpty()) return
-    val layout = remember(nodes) {
-        val spans = lessons.map { it.startMinute to it.endMinute }
-        TimelineLayout(timeSlotsOfSpans(dayBoundsOfSpans(spans), spans))
-    }
-    val baseHeight = remember(layout) {
-        (layout.effectiveMinutes * AXIS_DP_PER_MINUTE).dp.coerceIn(140.dp, 230.dp)
-    }
-    val baseHeightPx = with(density) { baseHeight.toPx() }
     val clusters = remember(nodes) { axisClusters(nodes) }
+    val geometry = remember(clusters) { timelineGeometry(clusters) }
     val hasCourseTrack = remember(nodes) { lessons.any { !it.isExam } }
     val hasExamTrack = remember(nodes) { lessons.any { it.isExam } }
     val tracksWidth = AXIS_INSET * ((if (hasCourseTrack) 1 else 0) + (if (hasExamTrack) 1 else 0)) +
         AXIS_TRACK_GAP * (if (hasCourseTrack && hasExamTrack) 1 else 0)
-
-    Box(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(geometry.height)) {
         Canvas(Modifier.matchParentSize()) {
             val trackWidthPx = AXIS_INSET.toPx()
             val trackGapPx = AXIS_TRACK_GAP.toPx()
@@ -330,28 +368,25 @@ private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
             }
             val barInset = 4.dp.toPx()
             val barWidth = trackWidthPx - barInset * 2
-            lessons.forEach { node ->
-                val from = layout.fractionOf(node.startMinute)
-                val to = layout.fractionOf(node.endMinute)
-                val top = from * baseHeightPx
-                val barHeight = ((to - from) * baseHeightPx).coerceAtLeast(2.dp.toPx())
-                val x = trackX(node.isExam) + barInset
-                val color = timelineNodeColor(node, scheme)
-                val alpha = nodeAlpha(node)
+            val cardHeightPx = TIMELINE_CARD_HEIGHT.toPx()
+            geometry.cards.forEach { card ->
+                val top = card.y.toPx()
+                val x = trackX(card.node.isExam) + barInset
+                val color = timelineNodeColor(card.node, scheme)
                 drawRoundRect(
-                    color = color.copy(alpha = alpha),
+                    color = color.copy(alpha = nodeAlpha(card.node)),
                     topLeft = Offset(x, top),
-                    size = Size(barWidth, barHeight),
+                    size = Size(barWidth, cardHeightPx),
                     cornerRadius = CornerRadius(5.dp.toPx()),
                 )
-                if (node.isExam) {
-                    clipRect(left = x, top = top, right = x + barWidth, bottom = top + barHeight) {
-                        var sx = x - barHeight
+                if (card.node.isExam) {
+                    clipRect(left = x, top = top, right = x + barWidth, bottom = top + cardHeightPx) {
+                        var sx = x - cardHeightPx
                         while (sx < x + barWidth) {
                             drawLine(
                                 color = Color.White.copy(alpha = 0.55f),
-                                start = Offset(sx, top + barHeight),
-                                end = Offset(sx + barHeight, top),
+                                start = Offset(sx, top + cardHeightPx),
+                                end = Offset(sx + cardHeightPx, top),
                                 strokeWidth = 1.dp.toPx(),
                             )
                             sx += 5.dp.toPx()
@@ -359,73 +394,24 @@ private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
                     }
                 }
             }
-            if (nowMinute != null) {
-                val y = layout.fractionOf(nowMinute) * baseHeightPx
-                drawLine(
-                    color = scheme.onSurface.copy(alpha = 0.66f),
-                    start = Offset(0f, y),
-                    end = Offset(tracksWidth.toPx(), y),
-                    strokeWidth = 2.dp.toPx(),
-                )
-            }
         }
-        Layout(
-            modifier = Modifier.fillMaxWidth(),
-            content = {
-                clusters.forEach { cluster ->
-                    cluster.events.forEach { event ->
-                        TimelineBlockCard(node = event.node)
-                    }
-                }
-            },
-        ) { measurables, constraints ->
-            val contentStartPx = with(density) { (tracksWidth + AXIS_CONTENT_GAP).toPx() }
-            val contentWidthPx = (constraints.maxWidth - contentStartPx).coerceAtLeast(1f)
-            val colGapPx = with(density) { AXIS_COLUMN_GAP.toPx() }
-            val clusterGapPx = with(density) { AXIS_CLUSTER_GAP.toPx() }
-            val placed = ArrayList<Triple<androidx.compose.ui.layout.Placeable, Float, Float>>()
-            var measureIndex = 0
-            var previousClusterBottom = 0f
-            var maxBottom = baseHeightPx
-            clusters.forEach { cluster ->
-                val columnCount = cluster.columnCount
-                val columnWidth = if (columnCount <= 1) {
-                    contentWidthPx
-                } else {
-                    (contentWidthPx - colGapPx * (columnCount - 1)) / columnCount
-                }
-                val widthPx = columnWidth.roundToInt().coerceAtLeast(1)
-                val measured = cluster.events.map { event ->
-                    val placeable = measurables[measureIndex++].measure(
-                        androidx.compose.ui.unit.Constraints(
-                            minWidth = widthPx,
-                            maxWidth = widthPx,
-                            minHeight = 0,
-                            maxHeight = androidx.compose.ui.unit.Constraints.Infinity,
-                        ),
-                    )
-                    event to placeable
-                }
-                val laneBottoms = FloatArray(columnCount)
-                var clusterBottom = previousClusterBottom
-                measured.forEach { (event, placeable) ->
-                    val idealY = layout.fractionOf(event.node.startMinute) * baseHeightPx
-                    val x = contentStartPx + (columnWidth + colGapPx) * event.column
-                    val y = maxOf(idealY, previousClusterBottom, laneBottoms[event.column])
-                    placed += Triple(placeable, x, y)
-                    val bottom = y + placeable.height + clusterGapPx
-                    laneBottoms[event.column] = bottom
-                    if (bottom > clusterBottom) clusterBottom = bottom
-                }
-                previousClusterBottom = clusterBottom
-                if (clusterBottom > maxBottom) maxBottom = clusterBottom
+        val contentStart = tracksWidth + AXIS_CONTENT_GAP
+        val contentWidth = (maxWidth - contentStart).coerceAtLeast(1.dp)
+        geometry.cards.forEach { card ->
+            val count = card.columnCount
+            val columnWidth = if (count <= 1) {
+                contentWidth
+            } else {
+                (contentWidth - AXIS_COLUMN_GAP * (count - 1)) / count.toFloat()
             }
-            val height = (maxBottom + with(density) { 2.dp.toPx() }).roundToInt()
-            layout(constraints.maxWidth, height) {
-                placed.forEach { (placeable, x, y) ->
-                    placeable.placeRelative(x.roundToInt(), y.roundToInt())
-                }
-            }
+            val x = contentStart + (columnWidth + AXIS_COLUMN_GAP) * card.column
+            TimelineBlockCard(
+                node = card.node,
+                modifier = Modifier
+                    .offset(x = x, y = card.y)
+                    .width(columnWidth)
+                    .height(TIMELINE_CARD_HEIGHT),
+            )
         }
     }
 }
@@ -446,7 +432,7 @@ private fun timelineNodeFill(node: TimelineNodeUi.Lesson): Float = when {
     else -> 0.09f
 }
 
-/** 卡片按内容自然高度展示全部信息，不再被持续时间拉长。 */
+/** 卡片固定紧凑高度，直接显示完整内容；不再被持续时长拉出空白。 */
 @Composable
 private fun TimelineBlockCard(
     node: TimelineNodeUi.Lesson,
@@ -462,7 +448,6 @@ private fun TimelineBlockCard(
     }.joinToString(" · ")
     Column(
         modifier = modifier
-            .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(color.copy(alpha = timelineNodeFill(node)))
             .then(if (node.isExam) Modifier.examStripes(color) else Modifier)
