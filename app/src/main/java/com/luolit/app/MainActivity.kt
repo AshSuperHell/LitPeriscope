@@ -236,6 +236,9 @@ class MainActivity : ComponentActivity() {
                                 // 充值：卡与电费共用同一个弹层，只在这里决定是哪一个。
                                 onOverviewOpenRecharge = { target -> rechargeTarget = target },
                                 onOverviewLoadCardTrades = container.card::fetchTrades,
+                                onOverviewLoadCardStatus = container.card::fetchCardStatus,
+                                onOverviewReportLossCard = container.card::reportLoss,
+                                onOverviewCancelLossCard = container.card::cancelLoss,
                                 onConsumeRouteHint = vm::consumeRouteHint,
                                 onShowPage = { page -> vm.setPageVisible(page, true) },
                                 onGradeQuery = gradesVm::onQueryChange,

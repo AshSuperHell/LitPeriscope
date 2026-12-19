@@ -452,6 +452,10 @@ private fun buildBalance(
         tradesDays = card.tradesDays,
         tradesBusy = card.tradesBusy,
         tradesError = card.tradesError,
+        cardStatus = card.cardStatus,
+        statusBusy = card.statusBusy,
+        statusError = card.statusError,
+        lossBusy = card.lossBusy,
     )
 }
 
