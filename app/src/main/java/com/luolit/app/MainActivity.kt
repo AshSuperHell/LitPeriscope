@@ -245,8 +245,6 @@ class MainActivity : ComponentActivity() {
                                 onOverviewOpenRecharge = { target -> rechargeTarget = target },
                                 onOverviewLoadCardTrades = container.card::fetchTrades,
                                 onOverviewLoadCardStatus = container.card::fetchCardStatus,
-                                onOverviewReportLossCard = container.card::reportLoss,
-                                onOverviewCancelLossCard = container.card::cancelLoss,
                                 onConsumeRouteHint = vm::consumeRouteHint,
                                 onShowPage = { page -> vm.setPageVisible(page, true) },
                                 onGradeQuery = gradesVm::onQueryChange,

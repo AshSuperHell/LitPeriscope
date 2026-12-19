@@ -1,9 +1,9 @@
 package com.luolit.app.data.campus
 
 import com.luolit.app.core.data.card.CardApi
-import com.luolit.app.core.data.card.CardLossService
 import com.luolit.app.core.data.card.CardRechargeService
 import com.luolit.app.core.data.card.CardService
+import com.luolit.app.core.data.card.CardStatusService
 import com.luolit.app.core.data.card.CardTradeService
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
@@ -54,7 +54,6 @@ class CardController(
     private var rechargeJob: Job? = null
     private var tradesJob: Job? = null
     private var statusJob: Job? = null
-    private var lossJob: Job? = null
 
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<CardUiState> = _ui.asStateFlow()
@@ -101,7 +100,6 @@ class CardController(
             cardStatus = it.cardStatus,
             statusBusy = it.statusBusy,
             statusError = it.statusError,
-            lossBusy = it.lossBusy,
         )
     }
 
@@ -110,7 +108,6 @@ class CardController(
         rechargeJob?.cancel()
         tradesJob?.cancel()
         statusJob?.cancel()
-        lossJob?.cancel()
         _ui.value = CardUiState()
     }
 
@@ -138,7 +135,6 @@ class CardController(
             rechargeJob?.cancel()
             tradesJob?.cancel()
             statusJob?.cancel()
-            lossJob?.cancel()
             store.cardWaterOpenId = ""
             store.clearCardTrades()
         }
@@ -436,9 +432,7 @@ class CardController(
         }
     }
 
-    /* ---------------- 卡片状态 / 挂失 / 解挂 ---------------- */
-
-    /** 拉取校园卡实时账户状态（「正常」/「挂失」）。 */
+    /** 拉取校园卡实时账户状态（「正常」/「挂失」/其他文案）。 */
     fun fetchCardStatus(force: Boolean = false) {
         if (!force && _ui.value.cardStatus.isNotBlank()) return
         if (statusJob?.isCompleted == false) return
@@ -454,7 +448,7 @@ class CardController(
         statusJob = scope.launch {
             try {
                 val page = withCardSession(idsCookie, gen) { cookie, openId ->
-                    CardLossService.fetchStatus(cookie, openId)
+                    CardStatusService.fetchStatus(cookie, openId)
                 }
                 if (!gate.isCurrent(gen)) return@launch
                 _ui.update {
@@ -484,61 +478,6 @@ class CardController(
                         statusError = e.message ?: "读取卡状态失败",
                     )
                 }
-            }
-        }
-    }
-
-    fun reportLoss() = submitCardLoss(isLoss = true)
-
-    fun cancelLoss() = submitCardLoss(isLoss = false)
-
-    private fun submitCardLoss(isLoss: Boolean) {
-        if (lossJob?.isCompleted == false) return
-        val label = if (isLoss) "挂失" else "解挂"
-        val idsCookie = CasSso.readIdsCookie()
-        val canRenew = store.session.cardEverBound &&
-            (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store, bypassCooldown = true))
-        if (!store.session.cardBound && !canRenew) {
-            val msg = "请先在设置中登录统一身份账号"
-            _ui.update { it.copy(statusError = msg) }
-            events.toast(msg)
-            return
-        }
-        val gen = gate.current()
-        _ui.update { it.copy(lossBusy = true, statusError = null) }
-        lossJob = scope.launch {
-            try {
-                val res = withCardSession(idsCookie, gen) { cookie, openId ->
-                    if (isLoss) {
-                        CardLossService.reportLoss(cookie, openId)
-                    } else {
-                        CardLossService.cancelLoss(cookie, openId)
-                    }
-                }
-                if (!gate.isCurrent(gen)) return@launch
-                val msg = res.message.ifBlank { if (res.ok) "卡片${label}成功" else "卡片${label}失败" }
-                _ui.update {
-                    it.copy(
-                        lossBusy = false,
-                        cardStatus = res.statusText.ifBlank { it.cardStatus },
-                        statusError = if (res.ok) null else msg,
-                    )
-                }
-                events.toast(msg)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                if (!gate.isCurrent(gen)) return@launch
-                onSsoChanged()
-                if (e.auth) failAuth(e.message)
-                val msg = e.message ?: "卡片${label}失败"
-                _ui.update { it.copy(lossBusy = false, statusError = msg) }
-                events.toast(msg)
-            } catch (e: Exception) {
-                if (!gate.isCurrent(gen)) return@launch
-                val msg = e.message ?: "卡片${label}失败"
-                _ui.update { it.copy(lossBusy = false, statusError = msg) }
-                events.toast(msg)
             }
         }
     }
