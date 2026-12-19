@@ -2,6 +2,7 @@ package com.luolit.app.feature.bath
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +25,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -33,14 +37,23 @@ import java.time.LocalTime
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiConfirmationDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiDropdownDefaults
 import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiPopoverButton
+import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSheetContent
+import ui.feice.mochi.basic.MochiSheetDetent
+import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.Text
+import ui.feice.mochi.basic.rememberMochiSheetState
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
@@ -67,6 +80,10 @@ fun BathScreen(
     nowMinute: Int = BathMapper.nowMinuteOf(LocalTime.now()),
 ) {
     var confirmRevoke by remember { mutableStateOf(false) }
+    var confirmOpenCode by remember { mutableStateOf<String?>(null) }
+    var confirmCloseValve by remember { mutableStateOf(false) }
+    var confirmUnbindCode by remember { mutableStateOf<String?>(null) }
+    var showManageDevices by remember { mutableStateOf(false) }
     // 浴室列表、预约记录默认收起：这两块一展开就是十几行，压得上面的用水码看不见
     var roomsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
@@ -98,6 +115,22 @@ fun BathScreen(
             onRoomsOpenChange = { roomsOpen = it },
             onHistoryOpenChange = { historyOpen = it },
             onAskRevoke = { confirmRevoke = true },
+            onAskOpenValve = { code -> confirmOpenCode = code },
+            onAskCloseValve = { confirmCloseValve = true },
+            onOpenManageDevices = { showManageDevices = true },
+        )
+    }
+
+    if (showManageDevices) {
+        ManageWaterDevicesSheet(
+            state = state,
+            onBind = actions::bindDevice,
+            onAskOpenValve = { code ->
+                showManageDevices = false
+                confirmOpenCode = code
+            },
+            onAskUnbind = { code -> confirmUnbindCode = code },
+            onDismiss = { showManageDevices = false },
         )
     }
 
@@ -122,6 +155,75 @@ fun BathScreen(
             ),
         ),
     )
+
+    val pendingOpen = confirmOpenCode
+    MochiConfirmationDialog(
+        visible = pendingOpen != null,
+        onDismissRequest = { confirmOpenCode = null },
+        title = "开启设备 ${pendingOpen.orEmpty()}？",
+        message = "确认后将立即远程打开水阀开始计费。用完后可在机器上直接关水，也可在本页远程关阀。",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "取消",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmOpenCode = null },
+            ),
+            MochiDialogAction(
+                label = "确认开阀",
+                onClick = {
+                    val code = confirmOpenCode
+                    confirmOpenCode = null
+                    if (code != null) actions.openValve(code)
+                },
+            ),
+        ),
+    )
+
+    MochiConfirmationDialog(
+        visible = confirmCloseValve,
+        onDismissRequest = { confirmCloseValve = false },
+        title = "远程关闭水阀？",
+        message = "设备号 ${state.activeValve?.poscode.orEmpty()}。若你已在机器上手动关水，系统会自动同步并清除本地状态。",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "取消",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmCloseValve = false },
+            ),
+            MochiDialogAction(
+                label = "确认关阀",
+                role = MochiDialogActionRole.Destructive,
+                onClick = {
+                    confirmCloseValve = false
+                    actions.closeValve()
+                },
+            ),
+        ),
+    )
+
+    val pendingUnbind = confirmUnbindCode
+    MochiConfirmationDialog(
+        visible = pendingUnbind != null,
+        onDismissRequest = { confirmUnbindCode = null },
+        title = "解绑设备 ${pendingUnbind.orEmpty()}？",
+        message = "解绑后不再出现在快捷列表里，随时可以重新绑定。",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "保留",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmUnbindCode = null },
+            ),
+            MochiDialogAction(
+                label = "确认解绑",
+                role = MochiDialogActionRole.Destructive,
+                onClick = {
+                    val code = confirmUnbindCode
+                    confirmUnbindCode = null
+                    if (code != null) actions.unbindDevice(code)
+                },
+            ),
+        ),
+    )
 }
 
 private fun LazyListScope.bathItems(
@@ -133,6 +235,9 @@ private fun LazyListScope.bathItems(
     onRoomsOpenChange: (Boolean) -> Unit,
     onHistoryOpenChange: (Boolean) -> Unit,
     onAskRevoke: () -> Unit,
+    onAskOpenValve: (String) -> Unit,
+    onAskCloseValve: () -> Unit,
+    onOpenManageDevices: () -> Unit,
 ) {
     // 结果横幅放在最上面：下单成功后要能一眼看到用水码变化
     val message = state.message
@@ -212,6 +317,80 @@ private fun LazyListScope.bathItems(
                     centered = true,
                 )
             }
+        }
+    }
+
+    // 当前开阀设备：大多数人会在机器端直接关水，因此这里同时提供「远程关阀」与「已在机器上关水」
+    val activeValve = state.activeValve
+    if (activeValve != null) {
+        item(key = "bath-active-valve-header") { SectionSpacer() }
+        item(key = "bath-active-valve") {
+            val footerText = if (activeValve.staleHint) {
+                "若已在机器上直接关水，点「已在机器上关水」清除即可"
+            } else {
+                "用完后可直接按机器关水，也可以在此远程关阀"
+            }
+            MochiListSection(header = "正在使用水阀", footer = footerText) {
+                MochiListRow(
+                    title = "设备号：${activeValve.poscode}",
+                    subtitle = activeValve.elapsedLabel.ifBlank { null },
+                    leading = { LitIcon(LitIcons.Bath) },
+                    trailing = {
+                        if (state.valveClosing) {
+                            MochiActivityIndicator(size = 16.dp)
+                        }
+                    },
+                )
+                MochiListButton(
+                    text = if (state.valveClosing) "正在关阀…" else "远程关阀",
+                    onClick = onAskCloseValve,
+                    destructive = true,
+                    centered = true,
+                )
+                MochiListButton(
+                    text = "已在机器上关水",
+                    onClick = actions::dismissActiveValve,
+                    centered = true,
+                )
+            }
+        }
+    }
+
+    // 使用绑定设备：快捷远程开阀，并支持管理设备与临时 6 位码开阀
+    item(key = "bath-bound-devices-header") { SectionSpacer() }
+    item(key = "bath-bound-devices") {
+        MochiListSection(
+            header = "使用绑定设备",
+            footer = "点选设备号确认后即可远程开阀",
+        ) {
+            if (state.boundDevices.isEmpty()) {
+                MochiListRow(
+                    title = if (state.boundDevicesLoaded) "暂无绑定设备" else "下拉刷新读取绑定设备",
+                    subtitle = "可在下方绑定或直接输入 6 位设备号开阀",
+                    leading = { LitIcon(LitIcons.Bath) },
+                )
+            } else {
+                state.boundDevices.forEach { device ->
+                    val isOpening = state.valveOpeningCode == device.poscode
+                    MochiListRow(
+                        title = "设备号：${device.poscode}",
+                        subtitle = if (device.isActive) "本地记录为开启中，点此可重新开阀" else "点击远程开阀",
+                        leading = { LitIcon(LitIcons.Bath) },
+                        trailing = {
+                            if (isOpening) {
+                                MochiActivityIndicator(size = 16.dp)
+                            }
+                        },
+                        onClick = { if (state.valveOpeningCode == null) onAskOpenValve(device.poscode) },
+                    )
+                }
+            }
+            MochiListRow(
+                title = "管理设备 / 输码开阀",
+                leading = { LitIcon(LitIcons.Edit) },
+                chevron = true,
+                onClick = onOpenManageDevices,
+            )
         }
     }
 
@@ -409,6 +588,118 @@ private fun ExpandIcon(open: Boolean) {
     )
 }
 
+/** 绑定设备管理与临时 6 位设备号开阀弹层。 */
+@Composable
+private fun ManageWaterDevicesSheet(
+    state: BathUiState,
+    onBind: (String) -> Unit,
+    onAskOpenValve: (String) -> Unit,
+    onAskUnbind: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberMochiSheetState(
+        detents = listOf(MochiSheetDetent.Medium, MochiSheetDetent.Large),
+        initial = MochiSheetDetent.Medium,
+    )
+    LaunchedEffect(Unit) { sheetState.show() }
+
+    var codeDraft by remember { mutableStateOf("") }
+    val valid = codeDraft.length == 6 && codeDraft.all(Char::isDigit)
+
+    MochiSheet(state = sheetState, onDismiss = onDismiss) {
+        MochiSheetHeader(
+            title = "管理水控设备",
+            actions = {
+                MochiButton(
+                    onClick = onDismiss,
+                    style = MochiButtonStyle.Text,
+                    minHeight = 36.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text("完成")
+                }
+            },
+        )
+        MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            MochiListSection(
+                header = "输入 6 位设备号",
+                footer = "设备号位于水控机器二维码右侧",
+            ) {
+                MochiListTextFieldRow(
+                    value = codeDraft,
+                    onValueChange = { input ->
+                        codeDraft = input.filter(Char::isDigit).take(6)
+                    },
+                    label = "设备号",
+                    placeholder = "例如 123456",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MochiButton(
+                    onClick = {
+                        onBind(codeDraft)
+                        codeDraft = ""
+                    },
+                    modifier = Modifier.weight(1f),
+                    style = MochiButtonStyle.Tonal,
+                    enabled = valid && !state.deviceManaging,
+                    minHeight = 44.dp,
+                ) {
+                    Text(if (state.deviceManaging) "处理中…" else "绑定设备")
+                }
+                MochiButton(
+                    onClick = { onAskOpenValve(codeDraft) },
+                    modifier = Modifier.weight(1f),
+                    style = MochiButtonStyle.Filled,
+                    enabled = valid && state.valveOpeningCode == null,
+                    minHeight = 44.dp,
+                ) {
+                    Text("临时开阀")
+                }
+            }
+
+            MochiListSection(header = "已绑定设备") {
+                if (state.boundDevices.isEmpty()) {
+                    MochiListRow(
+                        title = "暂无已绑定设备",
+                        leading = { LitIcon(LitIcons.Bath) },
+                    )
+                } else {
+                    state.boundDevices.forEach { device ->
+                        MochiListRow(
+                            title = "设备号：${device.poscode}",
+                            leading = { LitIcon(LitIcons.Bath) },
+                            trailing = {
+                                MochiButton(
+                                    onClick = { onAskUnbind(device.poscode) },
+                                    style = MochiButtonStyle.Text,
+                                    enabled = !state.deviceManaging,
+                                    minHeight = 32.dp,
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                ) {
+                                    Text(
+                                        text = "解绑",
+                                        color = MochiTheme.colorScheme.error,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
 /** 分组之间的空档。Mochi 的分组卡片自带上下留白，这里只补一点点。 */
 @Composable
 private fun SectionSpacer() {
@@ -432,6 +723,16 @@ private val previewBath = BathUiState(
         dateLabel = "今天",
         orderNo = "20261204001",
     ),
+    boundDevices = listOf(
+        BoundDeviceUi(poscode = "123456", isActive = true),
+        BoundDeviceUi(poscode = "654321", isActive = false),
+    ),
+    boundDevicesLoaded = true,
+    activeValve = ActiveValveUi(
+        poscode = "123456",
+        elapsedLabel = "已开启 6 分钟",
+        staleHint = true,
+    ),
     bathrooms = listOf(
         BathroomUi("BH01", "第一浴室", "14:00 – 22:00", listOf("18:00-18:30", "18:30-19:00"), isDefault = true),
         BathroomUi("BH02", "第二浴室", "14:00 – 22:00", listOf("18:00-18:30"), isDefault = false),
@@ -450,11 +751,32 @@ private object PreviewBathActions : BathActions {
     override fun refresh() = Unit
     override fun openOfficial() = Unit
     override fun dismissMessage() = Unit
+    override fun openValve(poscode: String) = Unit
+    override fun closeValve() = Unit
+    override fun dismissActiveValve() = Unit
+    override fun bindDevice(poscode: String) = Unit
+    override fun unbindDevice(poscode: String) = Unit
 }
 
 @Preview(name = "澡堂 · 有用水码", showBackground = true, widthDp = 411, heightDp = 891)
 @Composable
 private fun BathPreview() {
+    LitTheme(darkTheme = false, dynamicColor = false) {
+        BathScreen(state = previewBath, actions = PreviewBathActions)
+    }
+}
+
+@Preview(name = "澡堂 · 深色", showBackground = true, widthDp = 411, heightDp = 891)
+@Composable
+private fun BathDarkPreview() {
+    LitTheme(darkTheme = true, dynamicColor = false) {
+        BathScreen(state = previewBath, actions = PreviewBathActions)
+    }
+}
+
+@Preview(name = "澡堂 · 大字号", showBackground = true, widthDp = 411, heightDp = 891, fontScale = 1.6f)
+@Composable
+private fun BathLargeFontPreview() {
     LitTheme(darkTheme = false, dynamicColor = false) {
         BathScreen(state = previewBath, actions = PreviewBathActions)
     }

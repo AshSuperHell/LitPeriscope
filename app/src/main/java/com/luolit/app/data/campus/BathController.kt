@@ -1,6 +1,7 @@
 package com.luolit.app.data.campus
 
 import com.luolit.app.core.data.campus.BathService
+import com.luolit.app.core.data.campus.WaterValveService
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
@@ -70,6 +71,8 @@ class BathController(
                     defaultCode = disk.defaultCode.ifBlank { cur.defaultCode },
                     selectedCode = cur.selectedCode.ifBlank { disk.selectedCode },
                     activeOrder = disk.activeOrder ?: cur.activeOrder,
+                    boundDevices = if (cur.boundDevicesLoaded) cur.boundDevices else disk.boundDevices,
+                    activeValve = disk.activeValve ?: cur.activeValve,
                     at = maxOf(cur.at, disk.at),
                 )
             }
@@ -104,10 +107,22 @@ class BathController(
             return
         }
         val gen = gate.current()
+        val now = System.currentTimeMillis()
+        val expiredLocalValve = _ui.value.activeValve?.let { isValveExpired(it, now) } == true
+        if (expiredLocalValve) {
+            scope.launch(Dispatchers.IO) { clearActiveValveCache(store) }
+        }
         _ui.update {
-            it.copy(busy = true, error = null, message = null, messageErr = false)
+            it.copy(
+                busy = true,
+                error = null,
+                message = null,
+                messageErr = false,
+                activeValve = if (expiredLocalValve) null else it.activeValve,
+            )
         }
         scope.launch {
+            val devicesJob = launch { refreshBoundDevicesSilently(gen) }
             try {
                 val overview = withBathSession { cookie, openId ->
                     BathService.fetchOverview(cookie, openId)
@@ -131,6 +146,274 @@ class BathController(
                         error = e.message ?: "读取浴室预约信息失败",
                     )
                 }
+            } finally {
+                devicesJob.join()
+            }
+        }
+    }
+
+    /** 独立拉取绑定设备列表与未关阀日志；失败绝不影响浴室预约主列表。 */
+    private suspend fun refreshBoundDevicesSilently(gen: Int) {
+        val result = runCatching {
+            withBathSession { cookie, openId ->
+                val devices = WaterValveService.fetchBoundDevices(cookie, openId)
+                WaterValveService.fetchUnclosedRecords(cookie, openId)
+                devices
+            }
+        }
+        if (gen != gate.current()) return
+        result.getOrNull()?.let { list ->
+            withContext(Dispatchers.IO) {
+                store.bathBoundDevices = list.map { it.poscode }
+            }
+            if (gen != gate.current()) return
+            _ui.update {
+                it.copy(boundDevices = list, boundDevicesLoaded = true)
+            }
+        } ?: result.exceptionOrNull()?.let { e ->
+            AuthLog.record("BathMgr", "boundDevices skip msg=${AuthLog.sanitizeMessage(e.message.orEmpty())}")
+        }
+    }
+
+    /* ---------------- 绑定设备远程开阀 / 关阀 ---------------- */
+
+    /**
+     * 开启指定 6 位设备号水阀。
+     *
+     * 刻意不因本地已有 `activeValve` 而拦截：大多数人会直接在机器上关水，
+     * 页面状态可能滞后，拦住用户会导致下次洗澡没法直接再开阀。
+     */
+    fun openValve(poscodeInput: String) {
+        val code = poscodeInput.trim()
+        if (!WaterValveService.isValidPoscode(code)) {
+            _ui.update { it.copy(message = "请输入 6 位数字设备号", messageErr = true) }
+            return
+        }
+        val cur = _ui.value
+        if (cur.valveOpeningCode != null || cur.valveClosing) return
+        if (!store.hasCampusIdentity()) {
+            _ui.update { it.copy(bound = false, message = "请先绑定统一身份", messageErr = true) }
+            return
+        }
+        val gen = gate.current()
+        _ui.update {
+            it.copy(valveOpeningCode = code, error = null, message = null, messageErr = false)
+        }
+        scope.launch {
+            try {
+                val res = withBathSession { cookie, openId ->
+                    WaterValveService.openValve(cookie, openId, code)
+                }
+                if (gen != gate.current()) return@launch
+                if (!res.ok) {
+                    _ui.update {
+                        it.copy(
+                            valveOpeningCode = null,
+                            message = res.message.ifBlank { "开阀失败" },
+                            messageErr = true,
+                        )
+                    }
+                    events.toast(res.message.ifBlank { "开阀失败" })
+                    return@launch
+                }
+                val active = WaterValveService.ActiveValve(
+                    poscode = code,
+                    openAppId = res.openAppId,
+                    openedAt = System.currentTimeMillis(),
+                )
+                withContext(Dispatchers.IO) {
+                    store.bathActiveValveCode = active.poscode
+                    store.bathActiveValveOpenAppId = active.openAppId
+                    store.bathActiveValveAt = active.openedAt
+                }
+                if (gen != gate.current()) return@launch
+                val tip = "已开启设备 $code，可在机器上直接关水或在此远程关阀"
+                _ui.update {
+                    it.copy(
+                        bound = true,
+                        valveOpeningCode = null,
+                        activeValve = active,
+                        message = tip,
+                        messageErr = false,
+                    )
+                }
+                events.toast("已开启设备 $code")
+            } catch (e: Exception) {
+                if (gen != gate.current()) return@launch
+                val msg = e.message ?: "开阀失败"
+                AuthLog.record("BathMgr", "openValve failed msg=${AuthLog.sanitizeMessage(msg)}")
+                _ui.update {
+                    it.copy(
+                        bound = store.hasCampusIdentity(),
+                        valveOpeningCode = null,
+                        message = msg,
+                        messageErr = true,
+                    )
+                }
+                events.toast(msg)
+            }
+        }
+    }
+
+    /**
+     * 远程关闭当前开阀设备。
+     *
+     * `WATER10005`（开阀记录不存在）视为「已在机器端关水」并直接同步清掉本地态；
+     * 其它失败保留 `activeValve`，并在提示里指引用户点「已在机器上关水」避免卡死。
+     */
+    fun closeValve() {
+        val cur = _ui.value
+        val active = cur.activeValve ?: return
+        if (cur.valveClosing || cur.valveOpeningCode != null) return
+        val gen = gate.current()
+        _ui.update {
+            it.copy(valveClosing = true, error = null, message = null, messageErr = false)
+        }
+        scope.launch {
+            try {
+                val res = withBathSession { cookie, openId ->
+                    WaterValveService.closeValve(
+                        cookie = cookie,
+                        waterOpenId = openId,
+                        poscode = active.poscode,
+                        openAppId = active.openAppId,
+                    )
+                }
+                if (gen != gate.current()) return@launch
+                if (res.ok) {
+                    withContext(Dispatchers.IO) { clearActiveValveCache(store) }
+                    if (gen != gate.current()) return@launch
+                    val tip = res.message.ifBlank { "已关闭水阀" }
+                    _ui.update {
+                        it.copy(
+                            valveClosing = false,
+                            activeValve = null,
+                            message = tip,
+                            messageErr = false,
+                        )
+                    }
+                    events.toast(tip)
+                } else {
+                    val tip = "${res.message.ifBlank { "关阀失败" }}；若已在机器上关水，可点「已在机器上关水」清除"
+                    _ui.update {
+                        it.copy(
+                            valveClosing = false,
+                            message = tip,
+                            messageErr = true,
+                        )
+                    }
+                    events.toast(res.message.ifBlank { "关阀失败" })
+                }
+            } catch (e: Exception) {
+                if (gen != gate.current()) return@launch
+                val reason = e.message ?: "网络异常"
+                AuthLog.record("BathMgr", "closeValve failed msg=${AuthLog.sanitizeMessage(reason)}")
+                val tip = "关阀失败：$reason；若已在机器上关水，可点「已在机器上关水」清除"
+                _ui.update {
+                    it.copy(
+                        bound = store.hasCampusIdentity(),
+                        valveClosing = false,
+                        message = tip,
+                        messageErr = true,
+                    )
+                }
+                events.toast("关阀失败：$reason")
+            }
+        }
+    }
+
+    /** 纯本地清除开阀状态（零网络请求）：用户在机器上手动关水后用它一键复位。 */
+    fun dismissActiveValve() {
+        if (_ui.value.activeValve == null) return
+        scope.launch(Dispatchers.IO) { clearActiveValveCache(store) }
+        _ui.update {
+            it.copy(
+                activeValve = null,
+                valveClosing = false,
+                message = "已清除本地开阀状态",
+                messageErr = false,
+            )
+        }
+        events.toast("已清除本地开阀状态")
+    }
+
+    fun bindDevice(poscodeInput: String) {
+        val code = poscodeInput.trim()
+        if (!WaterValveService.isValidPoscode(code)) {
+            _ui.update { it.copy(message = "请输入 6 位数字设备号", messageErr = true) }
+            return
+        }
+        if (_ui.value.deviceManaging) return
+        if (!store.hasCampusIdentity()) {
+            _ui.update { it.copy(bound = false, message = "请先绑定统一身份", messageErr = true) }
+            return
+        }
+        val gen = gate.current()
+        _ui.update { it.copy(deviceManaging = true, message = null, messageErr = false) }
+        scope.launch {
+            try {
+                val res = withBathSession { cookie, openId ->
+                    WaterValveService.bindDevice(cookie, openId, code)
+                }
+                if (gen != gate.current()) return@launch
+                if (res.ok) {
+                    refreshBoundDevicesSilently(gen)
+                    if (gen != gate.current()) return@launch
+                    val tip = res.message.ifBlank { "已绑定设备 $code" }
+                    _ui.update { it.copy(deviceManaging = false, message = tip, messageErr = false) }
+                    events.toast(tip)
+                } else {
+                    val tip = res.message.ifBlank { "绑定设备失败" }
+                    _ui.update { it.copy(deviceManaging = false, message = tip, messageErr = true) }
+                    events.toast(tip)
+                }
+            } catch (e: Exception) {
+                if (gen != gate.current()) return@launch
+                val msg = e.message ?: "绑定设备失败"
+                _ui.update { it.copy(deviceManaging = false, message = msg, messageErr = true) }
+                events.toast(msg)
+            }
+        }
+    }
+
+    fun unbindDevice(poscode: String) {
+        val code = poscode.trim()
+        if (code.isBlank() || _ui.value.deviceManaging) return
+        val gen = gate.current()
+        _ui.update { it.copy(deviceManaging = true, message = null, messageErr = false) }
+        scope.launch {
+            try {
+                val res = withBathSession { cookie, openId ->
+                    WaterValveService.unbindDevice(cookie, openId, code)
+                }
+                if (gen != gate.current()) return@launch
+                if (res.ok) {
+                    val updated = _ui.value.boundDevices.filterNot { it.poscode == code }
+                    withContext(Dispatchers.IO) {
+                        store.bathBoundDevices = updated.map { it.poscode }
+                    }
+                    refreshBoundDevicesSilently(gen)
+                    if (gen != gate.current()) return@launch
+                    val tip = res.message.ifBlank { "已解除绑定 $code" }
+                    _ui.update {
+                        it.copy(
+                            deviceManaging = false,
+                            boundDevices = if (it.boundDevicesLoaded) it.boundDevices else updated,
+                            message = tip,
+                            messageErr = false,
+                        )
+                    }
+                    events.toast(tip)
+                } else {
+                    val tip = res.message.ifBlank { "解绑设备失败" }
+                    _ui.update { it.copy(deviceManaging = false, message = tip, messageErr = true) }
+                    events.toast(tip)
+                }
+            } catch (e: Exception) {
+                if (gen != gate.current()) return@launch
+                val msg = e.message ?: "解绑设备失败"
+                _ui.update { it.copy(deviceManaging = false, message = msg, messageErr = true) }
+                events.toast(msg)
             }
         }
     }
@@ -661,6 +944,36 @@ class BathController(
 
     companion object {
 
+        /** 本地开阀态超过 30 分钟视为已结束并自动清理，避免在机器端关水后长期滞留。 */
+        const val WATER_ACTIVE_EXPIRE_MS = 30 * 60_000L
+
+        internal fun isValveExpired(active: WaterValveService.ActiveValve, nowMillis: Long): Boolean =
+            active.openedAt <= 0L || (nowMillis - active.openedAt) >= WATER_ACTIVE_EXPIRE_MS
+
+        private fun clearActiveValveCache(store: Store) {
+            store.bathActiveValveCode = ""
+            store.bathActiveValveOpenAppId = ""
+            store.bathActiveValveAt = 0L
+        }
+
+        private fun readCachedActiveValve(
+            store: Store,
+            nowMillis: Long = System.currentTimeMillis(),
+        ): WaterValveService.ActiveValve? {
+            val code = store.bathActiveValveCode.trim()
+            if (code.isBlank()) return null
+            val candidate = WaterValveService.ActiveValve(
+                poscode = code,
+                openAppId = store.bathActiveValveOpenAppId.trim(),
+                openedAt = store.bathActiveValveAt,
+            )
+            if (isValveExpired(candidate, nowMillis)) {
+                clearActiveValveCache(store)
+                return null
+            }
+            return candidate
+        }
+
         internal fun orderKeyOf(orderNo: String, verificationCode: String): String =
             orderNo.trim().ifBlank { verificationCode.trim() }
 
@@ -740,12 +1053,16 @@ class BathController(
          * 直到用户手动取消或预约新码），避免冷启动、网盘同步重载或刷新把还在用的预约码悄悄清掉。
          */
         fun read(store: Store): BathUiState {
+            val cachedDevices = store.bathBoundDevices.map { WaterValveService.BoundDevice(it) }
             return BathUiState(
                 bound = store.hasCampusIdentity(),
                 defaultCode = store.bathDefaultCode,
                 selectedCode = store.bathDefaultCode,
                 activeOrder = readCachedOrder(store),
                 at = store.bathLastAt,
+                boundDevices = cachedDevices,
+                boundDevicesLoaded = cachedDevices.isNotEmpty(),
+                activeValve = readCachedActiveValve(store),
             )
         }
     }

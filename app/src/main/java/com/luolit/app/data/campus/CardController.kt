@@ -1,6 +1,7 @@
 package com.luolit.app.data.campus
 
 import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.card.CardLossService
 import com.luolit.app.core.data.card.CardRechargeService
 import com.luolit.app.core.data.card.CardService
 import com.luolit.app.core.data.card.CardTradeService
@@ -52,6 +53,8 @@ class CardController(
 
     private var rechargeJob: Job? = null
     private var tradesJob: Job? = null
+    private var statusJob: Job? = null
+    private var lossJob: Job? = null
 
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<CardUiState> = _ui.asStateFlow()
@@ -95,6 +98,10 @@ class CardController(
             tradesDays = it.tradesDays,
             tradesBusy = it.tradesBusy,
             tradesError = it.tradesError,
+            cardStatus = it.cardStatus,
+            statusBusy = it.statusBusy,
+            statusError = it.statusError,
+            lossBusy = it.lossBusy,
         )
     }
 
@@ -102,6 +109,8 @@ class CardController(
     fun reset() {
         rechargeJob?.cancel()
         tradesJob?.cancel()
+        statusJob?.cancel()
+        lossJob?.cancel()
         _ui.value = CardUiState()
     }
 
@@ -128,6 +137,8 @@ class CardController(
         if (changedSession) {
             rechargeJob?.cancel()
             tradesJob?.cancel()
+            statusJob?.cancel()
+            lossJob?.cancel()
             store.cardWaterOpenId = ""
             store.clearCardTrades()
         }
@@ -423,6 +434,143 @@ class CardController(
         return withContext(Dispatchers.IO) {
             CardTradeService.fetch(freshCookie, freshOpenId, beginDate, endDate)
         }
+    }
+
+    /* ---------------- 卡片状态 / 挂失 / 解挂 ---------------- */
+
+    /** 拉取校园卡实时账户状态（「正常」/「挂失」）。 */
+    fun fetchCardStatus(force: Boolean = false) {
+        if (!force && _ui.value.cardStatus.isNotBlank()) return
+        if (statusJob?.isCompleted == false) return
+        val idsCookie = CasSso.readIdsCookie()
+        val canRenew = store.session.cardEverBound &&
+            (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store, bypassCooldown = true))
+        if (!store.session.cardBound && !canRenew) {
+            _ui.update { it.copy(statusBusy = false, statusError = "请先在设置中登录统一身份账号") }
+            return
+        }
+        val gen = gate.current()
+        _ui.update { it.copy(statusBusy = true, statusError = null) }
+        statusJob = scope.launch {
+            try {
+                val page = withCardSession(idsCookie, gen) { cookie, openId ->
+                    CardLossService.fetchStatus(cookie, openId)
+                }
+                if (!gate.isCurrent(gen)) return@launch
+                _ui.update {
+                    it.copy(
+                        cardStatus = page.statusText,
+                        statusBusy = false,
+                        statusError = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (!gate.isCurrent(gen)) return@launch
+                onSsoChanged()
+                if (e.auth) failAuth(e.message)
+                _ui.update {
+                    it.copy(
+                        statusBusy = false,
+                        statusError = e.message ?: "读取卡状态失败",
+                    )
+                }
+            } catch (e: Exception) {
+                if (!gate.isCurrent(gen)) return@launch
+                _ui.update {
+                    it.copy(
+                        statusBusy = false,
+                        statusError = e.message ?: "读取卡状态失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun reportLoss() = submitCardLoss(isLoss = true)
+
+    fun cancelLoss() = submitCardLoss(isLoss = false)
+
+    private fun submitCardLoss(isLoss: Boolean) {
+        if (lossJob?.isCompleted == false) return
+        val label = if (isLoss) "挂失" else "解挂"
+        val idsCookie = CasSso.readIdsCookie()
+        val canRenew = store.session.cardEverBound &&
+            (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store, bypassCooldown = true))
+        if (!store.session.cardBound && !canRenew) {
+            val msg = "请先在设置中登录统一身份账号"
+            _ui.update { it.copy(statusError = msg) }
+            events.toast(msg)
+            return
+        }
+        val gen = gate.current()
+        _ui.update { it.copy(lossBusy = true, statusError = null) }
+        lossJob = scope.launch {
+            try {
+                val res = withCardSession(idsCookie, gen) { cookie, openId ->
+                    if (isLoss) {
+                        CardLossService.reportLoss(cookie, openId)
+                    } else {
+                        CardLossService.cancelLoss(cookie, openId)
+                    }
+                }
+                if (!gate.isCurrent(gen)) return@launch
+                val msg = res.message.ifBlank { if (res.ok) "卡片${label}成功" else "卡片${label}失败" }
+                _ui.update {
+                    it.copy(
+                        lossBusy = false,
+                        cardStatus = res.statusText.ifBlank { it.cardStatus },
+                        statusError = if (res.ok) null else msg,
+                    )
+                }
+                events.toast(msg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (!gate.isCurrent(gen)) return@launch
+                onSsoChanged()
+                if (e.auth) failAuth(e.message)
+                val msg = e.message ?: "卡片${label}失败"
+                _ui.update { it.copy(lossBusy = false, statusError = msg) }
+                events.toast(msg)
+            } catch (e: Exception) {
+                if (!gate.isCurrent(gen)) return@launch
+                val msg = e.message ?: "卡片${label}失败"
+                _ui.update { it.copy(lossBusy = false, statusError = msg) }
+                events.toast(msg)
+            }
+        }
+    }
+
+    private suspend fun <T> withCardSession(
+        idsCookie: String,
+        gen: Int,
+        block: (cookie: String, openId: String) -> T,
+    ): T {
+        var cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
+        var openId = withContext(Dispatchers.IO) { store.cardWaterOpenId }
+        if (!CardApi.hasSession(cookie) || openId.isBlank()) {
+            val info = fetchOrRenew(cookie, idsCookie, forceRenew = !CardApi.hasSession(cookie))
+            if (!gate.isCurrent(gen)) throw ApiException(false, "登录状态已变化")
+            withContext(Dispatchers.IO) { adoptInfo(info) }
+            reload(keepBusy = _ui.value.busy)
+            cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
+            openId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
+        }
+        val first = runCatching { withContext(Dispatchers.IO) { block(cookie, openId) } }
+        first.getOrNull()?.let { return it }
+        val failure = first.exceptionOrNull()
+        if ((failure as? ApiException)?.auth != true) {
+            throw failure ?: ApiException(false, "操作失败")
+        }
+        val info = fetchOrRenew(cookie, idsCookie, forceRenew = true)
+        if (!gate.isCurrent(gen)) throw ApiException(false, "登录状态已变化")
+        withContext(Dispatchers.IO) { adoptInfo(info) }
+        reload(keepBusy = _ui.value.busy)
+        val freshCookie = withContext(Dispatchers.IO) { store.session.cardCookie }
+        val freshOpenId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
+        return withContext(Dispatchers.IO) { block(freshCookie, freshOpenId) }
     }
 
     /** 会话确认失效：清 cookie，并把界面切成「未绑定」。 */

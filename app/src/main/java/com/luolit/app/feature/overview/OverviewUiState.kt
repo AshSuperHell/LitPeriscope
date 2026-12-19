@@ -135,6 +135,11 @@ sealed interface OverviewCardUi {
         val tradesDays: Int = 0,
         val tradesBusy: Boolean = false,
         val tradesError: String? = null,
+        /** 实时卡状态（如「正常」「挂失」）。 */
+        val cardStatus: String = "",
+        val statusBusy: Boolean = false,
+        val statusError: String? = null,
+        val lossBusy: Boolean = false,
     ) : OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Card
     }
