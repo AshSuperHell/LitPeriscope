@@ -2,7 +2,7 @@
 
 > 更新于 2026-12-20。这份文档只记**现在不对的东西**：未修的缺陷、结构性问题、排查时踩过的坑。
 >
-> - 已修缺陷 D1–D31 → [`HISTORY.md`](HISTORY.md)
+> - 已修缺陷 D1–D32 → [`HISTORY.md`](HISTORY.md)
 > - 性能基线与测法 → [`PERFORMANCE.md`](PERFORMANCE.md)
 > - 以后想做什么 → [`ROADMAP.md`](ROADMAP.md)
 > - 分层与机制 → [`ARCHITECTURE.md`](ARCHITECTURE.md)
@@ -25,24 +25,7 @@
 
 ## 未修与待观察
 
-### U8（P0）更新检查结果被锁死：查到一次更新后不再重新检查
-
-**现象**：在「设置 → 关于」点「检查更新」查到新版本后，界面停在 `Available` / `Confirm` 状态；
-之后再点这一行只会重新打开上次查到的确认弹层（仍是上一次的版本号和更新说明），不会重新请求 GitHub Releases。
-即使远端已经发了更新的版本或修改了 Release 说明，用户继续点「检查更新」也一直看到旧结果。
-
-**证据**：
-- `app/src/main/java/com/luolit/app/feature/settings/SettingsAboutSections.kt` 的关于页更新行：
-  `UpdateUiState.Available` / `UpdateUiState.Confirm` 的 `onClick` 调 `actions.downloadUpdate()`，
-  只有 `Idle` / `UpToDate`（以及无 `info` 的检查失败）才会调 `actions.checkUpdate()`。
-- `app/src/main/java/com/luolit/app/data/settings/UpdateController.kt`：
-  `_ui` 一直保留 `Confirm(info)` / `Available(info)`；`openDownload()` 对这些状态只打开旧 `info`
-  或切换 `showDialog`，不会重新调用 `UpdateChecker.latest()`。
-
-**期望行为**：每次点击「检查更新」都重新请求最新 Release 信息，刷新版本与更新日志；
-已下载/下载中的任务保留进度入口即可，但手动检查不能被旧的检查结果缓存住。
-
-**状态**：按用户要求先记录，暂不修改代码。
+暂无未修条目。
 
 原先的 U1–U5、U7 已全部清掉：U1/U2/U3/U4 是结构拆分（D22–D25），
 U7 是改名迁移（D26），U5 复核后判定不是缺陷（见下方「明确不是缺陷的」）。

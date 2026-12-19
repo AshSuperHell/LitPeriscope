@@ -7,7 +7,7 @@
 - 分层、数据流、导航、扩展点 → [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - 命名与文件组织（含每条规则的来历） → [`docs/NAMING.md`](docs/NAMING.md)
 - **已知缺陷、结构债与排查陷阱** → [`docs/DEFECTS.md`](docs/DEFECTS.md)
-- 已修缺陷索引 D1–D31 → [`docs/HISTORY.md`](docs/HISTORY.md)
+- 已修缺陷索引 D1–D32 → [`docs/HISTORY.md`](docs/HISTORY.md)
 - 性能基线与测法 → [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)
 - **还剩什么没做** → [`docs/ROADMAP.md`](docs/ROADMAP.md)
 

@@ -26,7 +26,7 @@
 | [`../CLAUDE.md`](../CLAUDE.md) | Claude Code 的薄索引 | 只改指向，不复制规则 |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | 代码怎么分层、数据怎么流、扩展点在哪 | 模块/包结构、数据流、导航变化 |
 | [`DEFECTS.md`](DEFECTS.md) | 现在哪里不对、哪些看似缺陷其实不是 | 发现/修复缺陷时 |
-| [`HISTORY.md`](HISTORY.md) | D1–D31 修了什么、旧设计为什么删除 | 只追加，不改写 |
+| [`HISTORY.md`](HISTORY.md) | D1–D32 修了什么、旧设计为什么删除 | 只追加，不改写 |
 | [`PERFORMANCE.md`](PERFORMANCE.md) | 基线数字、测法、已知性能取舍 | 新增基线或性能结论时 |
 | [`NAMING.md`](NAMING.md) | 文件、类型、函数怎么命名 | 新增命名规则或豁免时 |
 | [`TASKS.md`](TASKS.md) | 任务日程做成什么样、现在到哪一步、还差什么 | 任务功能的模型、交互或排期变化时 |

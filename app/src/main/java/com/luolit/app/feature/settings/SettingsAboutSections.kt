@@ -115,8 +115,8 @@ internal fun aboutSection(
         UpdateUiState.Checking -> "正在检查…" to null
         UpdateUiState.UpToDate -> "已是最新版本" to null
         // 副标题保持简洁（≤ 14 字），完整更新说明放进弹出的更新确认弹层里
-        is UpdateUiState.Available -> "有新版本 ${update.info.version}" to "点此下载安装"
-        is UpdateUiState.Confirm -> "有新版本 ${update.info.version}" to "点此下载安装"
+        is UpdateUiState.Available -> "有新版本 ${update.info.version}" to "点此重新检查"
+        is UpdateUiState.Confirm -> "有新版本 ${update.info.version}" to "点此重新检查"
         is UpdateUiState.Downloading -> "正在下载 ${update.info.version}" to
             if (update.showDialog) {
                 update.percent?.let { "已完成 $it%" } ?: "正在连接…"
@@ -145,8 +145,9 @@ internal fun aboutSection(
                     UpdateUiState.Checking -> Unit
                     // 下载完成后再点这一行就是安装
                     is UpdateUiState.Downloaded -> actions.installUpdate()
-                    // 查到新版本（或弹层被收起）后点这一行，重新打开应用内确认弹层
-                    is UpdateUiState.Available, is UpdateUiState.Confirm -> actions.downloadUpdate()
+                    // 查到新版本（或弹层被收起）后点这一行，重新请求远端：
+                    // 不能只重开上次的 info，否则 Release 更新日志或版本变了仍看到旧结果
+                    is UpdateUiState.Available, is UpdateUiState.Confirm -> actions.checkUpdate()
                     // 下载失败：能重试就重试，检查更新的失败才重新查
                     is UpdateUiState.Failed ->
                         if (update.info != null) actions.downloadUpdate() else actions.checkUpdate()

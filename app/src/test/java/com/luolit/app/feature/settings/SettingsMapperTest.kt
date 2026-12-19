@@ -447,7 +447,7 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `有新版本时标题写版本号且点击跳转下载`() {
+    fun `有新版本时标题写版本号且点击重新检查`() {
         val info = UpdateInfo(
             version = "1.2.0",
             name = "1.2.0",
@@ -456,9 +456,14 @@ class SettingsMapperTest {
             pageUrl = "https://gitee.com/releases",
             publishedAt = "",
         )
+        var checked = false
         var downloaded = false
         var dismissed = false
         val actions = object : SettingsActions by noop {
+            override fun checkUpdate() {
+                checked = true
+            }
+
             override fun downloadUpdate() {
                 downloaded = true
             }
@@ -467,11 +472,13 @@ class SettingsMapperTest {
                 dismissed = true
             }
         }
-        val rows = sections(update = UpdateUiState.Available(info), actions = actions)
+        val rows = sections(update = UpdateUiState.Confirm(info), actions = actions)
         val row = rows.row("about-update") as SettingsRowUi.Action
         assertEquals("有新版本 1.2.0", row.title)
+        assertEquals("点此重新检查", row.subtitle)
         row.onClick()
-        assertTrue("发现新版本时点这一行应跳转下载", downloaded)
+        assertTrue("再次点击必须重新检查更新", checked)
+        assertFalse("不能只重开旧的下载弹层", downloaded)
         assertFalse("不能把新版本提示直接收起", dismissed)
     }
 
