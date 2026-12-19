@@ -2,7 +2,7 @@
 
 > 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端）。
 > 本文回答四个问题：代码怎么分层、依赖往哪边走、新功能该往哪加、现在欠了什么。
-> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除，全部页面原生（含充电桩、澡堂、查寝）。
+> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除，全部页面原生（含任务日程、充电桩、澡堂、查寝）。
 > 学校登录页仍保留 WebView。
 > 剩余工作与已知缺陷见 `docs/ROADMAP.md`、`docs/DEFECTS.md`，命名规则（文件 / 类型后缀 / 函数动词表）见 `docs/NAMING.md`。
 
@@ -76,14 +76,16 @@ com.luolit.app
 │   │   ├── DiagnosticController.kt   登录日志、会话与凭证状态
 │   │   └── UpdateController.kt       版本检查
 │   ├── charger/ChargerController.kt  充电桩：本地目录、实时插座状态、校区/搜索/筛选、详情与计费规则
-│   └── campus/                       统一身份域，六件套
+│   └── campus/                       统一身份域与校园生活域
 │       ├── CardController.kt         校园卡：余额、只读状态查询、流水、静默续签、充值下单
 │       ├── PowerController.kt        电费：读数、用量预测、充值（换票路径与卡不同）
 │       ├── SsoController.kt          统一身份：Keystore 凭证与自动重登熔断
 │       ├── CampusCoordinator.kt      跨域动作：绑定回调、模拟掉线、重登诊断、解绑
 │       ├── BathController.kt         澡堂：浴室列表、选时段、下单、退订、绑定水控设备与远程开/关阀
+│       ├── TaskScheduleController.kt 任务日程：任务增删改、重复规则展开、逐日打卡
+│       ├── SystemCalendar.kt         系统日历读取（导入日程）
 │       └── SsoRenew.kt               自动重登结果 → 异常的统一映射
-├── model/          与 UI 无关的纯状态模型（AppearancePrefs / *UiState）
+├── model/          与 UI 无关的纯状态模型（AppearancePrefs / *UiState / ScheduledTask / TaskRepeatRule）
 ├── feature/        原生功能垂直切片，一页一个目录，**不许 import app.data**
 │   │               （见 FeatureBoundaryTest）
 │   ├── overview/          OverviewScreen / Mapper / UiState + OverviewLogic / TimelineTouch / NextClassHint
@@ -94,6 +96,7 @@ com.luolit.app
 │   ├── campus/            CampusScreen / CampusMapper（校园生活入口）
 │   ├── checkin/           CheckinScreen / Mapper / UiState
 │   ├── bath/              BathScreen / Mapper / UiState
+│   ├── tasks/             TaskScheduleScreen / TaskEditor / TaskTimeline / TaskYearPreview / 日期选择
 │   ├── charger/           ChargerScreen / ChargerDetailScreen / Mapper / UiState
 │   └── settings/          SettingsScreen / Mapper / UiState
 ├── ui/             原生表现层的公共部分与 ViewModel
@@ -191,7 +194,10 @@ NativeApp
       ├─ "settings"                 设置首页
       ├─ "setting/<page>"           设置分组页（账户 / 外观 / 概览卡片 / 页面设置 / 提醒 / 自动刷新 / 网盘同步 / 诊断 / 关于）
       ├─ "bath"                     澡堂详情
-      └─ "checkin"                  查寝详情
+      ├─ "checkin"                  查寝详情
+      ├─ "tasks"                    任务日程
+      ├─ "chargers"                 充电桩列表
+      └─ "charger/<id>"             充电桩详情
 ```
 
 标签页**最多五个**，由 `PageLayout` 决定显示哪几页（设置 → 页面设置）。概览与课表不可关：
@@ -492,31 +498,25 @@ tone 1/2 展开后不再显示今天的时间轴：今天的课都结束了，�
 
 ### 3.8 状态卡：两支分支，一个「现在」
 
-顶部那张卡分两支：今天有课时是**时间轴**，空闲时是**下次上课**。它们共用 `ScheduleRow`，
-所以时间列宽（56dp）、卡片圆角、状态胶囊位置、meta 行都天然一致——此前是两套独立实现，
-改一处文案就漏一处。
+顶部那张卡分两支：今天有课时是**时间轴**，空闲时是**下次上课**。折叠态两行：
+`title`（在上什么 / 下一节 / 今天的课已上完 / 今天没有课）、`detail`（时间 + 教室），
+右上角单独放结论徽标（`还剩 65 分`、`3 小时 55 分后`），避免被省略号吃掉。
 
-折叠态的三段式：`title`（在上什么/下一节）、`detail`（时间 + 教室）、`badge`（还剩多久）。
-**badge 必须单独占位**：它原先是拼在 detail 末尾的（「… · 还有 65 分钟下课」），
-一行放不下就被省略号吃掉，最要紧的那个数正好被吃掉。
+展开态由 `OverviewMapper` 产出节点，`OverviewTimelineSection.kt` 渲染：
 
-展开态修过一个把事实说反的 bug：**「现在」不再单独成行**。旧规则按时间顺序把 `NowNode`
-插进节点序列，上课时就落在「当前这节课」之后、「下一节」之前，读起来像「这节已经下课、现在是课间」。
-现在的规则是：
+- 有课正在上（或考试进行中）→ 不插入独立 `Now` 节点，当前卡片页脚写 `现在 HH:mm`，
+  左侧轨道在对应色块内按进度画一条随当前时间向下移动的「现在」横线；
+- 空闲（课间 / 课前，但今天还有未结束的课或考试）→ 在时间顺序位置插入 `TimelineNodeUi.Now`，
+  渲染为 `现在 HH:mm` 横向分隔行；
+- 课上完 / 全天没课 → 整支换成「下次上课」，此时不画「现在」指针。
 
-- 有课正在上 → 不产生 `NowNode`，那一刻由这节课自身承载（行内写 `现在 10:35`，
-  线路上的大圆环也画在它身上）；
-- 空闲（课间 / 课前）→ 插一行虚线 `现在 · FREE`，位置在下一节课之前；
-- 课上完 / 全天没课 → 整支换成「下次上课」，此时用户关心的是下一次，不是今天的流水账。
+展开后的时间轴采用**紧凑卡片布局**：左侧课程 / 考试两根纵轴各有连续轨道，每个色块与对应卡片同位置、
+同高度，真实时间重叠的色块在同一根轨道上相交；右侧卡片采用固定紧凑高度并完整显示名称 / 状态 /
+时间 / 地点与备注，真实时间重叠的卡片横向并列，并按各自开始时间在重叠组内错位；不重叠的卡片占满整行。
+卡片不再按持续时长拉长，避免大片空白。
 
-展开后的时间轴采用**紧凑卡片布局**（`OverviewTimelineSection.kt`）：左侧课程 / 考试两根纵轴按真实时间区间
-绘制色块，重叠区间在同一根轴上真实相交；右侧卡片固定紧凑高度、完整显示名称 / 状态 / 时间 / 地点备注，
-真实时间重叠的卡片才横向并列，并按各自开始时间在重叠组内错位；不重叠的卡片占满整行。
-卡片不再按持续时长拉长，避免大片空白。今天的时间轴在当前时刻画「现在」小横条：空闲时为按顺序插入的
-`现在 HH:mm` 分隔行，上课 / 考试进行中则为对应色块内随进度向下移动的横线；「下次上课」视图不画。
-
-`todayAxis` 是纯函数，这三条规则在 `OverviewLogicTest` 里逐条断言。
-四个时段（上课中 / 下一节 / 课间 / 放课后）的界面形态仍靠真机目测，暂无渲染冒烟测试
+`todayAxis` 是纯函数，上述「现在」节点规则在 `OverviewLogicTest` 里逐条断言。
+四种时段（上课中 / 下一节 / 课间 / 放课后）的界面形态仍靠真机目测，暂无渲染冒烟测试
 （原因见第 6 节）。
 
 ### 3.9 校园卡余额：登录归 WebView，取数归 App
@@ -569,7 +569,7 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 `error`（最近一次失败的原因）。界面按 `when { busy / !bound / else }` 给**唯一一个**动作，
 不做「绑定 + 刷新」并排——没绑定时刷新没有意义。
 
-余额详情里的**实时卡状态**由 `CardStatusService` 只读解析状态页得到（不提交挂失 / 解挂操作）。
+余额详情里的**实时卡状态**由 `CardStatusService` 只读解析状态页得到，不提交任何写操作。
 流水筛选（时间范围 / 类型 / 刷新）只影响本机已缓存的消费流水展示，不增加网络写操作。
 
 #### 充电桩与澡堂水控

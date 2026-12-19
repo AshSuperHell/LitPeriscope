@@ -248,9 +248,9 @@ S1–S6 都在「一个 `luolit-sync.json`」这个前提上打补丁。这个�
 → 拉起 `CardLoginActivity`。
 
 **保活是独立链路，不属于定时刷新。**
-`keepAliveOn` 有界面（设置 → 提醒 → 后台保活）、有 `KeepAliveScheduler` 全套、
-有 15 分钟 `KeepAliveProbeJob` 周期探针。它和 `AutoRefreshScheduler` 只共用
-「`checkDue` 里顺手 `KeepAliveScheduler.sync` 一下」这一根线。
+`keepAliveOn` 默认开启，界面在设置 → 账户 → 后台保活与新手向导（关闭前二次确认），
+有 `KeepAliveScheduler` 全套、有 15 分钟 `KeepAliveProbeJob` 周期探针。它和
+`AutoRefreshScheduler` 只共用「`checkDue` 里顺手 `KeepAliveScheduler.sync` 一下」这一根线。
 
 **`reloadSnapshotFromStore` 不是死代码。**
 它作为 `vm::reloadSnapshotFromStore` 传给 `StoreGradesRepository`，是回调，不是直接调用。

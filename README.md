@@ -6,7 +6,7 @@
 
 > 当前版本见 `gradle.properties` 的 `luolit.versionName`（唯一来源，本文不重复写）。
 >
-> 界面状态：旧 Web 主界面与 M3E 主题已删除，**九个页面全部原生**（概览 / 课表 / 考试 / 成绩 / 校园生活 / 设置 / 澡堂 / 查寝 / 充电桩）。学校登录页仍保留 WebView —— 那些页面学校随时会改，原生重写没有收益。
+> 界面状态：旧 Web 主界面与 M3E 主题已删除，**界面全部原生**：底部 5 个标签页（概览 / 课表 / 考试 / 成绩 / 校园生活），推入页含设置、澡堂、查寝、任务日程、充电桩。学校登录页仍保留 WebView —— 那些页面学校随时会改，原生重写没有收益。
 
 仓库：<https://github.com/AshSuperHell/LitPeriscope>
 
@@ -82,7 +82,7 @@
 ### 校园卡
 - **概览页的余额卡片**：大字余额，下面一行持卡人与卡号；读到时间在卡片下方。
   未绑定时它就是入口（`绑定`），不另外在设置里藏一个开关
-- **实时卡状态（只读）**：余额详情里显示校园卡实时账户状态（「正常」/「挂失」），不提供挂失/解挂操作。
+- **实时卡状态（只读）**：余额详情里只读显示校园卡当前账户状态。
 - **点卡片进半屏详情，充值也在里面**：余额卡弹出余额 / 持卡人 / 卡号与`充值`；电费卡弹出
   用电趋势与`充值`。卡片本身不再挂按钮，充值的上下文（谁的卡、什么时候读到的）都在弹层里。
   确认后拉起农行掌银的 H5 支付页付钱
@@ -100,6 +100,12 @@
   详情弹层里的按钮换成`重新登录`——一个标了时间的旧数字，比一片空白有用，但不能假装它还准
 - 解绑收在设置 → 账户的`退出并清除统一身份认证`（连带清掉缓存余额）；退出教务登录时也会一起清掉：
   换个人登录不该看见上一个人的余额
+
+### 任务日程
+- 从校园生活首行进入，支持「执行 / 排期」两种模式：执行模式按当天列表打卡，排期模式管理任务与排期图
+- 任务支持一次性、每天、工作日、每周、每月、阳历每年、农历每年及自定义重复（间隔、指定星期、每月几号 / 月末 / 第几个星期），也可逐日点选或滑选日期并单独调整某日时段
+- 支持备注、网址或已安装应用快捷跳转、分组与自定义颜色；排期图支持双指缩放、横向拖卡片和年览
+- 支持从安卓系统日历导入未来 30 天日程，批量勾选加入；重复导入会跳过已加入的实例
 
 ### 校园生活
 - **一个标签页装四件事**：任务日程、充电桩、澡堂预约与智能查寝，统一从底部「校园生活」进入，少一层点击
@@ -165,15 +171,15 @@ app/src/main/java/com/luolit/app/
 │   ├── Store.kt           # 缓存数据门面
 │   ├── CasSso / CasAutoAuth / CasSliderSolver   # WebView 登录流程
 │   ├── CaptchaOcr.kt      # 验证码识别（ONNX，平台能力，不进 core:data）
-│   ├── campus/            # 校园卡 / 电费 / 统一身份 / 澡堂 / 跨域协调
+│   ├── campus/            # 校园卡 / 电费 / 统一身份 / 澡堂 / 任务日程 / 跨域协调
 │   ├── charger/           # 充电桩找桩与实时插座状态编排
 │   ├── edu/               # 教务刷新与登录失效
 │   ├── checkin/ exams/ dav/ settings/   # 各域 Controller
 │   ├── onboarding/        # 首次启动引导
 │   └── StoreGradesRepository.kt          # 成绩仓库适配器
-├── model/      # 与 UI 无关的纯状态模型（AppearancePrefs / *UiState）
+├── model/      # 与 UI 无关的纯状态模型（AppearancePrefs / *UiState / ScheduledTask / TaskRepeatRule）
 ├── feature/    # 原生功能垂直切片，一页一个目录（不许 import app.data）
-│   ├── overview/ schedule/ exams/ grades/
+│   ├── overview/ schedule/ exams/ grades/ tasks/
 │   ├── campus/ checkin/ bath/ charger/ settings/
 │   └── onboarding/        # 首次启动引导
 ├── ui/         # 表现层公共部分与各页 ViewModel
@@ -186,7 +192,7 @@ core/
 ├── model/                # 课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
 ├── data/                 # 网络（LitHttp + LitApi）、解析、持久化、各业务端口（含充电桩 / 卡状态 / 水阀）
 └── designsystem/         # Mochi 主题 + Ionicons 图标语义层（含 LitPalette / CoursePalette）
-docs/                     # 文档索引：README / ARCHITECTURE / DEFECTS / HISTORY / PERFORMANCE / NAMING / ROADMAP
+docs/                     # 文档索引：README / ARCHITECTURE / DEFECTS / HISTORY / PERFORMANCE / NAMING / ROADMAP / TASKS
 ```
 
 构建方式、分层规则、数据流、扩展点与技术债见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)；
