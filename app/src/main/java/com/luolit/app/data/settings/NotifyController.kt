@@ -90,11 +90,13 @@ class NotifyController(
      * 用 Application context 启动必须带 `NEW_TASK`。启动失败（个别 ROM 裁掉了这个
      * Activity）要用 toast 说出来，**不能静默** —— 静默失败正是这一条缺陷原本的形态。
      */
-    private fun openSystem(intent: Intent, what: String) {
-        val started = runCatching {
+    private fun startSystem(intent: Intent): Boolean =
+        runCatching {
             store.appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.isSuccess
-        if (!started) events.toast("这台设备打不开${what}设置页，请到系统设置里手动改")
+
+    private fun openSystem(intent: Intent, what: String) {
+        if (!startSystem(intent)) events.toast("这台设备打不开${what}设置页，请到系统设置里手动改")
     }
 
     fun openNotificationSettings() =
@@ -105,6 +107,23 @@ class NotifyController(
 
     fun openExactAlarmSettings() =
         openSystem(BackgroundHealth.exactAlarmSettingsIntent(store.appContext), "精确闹钟")
+
+    /**
+     * 打开厂商的「后台耗电管理」/ 系统的无限制后台运行入口。
+     *
+     * 国产 ROM 的这道限制读不出来（需要系统签名权限），所以无法判断是否已放行；
+     * 跳转后给一句提示，告诉用户在列表里找到本应用选「允许后台耗电」。
+     */
+    fun openBackgroundPowerSettings() {
+        val intents = BackgroundHealth.backgroundPowerSettingsIntents(store.appContext)
+        for ((index, intent) in intents.withIndex()) {
+            if (startSystem(intent)) {
+                if (index == 0) events.toast("请在「后台耗电管理」里把本应用设为允许后台耗电")
+                return
+            }
+        }
+        events.toast("这台设备打不开后台耗电管理设置页，请到系统设置里手动改")
+    }
 
     fun setClassReminder(on: Boolean) {
         store.preference.classReminderOn = on

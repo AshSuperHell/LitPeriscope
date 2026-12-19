@@ -253,6 +253,7 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "notify-checkin" -> LitIcons.Moon
     "notify-keepalive" -> LitIcons.Heartbeat
     "notify-probe" -> LitIcons.Refresh
+    "keepalive-background" -> LitIcons.Shield
     // 自动刷新：教务用学校图标，校园卡用卡图标 —— 与账户组同一套语义，
     // 免得「教务」在两处是两个形状
     "refresh-edu" -> LitIcons.School

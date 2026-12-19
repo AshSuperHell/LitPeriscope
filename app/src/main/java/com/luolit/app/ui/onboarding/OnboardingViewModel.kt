@@ -95,6 +95,7 @@ class OnboardingViewModel(
         override fun setKeepAlive(on: Boolean) = container.notify.setKeepAlive(on)
         override fun openBatterySettings() = container.notify.openBatterySettings()
         override fun openExactAlarmSettings() = container.notify.openExactAlarmSettings()
+        override fun openBackgroundPowerSettings() = container.notify.openBackgroundPowerSettings()
 
         override fun setThemeMode(mode: ThemeMode) = container.appearance.setThemeMode(mode)
         override fun setDynamicColor(on: Boolean) = container.appearance.setDynamicColor(on)

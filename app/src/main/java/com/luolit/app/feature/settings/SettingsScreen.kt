@@ -218,6 +218,7 @@ private object PreviewActions : SettingsActions {
     override fun openNotificationSettings() = Unit
     override fun openBatterySettings() = Unit
     override fun openExactAlarmSettings() = Unit
+    override fun openBackgroundPowerSettings() = Unit
     override fun setEduRefreshOn(on: Boolean) = Unit
     override fun setEduRefreshMinutes(minutes: Int) = Unit
     override fun setCardRefreshOn(on: Boolean) = Unit

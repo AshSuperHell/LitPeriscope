@@ -62,7 +62,7 @@ import androidx.compose.runtime.setValue
  * 1. 欢迎页（校徽图标 + 欢迎使用洛理Lite + 示例课表）
  * 2. 账号与隐私（三组说明）
  * 3. 连接你的账号（教务与学校统一认证必登，坚果云可选，一次只开一个流程）
- * 4. 后台保活（开关 + 电池优化白名单与精确闹钟快捷跳转，建议但不强制）
+ * 4. 后台保活（开关 + 电池优化白名单、后台耗电管理与精确闹钟快捷跳转，建议但不强制）
  * 5. 外观预览（原生 LitTheme 整页换色 + 原生 MochiTabBar 玻璃底栏体验）
  */
 @Composable
@@ -178,6 +178,7 @@ fun OnboardingScreen(
                         onSetKeepAlive = actions::setKeepAlive,
                         onOpenBatterySettings = actions::openBatterySettings,
                         onOpenExactAlarmSettings = actions::openExactAlarmSettings,
+                        onOpenBackgroundPowerSettings = actions::openBackgroundPowerSettings,
                     )
 
                     OnboardingStep.Appearance -> OnboardingAppearancePage(

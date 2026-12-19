@@ -52,6 +52,20 @@ object BackgroundHealth {
     fun batteryOptimizationListIntent(): Intent =
         Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
 
+    /**
+     * 厂商后台运行限制的快捷入口，按优先级依次尝试。
+     *
+     * vivo / iQOO（OriginOS）把电池优化之外的另一道限制放在「后台耗电管理」，
+     * 页面由 `com.iqoo.powersaving` 提供；直接打开列表后点本应用选「允许后台耗电」。
+     * 其他系统回落到标准电池优化列表，再不行回落到应用详情页。
+     */
+    fun backgroundPowerSettingsIntents(context: Context): List<Intent> = listOf(
+        Intent("com.iqoo.powersaving.battery.high.power.jump")
+            .setPackage("com.iqoo.powersaving"),
+        batteryOptimizationListIntent(),
+        appDetailsIntent(context),
+    )
+
     fun exactAlarmSettingsIntent(context: Context): Intent =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {

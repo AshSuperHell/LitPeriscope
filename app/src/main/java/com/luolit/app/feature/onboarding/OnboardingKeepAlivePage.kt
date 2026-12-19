@@ -32,6 +32,7 @@ internal fun KeepAlivePage(
     onSetKeepAlive: (Boolean) -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
+    onOpenBackgroundPowerSettings: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
 
@@ -113,7 +114,23 @@ internal fun KeepAlivePage(
 
     Spacer(Modifier.height(12.dp))
 
-    // 3. 精确闹钟
+    // 3. 厂商后台限制：OriginOS 等在「后台耗电管理」中再管一道
+    AccountConnectCard(
+        icon = LitIcons.Shield,
+        iconBg = scheme.secondaryContainer.copy(alpha = 0.55f),
+        iconTint = scheme.onSecondaryContainer,
+        title = "允许无限制后台运行",
+        subtitle = "在系统「后台耗电管理」中把本应用设为允许后台耗电",
+        done = false,
+        doneLabel = "",
+        actionLabel = "去设置",
+        actionEnabled = true,
+        onAction = onOpenBackgroundPowerSettings,
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    // 4. 精确闹钟
     AccountConnectCard(
         icon = LitIcons.Clock,
         iconBg = scheme.primaryContainer.copy(alpha = 0.48f),

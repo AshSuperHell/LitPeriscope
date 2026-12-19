@@ -134,6 +134,14 @@ internal fun keepAliveSection(
             ),
         )
         if (notify.keepAliveOn) {
+            add(
+                SettingsRowUi.Action(
+                    key = "keepalive-background",
+                    title = "允许无限制后台运行",
+                    subtitle = "后台耗电管理里选允许",
+                    onClick = actions::openBackgroundPowerSettings,
+                ),
+            )
             if (!notify.ignoringBatteryOptimizations) {
                 add(
                     SettingsRowUi.Action(

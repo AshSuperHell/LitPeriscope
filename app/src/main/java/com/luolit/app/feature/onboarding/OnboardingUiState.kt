@@ -70,6 +70,7 @@ interface OnboardingActions {
     fun setKeepAlive(on: Boolean)
     fun openBatterySettings()
     fun openExactAlarmSettings()
+    fun openBackgroundPowerSettings()
 
     /* 外观预览页（直接作用于全局 AppearanceController / LitTheme） */
     fun setThemeMode(mode: ThemeMode)

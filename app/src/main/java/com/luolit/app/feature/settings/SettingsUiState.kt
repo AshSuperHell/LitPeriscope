@@ -291,6 +291,8 @@ interface SettingsActions {
     fun openNotificationSettings()
     fun openBatterySettings()
     fun openExactAlarmSettings()
+    /** 打开厂商的「后台耗电管理」/ 无限制后台运行列表。 */
+    fun openBackgroundPowerSettings()
 
     /* 自动刷新：教务与校园卡各一套开关 + 间隔 */
     fun setEduRefreshOn(on: Boolean)

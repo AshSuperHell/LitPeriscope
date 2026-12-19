@@ -188,6 +188,7 @@ class SettingsViewModel(
         override fun openNotificationSettings() = container.notify.openNotificationSettings()
         override fun openBatterySettings() = container.notify.openBatterySettings()
         override fun openExactAlarmSettings() = container.notify.openExactAlarmSettings()
+        override fun openBackgroundPowerSettings() = container.notify.openBackgroundPowerSettings()
 
         /* 自动刷新 */
         override fun setEduRefreshOn(on: Boolean) = container.refresh.setEduOn(on)
