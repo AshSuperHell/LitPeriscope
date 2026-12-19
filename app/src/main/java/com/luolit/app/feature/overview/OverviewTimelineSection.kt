@@ -168,7 +168,7 @@ internal fun TimelineCard(card: OverviewCardUi.Timeline) {
                     PanelHeader(title = card.panelTitle, meta = card.panelMeta)
                     Spacer(Modifier.height(10.dp))
                     if (card.nodes.isNotEmpty()) {
-                        TimelineAxis(card.nodes)
+                        TimelineAxis(card.nodes, card.axisNowMinute)
                     }
                     if (card.moreHint.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
@@ -233,22 +233,28 @@ private val AXIS_CLUSTER_GAP = 8.dp
 private val TIMELINE_CARD_HEIGHT = 88.dp
 private val TIMELINE_CARD_GAP = 8.dp
 private val TIMELINE_STAGGER_MAX = 56.dp
+private val TIMELINE_NOW_ROW_HEIGHT = 28.dp
 
 private data class AxisCluster(
     val columns: List<List<TimelineNodeUi.Lesson>>,
 )
 
+private sealed interface AxisBlock {
+    data class Events(val cluster: AxisCluster) : AxisBlock
+    data class Now(val node: TimelineNodeUi.Now) : AxisBlock
+}
+
 /** 按真实时间区间分重叠组，组内贪心分列：只有真正重叠的卡片才横向并列。 */
-private fun axisClusters(nodes: List<TimelineNodeUi>): List<AxisCluster> {
-    val lessons = nodes.filterIsInstance<TimelineNodeUi.Lesson>().sortedBy { it.startMinute }
+private fun axisClusters(lessons: List<TimelineNodeUi.Lesson>): List<AxisCluster> {
+    val sorted = lessons.sortedBy { it.startMinute }
     val out = ArrayList<AxisCluster>()
     var i = 0
-    while (i < lessons.size) {
+    while (i < sorted.size) {
         val start = i
-        var end = maxOf(lessons[i].endMinute, lessons[i].startMinute)
+        var end = maxOf(sorted[i].endMinute, sorted[i].startMinute)
         val group = ArrayList<TimelineNodeUi.Lesson>()
-        while (i < lessons.size) {
-            val node = lessons[i]
+        while (i < sorted.size) {
+            val node = sorted[i]
             if (i > start && node.startMinute >= end) break
             group += node
             val nodeEnd = maxOf(node.endMinute, node.startMinute)
@@ -275,6 +281,28 @@ private fun axisClusters(nodes: List<TimelineNodeUi>): List<AxisCluster> {
     return out
 }
 
+/** 保留「现在」在时间顺序中的位置，遇到 Now 就切断重叠组。 */
+private fun axisBlocks(nodes: List<TimelineNodeUi>): List<AxisBlock> {
+    val blocks = ArrayList<AxisBlock>()
+    val pending = ArrayList<TimelineNodeUi.Lesson>()
+    fun flush() {
+        if (pending.isEmpty()) return
+        axisClusters(pending.toList()).forEach { blocks += AxisBlock.Events(it) }
+        pending.clear()
+    }
+    nodes.forEach { node ->
+        when (node) {
+            is TimelineNodeUi.Now -> {
+                flush()
+                blocks += AxisBlock.Now(node)
+            }
+            is TimelineNodeUi.Lesson -> pending += node
+        }
+    }
+    flush()
+    return blocks
+}
+
 private data class PlacedTimelineCard(
     val node: TimelineNodeUi.Lesson,
     val column: Int,
@@ -284,6 +312,7 @@ private data class PlacedTimelineCard(
 
 private data class TimelineGeometry(
     val cards: List<PlacedTimelineCard>,
+    val nowRows: List<Pair<TimelineNodeUi.Now, Dp>>,
     val height: Dp,
 )
 
@@ -291,38 +320,49 @@ private data class TimelineGeometry(
  * 紧凑纵向排期几何：
  *  - 不同重叠组上下紧挨，不留按真实时长撑出的空档；
  *  - 同组不同列按各自开始时间在重叠组内轻微错位；
+ *  - 「现在」作为一条横向分隔行插在时间顺序的位置；
  *  - 同一列内卡片按先后直接向下堆叠，高度为内容高度。
  */
-private fun timelineGeometry(clusters: List<AxisCluster>): TimelineGeometry {
+private fun timelineGeometry(blocks: List<AxisBlock>): TimelineGeometry {
     val cards = ArrayList<PlacedTimelineCard>()
+    val nowRows = ArrayList<Pair<TimelineNodeUi.Now, Dp>>()
     var top = 0.dp
-    clusters.forEach { cluster ->
-        val all = cluster.columns.flatten()
-        if (all.isEmpty()) return@forEach
-        val clusterStart = all.minOf { it.startMinute }
-        val clusterEnd = all.maxOf { maxOf(it.endMinute, it.startMinute) }
-        val span = (clusterEnd - clusterStart).coerceAtLeast(1)
-        var clusterBottom = top
-        cluster.columns.forEachIndexed { columnIndex, column ->
-            val firstStart = column.minOfOrNull { it.startMinute } ?: clusterStart
-            val stagger = TIMELINE_STAGGER_MAX * ((firstStart - clusterStart).toFloat() / span)
-            var cursor = top + stagger
-            column.sortedBy { it.startMinute }.forEach { node ->
-                cards += PlacedTimelineCard(
-                    node = node,
-                    column = columnIndex,
-                    columnCount = cluster.columns.size,
-                    y = cursor,
-                )
-                cursor += TIMELINE_CARD_HEIGHT + TIMELINE_CARD_GAP
+    blocks.forEach { block ->
+        when (block) {
+            is AxisBlock.Now -> {
+                nowRows += block.node to top
+                top += TIMELINE_NOW_ROW_HEIGHT + AXIS_CLUSTER_GAP
             }
-            val bottom = cursor - TIMELINE_CARD_GAP
-            if (bottom > clusterBottom) clusterBottom = bottom
+            is AxisBlock.Events -> {
+                val cluster = block.cluster
+                val all = cluster.columns.flatten()
+                if (all.isEmpty()) return@forEach
+                val clusterStart = all.minOf { it.startMinute }
+                val clusterEnd = all.maxOf { maxOf(it.endMinute, it.startMinute) }
+                val span = (clusterEnd - clusterStart).coerceAtLeast(1)
+                var clusterBottom = top
+                cluster.columns.forEachIndexed { columnIndex, column ->
+                    val firstStart = column.minOfOrNull { it.startMinute } ?: clusterStart
+                    val stagger = TIMELINE_STAGGER_MAX * ((firstStart - clusterStart).toFloat() / span)
+                    var cursor = top + stagger
+                    column.sortedBy { it.startMinute }.forEach { node ->
+                        cards += PlacedTimelineCard(
+                            node = node,
+                            column = columnIndex,
+                            columnCount = cluster.columns.size,
+                            y = cursor,
+                        )
+                        cursor += TIMELINE_CARD_HEIGHT + TIMELINE_CARD_GAP
+                    }
+                    val bottom = cursor - TIMELINE_CARD_GAP
+                    if (bottom > clusterBottom) clusterBottom = bottom
+                }
+                top = clusterBottom + AXIS_CLUSTER_GAP
+            }
         }
-        top = clusterBottom + AXIS_CLUSTER_GAP
     }
-    val height = if (cards.isEmpty()) 0.dp else top - AXIS_CLUSTER_GAP
-    return TimelineGeometry(cards = cards, height = height)
+    val height = if (cards.isEmpty() && nowRows.isEmpty()) 0.dp else top - AXIS_CLUSTER_GAP
+    return TimelineGeometry(cards = cards, nowRows = nowRows, height = height)
 }
 
 /**
@@ -331,14 +371,16 @@ private fun timelineGeometry(clusters: List<AxisCluster>): TimelineGeometry {
  * 左侧课程 / 考试两根纵轴连续绘制；每个色块与对应卡片同高、同纵向位置，
  * 重叠日程的色块也在同一根轴上按错位关系相交。右侧卡片按内容自然高度排布，
  * 时间真正重叠的卡片横向并列，不重叠的卡片占满整行。
+ * 今天的时间轴还会在当前时刻画出「现在」小横条：空闲时插在时间顺序分隔行里，
+ * 上课/考试进行中时随进度在对应色块内向下移动。
  */
 @Composable
-private fun TimelineAxis(nodes: List<TimelineNodeUi>) {
+private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
     val scheme = MochiTheme.colorScheme
     val lessons = remember(nodes) { nodes.filterIsInstance<TimelineNodeUi.Lesson>() }
-    if (lessons.isEmpty()) return
-    val clusters = remember(nodes) { axisClusters(nodes) }
-    val geometry = remember(clusters) { timelineGeometry(clusters) }
+    if (lessons.isEmpty() && nodes.none { it is TimelineNodeUi.Now }) return
+    val blocks = remember(nodes) { axisBlocks(nodes) }
+    val geometry = remember(blocks) { timelineGeometry(blocks) }
     val hasCourseTrack = remember(nodes) { lessons.any { !it.isExam } }
     val hasExamTrack = remember(nodes) { lessons.any { it.isExam } }
     val tracksWidth = AXIS_INSET * ((if (hasCourseTrack) 1 else 0) + (if (hasExamTrack) 1 else 0)) +
@@ -394,6 +436,20 @@ private fun TimelineAxis(nodes: List<TimelineNodeUi>) {
                     }
                 }
             }
+            if (nowMinute != null) {
+                val ongoing = geometry.cards.firstOrNull { it.node.phase == LessonPhase.Ongoing }
+                if (ongoing != null) {
+                    val span = (ongoing.node.endMinute - ongoing.node.startMinute).coerceAtLeast(1)
+                    val progress = ((nowMinute - ongoing.node.startMinute).toFloat() / span).coerceIn(0f, 1f)
+                    val y = ongoing.y.toPx() + cardHeightPx * progress
+                    drawLine(
+                        color = scheme.onSurface.copy(alpha = 0.72f),
+                        start = Offset(0f, y),
+                        end = Offset(tracksWidth.toPx(), y),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                }
+            }
         }
         val contentStart = tracksWidth + AXIS_CONTENT_GAP
         val contentWidth = (maxWidth - contentStart).coerceAtLeast(1.dp)
@@ -413,6 +469,40 @@ private fun TimelineAxis(nodes: List<TimelineNodeUi>) {
                     .height(TIMELINE_CARD_HEIGHT),
             )
         }
+        geometry.nowRows.forEach { (node, y) ->
+            NowRow(
+                node = node,
+                modifier = Modifier
+                    .offset(y = y)
+                    .fillMaxWidth()
+                    .height(TIMELINE_NOW_ROW_HEIGHT),
+            )
+        }
+    }
+}
+
+/** 空闲时的「现在」小横条：一条横线 + 当前时间胶囊，随着时间在日程之间移动。 */
+@Composable
+private fun NowRow(node: TimelineNodeUi.Now, modifier: Modifier = Modifier) {
+    val scheme = MochiTheme.colorScheme
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(scheme.outlineVariant.copy(alpha = 0.75f)),
+        )
+        LitStatusPill(text = "现在 ${node.clock}", color = scheme.primary)
+        Box(
+            Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(scheme.outlineVariant.copy(alpha = 0.75f)),
+        )
     }
 }
 
