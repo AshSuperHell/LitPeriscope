@@ -186,11 +186,12 @@ private fun openNavigation(context: Context, state: ChargerDetailUiState): Boole
     val lat = state.lat ?: return false
     val lng = state.lng ?: return false
     val label = state.stationName.ifBlank { state.name }.ifBlank { "充电站" }
-    val encoded = Uri.encode(label)
     val point = "$lat,$lng"
-    val geo = Uri.parse("geo:$point?q=$point($encoded)")
+    // geo 的 q 名称直接传中文：部分地图 App 不会对括号里的名称做 URL 解码，预先编码会显示成 %E6...
+    val geo = Uri.parse("geo:$point?q=$point($label)")
+    // 网页兜底只传坐标，名称交给高德按坐标反查 POI，避免二次编码/乱码
     val web = Uri.parse(
-        "https://uri.amap.com/navigation?to=$lng,$lat,$encoded&mode=car&coordinate=gaode&callnative=1",
+        "https://uri.amap.com/navigation?to=$lng,$lat&mode=car&coordinate=gaode&callnative=1",
     )
     return try {
         context.startActivity(Intent(Intent.ACTION_VIEW, geo))
