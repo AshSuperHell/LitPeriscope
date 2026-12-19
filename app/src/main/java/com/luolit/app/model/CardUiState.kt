@@ -29,6 +29,11 @@ data class CardUiState(
     val tradesDays: Int = 0,
     val tradesBusy: Boolean = false,
     val tradesError: String? = null,
+    /** 校园卡实时账户状态（如「正常」「挂失」）。 */
+    val cardStatus: String = "",
+    val statusBusy: Boolean = false,
+    val statusError: String? = null,
+    val lossBusy: Boolean = false,
 ) {
     /** 有数字可显示。 */
     val hasBalance: Boolean get() = balance.isNotBlank()
