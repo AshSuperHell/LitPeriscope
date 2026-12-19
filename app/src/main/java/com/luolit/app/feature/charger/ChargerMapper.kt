@@ -97,6 +97,8 @@ object ChargerMapper {
             name = cleanedName.ifBlank { raw.name },
             stationName = raw.stationName,
             address = cleanPlace(raw.address).ifBlank { raw.address },
+            lat = raw.lat,
+            lng = raw.lng,
             totalPorts = raw.totalPorts,
             ports = ports,
             freeCount = free,

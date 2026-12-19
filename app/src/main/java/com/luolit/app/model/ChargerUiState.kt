@@ -79,6 +79,8 @@ data class ChargerDetailState(
     val name: String = "",
     val stationName: String = "",
     val address: String = "",
+    val lat: Double? = null,
+    val lng: Double? = null,
     val totalPorts: Int = 0,
     val ports: List<ChargerPortState> = emptyList(),
     val chargerStatus: String = "",

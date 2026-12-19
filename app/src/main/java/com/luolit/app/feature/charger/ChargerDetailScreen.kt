@@ -1,5 +1,10 @@
 package com.luolit.app.feature.charger
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +56,7 @@ fun ChargerDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val loading = rememberUpdatedState(state.loading)
+    val context = LocalContext.current
 
     MochiLazyCompactTitleScaffold(
         title = state.name.ifBlank { "充电桩" },
@@ -131,7 +138,26 @@ fun ChargerDetailScreen(
                         MochiListRow(title = "所属站点", subtitle = state.stationName)
                     }
                     if (state.address.isNotBlank()) {
-                        MochiListRow(title = "位置", subtitle = state.address)
+                        val canNavigate = state.lat != null && state.lng != null
+                        MochiListRow(
+                            title = "位置",
+                            subtitle = state.address,
+                            value = if (canNavigate) "导航" else null,
+                            chevron = canNavigate,
+                            onClick = if (canNavigate) {
+                                {
+                                    if (!openNavigation(context, state)) {
+                                        Toast.makeText(
+                                            context,
+                                            "未找到可用的地图应用",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                        )
                     }
                     if (state.serviceTel.isNotBlank()) {
                         MochiListRow(title = "客服电话", value = state.serviceTel)
@@ -148,6 +174,33 @@ fun ChargerDetailScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 拉起地图导航：优先系统 geo 协议，找不到地图应用时退回高德网页导航。
+ * 坐标来自接口/目录，与距离计算共用同一坐标系（GCJ-02）。
+ */
+private fun openNavigation(context: Context, state: ChargerDetailUiState): Boolean {
+    val lat = state.lat ?: return false
+    val lng = state.lng ?: return false
+    val label = state.stationName.ifBlank { state.name }.ifBlank { "充电站" }
+    val encoded = Uri.encode(label)
+    val point = "$lat,$lng"
+    val geo = Uri.parse("geo:$point?q=$point($encoded)")
+    val web = Uri.parse(
+        "https://uri.amap.com/navigation?to=$lng,$lat,$encoded&mode=car&coordinate=gaode&callnative=1",
+    )
+    return try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, geo))
+        true
+    } catch (_: ActivityNotFoundException) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, web))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
         }
     }
 }

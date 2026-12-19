@@ -327,14 +327,17 @@ class ChargerController(
         detailJob = scope.launch {
             try {
                 val remote = withContext(Dispatchers.IO) { ChargerService.fetchCharger(id) }
+                val local = catalog.firstOrNull { it.id == id }
                 _detail.value = ChargerDetailState(
                     id = id,
                     loading = false,
                     loaded = true,
                     sn = remote.sn,
                     name = remote.name,
-                    stationName = remote.stationName,
-                    address = remote.address,
+                    stationName = remote.stationName.ifBlank { local?.stationName.orEmpty() },
+                    address = remote.address.ifBlank { local?.address.orEmpty() },
+                    lat = remote.lat ?: local?.lat,
+                    lng = remote.lng ?: local?.lng,
                     totalPorts = remote.portCount,
                     ports = remote.portStatuses.mapIndexed { index, status ->
                         ChargerPortState(number = index + 1, status = status)

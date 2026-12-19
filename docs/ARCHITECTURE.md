@@ -576,7 +576,8 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 
 - **充电桩**：目录固定在内置 `assets/charger-catalog.json`（只保留三个校内校区），
   实时插座状态每次通过 `ChargerService` 请求 `cdj.topwayzk.com/userapi/chargerstatus` 只读接口；
-  详情与计费规则读单个充电桩接口。定位只用于计算与站点的 GCJ-02 距离，无权限时退回开元校区坐标。
+  详情与计费规则读单个充电桩接口。定位只用于计算与站点的 GCJ-02 距离，无权限时退回开元校区坐标；
+  详情页「位置」行用经纬度拉起系统地图（`geo:`），无地图应用时退回高德网页导航。
 - **澡堂水控**：`WaterValveService` 复用统一身份换票后的会话，支持查询绑定设备、远程开阀 / 关阀；
   本地记录当前开启设备与开启时间，解绑 / 关闭只影响本机记录与对应设备，不修改教务数据。
 
