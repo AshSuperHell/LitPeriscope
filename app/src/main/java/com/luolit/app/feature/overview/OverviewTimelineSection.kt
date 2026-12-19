@@ -7,14 +7,14 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -33,8 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,7 +64,7 @@ import ui.feice.mochi.theme.MochiTheme
  *  - 空闲（课上完 / 今天没课）：**下次上课**那天的课表 —— 此刻用户关心的是下一次，
  *    不是今天的流水账。
  *
- * 两支共用 [TimelineAxis]：全部按时间纵向排列并直接展示完整内容，重叠也不再分列。
+ * 两支共用 [TimelineAxis]：左侧真实时间纵轴，卡片起止高度与色块对齐，重叠卡片横向并列。
  */
 @Composable
 internal fun TimelineCard(card: OverviewCardUi.Timeline) {
@@ -163,7 +166,7 @@ internal fun TimelineCard(card: OverviewCardUi.Timeline) {
                     PanelHeader(title = card.panelTitle, meta = card.panelMeta)
                     Spacer(Modifier.height(10.dp))
                     if (card.nodes.isNotEmpty()) {
-                        TimelineAxis(card.nodes)
+                        TimelineAxis(card.nodes, card.axisNowMinute)
                     }
                     if (card.moreHint.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
@@ -223,111 +226,163 @@ private fun PanelHeader(title: String, meta: String) {
 private val AXIS_INSET = 17.dp
 private val AXIS_TRACK_GAP = 4.dp
 private val AXIS_CONTENT_GAP = 8.dp
+private val AXIS_COLUMN_GAP = 6.dp
+private const val AXIS_DP_PER_MINUTE = 0.62f
+
+private data class AxisPlacedEvent(
+    val node: TimelineNodeUi.Lesson,
+    val column: Int,
+    val columnCount: Int,
+)
+
+/** 按真实时间区间分重叠组，组内贪心分列：只有真正重叠的卡片才横向并列。 */
+private fun axisPlacedEvents(nodes: List<TimelineNodeUi>): List<AxisPlacedEvent> {
+    val lessons = nodes.filterIsInstance<TimelineNodeUi.Lesson>().sortedBy { it.startMinute }
+    val out = ArrayList<AxisPlacedEvent>(lessons.size)
+    var i = 0
+    while (i < lessons.size) {
+        val start = i
+        var end = maxOf(lessons[i].endMinute, lessons[i].startMinute)
+        val group = ArrayList<TimelineNodeUi.Lesson>()
+        while (i < lessons.size) {
+            val node = lessons[i]
+            if (i > start && node.startMinute >= end) break
+            group += node
+            val nodeEnd = maxOf(node.endMinute, node.startMinute)
+            if (nodeEnd > end) end = nodeEnd
+            i++
+        }
+        val columnEnds = ArrayList<Int>()
+        val assigned = ArrayList<Pair<TimelineNodeUi.Lesson, Int>>(group.size)
+        group.forEach { node ->
+            val nodeEnd = maxOf(node.endMinute, node.startMinute)
+            val existing = columnEnds.indexOfFirst { it <= node.startMinute }
+            val column = if (existing >= 0) {
+                columnEnds[existing] = nodeEnd
+                existing
+            } else {
+                columnEnds.add(nodeEnd)
+                columnEnds.lastIndex
+            }
+            assigned += node to column
+        }
+        val columnCount = columnEnds.size
+        assigned.forEach { (node, column) ->
+            out += AxisPlacedEvent(node = node, column = column, columnCount = columnCount)
+        }
+    }
+    return out
+}
 
 /**
- * 今天 / 下次上课的纵向日程列表。
+ * 今天 / 下次上课的时间轴。
  *
- * 所有日程（包括时间重叠的）一律从上到下排列，每张卡片直接显示完整内容；
- * 左侧保留课程 / 考试两根连续纵轴，色块跟着各自卡片的高度走，不再按真实时长
- * 拉出大片空白，也不额外加时间刻度。
+ * 左侧两根纵轴按真实时间比例铺满，重叠的日程色块在同一根轴上按真实起止时间重叠；
+ * 右侧卡片上下位置与高度直接对齐左侧色块起止；时间真正重叠的日程横向并列。
  */
 @Composable
-private fun TimelineAxis(nodes: List<TimelineNodeUi>) {
-    val hasCourseTrack = remember(nodes) {
-        nodes.any { it is TimelineNodeUi.Lesson && !it.isExam }
+private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
+    val scheme = MochiTheme.colorScheme
+    val lessons = remember(nodes) { nodes.filterIsInstance<TimelineNodeUi.Lesson>() }
+    if (lessons.isEmpty()) return
+    val layout = remember(nodes) {
+        val spans = lessons.map { it.startMinute to it.endMinute }
+        TimelineLayout(timeSlotsOfSpans(dayBoundsOfSpans(spans), spans))
     }
-    val hasExamTrack = remember(nodes) {
-        nodes.any { it is TimelineNodeUi.Lesson && it.isExam }
+    val baseHeight = remember(layout) {
+        (layout.effectiveMinutes * AXIS_DP_PER_MINUTE).dp.coerceIn(180.dp, 560.dp)
     }
+    val placed = remember(nodes) { axisPlacedEvents(nodes) }
+    val hasCourseTrack = remember(nodes) { lessons.any { !it.isExam } }
+    val hasExamTrack = remember(nodes) { lessons.any { it.isExam } }
     val tracksWidth = AXIS_INSET * ((if (hasCourseTrack) 1 else 0) + (if (hasExamTrack) 1 else 0)) +
         AXIS_TRACK_GAP * (if (hasCourseTrack && hasExamTrack) 1 else 0)
-    Column(Modifier.fillMaxWidth()) {
-        nodes.forEachIndexed { index, node ->
-            val isFirst = index == 0
-            val isLast = index == nodes.lastIndex
-            Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.Top,
-            ) {
-                if (tracksWidth > 0.dp) {
-                    TimelineRailSegment(
-                        node = node,
-                        hasCourseTrack = hasCourseTrack,
-                        hasExamTrack = hasExamTrack,
-                        isFirst = isFirst,
-                        isLast = isLast,
-                        modifier = Modifier.width(tracksWidth).fillMaxHeight(),
-                    )
-                    Spacer(Modifier.width(AXIS_CONTENT_GAP))
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(bottom = if (isLast) 0.dp else 8.dp),
-                ) {
-                    when (node) {
-                        is TimelineNodeUi.Lesson -> DetailTimelineCard(node = node)
-                        is TimelineNodeUi.Now -> NowDivider(node)
+
+    BoxWithConstraints(Modifier.fillMaxWidth().height(baseHeight)) {
+        Canvas(Modifier.matchParentSize()) {
+            val trackWidthPx = AXIS_INSET.toPx()
+            val trackGapPx = AXIS_TRACK_GAP.toPx()
+            fun trackX(isExam: Boolean): Float =
+                if (hasCourseTrack && hasExamTrack && isExam) trackWidthPx + trackGapPx else 0f
+            val trackColor = scheme.surfaceVariant.copy(alpha = 0.7f)
+            if (hasCourseTrack) {
+                drawRoundRect(
+                    color = trackColor,
+                    topLeft = Offset(0f, 0f),
+                    size = Size(trackWidthPx, size.height),
+                    cornerRadius = CornerRadius(9.dp.toPx()),
+                )
+            }
+            if (hasExamTrack) {
+                drawRoundRect(
+                    color = trackColor,
+                    topLeft = Offset(trackX(true), 0f),
+                    size = Size(trackWidthPx, size.height),
+                    cornerRadius = CornerRadius(9.dp.toPx()),
+                )
+            }
+            val barInset = 4.dp.toPx()
+            val barWidth = trackWidthPx - barInset * 2
+            lessons.forEach { node ->
+                val from = layout.fractionOf(node.startMinute)
+                val to = layout.fractionOf(node.endMinute)
+                val top = from * size.height
+                val barHeight = ((to - from) * size.height).coerceAtLeast(2.dp.toPx())
+                val x = trackX(node.isExam) + barInset
+                val color = timelineNodeColor(node, scheme)
+                val alpha = nodeAlpha(node)
+                drawRoundRect(
+                    color = color.copy(alpha = alpha),
+                    topLeft = Offset(x, top),
+                    size = Size(barWidth, barHeight),
+                    cornerRadius = CornerRadius(5.dp.toPx()),
+                )
+                if (node.isExam) {
+                    clipRect(left = x, top = top, right = x + barWidth, bottom = top + barHeight) {
+                        var sx = x - barHeight
+                        while (sx < x + barWidth) {
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.55f),
+                                start = Offset(sx, top + barHeight),
+                                end = Offset(sx + barHeight, top),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                            sx += 5.dp.toPx()
+                        }
                     }
                 }
             }
+            if (nowMinute != null) {
+                val y = layout.fractionOf(nowMinute) * size.height
+                drawLine(
+                    color = scheme.onSurface.copy(alpha = 0.66f),
+                    start = Offset(0f, y),
+                    end = Offset(tracksWidth.toPx(), y),
+                    strokeWidth = 2.dp.toPx(),
+                )
+            }
         }
-    }
-}
-
-@Composable
-private fun TimelineRailSegment(
-    node: TimelineNodeUi,
-    hasCourseTrack: Boolean,
-    hasExamTrack: Boolean,
-    isFirst: Boolean,
-    isLast: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MochiTheme.colorScheme
-    val trackBackground = scheme.surfaceVariant.copy(alpha = 0.7f)
-    val shape = RoundedCornerShape(
-        topStart = if (isFirst) 9.dp else 0.dp,
-        topEnd = if (isFirst) 9.dp else 0.dp,
-        bottomStart = if (isLast) 9.dp else 0.dp,
-        bottomEnd = if (isLast) 9.dp else 0.dp,
-    )
-    fun trackX(isExam: Boolean) = if (hasCourseTrack && hasExamTrack && isExam) {
-        AXIS_INSET + AXIS_TRACK_GAP
-    } else {
-        0.dp
-    }
-    Box(modifier) {
-        if (hasCourseTrack) {
-            Box(
-                Modifier
-                    .width(AXIS_INSET)
-                    .fillMaxHeight()
-                    .clip(shape)
-                    .background(trackBackground),
-            )
-        }
-        if (hasExamTrack) {
-            Box(
-                Modifier
-                    .offset(x = trackX(true))
-                    .width(AXIS_INSET)
-                    .fillMaxHeight()
-                    .clip(shape)
-                    .background(trackBackground),
-            )
-        }
-        if (node is TimelineNodeUi.Lesson) {
-            val color = timelineNodeColor(node, scheme)
-            Box(
-                Modifier
-                    .offset(x = trackX(node.isExam) + 4.dp)
-                    .width(AXIS_INSET - 8.dp)
-                    .fillMaxHeight()
-                    .padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(color.copy(alpha = nodeAlpha(node)))
-                    .then(if (node.isExam) Modifier.examStripes(color) else Modifier),
+        val contentStart = tracksWidth + AXIS_CONTENT_GAP
+        val contentWidth = (maxWidth - contentStart).coerceAtLeast(1.dp)
+        placed.forEach { event ->
+            val span = event.columnCount
+            val columnWidth = if (span <= 1) {
+                contentWidth
+            } else {
+                (contentWidth - AXIS_COLUMN_GAP * (span - 1)) / span.toFloat()
+            }
+            val x = contentStart + (columnWidth + AXIS_COLUMN_GAP) * event.column
+            val from = layout.fractionOf(event.node.startMinute)
+            val to = layout.fractionOf(event.node.endMinute)
+            val y = baseHeight * from
+            val height = (baseHeight * (to - from)).coerceAtLeast(1.dp)
+            TimelineBlockCard(
+                node = event.node,
+                compact = height < 44.dp,
+                modifier = Modifier
+                    .offset(x = x, y = y)
+                    .width(columnWidth)
+                    .height(height),
             )
         }
     }
@@ -339,24 +394,21 @@ private fun nodeAlpha(node: TimelineNodeUi.Lesson): Float = when (node.phase) {
     LessonPhase.Upcoming -> 0.8f
 }
 
-@Composable
-private fun NowDivider(node: TimelineNodeUi.Now) {
-    val scheme = MochiTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(Modifier.weight(1f).height(1.dp).background(scheme.outlineVariant.copy(alpha = 0.7f)))
-        LitStatusPill(text = "现在 ${node.clock}", color = scheme.primary)
-        Box(Modifier.weight(1f).height(1.dp).background(scheme.outlineVariant.copy(alpha = 0.7f)))
-    }
+private fun timelineNodeColor(node: TimelineNodeUi.Lesson, scheme: MochiColorScheme): Color =
+    if (node.isExam) scheme.error else CoursePalette.tint(node.colorIndex, scheme.isDark)
+
+private fun timelineNodeFill(node: TimelineNodeUi.Lesson): Float = when {
+    node.isExam -> 0.14f
+    node.phase == LessonPhase.Done -> 0.05f
+    node.phase == LessonPhase.Ongoing -> 0.16f
+    else -> 0.09f
 }
 
-/** 完整内容的日程卡：名称、状态、时间、备注/地点现在全部直接展示。 */
+/** 卡片直接显示完整内容；高度太短的行程只留名称，避免把字裁掉。 */
 @Composable
-private fun DetailTimelineCard(
+private fun TimelineBlockCard(
     node: TimelineNodeUi.Lesson,
+    compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MochiTheme.colorScheme
@@ -369,28 +421,26 @@ private fun DetailTimelineCard(
     }.joinToString(" · ")
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(color.copy(alpha = timelineNodeFill(node)))
             .then(if (node.isExam) Modifier.examStripes(color) else Modifier)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 8.dp, vertical = if (compact) 2.dp else 2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = node.course,
-                style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
+                style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
                 color = when {
                     node.isExam || node.phase == LessonPhase.Ongoing -> color
                     done -> scheme.onSurfaceVariant
                     else -> scheme.onSurface
                 },
-                maxLines = 2,
+                maxLines = if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (node.pill.isNotBlank()) {
-                Spacer(Modifier.width(8.dp))
+            if (!compact && node.pill.isNotBlank()) {
+                Spacer(Modifier.width(6.dp))
                 LitStatusPill(
                     text = node.pill,
                     color = when {
@@ -402,34 +452,26 @@ private fun DetailTimelineCard(
                 )
             }
         }
-        if (meta.isNotBlank()) {
-            Text(
-                text = meta,
-                style = MochiTheme.textStyles.footnote,
-                color = scheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        node.footer?.takeIf { it.isNotBlank() }?.let { footer ->
-            Text(
-                text = footer,
-                style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
-                color = color,
-                maxLines = 1,
-            )
+        if (!compact) {
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            node.footer?.takeIf { it.isNotBlank() }?.let { footer ->
+                Text(
+                    text = footer,
+                    style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
+                    color = color,
+                    maxLines = 1,
+                )
+            }
         }
     }
-}
-
-private fun timelineNodeColor(node: TimelineNodeUi.Lesson, scheme: MochiColorScheme): Color =
-    if (node.isExam) scheme.error else CoursePalette.tint(node.colorIndex, scheme.isDark)
-
-private fun timelineNodeFill(node: TimelineNodeUi.Lesson): Float = when {
-    node.isExam -> 0.14f
-    node.phase == LessonPhase.Done -> 0.05f
-    node.phase == LessonPhase.Ongoing -> 0.16f
-    else -> 0.09f
 }
 
 /** 考试块的斜纹：红色细线斜着铺满，扫一眼就知道这不是普通课。 */
