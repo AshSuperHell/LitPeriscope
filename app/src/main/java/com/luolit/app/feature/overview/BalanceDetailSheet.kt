@@ -5,7 +5,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +31,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.component.emph
 import com.luolit.app.core.designsystem.icon.LitIcon
@@ -42,11 +41,15 @@ import com.luolit.app.core.model.weekdayLabelOfIso
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiAlign
 import ui.feice.mochi.basic.MochiBarButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
-import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiDropdown
+import ui.feice.mochi.basic.MochiDropdownDefaults
+import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetDetent
@@ -59,14 +62,14 @@ import ui.feice.mochi.theme.MochiTheme
 
 private enum class TradeFilter(val label: String) {
     All("全部"),
-    Expense("支出"),
     Income("充值"),
+    Expense("支出"),
 }
 
 private val TRADE_RANGE_OPTIONS = listOf(
-    7 to "近 7 天",
-    30 to "近 30 天",
-    90 to "近 90 天",
+    7 to "近一周",
+    30 to "近30天",
+    90 to "近90天",
 )
 
 /**
@@ -94,7 +97,7 @@ internal fun BalanceDetailSheet(
 
     // 初始在半屏态不显示、也不请求流水；上拉到超过半屏阈值或点击底部提示后才展开并懒加载
     var tradesExpanded by remember { mutableStateOf(false) }
-    var selectedDays by remember { mutableIntStateOf(30) }
+    var selectedDays by remember { mutableIntStateOf(7) }
     var filter by remember { mutableStateOf(TradeFilter.All) }
 
     val density = LocalDensity.current
@@ -285,78 +288,97 @@ private fun CardTradesSection(
             .entries
             .sortedByDescending { it.key }
     }
+    val rangeItems = remember {
+        persistentListOf(*TRADE_RANGE_OPTIONS.map { MochiItem(it.second) }.toTypedArray())
+    }
+    val filterItems = remember {
+        persistentListOf(*TradeFilter.entries.map { MochiItem(it.label) }.toTypedArray())
+    }
+    val rangeIndex = TRADE_RANGE_OPTIONS.indexOfFirst { it.first == selectedDays }.coerceAtLeast(0)
+    val filterIndex = TradeFilter.entries.indexOf(filter).coerceAtLeast(0)
+    var rangeOpen by remember { mutableStateOf(false) }
+    var filterOpen by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 标题与刷新入口
+        Text(
+            text = "消费流水",
+            style = emph(MochiTheme.textStyles.titleMedium, FontWeight.SemiBold),
+            color = scheme.onSurface,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+
+        // 一排三个控件：时间范围、收支类型、刷新
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "消费流水",
-                style = emph(MochiTheme.textStyles.titleMedium, FontWeight.SemiBold),
-                color = scheme.onSurface,
-            )
-            if (card.tradesBusy) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    MochiActivityIndicator(size = 14.dp)
+            MochiDropdown(
+                expanded = rangeOpen,
+                onExpandedChange = { rangeOpen = it },
+                items = rangeItems,
+                selectedIndex = rangeIndex,
+                onItemClick = { index ->
+                    rangeOpen = false
+                    TRADE_RANGE_OPTIONS.getOrNull(index)?.let { onSelectDays(it.first) }
+                },
+                modifier = Modifier.weight(1f),
+                menuWidth = 148.dp,
+                buttonMinHeight = 36.dp,
+                buttonPadding = PaddingValues(horizontal = 12.dp),
+                buttonContent = {
                     Text(
-                        text = "刷新中…",
-                        style = MochiTheme.textStyles.footnote,
-                        color = scheme.onSurfaceVariant,
+                        text = TRADE_RANGE_OPTIONS.getOrNull(rangeIndex)?.second.orEmpty(),
+                        style = MochiTheme.textStyles.body,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(Modifier.width(4.dp))
+                    LitIcon(name = LitIcons.ChevronDown, size = 14.dp)
+                },
+            )
+            MochiDropdown(
+                expanded = filterOpen,
+                onExpandedChange = { filterOpen = it },
+                items = filterItems,
+                selectedIndex = filterIndex,
+                onItemClick = { index ->
+                    filterOpen = false
+                    TradeFilter.entries.getOrNull(index)?.let(onSelectFilter)
+                },
+                modifier = Modifier.weight(1f),
+                menuWidth = 124.dp,
+                buttonMinHeight = 36.dp,
+                buttonPadding = PaddingValues(horizontal = 12.dp),
+                behavior = MochiDropdownDefaults.behavior(align = MochiAlign.End),
+                buttonContent = {
+                    Text(
+                        text = filter.label,
+                        style = MochiTheme.textStyles.body,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    LitIcon(name = LitIcons.ChevronDown, size = 14.dp)
+                },
+            )
+            MochiButton(
+                onClick = onRefresh,
+                enabled = !card.tradesBusy,
+                style = MochiButtonStyle.Tonal,
+                minHeight = 36.dp,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) {
+                if (card.tradesBusy) {
+                    MochiActivityIndicator(size = 12.dp)
+                    Spacer(Modifier.width(5.dp))
                 }
-            } else {
-                MochiButton(
-                    onClick = onRefresh,
-                    style = MochiButtonStyle.Text,
-                    minHeight = 32.dp,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) {
-                    Text("刷新")
-                }
-            }
-        }
-
-        // 时间范围与收支筛选（轻量横向滚动，零离屏遮罩）
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TRADE_RANGE_OPTIONS.forEach { (days, label) ->
-                MochiChip(
-                    label = label,
-                    selected = selectedDays == days,
-                    onClick = { onSelectDays(days) },
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TradeFilter.entries.forEach { item ->
-                MochiChip(
-                    label = item.label,
-                    selected = filter == item,
-                    onClick = { onSelectFilter(item) },
-                )
+                Text(if (card.tradesBusy) "刷新中" else "刷新")
             }
         }
 

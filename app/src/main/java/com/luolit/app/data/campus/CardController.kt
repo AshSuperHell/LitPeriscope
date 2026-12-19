@@ -306,7 +306,7 @@ class CardController(
      *  - 非强制刷新且缓存已覆盖目标天数且 3 分钟内拉取过，直接复用缓存；
      *  - 遇到会话失效（`auth = true`）时自动复用 [fetchOrRenew] 静默换取新 `JSESSIONID` 后重试一次。
      */
-    fun fetchTrades(days: Int = 30, force: Boolean = false) {
+    fun fetchTrades(days: Int = 7, force: Boolean = false) {
         val targetDays = days.coerceIn(7, 90)
         val gen = gate.current()
         tradesJob?.cancel()
