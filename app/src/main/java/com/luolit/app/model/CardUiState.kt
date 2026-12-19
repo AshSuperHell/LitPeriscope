@@ -33,6 +33,7 @@ data class CardUiState(
     val cardStatus: String = "",
     val statusBusy: Boolean = false,
     val statusError: String? = null,
+    val lossBusy: Boolean = false,
 ) {
     /** 有数字可显示。 */
     val hasBalance: Boolean get() = balance.isNotBlank()

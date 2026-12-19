@@ -50,6 +50,10 @@ import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiDropdown
 import ui.feice.mochi.basic.MochiDropdownDefaults
 import ui.feice.mochi.basic.MochiItem
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiConfirmationDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetDetent
@@ -83,6 +87,8 @@ internal fun BalanceDetailSheet(
     onOpenSettings: () -> Unit,
     onLoadTrades: (days: Int, force: Boolean) -> Unit,
     onLoadCardStatus: (force: Boolean) -> Unit = {},
+    onReportLoss: () -> Unit = {},
+    onCancelLoss: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
@@ -99,6 +105,8 @@ internal fun BalanceDetailSheet(
     var tradesExpanded by remember { mutableStateOf(false) }
     var selectedDays by remember { mutableIntStateOf(7) }
     var filter by remember { mutableStateOf(TradeFilter.All) }
+    var confirmLoss by remember { mutableStateOf(false) }
+    var confirmUnhang by remember { mutableStateOf(false) }
 
     val density = LocalDensity.current
     val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
@@ -197,15 +205,42 @@ internal fun BalanceDetailSheet(
                     onClick = onOpenSettings,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
-            } else if (card.canRecharge) {
-                MochiButton(
-                    onClick = onRecharge,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    style = MochiButtonStyle.Filled,
-                    enabled = !card.recharging,
-                    minHeight = 48.dp,
+            } else {
+                if (card.canRecharge) {
+                    MochiButton(
+                        onClick = onRecharge,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        style = MochiButtonStyle.Filled,
+                        enabled = !card.recharging,
+                        minHeight = 48.dp,
+                    ) {
+                        Text("充值")
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("充值")
+                    MochiButton(
+                        onClick = { confirmLoss = true },
+                        modifier = Modifier.weight(1f),
+                        style = MochiButtonStyle.Tonal,
+                        enabled = !card.lossBusy,
+                        minHeight = 44.dp,
+                    ) {
+                        Text(if (card.lossBusy) "处理中…" else "卡片挂失")
+                    }
+                    MochiButton(
+                        onClick = { confirmUnhang = true },
+                        modifier = Modifier.weight(1f),
+                        style = MochiButtonStyle.Tonal,
+                        enabled = !card.lossBusy,
+                        minHeight = 44.dp,
+                    ) {
+                        Text(if (card.lossBusy) "处理中…" else "卡片解挂")
+                    }
                 }
             }
 
@@ -251,6 +286,49 @@ internal fun BalanceDetailSheet(
             Spacer(Modifier.height(8.dp))
         }
     }
+
+    MochiConfirmationDialog(
+        visible = confirmLoss,
+        onDismissRequest = { confirmLoss = false },
+        title = "确认挂失校园卡？",
+        message = "挂失后实体卡与消费功能将立即冻结。找回后可在此点击「卡片解挂」恢复使用。",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "取消",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmLoss = false },
+            ),
+            MochiDialogAction(
+                label = "确认挂失",
+                role = MochiDialogActionRole.Destructive,
+                onClick = {
+                    confirmLoss = false
+                    onReportLoss()
+                },
+            ),
+        ),
+    )
+
+    MochiConfirmationDialog(
+        visible = confirmUnhang,
+        onDismissRequest = { confirmUnhang = false },
+        title = "确认解挂校园卡？",
+        message = "解挂后校园卡将恢复正常刷卡消费，请确认卡片已在手中。",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "取消",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmUnhang = false },
+            ),
+            MochiDialogAction(
+                label = "确认解挂",
+                onClick = {
+                    confirmUnhang = false
+                    onCancelLoss()
+                },
+            ),
+        ),
+    )
 }
 
 @Composable

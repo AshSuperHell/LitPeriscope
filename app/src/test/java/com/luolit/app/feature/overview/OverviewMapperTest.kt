@@ -494,7 +494,7 @@ class OverviewMapperTest {
     }
 
     @Test
-    fun `校园卡状态忙碌位原样透传`() {
+    fun `校园卡状态与挂失忙碌位原样透传`() {
         val card = state(
             card = CardUiState(
                 bound = true,
@@ -502,10 +502,12 @@ class OverviewMapperTest {
                 cardStatus = "正常",
                 statusBusy = true,
                 statusError = null,
+                lossBusy = true,
             ),
         ).cards.filterIsInstance<OverviewCardUi.Balance>().single()
         assertEquals("正常", card.cardStatus)
         assertTrue(card.statusBusy)
+        assertTrue(card.lossBusy)
     }
 
     @Test

@@ -139,6 +139,7 @@ sealed interface OverviewCardUi {
         val cardStatus: String = "",
         val statusBusy: Boolean = false,
         val statusError: String? = null,
+        val lossBusy: Boolean = false,
     ) : OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Card
     }

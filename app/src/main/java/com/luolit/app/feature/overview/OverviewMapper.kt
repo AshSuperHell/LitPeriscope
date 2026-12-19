@@ -456,6 +456,7 @@ private fun buildBalance(
         cardStatus = card.cardStatus,
         statusBusy = card.statusBusy,
         statusError = card.statusError,
+        lossBusy = card.lossBusy,
     )
 }
 
