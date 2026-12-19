@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,6 +23,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.model.NotifyUiState
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiConfirmationDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
@@ -35,6 +43,7 @@ internal fun KeepAlivePage(
     onOpenBackgroundPowerSettings: () -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
+    var confirmDisable by remember { mutableStateOf(false) }
 
     OnboardingBackButton(onClick = onBack)
 
@@ -85,7 +94,9 @@ internal fun KeepAlivePage(
             )
             MochiSwitch(
                 checked = notify.keepAliveOn,
-                onCheckedChange = onSetKeepAlive,
+                onCheckedChange = { on ->
+                    if (on) onSetKeepAlive(true) else confirmDisable = true
+                },
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -160,5 +171,27 @@ internal fun KeepAlivePage(
         style = MochiTheme.textStyles.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
         color = if (notify.keepAliveOn && missing.isEmpty()) TealIconTint else scheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 4.dp),
+    )
+
+    MochiConfirmationDialog(
+        visible = confirmDisable,
+        onDismissRequest = { confirmDisable = false },
+        title = "关闭后台保活？",
+        message = "关闭后不再每 15 分钟自动续统一身份会话，校园卡、电费可能更快掉线。确定关闭吗？",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "保持开启",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmDisable = false },
+            ),
+            MochiDialogAction(
+                label = "确认关闭",
+                role = MochiDialogActionRole.Destructive,
+                onClick = {
+                    confirmDisable = false
+                    onSetKeepAlive(false)
+                },
+            ),
+        ),
     )
 }

@@ -91,6 +91,7 @@ internal fun SettingsScaffold(
     var confirmLogoutEdu by remember { mutableStateOf(false) }
     var confirmLogoutSso by remember { mutableStateOf(false) }
     var confirmFullLogout by remember { mutableStateOf(false) }
+    var confirmDisableKeepAlive by remember { mutableStateOf(false) }
 
     // mapper 拿不到页面自己的状态（它必须是纯函数），所以「打开 sheet」这类意图
     // 由页面截下来处理，其余原样转发给 ViewModel。
@@ -105,6 +106,7 @@ internal fun SettingsScaffold(
             askLogoutEdu = { confirmLogoutEdu = true },
             askLogoutSso = { confirmLogoutSso = true },
             askFullLogout = { confirmFullLogout = true },
+            askDisableKeepAlive = { confirmDisableKeepAlive = true },
         )
     }
 
@@ -368,6 +370,30 @@ internal fun SettingsScaffold(
         ),
     )
 
+    /* ---------------- 保活关闭确认 ---------------- */
+    // 默认开着，关闭等于主动放弃自动续会话；再确认一次，避免误触后以为还保活着
+    MochiConfirmationDialog(
+        visible = confirmDisableKeepAlive,
+        onDismissRequest = { confirmDisableKeepAlive = false },
+        title = "关闭后台保活？",
+        message = "关闭后不再每 15 分钟自动续统一身份会话，校园卡、电费可能更快掉线。确定关闭吗？",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "保持开启",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmDisableKeepAlive = false },
+            ),
+            MochiDialogAction(
+                label = "确认关闭",
+                role = MochiDialogActionRole.Destructive,
+                onClick = {
+                    confirmDisableKeepAlive = false
+                    actions.setKeepAlive(false)
+                },
+            ),
+        ),
+    )
+
     /* ---------------- 网盘数据 ---------------- */
     val remoteStats = state.dav.remoteStats
     MochiConfirmationDialog(
@@ -569,6 +595,7 @@ private class PageActions(
     private val askLogoutEdu: () -> Unit,
     private val askLogoutSso: () -> Unit,
     private val askFullLogout: () -> Unit,
+    private val askDisableKeepAlive: () -> Unit,
 ) : SettingsActions by delegate {
 
     override fun editNickname(current: String) = openNickname(current)
@@ -586,4 +613,9 @@ private class PageActions(
     override fun logoutSso() = askLogoutSso()
 
     override fun fullLogout() = askFullLogout()
+
+    // 默认开启的保活，关闭前再确认一次；开启直接生效
+    override fun setKeepAlive(on: Boolean) {
+        if (on) delegate.setKeepAlive(true) else askDisableKeepAlive()
+    }
 }

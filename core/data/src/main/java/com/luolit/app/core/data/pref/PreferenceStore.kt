@@ -391,8 +391,15 @@ class PreferenceStore(context: Context) {
         get() = num(KEY_POWER_LOW_ALERT_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_POWER_LOW_ALERT_AT, value) }
 
+    /**
+     * 统一身份后台保活默认开启；用户明确关掉才写 `off`。
+     *
+     * 关闭后不再每 15 分钟自动续会话，校园卡、电费可能更快掉线，所以界面在关闭时
+     * 还要再确认一次。退出登录时 [resetSessionScoped] 会显式写 `off`，避免没有凭证
+     * 还继续排探针。
+     */
     var keepAliveOn: Boolean
-        get() = str(KEY_KEEP_ALIVE_ON) == "on"
+        get() = str(KEY_KEEP_ALIVE_ON, "on") == "on"
         set(value) = writeSyncPref(KEY_KEEP_ALIVE_ON, JsonPrimitive(if (value) "on" else "off"))
 
     var keepAliveLastAt: Long
@@ -660,7 +667,8 @@ class PreferenceStore(context: Context) {
             remove(KEY_KEEP_ALIVE_LAST_SUMMARY)
             remove(KEY_CLASS_REMINDER_ON)
             remove(KEY_POWER_LOW_ALERT_ON)
-            remove(KEY_KEEP_ALIVE_ON)
+            // 保活默认开，退出登录必须显式写 off；否则删键后会按默认值重新变成开启
+            putString(KEY_KEEP_ALIVE_ON, "off")
             remove(KEY_CHECKIN_REMINDER_ON)
             remove(KEY_CHECKIN_REMINDER_NEXT_AT)
             // 自动重登开关与熔断状态：换人登录一并清掉，避免下一个账户继承上一个的开关

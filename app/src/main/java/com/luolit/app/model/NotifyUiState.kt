@@ -12,7 +12,8 @@ data class NotifyUiState(
     val classReminderOn: Boolean = false,
     val powerLowAlertOn: Boolean = false,
     val checkinReminderOn: Boolean = false,
-    val keepAliveOn: Boolean = false,
+    /** 统一身份后台保活默认开启；用户确认关闭后才为 false。 */
+    val keepAliveOn: Boolean = true,
     /** 上一次探针成功的时刻与结论，0 / 空串表示还没跑过。 */
     val keepAliveLastAt: Long = 0L,
     val keepAliveLastSummary: String = "",
