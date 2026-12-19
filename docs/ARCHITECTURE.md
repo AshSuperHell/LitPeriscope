@@ -77,7 +77,7 @@ com.luolit.app
 │   │   └── UpdateController.kt       版本检查
 │   ├── charger/ChargerController.kt  充电桩：本地目录、实时插座状态、校区/搜索/筛选、详情与计费规则
 │   └── campus/                       统一身份域，六件套
-│       ├── CardController.kt         校园卡：余额、状态、挂失/解挂、流水、静默续签、充值下单
+│       ├── CardController.kt         校园卡：余额、只读状态查询、流水、静默续签、充值下单
 │       ├── PowerController.kt        电费：读数、用量预测、充值（换票路径与卡不同）
 │       ├── SsoController.kt          统一身份：Keystore 凭证与自动重登熔断
 │       ├── CampusCoordinator.kt      跨域动作：绑定回调、模拟掉线、重登诊断、解绑
@@ -110,7 +110,7 @@ core/
 ├── data/
 │   ├── net/                LitHttp（唯一 HTTP 出口，OkHttp 5）、LitApi（教务接口 + 登录失效判定）、ApiException
 │   ├── jw/                 DataService（一次刷新 = 一个 Snapshot）、JwAuth、手动考试、周次锚点、登录日志
-│   ├── card/               CardApi、充值、CardLossService（卡状态 / 挂失 / 解挂）
+│   ├── card/               CardApi、充值、CardStatusService（只读卡状态查询）
 │   ├── charger/            ChargerService（cdj.topwayzk.com 公开只读接口）
 │   ├── campus/             洗浴、WaterValveService（远程水阀）、电费、查寝、用电预测
 │   ├── sync/               WebDav 客户端、同步包与冲突判定
@@ -569,9 +569,8 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 `error`（最近一次失败的原因）。界面按 `when { busy / !bound / else }` 给**唯一一个**动作，
 不做「绑定 + 刷新」并排——没绑定时刷新没有意义。
 
-余额详情里的**实时卡状态与挂失 / 解挂**由 `CardLossService` 负责（只读状态页解析与表单提交；
-提交前界面二次确认，成功后同步新状态）。流水筛选（时间范围 / 类型 / 刷新）只影响本机已缓存的
-消费流水展示，不增加网络写操作。
+余额详情里的**实时卡状态**由 `CardStatusService` 只读解析状态页得到（不提交挂失 / 解挂操作）。
+流水筛选（时间范围 / 类型 / 刷新）只影响本机已缓存的消费流水展示，不增加网络写操作。
 
 #### 充电桩与澡堂水控
 
@@ -825,7 +824,7 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
 
 ## 6. 测试策略
 
-- 纯逻辑（课表时间轴、学期进度、每周课量、下次上课、考试倒计时、学期代码、版本比较、考试解析、手动考试校验与合并、成绩筛选范围、校园卡首页解析与卡片文案、卡状态/挂失解析、水阀服务、充电桩状态解析）走 JUnit 直测，不碰 Android 框架。
+- 纯逻辑（课表时间轴、学期进度、每周课量、下次上课、考试倒计时、学期代码、版本比较、考试解析、手动考试校验与合并、成绩筛选范围、校园卡首页解析与卡片文案、卡状态解析、水阀服务、充电桩状态解析）走 JUnit 直测，不碰 Android 框架。
 - 涉及资源与 Context 的走 Robolectric（当前只缓存了 sdk 35 的 `android-all`，`@Config(sdk = [35])`）。
 - **有状态的场景**（登录态失效 → 只读）也让 `TaskViewModel` 在 Robolectric 里跑：用真实的 `Store` 造
   「有缓存 + 无 cookie + 失效标记」的现场，断言阶段、只读标记、写操作是否被拦、刷新是否改成拉登录。
