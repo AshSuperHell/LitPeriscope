@@ -357,6 +357,31 @@ class OverviewMapperTest {
     }
 
     @Test
+    fun `今天考完的考试不再进时间轴计数和节点`() {
+        val doneExam = Exam(
+            date = today.toString(),
+            startTime = "08:00",
+            endTime = "09:40",
+            course = "java web",
+            place = "待定",
+        )
+        // 下午还有课：不能因为 free=false 就把已结束的考试继续算进「今天」
+        val laterLesson = lesson("14:30", "16:10")
+        val card = state(
+            snapshot = snapshot(weeks = listOf(week(lessons = listOf(laterLesson)))),
+            manualExams = listOf(doneExam),
+            nowMinute = minute(10, 0),
+        ).timeline()
+        assertEquals("今天", card.panelTitle)
+        assertEquals("1 节", card.panelMeta)
+        assertFalse("考完的考试不该再出现在提示里：${card.hint}", card.hint.contains("考试"))
+        assertTrue(
+            "考完的考试不该还挂在今天的轴上",
+            card.nodes.filterIsInstance<TimelineNodeUi.Lesson>().none { it.isExam },
+        )
+    }
+
+    @Test
     fun `空闲时没有强调色`() {
         val s = state(snapshot = snapshot())
         assertEquals(-1, s.timeline().colorIndex)

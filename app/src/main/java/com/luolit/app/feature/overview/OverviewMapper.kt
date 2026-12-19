@@ -240,7 +240,8 @@ private fun buildTimeline(
     val todayExams = allExams.filter {
         it.date == todayIso && it.startTime.isNotBlank() && it.endTime.isNotBlank()
     }
-    // 已结束的考试不再算「今天还有」，与 OverviewLogic.upcomingExams 的口径保持一致
+    // 已结束的考试不再算「今天还有」，也绝不进今天的时间轴计数与节点：
+    // 只考完一场、下午还有课时，旧逻辑仍把这场算进「今天」的考试数，考完还显示还有考试。
     val remainingTodayExams = todayExams.filter { it.endMinute > nowMinute }
     val futureExams = allExams.filter {
         it.date > todayIso && it.startTime.isNotBlank() && it.endTime.isNotBlank()
@@ -277,9 +278,9 @@ private fun buildTimeline(
         panelTitle = "今天"
         panelMeta = buildList {
             if (lessons.isNotEmpty()) add("${lessons.size} 节")
-            if (todayExams.isNotEmpty()) add("${todayExams.size} 场考试")
+            if (remainingTodayExams.isNotEmpty()) add("${remainingTodayExams.size} 场考试")
         }.joinToString(" · ").ifBlank { "没有排课" }
-        nodes = todayNodes(lessons = lessons, exams = todayExams, now = nowMinute)
+        nodes = todayNodes(lessons = lessons, exams = remainingTodayExams, now = nowMinute)
     } else {
         panelTitle = when {
             nextDate == null -> "下次上课"
