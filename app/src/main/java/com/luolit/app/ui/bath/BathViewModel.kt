@@ -72,10 +72,25 @@ class BathViewModel(
         override fun openOfficial() = controller.requestOpenWeb()
 
         override fun dismissMessage() = controller.dismissMessage()
+
+        override fun openValve(poscode: String) = controller.openValve(poscode)
+
+        override fun closeValve() = controller.closeValve()
+
+        override fun dismissActiveValve() = controller.dismissActiveValve()
+
+        override fun bindDevice(poscode: String) = controller.bindDevice(poscode)
+
+        override fun unbindDevice(poscode: String) = controller.unbindDevice(poscode)
     }
 
     private fun map(raw: com.luolit.app.model.BathUiState): BathUiState =
-        BathMapper.of(raw, LocalDate.now(), BathMapper.nowMinuteOf(LocalTime.now()))
+        BathMapper.of(
+            raw = raw,
+            today = LocalDate.now(),
+            nowMinute = BathMapper.nowMinuteOf(LocalTime.now()),
+            nowMillis = System.currentTimeMillis(),
+        )
 
     companion object {
         /** 时钟节拍：30 秒。与概览页一致。 */

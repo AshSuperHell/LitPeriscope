@@ -403,6 +403,31 @@ class Store(private val context: Context) {
         get() = num(KEY_BATH_LAST_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_BATH_LAST_AT, value) }
 
+    var bathBoundDevices: List<String>
+        get() = str(KEY_BATH_BOUND_DEVICES)
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        set(value) = prefs.edit {
+            putString(
+                KEY_BATH_BOUND_DEVICES,
+                value.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(","),
+            )
+        }
+
+    var bathActiveValveCode: String
+        get() = str(KEY_BATH_ACTIVE_VALVE_CODE)
+        set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_VALVE_CODE, value) }
+
+    var bathActiveValveOpenAppId: String
+        get() = str(KEY_BATH_ACTIVE_VALVE_APPID)
+        set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_VALVE_APPID, value) }
+
+    var bathActiveValveAt: Long
+        get() = num(KEY_BATH_ACTIVE_VALVE_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_BATH_ACTIVE_VALVE_AT, value) }
+
     /** 导出澡堂偏好与当前预约缓存（不含 cookie / waterOpenId）。 */
     fun exportBath(): SyncBath? = SyncBath(
         defaultCode = bathDefaultCode,
@@ -449,6 +474,10 @@ class Store(private val context: Context) {
             remove(KEY_BATH_DISMISSED_ORDER_NO)
             remove(KEY_BATH_NOTIFIED_KEY)
             remove(KEY_BATH_LAST_AT)
+            remove(KEY_BATH_BOUND_DEVICES)
+            remove(KEY_BATH_ACTIVE_VALVE_CODE)
+            remove(KEY_BATH_ACTIVE_VALVE_APPID)
+            remove(KEY_BATH_ACTIVE_VALVE_AT)
         }
     }
 
@@ -801,6 +830,10 @@ class Store(private val context: Context) {
         const val KEY_BATH_DISMISSED_ORDER_NO = "bathDismissedOrderNo"
         const val KEY_BATH_NOTIFIED_KEY = "bathNotifiedKey"
         const val KEY_BATH_LAST_AT = "bathLastAt"
+        const val KEY_BATH_BOUND_DEVICES = "bathBoundDevices"
+        const val KEY_BATH_ACTIVE_VALVE_CODE = "bathActiveValveCode"
+        const val KEY_BATH_ACTIVE_VALVE_APPID = "bathActiveValveOpenAppId"
+        const val KEY_BATH_ACTIVE_VALVE_AT = "bathActiveValveAt"
         const val KEY_POWER_BUILDING = "powerBuilding"
         const val KEY_POWER_ROOM = "powerRoom"
         const val KEY_POWER_DEVICES = "powerDevices"

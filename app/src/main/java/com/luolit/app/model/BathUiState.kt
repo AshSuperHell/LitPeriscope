@@ -1,6 +1,7 @@
 package com.luolit.app.model
 
 import com.luolit.app.core.data.campus.BathService
+import com.luolit.app.core.data.campus.WaterValveService
 
 /**
  * 澡堂用水码（`ecard.lit.edu.cn/bathroom`）的界面状态。
@@ -38,6 +39,14 @@ data class BathUiState(
     val message: String? = null,
     val messageErr: Boolean = false,
     val error: String? = null,
+    /** 已绑定的水控终端设备。 */
+    val boundDevices: List<WaterValveService.BoundDevice> = emptyList(),
+    val boundDevicesLoaded: Boolean = false,
+    /** 本地记录的当前开阀设备（机器端可能已手动关闭，界面需始终保留一键清除出口）。 */
+    val activeValve: WaterValveService.ActiveValve? = null,
+    val valveOpeningCode: String? = null,
+    val valveClosing: Boolean = false,
+    val deviceManaging: Boolean = false,
 ) {
     /** 有没有一条待展示的用水码（决定首页要不要显示「当前用水码」入口）。 */
     val hasActiveOrder: Boolean get() = activeOrder != null

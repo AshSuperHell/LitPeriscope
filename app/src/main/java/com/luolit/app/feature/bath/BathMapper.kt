@@ -21,17 +21,25 @@ object BathMapper {
     private val TIME_FMT = DateTimeFormatter.ofPattern("H:mm")
     private val DATE_FMT = DateTimeFormatter.ofPattern("M月d日")
 
+    /** 本地开阀超过 5 分钟就轻声提醒「如已在机器上关水可清除」。 */
+    const val VALVE_STALE_HINT_MS = 5 * 60_000L
+
+    /** 本地开阀超过 30 分钟自动视作已结束并隐藏，避免长期滞留。 */
+    const val VALVE_AUTO_EXPIRE_MS = 30 * 60_000L
+
     /**
      * 把原始状态翻成页面状态。
      *
      * @param raw `data` 层 `BathController` 产出的状态
      * @param today 今天（界面每次重组都会传 `LocalDate.now()`，单测里传固定值）
      * @param nowMinute 现在几点几分（0~1439），用来算「还剩几分钟」与时段是否已过
+     * @param nowMillis 当前时间戳，用来算水阀已开启时长与自动过期
      */
     fun of(
         raw: RawBathUiState,
         today: LocalDate,
         nowMinute: Int,
+        nowMillis: Long = System.currentTimeMillis(),
     ): BathUiState {
         val active = raw.activeOrder?.let { order ->
             ActiveOrderUi(
@@ -42,6 +50,18 @@ object BathMapper {
                 dateLabel = dateLabelOf(order.orderDate, today),
                 orderNo = order.orderNo,
             )
+        }
+        val activeValve = raw.activeValve?.let { valve ->
+            val elapsedMs = (nowMillis - valve.openedAt).coerceAtLeast(0L)
+            if (valve.openedAt <= 0L || elapsedMs >= VALVE_AUTO_EXPIRE_MS) {
+                null
+            } else {
+                ActiveValveUi(
+                    poscode = valve.poscode,
+                    elapsedLabel = valveElapsedOf(valve.openedAt, nowMillis),
+                    staleHint = elapsedMs >= VALVE_STALE_HINT_MS,
+                )
+            }
         }
         return BathUiState(
             bound = raw.bound,
@@ -80,7 +100,29 @@ object BathMapper {
             message = raw.message,
             messageErr = raw.messageErr,
             error = raw.error,
+            boundDevices = raw.boundDevices.map { dev ->
+                BoundDeviceUi(
+                    poscode = dev.poscode,
+                    isActive = activeValve?.poscode == dev.poscode,
+                )
+            },
+            boundDevicesLoaded = raw.boundDevicesLoaded,
+            activeValve = activeValve,
+            valveOpeningCode = raw.valveOpeningCode,
+            valveClosing = raw.valveClosing,
+            deviceManaging = raw.deviceManaging,
         )
+    }
+
+    /** 「刚刚开启」/「已开启 N 分钟」/「已开启 H 小时 M 分」。 */
+    fun valveElapsedOf(openedAt: Long, nowMillis: Long): String {
+        if (openedAt <= 0L) return ""
+        val minutes = ((nowMillis - openedAt).coerceAtLeast(0L) / 60_000L).toInt()
+        return when {
+            minutes < 1 -> "刚刚开启"
+            minutes < 60 -> "已开启 $minutes 分钟"
+            else -> "已开启 ${minutes / 60} 小时 ${minutes % 60} 分"
+        }
     }
 
     /** 历史记录最多列几条：更早的预约没有操作价值，只是把页面撑长。 */

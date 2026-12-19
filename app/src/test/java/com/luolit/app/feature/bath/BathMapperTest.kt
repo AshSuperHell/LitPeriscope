@@ -1,6 +1,7 @@
 package com.luolit.app.feature.bath
 
 import com.luolit.app.core.data.campus.BathService
+import com.luolit.app.core.data.campus.WaterValveService
 import com.luolit.app.model.BathUiState as RawBathUiState
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -517,5 +518,50 @@ class BathMapperTest {
         assertEquals("开元校区第二浴池", ui.name)
         assertEquals("14:00 – 22:00", ui.openRange)
         assertTrue("夹具默认给了 3 个时段，不应被过滤掉", ui.slots.isNotEmpty())
+    }
+
+    // -- 绑定设备与远程开阀状态 -------------------------------------------- //
+
+    @Test
+    fun `开阀时长文案与五分钟提醒标记`() {
+        val now = 1_000_000_000L
+        assertEquals("刚刚开启", BathMapper.valveElapsedOf(now - 20_000L, now))
+        assertEquals("已开启 4 分钟", BathMapper.valveElapsedOf(now - 4 * 60_000L, now))
+        assertEquals("已开启 1 小时 5 分", BathMapper.valveElapsedOf(now - 65 * 60_000L, now))
+
+        val raw = RawBathUiState(
+            bound = true,
+            boundDevices = listOf(
+                WaterValveService.BoundDevice("123456"),
+                WaterValveService.BoundDevice("654321"),
+            ),
+            boundDevicesLoaded = true,
+            activeValve = WaterValveService.ActiveValve(
+                poscode = "123456",
+                openedAt = now - 6 * 60_000L,
+            ),
+        )
+        val ui = BathMapper.of(raw, today, noon, nowMillis = now)
+        assertEquals("123456", ui.activeValve?.poscode)
+        assertEquals("已开启 6 分钟", ui.activeValve?.elapsedLabel)
+        assertTrue(ui.activeValve?.staleHint == true)
+        assertTrue(ui.boundDevices.first { it.poscode == "123456" }.isActive)
+        assertFalse(ui.boundDevices.first { it.poscode == "654321" }.isActive)
+    }
+
+    @Test
+    fun `本地开阀超过三十分钟自动视作已结束`() {
+        val now = 1_000_000_000L
+        val raw = RawBathUiState(
+            bound = true,
+            boundDevices = listOf(WaterValveService.BoundDevice("123456")),
+            activeValve = WaterValveService.ActiveValve(
+                poscode = "123456",
+                openedAt = now - BathMapper.VALVE_AUTO_EXPIRE_MS,
+            ),
+        )
+        val ui = BathMapper.of(raw, today, noon, nowMillis = now)
+        assertNull(ui.activeValve)
+        assertFalse(ui.boundDevices.single().isActive)
     }
 }

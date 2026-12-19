@@ -37,6 +37,12 @@ data class BathUiState(
     val message: String? = null,
     val messageErr: Boolean = false,
     val error: String? = null,
+    val boundDevices: List<BoundDeviceUi> = emptyList(),
+    val boundDevicesLoaded: Boolean = false,
+    val activeValve: ActiveValveUi? = null,
+    val valveOpeningCode: String? = null,
+    val valveClosing: Boolean = false,
+    val deviceManaging: Boolean = false,
 ) {
     /** 有没有一条待展示的用水码。 */
     val hasActive: Boolean get() = active != null
@@ -98,6 +104,20 @@ data class HistoryOrderUi(
     val canceled: Boolean,
 )
 
+/** 一台已绑定的水控终端设备。 */
+data class BoundDeviceUi(
+    val poscode: String,
+    val isActive: Boolean = false,
+)
+
+/** 本地记录的正在开启的水阀设备。 */
+data class ActiveValveUi(
+    val poscode: String,
+    val elapsedLabel: String,
+    /** 开启超过 5 分钟时提示「可能已在机器上关水」。 */
+    val staleHint: Boolean = false,
+)
+
 /**
  * 澡堂页的全部意图。
  *
@@ -128,4 +148,19 @@ interface BathActions {
 
     /** 清掉操作结果横幅。 */
     fun dismissMessage()
+
+    /** 开启指定 6 位设备号的水阀（支持绑定设备或临时输码）。 */
+    fun openValve(poscode: String)
+
+    /** 远程关闭当前水阀（遇到 WATER10005 时自动同步清除本地态）。 */
+    fun closeValve()
+
+    /** 纯本地清除开阀状态（用户在机器上手动关水后用）。 */
+    fun dismissActiveValve()
+
+    /** 绑定 6 位设备号。 */
+    fun bindDevice(poscode: String)
+
+    /** 解绑指定设备。 */
+    fun unbindDevice(poscode: String)
 }
