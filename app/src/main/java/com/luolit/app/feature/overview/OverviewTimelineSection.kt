@@ -1,5 +1,6 @@
 package com.luolit.app.feature.overview
 
+import android.graphics.Paint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -38,11 +39,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.component.emph
@@ -306,9 +310,10 @@ private fun layoutTimelineCluster(events: List<TimelineAxisEvent>): TimelineAxis
  * 折叠成只显示名字的小卡片并横向并列；点开其中一张只放大它自己显示完整内容，
  * 点其他位置还原。
  */
+private val AXIS_LABEL_WIDTH = 26.dp
 private val AXIS_INSET = 17.dp
 private val AXIS_TRACK_GAP = 4.dp
-private val AXIS_CONTENT_GAP = 10.dp
+private val AXIS_CONTENT_GAP = 6.dp
 private const val AXIS_DP_PER_MINUTE = 0.62f
 private val TIMELINE_CARD_HEIGHT = 36.dp
 private val TIMELINE_CARD_GAP = 6.dp
@@ -358,8 +363,25 @@ private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
         val spans = lessonNodes.map { it.startMinute to it.endMinute }
         TimelineLayout(timeSlotsOfSpans(dayBoundsOfSpans(spans), spans))
     }
+    val bounds = remember(nodes) {
+        dayBoundsOfSpans(lessonNodes.map { it.startMinute to it.endMinute })
+    }
     val baseHeightPx = with(density) {
         (layout.effectiveMinutes * AXIS_DP_PER_MINUTE).dp.coerceIn(180.dp, 560.dp).toPx()
+    }
+    val tickStepMinutes = remember(baseHeightPx, density) {
+        when {
+            baseHeightPx / density.density >= 360f -> 60
+            baseHeightPx / density.density >= 200f -> 120
+            else -> 180
+        }
+    }
+    val labelPaint = remember(scheme.onSurfaceVariant, density) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = scheme.onSurfaceVariant.copy(alpha = 0.78f).toArgb()
+            textSize = with(density) { 8.5.sp.toPx() }
+            textAlign = Paint.Align.RIGHT
+        }
     }
     val hasCourseTrack = remember(nodes) { lessonNodes.any { !it.isExam } }
     val hasExamTrack = remember(nodes) { lessonNodes.any { it.isExam } }
@@ -379,15 +401,39 @@ private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
                 ),
         )
         Canvas(Modifier.matchParentSize()) {
+            val labelWidthPx = AXIS_LABEL_WIDTH.toPx()
             val trackWidthPx = AXIS_INSET.toPx()
             val trackGapPx = AXIS_TRACK_GAP.toPx()
+            val tracksStartX = labelWidthPx
             fun trackX(isExam: Boolean): Float =
-                if (hasCourseTrack && hasExamTrack && isExam) trackWidthPx + trackGapPx else 0f
+                tracksStartX + if (hasCourseTrack && hasExamTrack && isExam) trackWidthPx + trackGapPx else 0f
             val trackColor = scheme.surfaceVariant.copy(alpha = 0.7f)
+            // 横向时间刻度与网格：把真实时间距离画出来，避免长考试之间一大片空白没有参照
+            var tick = ((bounds.startMinute + tickStepMinutes - 1) / tickStepMinutes) * tickStepMinutes
+            while (tick <= bounds.endMinute) {
+                // 折叠空档不画刻度：否则 11:40 之后的 12:00–18:00 会全挤在底边
+                val y = layout.fractionOf(tick) * baseHeightPx
+                if (!layout.isCollapsedAt(tick) && y in 0f..size.height) {
+                    drawLine(
+                        color = scheme.outlineVariant.copy(alpha = 0.32f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                    val baseline = (y + 3.dp.toPx()).coerceAtLeast(labelPaint.textSize)
+                    drawContext.canvas.nativeCanvas.drawText(
+                        formatAxisMinute(tick),
+                        labelWidthPx - 4.dp.toPx(),
+                        baseline,
+                        labelPaint,
+                    )
+                }
+                tick += tickStepMinutes
+            }
             if (hasCourseTrack) {
                 drawRoundRect(
                     color = trackColor,
-                    topLeft = Offset(0f, 0f),
+                    topLeft = Offset(tracksStartX, 0f),
                     size = Size(trackWidthPx, size.height),
                     cornerRadius = CornerRadius(9.dp.toPx()),
                 )
@@ -434,8 +480,8 @@ private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
                 val y = layout.fractionOf(nowMinute) * baseHeightPx
                 drawLine(
                     color = scheme.onSurface.copy(alpha = 0.66f),
-                    start = Offset(0f, y),
-                    end = Offset(tracksWidth.toPx(), y),
+                    start = Offset(tracksStartX, y),
+                    end = Offset(tracksStartX + tracksWidth.toPx(), y),
                     strokeWidth = 2.dp.toPx(),
                 )
             }
@@ -459,10 +505,11 @@ private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
                 }
             },
         ) { measurables, constraints ->
+            val contentStartDp = AXIS_LABEL_WIDTH + tracksWidth + AXIS_CONTENT_GAP
             val contentWidth = (constraints.maxWidth - with(density) {
-                (tracksWidth + AXIS_CONTENT_GAP).toPx()
+                contentStartDp.toPx()
             }).coerceAtLeast(1f).toInt()
-            val railStart = with(density) { (tracksWidth + AXIS_CONTENT_GAP).toPx() }.roundToInt()
+            val railStart = with(density) { contentStartDp.toPx() }.roundToInt()
             val gapPx = with(density) { TIMELINE_CARD_GAP.toPx() }
             val placementsFlat = placements.flatten()
             val measured = arrayOfNulls<androidx.compose.ui.layout.Placeable>(measurables.size)
@@ -539,6 +586,9 @@ private fun TimelineAxis(nodes: List<TimelineNodeUi>, nowMinute: Int?) {
     }
 }
 
+private fun formatAxisMinute(minute: Int): String =
+    "%02d:%02d".format(minute / 60, minute % 60)
+
 private fun nodeAlpha(node: TimelineNodeUi.Lesson): Float = when (node.phase) {
     LessonPhase.Done -> 0.38f
     LessonPhase.Ongoing -> 1f
@@ -563,12 +613,12 @@ private fun CompactTimelineCard(
             .background(color.copy(alpha = timelineNodeFill(node)))
             .then(if (node.isExam) Modifier.examStripes(color) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 6.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             text = node.course,
-            style = emph(MochiTheme.textStyles.footnote, FontWeight.SemiBold),
+            style = emph(MochiTheme.textStyles.labelMedium, FontWeight.SemiBold),
             color = when {
                 node.isExam || node.phase == LessonPhase.Ongoing -> color
                 done -> scheme.onSurfaceVariant
