@@ -140,6 +140,8 @@ fun ChargerScreen(
                 query = state.query,
                 onQueryChange = actions::updateQuery,
                 placeholder = "搜索名称或编号",
+                // 不要底部实色渐隐：否则玻璃只会取样到页面底色，看起来像纯色胶囊
+                edgeColor = Color.Transparent,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 trailing = {
                     MochiBarIconButton(
