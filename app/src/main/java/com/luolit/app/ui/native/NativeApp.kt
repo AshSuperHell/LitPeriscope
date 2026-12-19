@@ -16,6 +16,11 @@ import com.luolit.app.feature.bath.BathActions
 import com.luolit.app.feature.bath.BathScreen
 import com.luolit.app.feature.bath.BathUiState
 import com.luolit.app.feature.campus.CampusScreen
+import com.luolit.app.feature.charger.ChargerActions
+import com.luolit.app.feature.charger.ChargerDetailScreen
+import com.luolit.app.feature.charger.ChargerDetailUiState
+import com.luolit.app.feature.charger.ChargerListUiState
+import com.luolit.app.feature.charger.ChargerScreen
 import com.luolit.app.feature.checkin.CheckinActions
 import com.luolit.app.feature.checkin.CheckinScreen
 import com.luolit.app.feature.checkin.CheckinUiState
@@ -62,6 +67,12 @@ private const val BathRoute = "bath"
 private const val CheckinRoute = "checkin"
 private const val TasksRoute = "tasks"
 
+/** 充电桩列表页与详情页的路由（推入页）。 */
+private const val ChargersRoute = "chargers"
+private const val ChargerDetailPrefix = "charger/"
+
+private fun chargerRoute(id: Long): String = ChargerDetailPrefix + id
+
 /**
  * 设置分组页的路由前缀。
  *
@@ -90,7 +101,8 @@ private fun String.isInSettings(): Boolean =
  * 那个写法，会出现「从澡堂点通知回课表」时澡堂页还压在栈里、返回键退不干净的怪事。
  */
 private fun String.isPushedPage(): Boolean =
-    isInSettings() || this == BathRoute || this == CheckinRoute || this == TasksRoute
+    isInSettings() || this == BathRoute || this == CheckinRoute || this == TasksRoute ||
+        this == ChargersRoute || startsWith(ChargerDetailPrefix)
 
 /**
  * 把外面传进来的 hint 归一成栈里真实存在的路由。
@@ -127,6 +139,9 @@ fun NativeApp(
     bathActions: BathActions,
     checkinState: CheckinUiState,
     checkinActions: CheckinActions,
+    chargerState: ChargerListUiState,
+    chargerDetailState: ChargerDetailUiState,
+    chargerActions: ChargerActions,
     taskSchedule: @Composable () -> Unit,
     onOverviewRefresh: () -> Unit,
     onOverviewJumpToWeek: (Int) -> Unit,
@@ -134,6 +149,7 @@ fun NativeApp(
     onOverviewOpenSettings: () -> Unit,
     onOverviewOpenRecharge: (RechargeTarget) -> Unit,
     onOverviewLoadCardTrades: (Int, Boolean) -> Unit = { _, _ -> },
+    onOverviewLoadCardStatus: (Boolean) -> Unit = {},
     onConsumeRouteHint: () -> Unit,
     /** 外部跳转落到了一个被用户关掉的页面时，把它重新打开（否则点了没反应）。 */
     onShowPage: (NavPage) -> Unit,
@@ -227,8 +243,10 @@ fun NativeApp(
                 if (hint != SettingsRoute) nav.push(SettingsRoute)
                 nav.push(hint)
             }
-        } else if (hint == BathRoute || hint == CheckinRoute) {
-            // 澡堂 / 查寝：单层推入页。栈里已经有别的推入页就先退干净 ——
+        } else if (hint == BathRoute || hint == CheckinRoute || hint == ChargersRoute ||
+            hint.startsWith(ChargerDetailPrefix)
+        ) {
+            // 澡堂 / 查寝 / 充电桩：单层推入页。栈里已经有别的推入页就先退干净 ——
             // 从澡堂点通知跳查寝，栈里留着澡堂页会让返回键退不干净。
             if (nav.current != hint) {
                 while (nav.current.isPushedPage() && nav.pop()) {
@@ -336,6 +354,35 @@ fun NativeApp(
 
             route == TasksRoute -> taskSchedule()
 
+            route == ChargersRoute -> {
+                LaunchedEffect(Unit) { chargerActions.refresh() }
+                ChargerScreen(
+                    state = chargerState,
+                    actions = chargerActions,
+                    onOpenCharger = { id ->
+                        nav.push(chargerRoute(id))
+                    },
+                )
+            }
+
+            route.startsWith(ChargerDetailPrefix) -> {
+                val id = route.removePrefix(ChargerDetailPrefix).toLongOrNull()
+                if (id != null) {
+                    LaunchedEffect(id) {
+                        chargerActions.openDetail(id)
+                    }
+                    ChargerDetailScreen(
+                        state = chargerDetailState,
+                        onRefresh = { chargerActions.refreshDetail(id) },
+                    )
+                } else {
+                    ChargerDetailScreen(
+                        state = ChargerDetailUiState(error = "充电桩编号无效"),
+                        onRefresh = { nav.pop() },
+                    )
+                }
+            }
+
             else -> MochiTabScaffold(
                 items = items,
                 state = tabState,
@@ -361,6 +408,7 @@ fun NativeApp(
                             onOpenSettings = { nav.push(SettingsRoute) },
                             onOpenRecharge = onOverviewOpenRecharge,
                             onLoadCardTrades = onOverviewLoadCardTrades,
+                            onLoadCardStatus = onOverviewLoadCardStatus,
                         )
 
                         NavPage.Schedule -> ScheduleScreen(
@@ -404,6 +452,7 @@ fun NativeApp(
                                 onOpenBath = { nav.push(BathRoute) },
                                 onOpenCheckin = { nav.push(CheckinRoute) },
                                 onOpenTasks = { nav.push(TasksRoute) },
+                                onOpenChargers = { nav.push(ChargersRoute) },
                                 onOpenSettings = { nav.push(SettingsRoute) },
                                 onRefresh = {
                                     bathActions.refresh()

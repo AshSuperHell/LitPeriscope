@@ -3,6 +3,7 @@ package com.luolit.app.data.campus
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.card.CardRechargeService
 import com.luolit.app.core.data.card.CardService
+import com.luolit.app.core.data.card.CardStatusService
 import com.luolit.app.core.data.card.CardTradeService
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
@@ -52,6 +53,7 @@ class CardController(
 
     private var rechargeJob: Job? = null
     private var tradesJob: Job? = null
+    private var statusJob: Job? = null
 
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<CardUiState> = _ui.asStateFlow()
@@ -95,6 +97,9 @@ class CardController(
             tradesDays = it.tradesDays,
             tradesBusy = it.tradesBusy,
             tradesError = it.tradesError,
+            cardStatus = it.cardStatus,
+            statusBusy = it.statusBusy,
+            statusError = it.statusError,
         )
     }
 
@@ -102,6 +107,7 @@ class CardController(
     fun reset() {
         rechargeJob?.cancel()
         tradesJob?.cancel()
+        statusJob?.cancel()
         _ui.value = CardUiState()
     }
 
@@ -128,6 +134,7 @@ class CardController(
         if (changedSession) {
             rechargeJob?.cancel()
             tradesJob?.cancel()
+            statusJob?.cancel()
             store.cardWaterOpenId = ""
             store.clearCardTrades()
         }
@@ -423,6 +430,86 @@ class CardController(
         return withContext(Dispatchers.IO) {
             CardTradeService.fetch(freshCookie, freshOpenId, beginDate, endDate)
         }
+    }
+
+    /** 拉取校园卡实时账户状态（「正常」/「挂失」/其他文案）。 */
+    fun fetchCardStatus(force: Boolean = false) {
+        if (!force && _ui.value.cardStatus.isNotBlank()) return
+        if (statusJob?.isCompleted == false) return
+        val idsCookie = CasSso.readIdsCookie()
+        val canRenew = store.session.cardEverBound &&
+            (CasSso.hasTgc(idsCookie) || CasAutoAuth.canAttempt(store, bypassCooldown = true))
+        if (!store.session.cardBound && !canRenew) {
+            _ui.update { it.copy(statusBusy = false, statusError = "请先在设置中登录统一身份账号") }
+            return
+        }
+        val gen = gate.current()
+        _ui.update { it.copy(statusBusy = true, statusError = null) }
+        statusJob = scope.launch {
+            try {
+                val page = withCardSession(idsCookie, gen) { cookie, openId ->
+                    CardStatusService.fetchStatus(cookie, openId)
+                }
+                if (!gate.isCurrent(gen)) return@launch
+                _ui.update {
+                    it.copy(
+                        cardStatus = page.statusText,
+                        statusBusy = false,
+                        statusError = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (!gate.isCurrent(gen)) return@launch
+                onSsoChanged()
+                if (e.auth) failAuth(e.message)
+                _ui.update {
+                    it.copy(
+                        statusBusy = false,
+                        statusError = e.message ?: "读取卡状态失败",
+                    )
+                }
+            } catch (e: Exception) {
+                if (!gate.isCurrent(gen)) return@launch
+                _ui.update {
+                    it.copy(
+                        statusBusy = false,
+                        statusError = e.message ?: "读取卡状态失败",
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> withCardSession(
+        idsCookie: String,
+        gen: Int,
+        block: (cookie: String, openId: String) -> T,
+    ): T {
+        var cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
+        var openId = withContext(Dispatchers.IO) { store.cardWaterOpenId }
+        if (!CardApi.hasSession(cookie) || openId.isBlank()) {
+            val info = fetchOrRenew(cookie, idsCookie, forceRenew = !CardApi.hasSession(cookie))
+            if (!gate.isCurrent(gen)) throw ApiException(false, "登录状态已变化")
+            withContext(Dispatchers.IO) { adoptInfo(info) }
+            reload(keepBusy = _ui.value.busy)
+            cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
+            openId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
+        }
+        val first = runCatching { withContext(Dispatchers.IO) { block(cookie, openId) } }
+        first.getOrNull()?.let { return it }
+        val failure = first.exceptionOrNull()
+        if ((failure as? ApiException)?.auth != true) {
+            throw failure ?: ApiException(false, "操作失败")
+        }
+        val info = fetchOrRenew(cookie, idsCookie, forceRenew = true)
+        if (!gate.isCurrent(gen)) throw ApiException(false, "登录状态已变化")
+        withContext(Dispatchers.IO) { adoptInfo(info) }
+        reload(keepBusy = _ui.value.busy)
+        val freshCookie = withContext(Dispatchers.IO) { store.session.cardCookie }
+        val freshOpenId = info.waterOpenId.ifBlank { withContext(Dispatchers.IO) { store.cardWaterOpenId } }
+        return withContext(Dispatchers.IO) { block(freshCookie, freshOpenId) }
     }
 
     /** 会话确认失效：清 cookie，并把界面切成「未绑定」。 */

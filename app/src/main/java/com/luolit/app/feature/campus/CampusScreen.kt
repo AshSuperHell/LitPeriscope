@@ -27,6 +27,7 @@ fun CampusScreen(
     onOpenBath: () -> Unit,
     onOpenCheckin: () -> Unit,
     onOpenTasks: () -> Unit,
+    onOpenChargers: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onRefresh: (() -> Unit)? = null,
@@ -37,7 +38,7 @@ fun CampusScreen(
     val busy = rememberUpdatedState(bathState.busy || checkinState.busy)
     MochiLazyLargeTitleScaffold(
         title = "校园生活",
-        subtitle = "任务、澡堂与查寝",
+        subtitle = "任务、充电、澡堂与查寝",
         modifier = modifier,
         actions = { LitSettingsButton(onClick = onOpenSettings) },
         onRefresh = onRefresh?.let { refresh ->
@@ -61,6 +62,7 @@ fun CampusScreen(
             onOpenBath = onOpenBath,
             onOpenCheckin = onOpenCheckin,
             onOpenTasks = onOpenTasks,
+            onOpenChargers = onOpenChargers,
         )
     }
 }
@@ -71,16 +73,22 @@ private fun LazyListScope.campusItems(
     onOpenBath: () -> Unit,
     onOpenCheckin: () -> Unit,
     onOpenTasks: () -> Unit,
+    onOpenChargers: () -> Unit,
 ) {
     val rows = CampusMapper.of(bathState, checkinState)
     item(key = "campus") {
         MochiListSection {
             MochiListRow(
                 title = "任务日程",
-                subtitle = "安排待办，查看一周排期",
                 leading = { LitIcon(LitIcons.Exams, size = 22.dp) },
                 chevron = true,
                 onClick = onOpenTasks,
+            )
+            MochiListRow(
+                title = "充电桩",
+                leading = { LitIcon(LitIcons.Charging, size = 22.dp) },
+                chevron = true,
+                onClick = onOpenChargers,
             )
             rows.forEach { entry ->
                 MochiListRow(
@@ -112,6 +120,7 @@ private fun CampusPreview() {
             onOpenBath = {},
             onOpenCheckin = {},
             onOpenTasks = {},
+            onOpenChargers = {},
             onOpenSettings = {},
         )
     }
@@ -133,6 +142,7 @@ private fun CampusDarkPreview() {
             onOpenBath = {},
             onOpenCheckin = {},
             onOpenTasks = {},
+            onOpenChargers = {},
             onOpenSettings = {},
         )
     }
@@ -148,6 +158,7 @@ private fun CampusLargeFontPreview() {
             onOpenBath = {},
             onOpenCheckin = {},
             onOpenTasks = {},
+            onOpenChargers = {},
             onOpenSettings = {},
         )
     }

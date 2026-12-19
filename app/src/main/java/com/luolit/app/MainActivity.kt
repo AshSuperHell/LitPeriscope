@@ -31,6 +31,7 @@ import com.luolit.app.ui.LoginLaunchEffects
 import com.luolit.app.ui.RechargeSheetHost
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.bath.BathViewModel
+import com.luolit.app.ui.charger.ChargerViewModel
 import com.luolit.app.ui.checkin.CheckinViewModel
 import com.luolit.app.ui.exams.ExamViewModel
 import com.luolit.app.ui.native.NativeApp
@@ -140,6 +141,10 @@ class MainActivity : ComponentActivity() {
             val bathState by bathVm.ui.collectAsState()
             val checkinVm: CheckinViewModel = viewModel(factory = CheckinViewModel.factory(container))
             val checkinState by checkinVm.ui.collectAsState()
+            // 充电桩：列表与详情共用同一个 ViewModel
+            val chargerVm: ChargerViewModel = viewModel(factory = ChargerViewModel.factory(container))
+            val chargerState by chargerVm.ui.collectAsState()
+            val chargerDetailState by chargerVm.detail.collectAsState()
 
             // 首次使用引导：由独立本机进度控制，老用户升级自动跳过，退出登录不重弹
             val onboardingVm: OnboardingViewModel = viewModel(
@@ -199,6 +204,9 @@ class MainActivity : ComponentActivity() {
                                 bathActions = bathVm.actions,
                                 checkinState = checkinState,
                                 checkinActions = checkinVm.actions,
+                                chargerState = chargerState,
+                                chargerDetailState = chargerDetailState,
+                                chargerActions = chargerVm.actions,
                                 taskSchedule = {
                                     val controller = container.tasks
                                     val tasks by controller.tasks.collectAsState()
@@ -236,6 +244,7 @@ class MainActivity : ComponentActivity() {
                                 // 充值：卡与电费共用同一个弹层，只在这里决定是哪一个。
                                 onOverviewOpenRecharge = { target -> rechargeTarget = target },
                                 onOverviewLoadCardTrades = container.card::fetchTrades,
+                                onOverviewLoadCardStatus = container.card::fetchCardStatus,
                                 onConsumeRouteHint = vm::consumeRouteHint,
                                 onShowPage = { page -> vm.setPageVisible(page, true) },
                                 onGradeQuery = gradesVm::onQueryChange,

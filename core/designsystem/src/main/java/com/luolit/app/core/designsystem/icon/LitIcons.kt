@@ -103,12 +103,16 @@ object LitIcons {
     const val Cancel = "close-circle"
     /** 查寝签到用。 */
     const val Checkmark = "checkmark"
-    /** 「还没签到」。 */
-    const val Pending = "ellipse"
+    /** 「还没签到」。注意不能写 `ellipse`：新版图标库同名 Lucide `ellipse` 是扁椭圆，这里要正圆。 */
+    const val Pending = "circle"
     /** 扫码签到：去官方页。跟 [Link] 区分开，那个是「绑定/关联」。 */
     const val CheckinOfficial = "open"
     /** 查寝整块的图标（概览卡、设置行）。 */
     const val Checkin = "bed"
+    /** 充电桩（校园生活入口、设备列表）。Lucide 电池充电图标。 */
+    const val Charging = "battery-charging"
+    /** 计费规则（账单/价格说明）。 */
+    const val Billing = "receipt"
 
     /**
      * 「校园生活」标签页：澡堂与查寝合在一页。

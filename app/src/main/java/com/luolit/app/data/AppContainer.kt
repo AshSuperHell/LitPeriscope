@@ -8,6 +8,7 @@ import com.luolit.app.data.campus.CardController
 import com.luolit.app.data.campus.PowerController
 import com.luolit.app.data.campus.SsoController
 import com.luolit.app.data.campus.TaskScheduleController
+import com.luolit.app.data.charger.ChargerController
 import com.luolit.app.data.checkin.CheckinController
 import com.luolit.app.data.dav.DavController
 import com.luolit.app.data.edu.EduAuthController
@@ -162,6 +163,11 @@ class AppContainer(val store: Store) {
 
     val checkin: CheckinController by lazy {
         CheckinController(store, events, gate, appScope)
+    }
+
+    /** 充电桩：校园生活页的只读找桩入口，实时插座状态来自公开接口。 */
+    val chargers: ChargerController by lazy {
+        ChargerController(store, appScope)
     }
 
     /**

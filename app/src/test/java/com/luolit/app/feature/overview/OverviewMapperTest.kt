@@ -469,6 +469,21 @@ class OverviewMapperTest {
     }
 
     @Test
+    fun `校园卡状态忙碌位原样透传`() {
+        val card = state(
+            card = CardUiState(
+                bound = true,
+                balance = "11.28",
+                cardStatus = "正常",
+                statusBusy = true,
+                statusError = null,
+            ),
+        ).cards.filterIsInstance<OverviewCardUi.Balance>().single()
+        assertEquals("正常", card.cardStatus)
+        assertTrue(card.statusBusy)
+    }
+
+    @Test
     fun `电费读到读数才画`() {
         assertFalse(state(power = PowerUiState()).sections().contains(OverviewSection.Power))
         assertTrue(
