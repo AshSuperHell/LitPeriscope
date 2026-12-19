@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -42,6 +43,12 @@ class UpdateController(
 
     /** 当前下载任务。取消 / 重试都要先停掉它，否则两个协程会同时往一个文件里写。 */
     private var downloadJob: Job? = null
+
+    /** 每次开始/取消都递增，旧协程的回调与收尾据此失效，避免取消后又被写回旧状态。 */
+    private var downloadAttempt = 0
+
+    /** 当前尚未完成的临时文件；取消时立即删除，避免留下半截文件。 */
+    private var downloadTemp: File? = null
 
     /** 设置页拨「自动检查更新」：落盘即可，真正触发在每次打开应用时。 */
     fun setAutoCheck(on: Boolean) {
@@ -119,9 +126,13 @@ class UpdateController(
         when (val state = _ui.value) {
             is UpdateUiState.Available -> openConfirm(state.info)
             // 弹层被收起后再点这一行：把弹层重新打开，而不是从头再查一遍
-            is UpdateUiState.Downloaded -> _ui.value = state.copy(showDialog = true)
-            // 后台下载中再点这一行：把进度弹层叫回来
-            is UpdateUiState.Downloading -> _ui.value = state.copy(showDialog = true)
+            is UpdateUiState.Downloaded -> _ui.update { current ->
+                if (current is UpdateUiState.Downloaded) current.copy(showDialog = true) else current
+            }
+            // 后台下载中再点这一行：把进度弹层叫回来（用 update 防止和进度回调互相覆盖）
+            is UpdateUiState.Downloading -> _ui.update { current ->
+                if (current is UpdateUiState.Downloading) current.copy(showDialog = true) else current
+            }
             // 下载失败后弹层被收起：重新给确认，用户还能再试一次
             is UpdateUiState.Failed -> state.info?.let(::openConfirm)
             else -> Unit
@@ -148,44 +159,94 @@ class UpdateController(
         val url = info.apkUrl?.takeIf { it.isNotBlank() } ?: return
         if (downloadJob?.isActive == true) return
 
+        val attempt = ++downloadAttempt
+        val dir = File(store.appContext.cacheDir, "updates").apply { mkdirs() }
+        val target = File(dir, "luolit-${info.version}.apk")
+        // 用带 attempt 的临时文件：旧任务即使晚一点才退出，也不会写进新任务的文件
+        val temp = File(dir, "luolit-${info.version}.apk.part-$attempt")
+        downloadTemp = temp
         _ui.value = UpdateUiState.Downloading(info, percent = null)
         downloadJob = scope.launch {
-            val dir = File(store.appContext.cacheDir, "updates").apply { mkdirs() }
-            val target = File(dir, "luolit-${info.version}.apk")
+            runCatching {
+                dir.listFiles()
+                    ?.filter { it != temp && it.name.contains(".apk.part-") }
+                    ?.forEach { it.delete() }
+            }
             try {
-                if (target.exists()) target.delete()
-                UpdateDownloader.download(url, target) { progress ->
-                    // 后台下载时弹层已收起，别让每一次进度回调把它弹回来
-                    val showDialog = (_ui.value as? UpdateUiState.Downloading)?.showDialog ?: true
-                    _ui.value = UpdateUiState.Downloading(
-                        info = info,
-                        percent = progress.percent,
-                        downloadedBytes = progress.downloaded,
-                        totalBytes = progress.total.coerceAtLeast(0L),
-                        showDialog = showDialog,
-                    )
+                if (temp.exists()) temp.delete()
+                UpdateDownloader.download(url, temp) { progress ->
+                    if (attempt != downloadAttempt) return@download
+                    // 与后台下载 / 打开弹层做原子更新：不能覆盖 showDialog，
+                    // 否则刚点完「后台下载」会被下一秒的进度回调重新把弹层弹出来
+                    _ui.update { current ->
+                        if (current is UpdateUiState.Downloading && current.info.version == info.version) {
+                            current.copy(
+                                percent = progress.percent,
+                                downloadedBytes = progress.downloaded,
+                                totalBytes = progress.total.coerceAtLeast(0L),
+                            )
+                        } else {
+                            current
+                        }
+                    }
                 }
-                _ui.value = UpdateUiState.Downloaded(info, target.absolutePath)
+                if (attempt != downloadAttempt) {
+                    temp.delete()
+                    return@launch
+                }
+                if (target.exists()) target.delete()
+                if (!temp.renameTo(target)) {
+                    temp.copyTo(target, overwrite = true)
+                    temp.delete()
+                }
+                if (attempt == downloadAttempt) {
+                    downloadTemp = null
+                    _ui.value = UpdateUiState.Downloaded(info, target.absolutePath)
+                } else {
+                    target.delete()
+                }
             } catch (e: CancellationException) {
                 // 用户点了取消：半截文件留着只会让下次「文件已存在」误判，直接删
-                target.delete()
+                temp.delete()
                 throw e
             } catch (e: Exception) {
-                target.delete()
-                _ui.value = UpdateUiState.Failed(
-                    message = e.message?.takeIf { it.isNotBlank() } ?: "下载失败，请重试",
-                    info = info,
-                )
+                temp.delete()
+                if (attempt == downloadAttempt) {
+                    downloadTemp = null
+                    _ui.update { current ->
+                        if (current is UpdateUiState.Downloading && current.info.version == info.version) {
+                            UpdateUiState.Failed(
+                                message = e.message?.takeIf { it.isNotBlank() } ?: "下载失败，请重试",
+                                info = info,
+                            )
+                        } else {
+                            current
+                        }
+                    }
+                }
+            } finally {
+                if (downloadTemp == temp) downloadTemp = null
             }
         }
     }
 
-    /** 下载中点「取消」：停掉任务，退回「有新版本」，用户随时能再来一次。 */
+    /** 下载中点「取消」：停掉任务并立即清掉临时文件，退回「有新版本」，用户随时能再来一次。 */
     fun cancelDownload() {
-        val info = (_ui.value as? UpdateUiState.Downloading)?.info ?: return
+        val state = _ui.value as? UpdateUiState.Downloading ?: return
+        // 先让旧协程的所有回调/收尾全部失效
+        downloadAttempt++
         downloadJob?.cancel()
         downloadJob = null
-        _ui.value = UpdateUiState.Available(info)
+        // 立即删除临时文件，不等旧协程的取消异常走到 catch
+        downloadTemp?.delete()
+        downloadTemp = null
+        _ui.update { current ->
+            if (current is UpdateUiState.Downloading && current.info.version == state.info.version) {
+                UpdateUiState.Available(state.info)
+            } else {
+                current
+            }
+        }
     }
 
     /**
@@ -196,8 +257,9 @@ class UpdateController(
      * 完成时照常弹「下载完成」，不会因为后台就静默装上去。
      */
     fun backgroundDownload() {
-        val state = _ui.value as? UpdateUiState.Downloading ?: return
-        _ui.value = state.copy(showDialog = false)
+        _ui.update { current ->
+            if (current is UpdateUiState.Downloading) current.copy(showDialog = false) else current
+        }
     }
 
     /** 失败后点「重试」：复用同一个版本信息，重新下载。 */

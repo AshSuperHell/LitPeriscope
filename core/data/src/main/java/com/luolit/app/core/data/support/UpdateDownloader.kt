@@ -3,8 +3,11 @@ package com.luolit.app.core.data.support
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -31,8 +34,9 @@ object UpdateDownloader {
     /**
      * 下载 [url] 到 [target]，边下边回调进度。
      *
-     * 回调在 IO 线程上，界面侧只管写状态。协程被取消时循环里的 `ensureActive()`
-     * 会抛 `CancellationException`，半截文件由调用方删掉。
+     * 回调在 IO 线程上，界面侧只管写状态。协程被取消时：
+     *  - `invokeOnCancellation` 会立刻 `call.cancel()`，断开正在阻塞的连接/读流；
+     *  - 再配合循环里的 `ensureActive()`，半截文件在取消路径上会被删除。
      *
      * 只接受 https：更新地址来自 GitHub API，但万一被改成 http 或别的协议，
      * 宁可失败也不要明文下载一个安装包。
@@ -46,6 +50,7 @@ object UpdateDownloader {
             throw ApiException(false, "更新地址不是 https，拒绝下载")
         }
         target.parentFile?.mkdirs()
+        if (target.exists()) target.delete()
         // 先回调一次「0 / 未知」：界面立刻从「确认」切到「正在连接」，
         // 而不是等第一个数据块到了才有反应（弱网下要等好几秒）。
         onProgress(Progress(0L, -1L))
@@ -55,31 +60,51 @@ object UpdateDownloader {
             .header("User-Agent", "LuolitLite")
             .header("Accept", "application/octet-stream")
             .build()
-        LitHttp.redirecting.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw ApiException(false, "下载失败：HTTP ${response.code}")
-            }
-            val body = response.body
-            // 有些 CDN 不给长度；给的话立刻让界面知道总大小，进度才有分母
-            val total = body.contentLength()
-            onProgress(Progress(0L, total))
-            var done = 0L
-            body.byteStream().use { input ->
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        done += read
-                        onProgress(Progress(done, total))
+        val call = LitHttp.redirecting.newCall(request)
+        // 阻塞的 execute()/read() 不响应协程取消；取消时主动取消 OkHttp Call 断掉 socket
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) call.cancel()
+        }
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw ApiException(false, "下载失败：HTTP ${response.code}")
+                }
+                val body = response.body
+                // 有些 CDN 不给长度；给的话立刻让界面知道总大小，进度才有分母
+                val total = body.contentLength()
+                onProgress(Progress(0L, total))
+                var done = 0L
+                body.byteStream().use { input ->
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            done += read
+                            onProgress(Progress(done, total))
+                        }
                     }
                 }
             }
+            verifyApk(target)
+            target
+        } catch (e: CancellationException) {
+            target.delete()
+            throw e
+        } catch (e: IOException) {
+            target.delete()
+            // 取消 Call 会让阻塞读抛 IOException；此时协程已取消，要还原成 CancellationException
+            coroutineContext.ensureActive()
+            throw ApiException(false, "下载失败：${e.message ?: "连接中断"}")
+        } catch (e: Exception) {
+            target.delete()
+            throw e
+        } finally {
+            cancelHandle?.dispose()
         }
-        verifyApk(target)
-        target
     }
 
     /**
