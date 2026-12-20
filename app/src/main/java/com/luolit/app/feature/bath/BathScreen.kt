@@ -466,7 +466,7 @@ private fun LazyListScope.bathItems(
             if (state.history.isNotEmpty()) {
                 MochiListRow(
                     title = "最近预约",
-                    subtitle = "${state.history.size} 条",
+                    value = "${state.history.size} 条",
                     trailing = { ExpandIcon(historyOpen) },
                     onClick = { onHistoryOpenChange(!historyOpen) },
                 )

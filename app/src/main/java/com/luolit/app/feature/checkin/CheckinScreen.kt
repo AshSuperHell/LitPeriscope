@@ -166,7 +166,6 @@ private fun LazyListScope.checkinItems(
             MochiListSection {
                 MochiListRow(
                     title = "打开官方查寝页",
-                    subtitle = "扫码、补签等操作在官方页完成",
                     leading = { LitIcon(LitIcons.CheckinOfficial) },
                     chevron = true,
                     onClick = actions::openOfficial,
