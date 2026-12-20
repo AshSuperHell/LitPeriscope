@@ -134,7 +134,7 @@ object SettingsMapper {
                 add(
                     SettingsRowUi.Action(
                         key = "life-bath",
-                        title = "澡堂预约",
+                        title = "用水服务",
                         onClick = onOpenBath,
                     ),
                 )

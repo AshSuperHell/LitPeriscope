@@ -1092,6 +1092,7 @@ class SettingsMapperTest {
         val life = sections.firstOrNull { it.key == "life" }
         assertNotNull("关掉校园生活后必须回落到设置里", life)
         assertEquals(listOf("life-bath", "life-checkin"), life!!.rows.map { it.key })
+        assertEquals("用水服务", life!!.rows.first().title)
         (life.rows.first() as SettingsRowUi.Action).onClick()
         assertEquals("bath", opened)
     }

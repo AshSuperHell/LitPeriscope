@@ -266,7 +266,7 @@ private fun LazyListScope.bathItems(
         item(key = "bath-unbound") {
             MochiEmptyState(
                 title = "还没绑定统一身份",
-                message = "澡堂预约用的是校园卡那份登录。到「设置 → 账户 → 统一身份」绑一次就行。",
+                message = "用水服务用的是校园卡那份登录。到「设置 → 账户 → 统一身份」绑一次就行。",
                 icon = { LitIcon(LitIcons.Card, size = 40.dp) },
             )
         }
