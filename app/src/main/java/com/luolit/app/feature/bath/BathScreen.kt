@@ -1,6 +1,7 @@
 package com.luolit.app.feature.bath
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -436,15 +437,25 @@ private fun LazyListScope.bathItems(
                             leading = { LitIcon(LitIcons.Clock) },
                         )
                     }
-                    MochiListButton(
-                        text = when {
-                            state.ordering -> "正在预约…"
-                            state.selectedSlot.isBlank() -> "先选一个时段"
-                            else -> "预约这个时段"
-                        },
-                        onClick = actions::order,
-                        centered = true,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        MochiButton(
+                            onClick = actions::order,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MochiButtonStyle.Filled,
+                        ) {
+                            Text(
+                                text = when {
+                                    state.ordering -> "正在预约…"
+                                    state.selectedSlot.isBlank() -> "先选一个时段"
+                                    else -> "预约这个时段"
+                                },
+                            )
+                        }
+                    }
                 }
 
                 if (state.loaded && state.bathrooms.isEmpty()) {
