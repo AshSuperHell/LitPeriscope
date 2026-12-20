@@ -87,4 +87,49 @@ class CardTradeServiceTest {
         assertTrue(err != null && !err.auth)
         assertEquals("服务异常", err?.message)
     }
+
+    @Test
+    fun `JSON返回微信访问限制时提示关闭校园网且不判为鉴权失效`() {
+        val err = runCatching {
+            CardTradeService.parse("""{"success":false,"message":"请使用微信客户端访问"}""")
+        }.exceptionOrNull() as? ApiException
+        assertTrue(err != null && !err.auth)
+        assertEquals("查询失败，请关闭校园网使用移动数据", err?.message)
+    }
+
+    @Test
+    fun `JSON转义返回微信访问限制时同样提示关闭校园网`() {
+        val err = runCatching {
+            CardTradeService.parse(
+                """{"success":false,"message":"\u8bf7\u4f7f\u7528\u5fae\u4fe1\u5ba2\u6237\u7aef\u8bbf\u95ee"}""",
+            )
+        }.exceptionOrNull() as? ApiException
+        assertTrue(err != null && !err.auth)
+        assertEquals("查询失败，请关闭校园网使用移动数据", err?.message)
+    }
+
+    @Test
+    fun `HTML返回微信访问限制时提示关闭校园网且不判为鉴权失效`() {
+        val err = runCatching {
+            CardTradeService.parse(
+                """<div class="bdba"><p class="fl c2">失败原因：</p><p class="fr">请使用微信客户端访问</p></div>""",
+            )
+        }.exceptionOrNull() as? ApiException
+        assertTrue(err != null && !err.auth)
+        assertEquals("查询失败，请关闭校园网使用移动数据", err?.message)
+    }
+
+    @Test
+    fun `重定向Location包含URL编码微信访问限制时识别为校园网门禁`() {
+        assertTrue(
+            CardTradeService.isNetworkGateLocation(
+                "/errorPage?message=%E8%AF%B7%E4%BD%BF%E7%94%A8%E5%BE%AE%E4%BF%A1%E5%AE%A2%E6%88%B7%E7%AB%AF%E8%AE%BF%E9%97%AE",
+            ),
+        )
+        assertFalse(
+            CardTradeService.isNetworkGateLocation(
+                "http://ids.lit.edu.cn/authserver/login?service=http%3A%2F%2Fecard.lit.edu.cn%2Fhomesso%2FopenHomePage",
+            ),
+        )
+    }
 }
