@@ -4,6 +4,7 @@ import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
 import com.luolit.app.core.model.CardTrade
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.util.Locale
@@ -31,11 +32,30 @@ object CardTradeService {
     const val REFERER_BASE = "${CardApi.BASE}/selftrade/openQueryCardSelfTrade"
     const val DEFAULT_PAGE_SIZE = 500
     const val TRADE_TYPE_ALL = "-1"
+    const val NETWORK_GATE_ERROR = "查询失败，请关闭校园网使用移动数据"
 
     private const val TAG = "CardTrade"
     private const val AUTH_ERROR = "校园卡登录已失效，请重新登录"
+    private val ERROR_MSG_PARAM = Regex("""[?&]message=([^&#]+)""")
     private val JSON_MEDIA = "application/json; charset=UTF-8".toMediaType()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /**
+     * 判断响应内容是否命中校园网出口的「请使用微信客户端访问」门禁。
+     * 该限制与会话 cookie / openid 无关，不能归类为鉴权失效。
+     */
+    fun isNetworkGate(body: String): Boolean = body.contains("请使用微信客户端访问")
+
+    /** 判断 3xx 重定向 Location 是否携带校园网门禁提示（含 URL 编码）。 */
+    fun isNetworkGateLocation(location: String?): Boolean {
+        if (location.isNullOrBlank()) return false
+        if (isNetworkGate(location)) return true
+        val decoded = runCatching { URLDecoder.decode(location, "UTF-8") }.getOrDefault("")
+        if (isNetworkGate(decoded)) return true
+        val rawMsg = ERROR_MSG_PARAM.find(location)?.groupValues?.get(1) ?: return false
+        val decodedMsg = runCatching { URLDecoder.decode(rawMsg, "UTF-8") }.getOrDefault(rawMsg)
+        return isNetworkGate(decodedMsg)
+    }
 
     fun buildRequestBody(
         openId: String,
@@ -94,15 +114,23 @@ object CardTradeService {
             val code = resp.code
             val ms = System.currentTimeMillis() - t0
             if (code in 300..399) {
-                val loc = AuthLog.sanitizeUrl(resp.header("Location"))
+                val rawLoc = resp.header("Location").orEmpty()
+                val loc = AuthLog.sanitizeUrl(rawLoc)
                 AuthLog.record(TAG, "fetch code=$code ms=$ms loc=$loc")
+                if (isNetworkGateLocation(rawLoc)) {
+                    throw ApiException(false, NETWORK_GATE_ERROR)
+                }
                 throw ApiException(true, AUTH_ERROR)
+            }
+            val raw = resp.body.string()
+            if (isNetworkGate(raw)) {
+                AuthLog.record(TAG, "fetch network-gate code=$code ms=$ms")
+                throw ApiException(false, NETWORK_GATE_ERROR)
             }
             if (code >= 400) {
                 AuthLog.record(TAG, "fetch code=$code ms=$ms")
                 throw ApiException(false, "流水查询服务返回 HTTP $code")
             }
-            val raw = resp.body.string()
             val list = parse(raw)
             AuthLog.record(TAG, "fetch ok code=$code ms=$ms count=${list.size} range=$beginDate..$endDate")
             list
@@ -112,6 +140,9 @@ object CardTradeService {
     /** 解析流水响应 JSON；按交易时间倒序返回。 */
     fun parse(rawJson: String): List<CardTrade> {
         if (rawJson.isBlank()) throw ApiException(false, "流水接口返回空内容")
+        if (isNetworkGate(rawJson)) {
+            throw ApiException(false, NETWORK_GATE_ERROR)
+        }
         if (rawJson.contains(CardApi.CAS_HOST, ignoreCase = true)) {
             throw ApiException(true, AUTH_ERROR)
         }
@@ -119,6 +150,9 @@ object CardTradeService {
             // 会话过期时一校通有时直接吐出 HTML 登录页
             ?: throw ApiException(true, AUTH_ERROR)
         val message = root.stringField("message")
+        if (isNetworkGate(message)) {
+            throw ApiException(false, NETWORK_GATE_ERROR)
+        }
         if (message.contains("资源受限") || message.contains("登录")) {
             throw ApiException(true, AUTH_ERROR)
         }
