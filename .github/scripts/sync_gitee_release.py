@@ -4,7 +4,7 @@
 用法：sync_gitee_release.py <tag> <apk_path> <notes_path>
 
 环境变量：
-- GITEE_TOKEN：Gitee 私人令牌（未配置时打印提示并正常退出 0，不影响 GitHub 发版）
+- GITEE_TOKEN：Gitee 私人令牌（未配置时报错退出）
 - GITEE_REPO：目标 Gitee 仓库，默认 ashsuperhell/lit_-periscope
 - GITHUB_SHA：可选，创建 Release 时用作 target_commitish 兜底
 """
@@ -28,10 +28,10 @@ from pathlib import Path
 API_BASE = "https://gitee.com/api/v5"
 USER_AGENT = "luolit-release-sync"
 RETRYABLE_HTTP_STATUSES = {408, 429, 500, 502, 503, 504}
-UPLOAD_MAX_ATTEMPTS = 3
+UPLOAD_MAX_ATTEMPTS = 2
 UPLOAD_BACKOFF_SECONDS = (5, 15)
-UPLOAD_CONNECT_TIMEOUT = 30
-UPLOAD_MAX_TIME = 600
+UPLOAD_CONNECT_TIMEOUT = 20
+UPLOAD_MAX_TIME = 300
 UPLOAD_SPEED_LIMIT = 4096
 UPLOAD_SPEED_TIME = 90
 PUSH_MASTER_TIMEOUT = 120
@@ -466,11 +466,19 @@ def replace_attachment(
             elapsed = time.monotonic() - t0
             print(f"第 {attempt}/{UPLOAD_MAX_ATTEMPTS} 次上传返回 HTTP {u_status}（耗时 {elapsed:.1f}s）")
             if u_status in (200, 201):
-                matched, _ = find_matching_attachment(
-                    owner, repo_name, release_id, apk_path.name, expected_size, token
-                )
-                if matched is not None:
-                    print(f"已校验 Gitee 附件落地：{apk_path.name}（id={matched.get('id')}）")
+                matched = None
+                for _ in range(2):
+                    matched, _ = find_matching_attachment(
+                        owner, repo_name, release_id, apk_path.name, expected_size, token
+                    )
+                    if matched is not None:
+                        break
+                    time.sleep(2)
+                if matched is None:
+                    # 不能只看 HTTP 200/201：Gitee 可能回包成功但附件并未真正落地，
+                    # 静默返回会让 Release 页永远缺 APK。
+                    raise RuntimeError(f"上传返回 HTTP {u_status}，但 Gitee 附件列表中未找到完整附件")
+                print(f"已校验 Gitee 附件落地：{apk_path.name}（id={matched.get('id')}）")
                 return
             last_error = f"HTTP {u_status} {sanitize(u_body.strip()[:300], token)}"
         except Exception as exc:
@@ -512,8 +520,8 @@ def main() -> int:
     commitish = os.environ.get("GITHUB_SHA", "").strip() or "master"
 
     if not token:
-        print("未配置 GITEE_TOKEN，跳过同步 Gitee Release")
-        return 0
+        print("未配置 GITEE_TOKEN，无法同步 Gitee Release", file=sys.stderr)
+        return 1
 
     if "/" not in repo:
         print(f"GITEE_REPO 格式无效：{repo}", file=sys.stderr)

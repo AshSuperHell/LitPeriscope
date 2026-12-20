@@ -11,7 +11,7 @@
 仓库：<https://github.com/AshSuperHell/LitPeriscope>
 
 > 代码与 Issue 在 GitHub；检查更新优先走 Gitee 镜像 Releases，失败或版本落后时自动回退 GitHub Releases。
-> 发版入口是 GitHub Actions，流程见 [`AGENTS.md`](AGENTS.md)。
+> 发版入口是 GitHub Actions；Gitee Release 在发版后用本地命令同步（流程见 [`AGENTS.md`](AGENTS.md)）。
 
 ## 快速开始
 
