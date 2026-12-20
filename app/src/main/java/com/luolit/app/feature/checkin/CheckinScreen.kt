@@ -1,5 +1,10 @@
 package com.luolit.app.feature.checkin
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,10 +19,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
@@ -52,7 +59,26 @@ fun CheckinScreen(
     actions: CheckinActions,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val busy = rememberUpdatedState(state.busy || state.signing)
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        // 授权则立即定位，拒绝也交由 Controller 给出明确提示，避免静默无反应
+        actions.locateNow()
+    }
+    val onLocateClick: () -> Unit = {
+        if (hasLocationPermission(context)) {
+            actions.locateNow()
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
 
     MochiLazyCompactTitleScaffold(
         title = "查寝",
@@ -71,13 +97,26 @@ fun CheckinScreen(
             }
         },
     ) {
-        checkinItems(state = state, actions = actions)
+        checkinItems(state = state, actions = actions, onLocateClick = onLocateClick)
     }
+}
+
+private fun hasLocationPermission(context: Context): Boolean {
+    val fine = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+    ) == PackageManager.PERMISSION_GRANTED
+    val coarse = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+    ) == PackageManager.PERMISSION_GRANTED
+    return fine || coarse
 }
 
 private fun LazyListScope.checkinItems(
     state: CheckinUiState,
     actions: CheckinActions,
+    onLocateClick: () -> Unit,
 ) {
     val message = state.message
 
@@ -150,9 +189,16 @@ private fun LazyListScope.checkinItems(
                         null -> null
                     },
                 )
+            }
+            // 未定位时也必须暴露定位入口：否则主按钮写着「先获取当前位置」却因未定位保持禁用，页面死锁
+            if (state.distanceMeters != null || (state.mode == SignMode.Location && !state.signed)) {
                 MochiListButton(
-                    text = if (state.locating) "正在定位…" else "重新获取当前位置",
-                    onClick = actions::locateNow,
+                    text = when {
+                        state.locating -> "正在定位…"
+                        state.distanceMeters != null -> "重新获取当前位置"
+                        else -> "获取当前位置"
+                    },
+                    onClick = onLocateClick,
                     centered = true,
                 )
             }

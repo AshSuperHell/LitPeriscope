@@ -16,6 +16,7 @@ import com.luolit.app.data.campus.skippedRenewException
 import com.luolit.app.data.hasCampusIdentity
 import com.luolit.app.model.CheckinUiState
 import com.luolit.app.notify.AppNotifier
+import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.KeepAliveScheduler
 import java.time.Instant
 import java.time.LocalDate
@@ -430,7 +431,12 @@ class CheckinController(
         message: String? = null,
         messageErr: Boolean = false,
     ) {
-        if (status.hasQd || !status.inDate || !status.inTime) {
+        if (CheckinReminderScheduler.shouldCancelNotification(
+                status = status,
+                nowMillis = at,
+                lastNotifiedDate = store.preference.checkinReminderLastDate,
+            )
+        ) {
             AppNotifier.cancelCheckin(store.appContext)
         }
         _ui.update { cur ->

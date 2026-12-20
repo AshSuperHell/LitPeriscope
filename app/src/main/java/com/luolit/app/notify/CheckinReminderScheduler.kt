@@ -29,7 +29,9 @@ object CheckinReminderScheduler {
      * 又能修复确实断链的闹钟。
      */
     internal const val STALE_GRACE_MS = 2 * 60 * 60_000L
+    private val PRIORITY_WINDOW_START: LocalTime = LocalTime.of(20, 0)
     private val CATCH_UP_START: LocalTime = LocalTime.of(REMIND_HOUR, REMIND_MINUTE)
+    private val FALLBACK_CATCH_UP_START: LocalTime = LocalTime.of(20, 50)
     private val CATCH_UP_END: LocalTime = LocalTime.of(22, 30)
     private val WINDOW_PROTECT_END: LocalTime = CATCH_UP_START.plusHours(2)
 
@@ -101,6 +103,56 @@ object CheckinReminderScheduler {
         if (lastNotifiedDate == now.toLocalDate().toString()) return false
         val time = now.toLocalTime()
         return !time.isBefore(CATCH_UP_START) && !time.isAfter(CATCH_UP_END)
+    }
+
+    /**
+     * 晚间查寝窗口（20:00 ~ 22:35）内保活探针优先探测 `xsfw`，
+     * 避免前序校园卡/电费续签耗光闹钟 9.2 秒预算导致查寝探针被截断。
+     */
+    fun shouldPrioritizeXsfw(
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        val time = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), zone).toLocalTime()
+        return !time.isBefore(PRIORITY_WINDOW_START) && !time.isAfter(WINDOW_PROTECT_END)
+    }
+
+    /**
+     * 判定在拿到最新查寝状态后，是否应撤回已发出的查寝通知：
+     *  - 已无需提醒（已签/正常归宿/晚归/请假/非考勤日/不在名单）→ 立即撤回；
+     *  - 仍需提醒但尚未进入签到时段（`!inTime`）：若今晚提醒已发（`lastNotifiedDate == today`），
+     *    必须保留通知直到时段开始并完成签到，避免 20:35 发出的提醒在 21:00 前被自己误撤；
+     *    跨过零点后 `lastNotifiedDate != today`，再清掉昨晚残留的常驻通知。
+     */
+    fun shouldCancelNotification(
+        status: XsfwService.CheckinStatus,
+        nowMillis: Long,
+        lastNotifiedDate: String,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (!status.needsReminderTonight) return true
+        if (!status.inTime) {
+            val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate().toString()
+            return lastNotifiedDate != today
+        }
+        return false
+    }
+
+    /**
+     * 20:35 闹钟未触发、且保活探针在晚间窗口内也未能拉到查寝状态时，
+     * 延后至 20:50 ~ 22:30 允许补发一次兜底提醒，既不抢跑延迟闹钟，也不静默漏提醒。
+     */
+    fun shouldFallbackCatchUp(
+        nowMillis: Long,
+        reminderOn: Boolean,
+        lastNotifiedDate: String,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (!reminderOn) return false
+        val now = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), zone)
+        if (lastNotifiedDate == now.toLocalDate().toString()) return false
+        val time = now.toLocalTime()
+        return !time.isBefore(FALLBACK_CATCH_UP_START) && !time.isAfter(CATCH_UP_END)
     }
 
     fun sync(context: Context, store: Store, forceReschedule: Boolean = false) {

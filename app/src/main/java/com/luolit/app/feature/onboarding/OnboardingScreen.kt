@@ -1,6 +1,15 @@
 package com.luolit.app.feature.onboarding
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -73,9 +82,53 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MochiTheme.colorScheme
+    val context = LocalContext.current
     var davSheetOpen by remember { mutableStateOf(false) }
     // 连接账号页单次只允许打开一个外部登录/网盘流程，防止连点弹出多个页面
     var pendingAccountFlow by remember { mutableStateOf<AccountFlow?>(null) }
+    var askedNotificationPermission by remember { mutableStateOf(false) }
+    var pendingEnableCheckinReminder by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) askedNotificationPermission = true
+        if (pendingEnableCheckinReminder) {
+            pendingEnableCheckinReminder = false
+            actions.setCheckinReminder(true)
+        }
+        actions.refreshNotifyHealth()
+    }
+    val hasNotificationPermission: () -> Boolean = {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+    val onRequestNotificationPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !hasNotificationPermission() &&
+            !askedNotificationPermission
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            actions.openNotificationSettings()
+        }
+    }
+    val onSetCheckinReminder: (Boolean) -> Unit = { on ->
+        if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission() && !askedNotificationPermission) {
+            pendingEnableCheckinReminder = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            actions.setCheckinReminder(on)
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (state.step == OnboardingStep.KeepAlive) {
+            actions.refreshNotifyHealth()
+        }
+    }
 
     LaunchedEffect(loginReturnTick) {
         if (pendingAccountFlow == AccountFlow.Edu || pendingAccountFlow == AccountFlow.Sso) {
@@ -176,6 +229,8 @@ fun OnboardingScreen(
                         notify = state.notify,
                         onBack = actions::back,
                         onSetKeepAlive = actions::setKeepAlive,
+                        onSetCheckinReminder = onSetCheckinReminder,
+                        onOpenNotificationSettings = onRequestNotificationPermission,
                         onOpenBatterySettings = actions::openBatterySettings,
                         onOpenExactAlarmSettings = actions::openExactAlarmSettings,
                         onOpenBackgroundPowerSettings = actions::openBackgroundPowerSettings,

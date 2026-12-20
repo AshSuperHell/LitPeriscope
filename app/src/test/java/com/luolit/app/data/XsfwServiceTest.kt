@@ -279,4 +279,88 @@ class XsfwServiceTest {
         val e500 = XsfwService.httpStatusException(500)
         assertFalse(e500.auth)
     }
+
+    @Test
+    fun `shouldCancelNotification 在今晚已提醒但未到时段时不误撤回，跨天或已签时撤回`() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val tonight2045 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 20, 20, 45), zone).toInstant().toEpochMilli()
+        val nextMorning = ZonedDateTime.of(LocalDateTime.of(2026, 12, 21, 8, 0), zone).toInstant().toEpochMilli()
+        val preWindowPending = XsfwService.CheckinStatus(inDate = true, inTime = false, isCqmd = true)
+
+        // 今晚 20:35 已提醒但正式签到还没开始：绝不能因为 !inTime 就把通知撤掉
+        assertFalse(
+            CheckinReminderScheduler.shouldCancelNotification(
+                status = preWindowPending,
+                nowMillis = tonight2045,
+                lastNotifiedDate = "2026-12-20",
+                zone = zone,
+            ),
+        )
+        // 跨过零点后，昨晚没签的残留通知应当清理掉
+        assertTrue(
+            CheckinReminderScheduler.shouldCancelNotification(
+                status = preWindowPending,
+                nowMillis = nextMorning,
+                lastNotifiedDate = "2026-12-20",
+                zone = zone,
+            ),
+        )
+        // 当晚尚未提醒过时返回 true（无害）
+        assertTrue(
+            CheckinReminderScheduler.shouldCancelNotification(
+                status = preWindowPending,
+                nowMillis = tonight2045,
+                lastNotifiedDate = "",
+                zone = zone,
+            ),
+        )
+        // 已签到 / 正常归宿 / 非考勤日 → 无论何时都应撤回
+        assertTrue(
+            CheckinReminderScheduler.shouldCancelNotification(
+                status = preWindowPending.copy(hasQd = true),
+                nowMillis = tonight2045,
+                lastNotifiedDate = "2026-12-20",
+                zone = zone,
+            ),
+        )
+        assertTrue(
+            CheckinReminderScheduler.shouldCancelNotification(
+                status = preWindowPending.copy(isZcgs = true),
+                nowMillis = tonight2045,
+                lastNotifiedDate = "2026-12-20",
+                zone = zone,
+            ),
+        )
+        assertTrue(
+            CheckinReminderScheduler.shouldCancelNotification(
+                status = preWindowPending.copy(inDate = false),
+                nowMillis = tonight2045,
+                lastNotifiedDate = "2026-12-20",
+                zone = zone,
+            ),
+        )
+    }
+
+    @Test
+    fun `shouldPrioritizeXsfw 与 shouldFallbackCatchUp 窗口边界准确`() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val at1959 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 20, 19, 59), zone).toInstant().toEpochMilli()
+        val at2000 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 20, 20, 0), zone).toInstant().toEpochMilli()
+        val at2045 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 20, 20, 45), zone).toInstant().toEpochMilli()
+        val at2050 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 20, 20, 50), zone).toInstant().toEpochMilli()
+        val at2230 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 20, 22, 30), zone).toInstant().toEpochMilli()
+        val at2236 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 20, 22, 36), zone).toInstant().toEpochMilli()
+
+        assertFalse(CheckinReminderScheduler.shouldPrioritizeXsfw(at1959, zone))
+        assertTrue(CheckinReminderScheduler.shouldPrioritizeXsfw(at2000, zone))
+        assertTrue(CheckinReminderScheduler.shouldPrioritizeXsfw(at2230, zone))
+        assertFalse(CheckinReminderScheduler.shouldPrioritizeXsfw(at2236, zone))
+
+        assertFalse(CheckinReminderScheduler.shouldFallbackCatchUp(at2045, true, "", zone))
+        assertTrue(CheckinReminderScheduler.shouldFallbackCatchUp(at2050, true, "", zone))
+        assertTrue(CheckinReminderScheduler.shouldFallbackCatchUp(at2230, true, "", zone))
+        assertFalse(CheckinReminderScheduler.shouldFallbackCatchUp(at2050, false, "", zone))
+        assertFalse(CheckinReminderScheduler.shouldFallbackCatchUp(at2050, true, "2026-12-20", zone))
+        assertFalse(CheckinReminderScheduler.shouldFallbackCatchUp(at2236, true, "", zone))
+    }
 }

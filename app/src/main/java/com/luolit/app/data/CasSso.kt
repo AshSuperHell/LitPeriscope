@@ -22,6 +22,7 @@ internal object CasSso {
 
     private const val CAS_HOST = "ids.lit.edu.cn"
     private const val WEB_TIMEOUT_MS = 20_000L
+    private const val COOKIE_POLL_INTERVAL_MS = 600L
     /** 容忍 CAS 跳转时的短宽限：TGC 有效通常 1 秒内会跳回子站，超时仍停在 CAS 说明 TGC 已失效。 */
     private const val DEFAULT_CAS_REDIRECT_GRACE_MS = 3_000L
     private val webMutex = Mutex()
@@ -142,6 +143,19 @@ internal object CasSso {
                         }
                     }
 
+                    override fun onReceivedHttpError(
+                        v: WebView,
+                        request: android.webkit.WebResourceRequest,
+                        errorResponse: android.webkit.WebResourceResponse,
+                    ) {
+                        if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                            AuthLog.record(
+                                logTag,
+                                "httpError code=${errorResponse.statusCode} url=${AuthLog.sanitizeUrl(request.url.toString())}",
+                            )
+                        }
+                    }
+
                     override fun onPageFinished(v: WebView, url: String?) {
                         val host = runCatching { URL(url ?: "").host }.getOrNull()
                         val idsKeys = AuthLog.cookieKeys(readIdsCookie())
@@ -162,18 +176,28 @@ internal object CasSso {
                             if (cookie != null) {
                                 settle(cookie, "session-ok")
                             } else if (postDelayMs > 0L && pendingCookieCheck == null) {
-                                val check = Runnable {
-                                    if (settled) return@Runnable
-                                    pendingCookieCheck = null
-                                    val delayed = pickMatchingCookie(url)
-                                    if (delayed != null) {
-                                        settle(delayed, "session-ok")
+                                // SPA 路由在 onPageFinished 之后可能还需要数秒完成 XHR 并种下 _WEU，
+                                // 单次检查容易错过并白等 20s 超时；改为有限间隔轮询直到命中或总超时。
+                                val targetUrl = url
+                                val initialDelay = COOKIE_POLL_INTERVAL_MS.coerceAtMost(postDelayMs)
+                                val poll = object : Runnable {
+                                    override fun run() {
+                                        if (settled) return
+                                        val delayed = pickMatchingCookie(targetUrl)
+                                        if (delayed != null) {
+                                            pendingCookieCheck = null
+                                            settle(delayed, "session-ok")
+                                        } else {
+                                            main.postDelayed(this, COOKIE_POLL_INTERVAL_MS)
+                                        }
                                     }
                                 }
-                                pendingCookieCheck = check
-                                main.postDelayed(check, postDelayMs)
+                                pendingCookieCheck = poll
+                                main.postDelayed(poll, initialDelay)
                             }
                         } else if (host.equals(CAS_HOST, ignoreCase = true)) {
+                            pendingCookieCheck?.let { main.removeCallbacks(it) }
+                            pendingCookieCheck = null
                             AuthLog.record(
                                 logTag,
                                 "pageFinished at CAS url=${AuthLog.sanitizeUrl(url)} ids=$idsKeys",
