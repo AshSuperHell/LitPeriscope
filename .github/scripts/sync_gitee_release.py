@@ -172,7 +172,9 @@ def ensure_release(
     status, data = api_json("GET", f"/repos/{owner}/{repo_name}/releases/tags/{encoded_tag}?{q}")
     if status == 200 and isinstance(data, dict) and data.get("id"):
         return int(data["id"])
-    if status != 404:
+    # Gitee 对「tag 存在但没有 Release」返回 200 + 字面量 null，而不是 404，
+    # 不单独识别就会被当成接口异常，导致首次发版永远建不出 Release。
+    if status not in (200, 404):
         raise RuntimeError(f"查询 Gitee Release {tag} 失败：HTTP {status} {sanitize(str(data), token)}")
 
     create_payload = {
