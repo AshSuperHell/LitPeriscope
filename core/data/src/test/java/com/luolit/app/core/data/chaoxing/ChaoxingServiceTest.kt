@@ -97,7 +97,7 @@ class ChaoxingServiceTest {
             list[1].url,
         )
         assertTrue(list[1].isPastOrNoDeadline)
-        assertEquals("往期/已截止", list[1].pillText)
+        assertEquals("未提交", list[1].pillText)
     }
 
     @Test

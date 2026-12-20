@@ -1,7 +1,5 @@
 package com.luolit.app.feature.exams
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +19,6 @@ import com.luolit.app.core.data.chaoxing.ChaoxingHomework
 import com.luolit.app.core.data.chaoxing.ChaoxingService
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.component.emph
-import com.luolit.app.login.HomeworkWebActivity
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiSheet
@@ -35,8 +32,8 @@ import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.theme.MochiTheme
 
 /**
- * 作业轻量详情弹层：展示完整作业名、所属课程、状态、截止倒计时，
- * 并提供「复制标题」和「打开学习通」（只读，不做代交）。
+ * 作业轻量详情弹层：展示完整作业名、所属课程、状态与截止倒计时；
+ * 右上角「打开学习通」直接拉起超星学习通 App（只读，不做代交）。
  */
 @Composable
 internal fun HomeworkDetailSheet(
@@ -52,12 +49,18 @@ internal fun HomeworkDetailSheet(
             title = "作业详情",
             actions = {
                 MochiButton(
-                    onClick = onDismiss,
+                    onClick = {
+                        if (!openChaoxingApp(context)) {
+                            Toast.makeText(context, "未安装超星学习通", Toast.LENGTH_SHORT).show()
+                        } else {
+                            onDismiss()
+                        }
+                    },
                     style = MochiButtonStyle.Text,
                     minHeight = 36.dp,
                     contentPadding = PaddingValues(horizontal = 12.dp),
                 ) {
-                    Text("完成")
+                    Text("打开学习通")
                 }
             },
         )
@@ -101,57 +104,8 @@ internal fun HomeworkDetailSheet(
                     },
                 )
             }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                MochiButton(
-                    onClick = {
-                        val target = item.url.ifBlank { ChaoxingService.WORK_LIST_URL }
-                        HomeworkWebActivity.open(context, target, item.name)
-                    },
-                    style = MochiButtonStyle.Filled,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(if (item.url.isNotBlank()) "打开这条作业详情" else "打开学习通作业列表")
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    MochiButton(
-                        onClick = {
-                            copyHomeworkTitle(context, item.name)
-                            Toast.makeText(context, "已复制作业标题", Toast.LENGTH_SHORT).show()
-                        },
-                        style = MochiButtonStyle.Tonal,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("复制标题")
-                    }
-                    MochiButton(
-                        onClick = {
-                            if (!openChaoxingApp(context)) {
-                                Toast.makeText(context, "未安装超星学习通", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        style = MochiButtonStyle.Tonal,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("打开学习通 App")
-                    }
-                }
-            }
         }
     }
-}
-
-private fun copyHomeworkTitle(context: Context, title: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText("作业标题", title))
 }
 
 private fun openChaoxingApp(context: Context): Boolean {

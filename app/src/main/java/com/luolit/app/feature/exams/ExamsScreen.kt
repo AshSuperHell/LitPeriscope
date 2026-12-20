@@ -43,16 +43,15 @@ import ui.feice.mochi.basic.MochiBarGroupItem
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiChipDefaults
 import ui.feice.mochi.basic.MochiConfirmationDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiDropdown
 import ui.feice.mochi.basic.MochiDropdownDefaults
+import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiPopoverButton
-import ui.feice.mochi.basic.MochiSegmentedControl
-import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
@@ -100,8 +99,8 @@ fun ExamsScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var weeksOpen by remember { mutableStateOf(false) }
     var segment by rememberSaveable { mutableStateOf(0) }
-    var homeworkFilter by rememberSaveable { mutableStateOf(HomeworkFilter.Pending) }
-    var showPastPending by rememberSaveable { mutableStateOf(false) }
+    var homeworkFilterIndex by rememberSaveable { mutableStateOf(0) }
+    val homeworkFilter = HomeworkFilter.entries.getOrElse(homeworkFilterIndex) { HomeworkFilter.Pending }
     var selectedHomework by remember { mutableStateOf<ChaoxingHomework?>(null) }
 
     LaunchedEffect(segment) {
@@ -160,9 +159,7 @@ fun ExamsScreen(
             segment = segment,
             onSelectSegment = { segment = it },
             homeworkFilter = homeworkFilter,
-            onSelectHomeworkFilter = { homeworkFilter = it },
-            showPastPending = showPastPending,
-            onTogglePastPending = { showPastPending = !showPastPending },
+            onSelectHomeworkFilter = { homeworkFilterIndex = it.ordinal },
             onLoadHomework = onLoadHomework,
             onOpenHomework = { selectedHomework = it },
             onTermSelected = onTermSelected,
@@ -471,8 +468,6 @@ private fun ExamsContent(
     onSelectSegment: (Int) -> Unit,
     homeworkFilter: HomeworkFilter,
     onSelectHomeworkFilter: (HomeworkFilter) -> Unit,
-    showPastPending: Boolean,
-    onTogglePastPending: () -> Unit,
     onLoadHomework: (force: Boolean) -> Unit,
     onOpenHomework: (ChaoxingHomework) -> Unit,
     onTermSelected: (String) -> Unit,
@@ -484,14 +479,23 @@ private fun ExamsContent(
 ) {
     val isHomework = segment == 0
     val refreshing = rememberUpdatedState(if (isHomework) homeworkState.busy else state.isRefreshing)
-    val segmentLabels = remember { persistentListOf("作业", "考试") }
-    val segmentBehavior = remember {
-        MochiSegmentedDefaults.behavior(height = 42.dp, segmentPadding = 16.dp)
+    var modeOpen by remember { mutableStateOf(false) }
+    var hwFilterOpen by remember { mutableStateOf(false) }
+    var examTermOpen by remember { mutableStateOf(false) }
+    val modeItems = remember {
+        persistentListOf(MochiItem("作业"), MochiItem("考试"))
+    }
+    val hwFilterItems = remember {
+        HomeworkFilter.entries.map { MochiItem(it.label) }.toPersistentList()
     }
 
     MochiLazyLargeTitleScaffold(
         title = if (isHomework) "作业" else "考试",
-        subtitle = if (isHomework) homeworkSubtitleOf(homeworkState) else examsSubtitleOf(state),
+        subtitle = if (isHomework) {
+            homeworkSubtitleOf(homeworkState, state.currentTermCourses, homeworkFilter)
+        } else {
+            examsSubtitleOf(state)
+        },
         modifier = modifier,
         actions = {
             if (!isHomework) {
@@ -526,28 +530,101 @@ private fun ExamsContent(
             }
         },
     ) {
-        item(key = "academic-segment") {
-            Box(
+        item(key = "academic-filters") {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 4.dp),
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                MochiSegmentedControl(
+                MochiDropdown(
+                    expanded = modeOpen,
+                    onExpandedChange = { modeOpen = it },
+                    items = modeItems,
                     selectedIndex = segment,
-                    onSelect = onSelectSegment,
-                    items = segmentLabels,
-                    behavior = segmentBehavior,
-                    modifier = Modifier.fillMaxWidth(),
+                    onItemClick = { index ->
+                        modeOpen = false
+                        onSelectSegment(index)
+                    },
+                    buttonMinHeight = 40.dp,
+                    buttonPadding = PaddingValues(horizontal = 16.dp),
+                    menuWidth = 148.dp,
+                    buttonContent = {
+                        Text(
+                            text = if (isHomework) "作业" else "考试",
+                            maxLines = 1,
+                        )
+                    },
                 )
+                if (isHomework) {
+                    MochiDropdown(
+                        expanded = hwFilterOpen,
+                        onExpandedChange = { hwFilterOpen = it },
+                        items = hwFilterItems,
+                        selectedIndex = homeworkFilter.ordinal,
+                        onItemClick = { index ->
+                            hwFilterOpen = false
+                            HomeworkFilter.entries.getOrNull(index)?.let(onSelectHomeworkFilter)
+                        },
+                        buttonMinHeight = 40.dp,
+                        buttonPadding = PaddingValues(horizontal = 16.dp),
+                        menuWidth = 148.dp,
+                        buttonContent = {
+                            Text(
+                                text = homeworkFilter.label,
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                } else if (state.termOptions.isNotEmpty()) {
+                    val examDropItems = remember(state.termOptions) {
+                        (listOf(MochiItem("全部")) + state.termOptions.map { MochiItem(it.title) })
+                            .toPersistentList()
+                    }
+                    val selectedTermIndex = remember(state.termOptions, state.selectedTerm) {
+                        if (state.selectedTerm.isBlank()) {
+                            0
+                        } else {
+                            (state.termOptions.indexOfFirst { it.key == state.selectedTerm } + 1)
+                                .coerceAtLeast(0)
+                        }
+                    }
+                    val selectedTermLabel = remember(state.termOptions, state.selectedTerm) {
+                        state.termOptions.firstOrNull { it.key == state.selectedTerm }?.title ?: "全部"
+                    }
+                    MochiDropdown(
+                        expanded = examTermOpen,
+                        onExpandedChange = { examTermOpen = it },
+                        items = examDropItems,
+                        selectedIndex = selectedTermIndex,
+                        onItemClick = { index ->
+                            examTermOpen = false
+                            val nextKey = if (index == 0) {
+                                ""
+                            } else {
+                                state.termOptions.getOrNull(index - 1)?.key.orEmpty()
+                            }
+                            onTermSelected(nextKey)
+                        },
+                        buttonMinHeight = 40.dp,
+                        buttonPadding = PaddingValues(horizontal = 16.dp),
+                        menuWidth = 168.dp,
+                        buttonContent = {
+                            Text(
+                                text = selectedTermLabel,
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                }
             }
         }
         if (isHomework) {
             homeworkItems(
                 state = homeworkState,
+                termCourses = state.currentTermCourses,
                 filter = homeworkFilter,
-                showPastPending = showPastPending,
-                onTogglePastPending = onTogglePastPending,
-                onSelectFilter = onSelectHomeworkFilter,
                 onOpenDetail = onOpenHomework,
                 onRetry = { onLoadHomework(true) },
                 onOpenSettings = onOpenSettings,
@@ -555,7 +632,6 @@ private fun ExamsContent(
         } else {
             examsItems(
                 state = state,
-                onTermSelected = onTermSelected,
                 onAdd = onAdd,
                 onEdit = onEdit,
             )
@@ -565,7 +641,6 @@ private fun ExamsContent(
 
 private fun LazyListScope.examsItems(
     state: ExamsUiState,
-    onTermSelected: (String) -> Unit,
     onAdd: () -> Unit,
     onEdit: (ExamItemUi) -> Unit,
 ) {
@@ -589,32 +664,6 @@ private fun LazyListScope.examsItems(
                     subtitle = error,
                     leading = { LitIcon(LitIcons.Warning) },
                 )
-            }
-        }
-    }
-
-    if (state.termOptions.isNotEmpty()) {
-        item(key = "terms") {
-            // 同成绩页：避免 MochiChipGroup 的 Offscreen + DstOut 遮罩嵌套在玻璃 backdrop 内造成额外同步上传
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(MochiChipDefaults.Spacing),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MochiChip(
-                    label = "全部",
-                    selected = state.selectedTerm.isBlank(),
-                    onClick = { onTermSelected("") },
-                )
-                state.termOptions.forEach { term ->
-                    MochiChip(
-                        label = term.title,
-                        selected = state.selectedTerm == term.key,
-                        onClick = { onTermSelected(term.key) },
-                    )
-                }
             }
         }
     }

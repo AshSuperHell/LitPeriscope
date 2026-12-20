@@ -24,6 +24,8 @@ data class ExamsUiState(
     val currentTerm: String = "",
     /** 教学周列表，供表单「按周跳转」；没有课表快照时为空。 */
     val weeks: List<ExamWeekUi> = emptyList(),
+    /** 当前学期课表里的课程名（去重），供作业列表过滤本学期课程。 */
+    val currentTermCourses: List<String> = emptyList(),
     val error: String? = null,
 )
 

@@ -72,6 +72,11 @@ fun examsUiStateOf(
                 monday = week.monday,
             )
         },
+        currentTermCourses = weeks
+            .flatMap { it.lessons }
+            .map { it.course.trim() }
+            .filter { it.isNotBlank() }
+            .distinct(),
         error = error,
     )
 }

@@ -60,7 +60,7 @@ data class ChaoxingHomework(
         get() = when {
             status != ChaoxingStatus.Pending -> status.label
             remainRaw.contains("已截止") || remainRaw.contains("已过期") -> "已截止"
-            remainRaw.isBlank() -> "往期/已截止"
+            remainRaw.isBlank() -> "未提交"
             !hasDeadline -> remainRaw.take(10)
             else -> shortRemain(remainRaw)
         }
