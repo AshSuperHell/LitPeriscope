@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 检查更新：拉 GitHub Releases 最新一条，与本机版本比。
+ * 检查更新：优先拉取 Gitee 镜像 Releases，自动核对并回退 GitHub Releases，与本机版本比。
  *
  * 查到新版本后**在应用内下载**（确认弹层 → 连接 / 进度 → 系统安装器），不再把用户
  * 甩给浏览器：浏览器下载完还要用户自己去找文件，很多机型上直接下成 `.bin`。
@@ -140,7 +140,7 @@ class UpdateController(
     }
 
     private fun openConfirm(info: UpdateInfo) {
-        if (info.apkUrl.isNullOrBlank()) {
+        if (info.downloadUrls.isEmpty()) {
             val url = info.pageUrl.takeIf { it.isNotBlank() } ?: UpdateChecker.RELEASES_PAGE
             events.emit(AppEvent.OpenExternal(url))
             return
@@ -156,7 +156,8 @@ class UpdateController(
             is UpdateUiState.Failed -> state.info ?: return
             else -> return
         }
-        val url = info.apkUrl?.takeIf { it.isNotBlank() } ?: return
+        val urls = info.downloadUrls
+        if (urls.isEmpty()) return
         if (downloadJob?.isActive == true) return
 
         val attempt = ++downloadAttempt
@@ -174,7 +175,7 @@ class UpdateController(
             }
             try {
                 if (temp.exists()) temp.delete()
-                UpdateDownloader.download(url, temp) { progress ->
+                UpdateDownloader.download(urls, temp) { progress ->
                     if (attempt != downloadAttempt) return@download
                     // 与后台下载 / 打开弹层做原子更新：不能覆盖 showDialog，
                     // 否则刚点完「后台下载」会被下一秒的进度回调重新把弹层弹出来

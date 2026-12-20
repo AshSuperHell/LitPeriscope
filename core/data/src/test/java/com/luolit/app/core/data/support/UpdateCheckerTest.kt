@@ -5,7 +5,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.luolit.app.core.data.support.UpdateChecker
+import com.luolit.app.core.data.support.UpdateInfo
 import com.luolit.app.core.data.support.compareVersions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 
 /**
  * 版本比较与更新检查逻辑的单元测试。
@@ -271,5 +275,142 @@ class UpdateCheckerTest {
         )
         assertEquals("v1.3.0", info?.version)
         assertEquals("https://gitee.com/x/releases/download/v1.3.0/new.apk", info?.apkUrl)
+    }
+
+    // -- 双源合并：Gitee 优先，GitHub 核对与回退 -------------------------- //
+
+    private fun updateInfo(
+        version: String,
+        apkUrl: String?,
+        pageUrl: String,
+        notes: String = "更新说明",
+        publishedAt: String = "2026-12-20T00:00:00Z",
+    ) = UpdateInfo(
+        version = version,
+        name = version,
+        notes = notes,
+        apkUrl = apkUrl,
+        pageUrl = pageUrl,
+        publishedAt = publishedAt,
+    )
+
+    @Test
+    fun `双源同版本时优先 Gitee 并附加 GitHub 备用直链`() = runBlocking {
+        val gitee = updateInfo(
+            version = "v2.5.7",
+            apkUrl = "https://gitee.com/ashsuperhell/lit_-periscope/releases/download/v2.5.7/app-release.apk",
+            pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
+            notes = "",
+        )
+        val github = updateInfo(
+            version = "v2.5.7",
+            apkUrl = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.7/app-release.apk",
+            pageUrl = UpdateChecker.RELEASES_PAGE,
+            notes = "GitHub 说明",
+        )
+
+        val merged = UpdateChecker.resolveLatest(
+            fetchGitee = { gitee },
+            fetchGithub = { github },
+        )
+
+        assertEquals("v2.5.7", merged?.version)
+        assertEquals(gitee.apkUrl, merged?.apkUrl)
+        assertEquals(UpdateChecker.GITEE_RELEASES_PAGE, merged?.pageUrl)
+        assertEquals("GitHub 说明", merged?.notes)
+        assertEquals(listOf(gitee.apkUrl!!, github.apkUrl!!), merged?.downloadUrls)
+    }
+
+    @Test
+    fun `Gitee 版本落后于 GitHub 时返回 GitHub 新版且不挂旧包`() = runBlocking {
+        val gitee = updateInfo(
+            version = "v2.2.3",
+            apkUrl = "https://gitee.com/ashsuperhell/lit_-periscope/releases/download/v2.2.3/app-release.apk",
+            pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
+        )
+        val github = updateInfo(
+            version = "v2.5.7",
+            apkUrl = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.7/app-release.apk",
+            pageUrl = UpdateChecker.RELEASES_PAGE,
+        )
+
+        val merged = UpdateChecker.resolveLatest(
+            fetchGitee = { gitee },
+            fetchGithub = { github },
+        )
+
+        assertEquals("v2.5.7", merged?.version)
+        assertEquals(listOf(github.apkUrl!!), merged?.downloadUrls)
+        assertEquals(UpdateChecker.RELEASES_PAGE, merged?.pageUrl)
+    }
+
+    @Test
+    fun `Gitee 成功后 GitHub 超时会取消核对并直接返回 Gitee`() = runBlocking {
+        val gitee = updateInfo(
+            version = "v2.5.7",
+            apkUrl = "https://gitee.com/x/v2.5.7.apk",
+            pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
+        )
+        var githubCancelled = false
+
+        val merged = UpdateChecker.resolveLatest(
+            fetchGitee = { gitee },
+            fetchGithub = {
+                try {
+                    delay(5_000)
+                    updateInfo("v2.5.8", "https://github.com/x/v2.5.8.apk", UpdateChecker.RELEASES_PAGE)
+                } catch (e: CancellationException) {
+                    githubCancelled = true
+                    throw e
+                }
+            },
+            secondaryGraceMs = 80L,
+        )
+
+        assertEquals("v2.5.7", merged?.version)
+        assertEquals(gitee.apkUrl, merged?.apkUrl)
+        assertTrue("超时后应取消 GitHub 协程", githubCancelled)
+    }
+
+    @Test
+    fun `Gitee 失败时自动回退 GitHub`() = runBlocking {
+        val github = updateInfo(
+            version = "v2.5.7",
+            apkUrl = "https://github.com/x/v2.5.7.apk",
+            pageUrl = UpdateChecker.RELEASES_PAGE,
+        )
+
+        val merged = UpdateChecker.resolveLatest(
+            fetchGitee = { throw IllegalStateException("Gitee 暂时限制访问") },
+            fetchGithub = { github },
+        )
+
+        assertEquals(github, merged)
+    }
+
+    @Test
+    fun `GitHub 失败时保留 Gitee 结果`() = runBlocking {
+        val gitee = updateInfo(
+            version = "v2.5.7",
+            apkUrl = "https://gitee.com/x/v2.5.7.apk",
+            pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
+        )
+
+        val merged = UpdateChecker.resolveLatest(
+            fetchGitee = { gitee },
+            fetchGithub = { throw IllegalStateException("GitHub 超时") },
+        )
+
+        assertEquals(gitee, merged)
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun `双源都失败时抛出异常`() {
+        runBlocking {
+            UpdateChecker.resolveLatest(
+                fetchGitee = { throw IllegalStateException("Gitee 失败") },
+                fetchGithub = { throw IllegalStateException("GitHub 失败") },
+            )
+        }
     }
 }
