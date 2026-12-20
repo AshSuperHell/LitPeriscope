@@ -93,7 +93,6 @@ private fun LazyListScope.campusItems(
             rows.forEach { entry ->
                 MochiListRow(
                     title = entry.title,
-                    subtitle = entry.subtitle,
                     value = entry.value,
                     leading = { LitIcon(iconOf(entry.key), size = 22.dp) },
                     chevron = true,
