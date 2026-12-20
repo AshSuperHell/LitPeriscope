@@ -193,7 +193,7 @@ NativeApp
  └─ MochiNavHost(startDestination = TabsRoute)             ← 其余页面由它推入
       ├─ "settings"                 设置首页
       ├─ "setting/<page>"           设置分组页（账户 / 外观 / 概览卡片 / 页面设置 / 提醒 / 自动刷新 / 网盘同步 / 诊断 / 关于）
-      ├─ "bath"                     澡堂详情
+      ├─ "bath"                     用水服务
       ├─ "checkin"                  查寝详情
       ├─ "tasks"                    任务日程
       ├─ "chargers"                 充电桩列表

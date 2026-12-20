@@ -64,7 +64,7 @@ import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.theme.MochiTheme
 
 /**
- * 澡堂预约页：用水码、选浴室选时段、看空位、下单退订、历史。
+ * 用水服务页：设备绑定/开阀、浴室预约（用水码与选时段）、官方澡堂页入口。
  *
  * 页面只负责画。哪些时段能选、还剩几分钟、哪句提示说得对，全在 [BathMapper] ——
  * 纯函数，能在 JVM 单测里跑。这个页面最容易骗人的地方是**用水码过期了还摆着**，
@@ -90,7 +90,7 @@ fun BathScreen(
     val refreshing = rememberUpdatedState(state.busy)
 
     MochiLazyCompactTitleScaffold(
-        title = "澡堂",
+        title = "用水服务",
         modifier = modifier,
         navigationIcon = { MochiBackButton() },
         onRefresh = {
@@ -261,7 +261,6 @@ private fun LazyListScope.bathItems(
         }
     }
 
-    // 没绑定：只能去绑卡，摆一堆选不动的控件没有意义
     if (!state.bound) {
         item(key = "bath-unbound") {
             MochiEmptyState(
@@ -287,86 +286,50 @@ private fun LazyListScope.bathItems(
         }
     }
 
-    // 接口偶尔会以 Noauthentication 拒绝，而同一份会话读余额正常 ——
-    // 这时只能让用户去官方页操作一次，所以入口常驻在这里。
-    // 引导语放进 footer：原来它单独占一张卡，等于白吃一整行高度，
-    // 而它本来就是「一句提示」，缩成小字反而更醒目。
-    item(key = "bath-official") {
+    // ---- 第 1 块：绑定设备 ----
+    item(key = "bath-devices") {
+        val activeValve = state.activeValve
         MochiListSection(
-            footer = BathMapper.summaryOf(state, nowMinute).ifBlank { null },
+            header = "绑定设备",
+            footer = when {
+                state.boundDevices.isNotEmpty() -> "点设备号确认后开阀"
+                else -> null
+            },
         ) {
-            MochiListRow(
-                title = "官方澡堂页",
-                leading = { LitIcon(LitIcons.Bath) },
-                chevron = true,
-                onClick = actions::openOfficial,
-            )
-        }
-    }
-
-    // 用水码：有订单时唱主角
-    val active = state.active
-    if (active != null) {
-        item(key = "bath-code") {
-            MochiListSection(header = "当前用水码", footer = active.remaining.ifBlank { "这一场已经结束了" }) {
-                CodeCard(active)
-                MochiListButton(
-                    text = if (state.revoking) "正在退订…" else "取消这次预约",
-                    onClick = onAskRevoke,
-                    destructive = true,
-                    centered = true,
-                )
-            }
-        }
-    }
-
-    // 当前开阀设备：大多数人会在机器端直接关水，因此这里同时提供「远程关阀」与「已在机器上关水」
-    val activeValve = state.activeValve
-    if (activeValve != null) {
-        item(key = "bath-active-valve-header") { SectionSpacer() }
-        item(key = "bath-active-valve") {
-            val footerText = if (activeValve.staleHint) {
-                "若已在机器上直接关水，点「已在机器上关水」清除即可"
-            } else {
-                "用完后可直接按机器关水，也可以在此远程关阀"
-            }
-            MochiListSection(header = "正在使用水阀", footer = footerText) {
+            if (activeValve != null) {
+                val valveHint = listOfNotNull(
+                    activeValve.elapsedLabel.takeIf { it.isNotBlank() },
+                    if (activeValve.staleHint) "若已在机器上关水请清除" else null,
+                ).joinToString(" · ").ifBlank { null }
                 MochiListRow(
-                    title = "设备号：${activeValve.poscode}",
-                    subtitle = activeValve.elapsedLabel.ifBlank { null },
+                    title = "使用中：${activeValve.poscode}",
+                    subtitle = valveHint,
                     leading = { LitIcon(LitIcons.Bath) },
                     trailing = {
                         if (state.valveClosing) {
                             MochiActivityIndicator(size = 16.dp)
+                        } else {
+                            MochiButton(
+                                onClick = onAskCloseValve,
+                                style = MochiButtonStyle.Text,
+                                minHeight = 32.dp,
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Text("关阀", color = MochiTheme.colorScheme.error)
+                            }
                         }
                     },
                 )
-                MochiListButton(
-                    text = if (state.valveClosing) "正在关阀…" else "远程关阀",
-                    onClick = onAskCloseValve,
-                    destructive = true,
-                    centered = true,
-                )
-                MochiListButton(
-                    text = "已在机器上关水",
+                MochiListRow(
+                    title = "已在机器上关水",
+                    leading = { LitIcon(LitIcons.Success) },
                     onClick = actions::dismissActiveValve,
-                    centered = true,
                 )
             }
-        }
-    }
-
-    // 使用绑定设备：快捷远程开阀，并支持管理设备与临时 6 位码开阀
-    item(key = "bath-bound-devices-header") { SectionSpacer() }
-    item(key = "bath-bound-devices") {
-        MochiListSection(
-            header = "使用绑定设备",
-            footer = "点选设备号确认后即可远程开阀",
-        ) {
             if (state.boundDevices.isEmpty()) {
                 MochiListRow(
                     title = if (state.boundDevicesLoaded) "暂无绑定设备" else "下拉刷新读取绑定设备",
-                    subtitle = "可在下方绑定或直接输入 6 位设备号开阀",
+                    subtitle = "可在下方输码绑定或临时开阀",
                     leading = { LitIcon(LitIcons.Bath) },
                 )
             } else {
@@ -374,7 +337,7 @@ private fun LazyListScope.bathItems(
                     val isOpening = state.valveOpeningCode == device.poscode
                     MochiListRow(
                         title = "设备号：${device.poscode}",
-                        subtitle = if (device.isActive) "本地记录为开启中，点此可重新开阀" else "点击远程开阀",
+                        subtitle = if (device.isActive) "使用中 · 点此重新开阀" else "点击开阀",
                         leading = { LitIcon(LitIcons.Bath) },
                         trailing = {
                             if (isOpening) {
@@ -394,103 +357,106 @@ private fun LazyListScope.bathItems(
         }
     }
 
-    // 选浴室：不再把整列铺在页面里，改成右侧胶囊弹出选（和考试页日期/周次同一套控件），
-    // 收起时只有一行，用水码不会被十几间浴室挤到看不见。
-    if (state.bathrooms.isNotEmpty()) {
-        item(key = "bath-rooms-header") { SectionSpacer() }
-        item(key = "bath-rooms") {
-            MochiListSection(header = "浴室") {
-                MochiListRow(
-                    title = "选择浴室",
-                    trailing = {
-                        val fieldColors = MochiDateFieldDefaults.colors()
-                        MochiPopoverButton(
-                            expanded = roomsOpen,
-                            onExpandedChange = onRoomsOpenChange,
-                            popover = {
-                                LazyColumn(
-                                    modifier = Modifier.heightIn(max = 260.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    items(state.bathrooms) { room ->
-                                        MochiChip(
-                                            // 弹出层里只有一列胶囊，放不下副标题：
-                                            // 约完的浴室直接把结论缀在名字后面
-                                            label = if (room.slots.isEmpty()) {
-                                                "${room.name}（今天约完了）"
-                                            } else {
-                                                room.name
-                                            },
-                                            selected = room.code == state.selectedCode,
-                                            onClick = {
-                                                actions.selectBathroom(room.code)
-                                                onRoomsOpenChange(false)
-                                            },
-                                        )
-                                    }
-                                }
-                            },
-                            // 颜色照抄日期胶囊：不透明 container 底 + content 字
-                            colors = MochiDropdownDefaults.dropdownColors(
-                                buttonColor = fieldColors.container,
-                                buttonContentColor = fieldColors.content,
-                            ),
-                            buttonMinHeight = 34.dp,
-                            buttonContent = {
-                                Text(
-                                    text = state.selectedBathroom?.name ?: "未选择",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                ExpandIcon(roomsOpen)
-                            },
-                        )
-                    },
-                )
-            }
-        }
-    }
-
-    // 选时段
-    val selected = state.selectedBathroom
-    if (selected != null && selected.slots.isNotEmpty() && active == null) {
-        item(key = "bath-slots-header") { SectionSpacer() }
-        item(key = "bath-slots") {
-            MochiListSection(header = "时段 · ${selected.name}") {
-                selected.slots.forEach { slot ->
-                    val isSelected = slot == state.selectedSlot
-                    MochiListRow(
-                        title = BathMapper.slotLabelOf(slot),
-                        // 空位数只挂在选中那一行。每行都查一次接口太浪费，
-                        // 而「哪一场还有位」正是选了才知道的事。
-                        subtitle = if (isSelected) {
-                            BathMapper.emptyStateOf(state).ifBlank { null }
-                        } else {
-                            null
-                        },
-                        checked = isSelected,
-                        onClick = { actions.selectSlot(slot) },
-                        leading = { LitIcon(LitIcons.Clock) },
-                    )
-                }
+    // ---- 第 2 块：浴室预约 ----
+    item(key = "bath-booking") {
+        val active = state.active
+        MochiListSection(
+            header = "浴室预约",
+            footer = if (active != null && active.remaining.isBlank()) "这一场已经结束了" else null,
+        ) {
+            if (active != null) {
+                CodeCard(active)
                 MochiListButton(
-                    text = when {
-                        state.ordering -> "正在预约…"
-                        state.selectedSlot.isBlank() -> "先选一个时段"
-                        else -> "预约这个时段"
-                    },
-                    onClick = actions::order,
+                    text = if (state.revoking) "正在退订…" else "取消这次预约",
+                    onClick = onAskRevoke,
+                    destructive = true,
                     centered = true,
                 )
-            }
-        }
-    }
+            } else {
+                if (state.bathrooms.isNotEmpty()) {
+                    MochiListRow(
+                        title = "选择浴室",
+                        trailing = {
+                            val fieldColors = MochiDateFieldDefaults.colors()
+                            MochiPopoverButton(
+                                expanded = roomsOpen,
+                                onExpandedChange = onRoomsOpenChange,
+                                popover = {
+                                    LazyColumn(
+                                        modifier = Modifier.heightIn(max = 260.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        items(state.bathrooms) { room ->
+                                            MochiChip(
+                                                label = if (room.slots.isEmpty()) {
+                                                    "${room.name}（今天约完了）"
+                                                } else {
+                                                    room.name
+                                                },
+                                                selected = room.code == state.selectedCode,
+                                                onClick = {
+                                                    actions.selectBathroom(room.code)
+                                                    onRoomsOpenChange(false)
+                                                },
+                                            )
+                                        }
+                                    }
+                                },
+                                colors = MochiDropdownDefaults.dropdownColors(
+                                    buttonColor = fieldColors.container,
+                                    buttonContentColor = fieldColors.content,
+                                ),
+                                buttonMinHeight = 34.dp,
+                                buttonContent = {
+                                    Text(
+                                        text = state.selectedBathroom?.name ?: "未选择",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    ExpandIcon(roomsOpen)
+                                },
+                            )
+                        },
+                    )
+                }
 
-    // 历史：默认只留一行「最近预约 · N 条」，点开才铺记录
-    if (state.history.isNotEmpty()) {
-        item(key = "bath-history-header") { SectionSpacer() }
-        item(key = "bath-history") {
-            MochiListSection {
+                val selected = state.selectedBathroom
+                if (selected != null && selected.slots.isNotEmpty()) {
+                    selected.slots.forEach { slot ->
+                        val isSelected = slot == state.selectedSlot
+                        MochiListRow(
+                            title = BathMapper.slotLabelOf(slot),
+                            subtitle = if (isSelected) {
+                                BathMapper.emptyStateOf(state).ifBlank { null }
+                            } else {
+                                null
+                            },
+                            checked = isSelected,
+                            onClick = { actions.selectSlot(slot) },
+                            leading = { LitIcon(LitIcons.Clock) },
+                        )
+                    }
+                    MochiListButton(
+                        text = when {
+                            state.ordering -> "正在预约…"
+                            state.selectedSlot.isBlank() -> "先选一个时段"
+                            else -> "预约这个时段"
+                        },
+                        onClick = actions::order,
+                        centered = true,
+                    )
+                }
+
+                if (state.loaded && state.bathrooms.isEmpty()) {
+                    MochiListRow(
+                        title = "今天没有开放的浴室",
+                        subtitle = "维护或未到开放时间，下拉再查",
+                        leading = { LitIcon(LitIcons.Bath) },
+                    )
+                }
+            }
+
+            if (state.history.isNotEmpty()) {
                 MochiListRow(
                     title = "最近预约",
                     subtitle = "${state.history.size} 条",
@@ -517,13 +483,16 @@ private fun LazyListScope.bathItems(
         }
     }
 
-    // 什么可操作的都没有时，说清为什么
-    if (state.loaded && state.bathrooms.isEmpty()) {
-        item(key = "bath-empty") {
-            MochiEmptyState(
-                title = "今天没有开放的浴室",
-                message = "可能是维护或者还没到开放时间。下拉可以再查一次。",
-                icon = { LitIcon(LitIcons.Bath, size = 40.dp) },
+    // ---- 第 3 块：官方澡堂页面 ----
+    item(key = "bath-official") {
+        MochiListSection(
+            footer = BathMapper.summaryOf(state, nowMinute).ifBlank { null },
+        ) {
+            MochiListRow(
+                title = "官方澡堂页面",
+                leading = { LitIcon(LitIcons.Bath) },
+                chevron = true,
+                onClick = actions::openOfficial,
             )
         }
     }
@@ -543,7 +512,7 @@ private fun CodeCard(order: ActiveOrderUi) {
             .fillMaxWidth()
             .padding(
                 horizontal = MochiListDefaults.RowPadding,
-                vertical = 18.dp,
+                vertical = 12.dp,
             ),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -700,12 +669,6 @@ private fun ManageWaterDevicesSheet(
     }
 }
 
-/** 分组之间的空档。Mochi 的分组卡片自带上下留白，这里只补一点点。 */
-@Composable
-private fun SectionSpacer() {
-    Spacer(Modifier.height(4.dp))
-}
-
 /* ---------------- 预览 ---------------- */
 
 private val previewBath = BathUiState(
@@ -758,7 +721,7 @@ private object PreviewBathActions : BathActions {
     override fun unbindDevice(poscode: String) = Unit
 }
 
-@Preview(name = "澡堂 · 有用水码", showBackground = true, widthDp = 411, heightDp = 891)
+@Preview(name = "用水服务 · 有用水码", showBackground = true, widthDp = 411, heightDp = 891)
 @Composable
 private fun BathPreview() {
     LitTheme(darkTheme = false, dynamicColor = false) {
@@ -766,7 +729,7 @@ private fun BathPreview() {
     }
 }
 
-@Preview(name = "澡堂 · 深色", showBackground = true, widthDp = 411, heightDp = 891)
+@Preview(name = "用水服务 · 深色", showBackground = true, widthDp = 411, heightDp = 891)
 @Composable
 private fun BathDarkPreview() {
     LitTheme(darkTheme = true, dynamicColor = false) {
@@ -774,7 +737,7 @@ private fun BathDarkPreview() {
     }
 }
 
-@Preview(name = "澡堂 · 大字号", showBackground = true, widthDp = 411, heightDp = 891, fontScale = 1.6f)
+@Preview(name = "用水服务 · 大字号", showBackground = true, widthDp = 411, heightDp = 891, fontScale = 1.6f)
 @Composable
 private fun BathLargeFontPreview() {
     LitTheme(darkTheme = false, dynamicColor = false) {
@@ -782,7 +745,7 @@ private fun BathLargeFontPreview() {
     }
 }
 
-@Preview(name = "澡堂 · 未绑定", showBackground = true, widthDp = 411, heightDp = 891)
+@Preview(name = "用水服务 · 未绑定", showBackground = true, widthDp = 411, heightDp = 891)
 @Composable
 private fun BathUnboundPreview() {
     LitTheme(darkTheme = false, dynamicColor = false) {

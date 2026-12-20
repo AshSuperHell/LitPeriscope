@@ -60,7 +60,7 @@ private const val TabsRoute = "tabs"
 /** 设置页在导航栈里的路由。 */
 private const val SettingsRoute = "settings"
 
-/** 澡堂预约页的路由（推入页）。 */
+/** 用水服务页的路由（推入页）。 */
 private const val BathRoute = "bath"
 
 /** 查寝打卡页的路由（推入页）。 */
