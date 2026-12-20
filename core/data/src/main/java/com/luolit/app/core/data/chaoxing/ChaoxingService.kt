@@ -30,16 +30,18 @@ data class ChaoxingHomework(
     val name: String,
     val course: String,
     val status: ChaoxingStatus,
-    /** 页面原文，例如「剩余12小时30分钟」；无截止时间为空串。 */
+    /** 页面原文，例如「剩余12小时30分钟」；已截止或未设截止时间时为空串。 */
     val remainRaw: String = "",
+    /** 单条作业详情页 URL（若 HTML 中提取到）。 */
+    val url: String = "",
 ) {
     val isPending: Boolean get() = status == ChaoxingStatus.Pending
-    val hasDeadline: Boolean get() = remainRaw.isNotBlank()
+    val hasDeadline: Boolean get() = remainRaw.isNotBlank() && remainRaw.contains("剩余")
 
-    /** 剩余分钟数，用于排序；无截止时间排最后。 */
+    /** 剩余分钟数，用于排序；无倒计时的排最后。 */
     val remainMinutes: Int
         get() {
-            if (remainRaw.isBlank()) return Int.MAX_VALUE
+            if (!hasDeadline) return Int.MAX_VALUE
             var total = 0
             numberBefore("天", remainRaw)?.let { total += it * 24 * 60 }
             numberBefore("小时", remainRaw)?.let { total += it * 60 }
@@ -50,11 +52,16 @@ data class ChaoxingHomework(
     /** 是否属于 24 小时内的紧迫未提交作业。 */
     val isUrgent: Boolean get() = isPending && remainMinutes in 1 until 24 * 60
 
+    /** 未提交但已无「剩余xx」倒计时，在超星列表中通常是已截止或往期作业。 */
+    val isPastOrNoDeadline: Boolean get() = isPending && !hasDeadline
+
     /** 右侧胶囊文案。 */
     val pillText: String
         get() = when {
             status != ChaoxingStatus.Pending -> status.label
-            remainRaw.isBlank() -> "无截止时间"
+            remainRaw.contains("已截止") || remainRaw.contains("已过期") -> "已截止"
+            remainRaw.isBlank() -> "往期/已截止"
+            !hasDeadline -> remainRaw.take(10)
             else -> shortRemain(remainRaw)
         }
 
@@ -101,7 +108,10 @@ object ChaoxingService {
         "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
 
-    private val LI_BLOCK = Regex("""<li\b[^>]*>([\s\S]*?)</li>""", RegexOption.IGNORE_CASE)
+    private val LI_BLOCK = Regex("""<li\b([^>]*)>([\s\S]*?)</li>""", RegexOption.IGNORE_CASE)
+    private val DATA_URL_ATTR = Regex("""\bdata(?:-url)?\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val HREF_ATTR = Regex("""\bhref\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val ONCLICK_URL = Regex("""https?://[^\s'"\\)]+chaoxing\.com[^\s'"\\)]*""", RegexOption.IGNORE_CASE)
     private val P_TAG = Regex("""<p\b[^>]*>([\s\S]*?)</p>""", RegexOption.IGNORE_CASE)
     private val SPAN_TAG = Regex("""<span\b[^>]*>([\s\S]*?)</span>""", RegexOption.IGNORE_CASE)
     private val HTML_TAG = Regex("""<[^>]+>""")
@@ -160,7 +170,16 @@ object ChaoxingService {
                 AuthLog.record(TAG, "list structure-unknown len=${html.length} ms=$ms head=$snippet")
                 throw ApiException(false, "学习通作业页结构有变化或暂不可用")
             }
-            AuthLog.record(TAG, "list ok count=${items.size} ms=$ms")
+            val withUrl = items.count { it.url.isNotBlank() }
+            val withDeadline = items.count { it.hasDeadline }
+            val firstLiAttrs = LI_BLOCK.findAll(html)
+                .firstOrNull { it.groupValues[2].contains("未提交") || it.groupValues[2].contains("已完成") }
+                ?.groupValues?.get(1)?.trim()?.take(120).orEmpty()
+                .replace(Regex("""=[^ ]+"""), "=***")
+            AuthLog.record(
+                TAG,
+                "list ok count=${items.size} withUrl=$withUrl withDl=$withDeadline ms=$ms liAttrs=[$firstLiAttrs]",
+            )
             items
         }
     }
@@ -230,11 +249,12 @@ object ChaoxingService {
         }
     }
 
-    /** 解析 `stu-work` HTML，按剩余时间由近到远排序（无截止时间排最后）。 */
+    /** 解析 `stu-work` HTML，按剩余时间由近到远排序（无倒计时的排最后）。 */
     fun parse(html: String): List<ChaoxingHomework> {
         val result = mutableListOf<ChaoxingHomework>()
         for (liMatch in LI_BLOCK.findAll(html)) {
-            val block = liMatch.groupValues[1]
+            val openAttrs = liMatch.groupValues[1]
+            val block = liMatch.groupValues[2]
             val rawName = P_TAG.find(block)?.groupValues?.get(1) ?: continue
             val name = cleanText(rawName)
             if (name.isBlank()) continue
@@ -250,10 +270,12 @@ object ChaoxingService {
                     matched != ChaoxingStatus.Unknown -> status = matched
                     text.contains("《") -> course = text
                     text.contains("剩余") -> remain = text
+                    remain.isBlank() && (text.contains("截止") || text.contains("过期")) -> remain = text
                 }
             }
             // 没有状态字样的列表项（例如导航菜单）一律忽略
             if (status == ChaoxingStatus.Unknown) continue
+            val detailUrl = extractDetailUrl(openAttrs, block)
             val id = "${name}|${course}|${status.name}"
             result += ChaoxingHomework(
                 id = id,
@@ -261,12 +283,29 @@ object ChaoxingService {
                 course = course,
                 status = status,
                 remainRaw = remain,
+                url = detailUrl,
             )
         }
         return result.sortedWith(
             compareBy<ChaoxingHomework> { it.remainMinutes }
                 .thenBy { it.name },
         )
+    }
+
+    private fun extractDetailUrl(openAttrs: String, block: String): String {
+        val raw = DATA_URL_ATTR.find(openAttrs)?.groupValues?.get(1)
+            ?: HREF_ATTR.find(block)?.groupValues?.get(1)
+            ?: ONCLICK_URL.find(openAttrs)?.value
+            ?: ONCLICK_URL.find(block)?.value
+            ?: return ""
+        val decoded = decodeEntities(raw).trim()
+        val resolved = when {
+            decoded.startsWith("https://", ignoreCase = true) ||
+                decoded.startsWith("http://", ignoreCase = true) -> decoded
+            decoded.startsWith("/") -> "https://mooc1-api.chaoxing.com$decoded"
+            else -> return ""
+        }
+        return resolved.takeIf { it.contains("chaoxing.com", ignoreCase = true) }.orEmpty()
     }
 
     private fun isLoginPage(url: String, html: String): Boolean =

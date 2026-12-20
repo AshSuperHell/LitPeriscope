@@ -39,6 +39,7 @@ class HomeworkController(
 
     @Serializable
     private data class CachePayload(
+        val version: Int = CACHE_VERSION,
         val fetchedAt: Long = 0L,
         val fetchedDay: String = "",
         val items: List<ChaoxingHomework> = emptyList(),
@@ -49,6 +50,7 @@ class HomeworkController(
     private var loadJob: Job? = null
     private var cacheLoaded = false
     private var cachedDay = ""
+    private var cachedVersion = 0
 
     private val _ui = MutableStateFlow(HomeworkUiState())
     val ui: StateFlow<HomeworkUiState> = _ui.asStateFlow()
@@ -64,6 +66,7 @@ class HomeworkController(
                 if (!gate.isCurrent(gen)) return@launch
                 if (cached != null) {
                     cachedDay = cached.fetchedDay
+                    cachedVersion = cached.version
                     _ui.update {
                         it.copy(
                             items = cached.items,
@@ -80,6 +83,7 @@ class HomeworkController(
             val isFresh = !force &&
                 current.loaded &&
                 cachedDay == today &&
+                cachedVersion == CACHE_VERSION &&
                 current.fetchedAt > 0L &&
                 (now - current.fetchedAt) < FRESH_MS
             if (isFresh) return@launch
@@ -104,8 +108,9 @@ class HomeworkController(
                 if (!gate.isCurrent(gen)) return@launch
                 val at = System.currentTimeMillis()
                 cachedDay = today
+                cachedVersion = CACHE_VERSION
                 withContext(Dispatchers.IO) {
-                    writeCache(CachePayload(fetchedAt = at, fetchedDay = today, items = items))
+                    writeCache(CachePayload(version = CACHE_VERSION, fetchedAt = at, fetchedDay = today, items = items))
                 }
                 if (!gate.isCurrent(gen)) return@launch
                 _ui.update {
@@ -201,6 +206,7 @@ class HomeworkController(
         loadJob?.cancel()
         cacheLoaded = false
         cachedDay = ""
+        cachedVersion = 0
         try {
             cacheFile.delete()
         } catch (_: Exception) {
@@ -236,5 +242,6 @@ class HomeworkController(
 
     companion object {
         private const val FRESH_MS = 5 * 60 * 1000L
+        private const val CACHE_VERSION = 2
     }
 }

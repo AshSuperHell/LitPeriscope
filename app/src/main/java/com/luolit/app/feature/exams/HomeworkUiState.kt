@@ -5,7 +5,7 @@ import com.luolit.app.core.data.chaoxing.ChaoxingStatus
 
 /** 作业列表筛选标签。 */
 enum class HomeworkFilter(val label: String) {
-    Pending("未提交"),
+    Pending("待交"),
     Reviewing("待批阅"),
     Finished("已完成"),
     All("全部"),
@@ -29,5 +29,9 @@ data class HomeworkUiState(
     val fetchedAt: Long = 0L,
 ) {
     val pendingCount: Int get() = items.count { it.status == ChaoxingStatus.Pending }
+    /** 有「剩余xx」倒计时的进行中未提交作业数量。 */
+    val activePendingCount: Int get() = items.count { it.isPending && it.hasDeadline }
+    /** 无倒计时 / 已截止的往期未提交作业数量。 */
+    val pastPendingCount: Int get() = items.count { it.isPastOrNoDeadline }
     val urgentCount: Int get() = items.count { it.isUrgent }
 }

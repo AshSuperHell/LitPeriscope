@@ -1,11 +1,8 @@
 package com.luolit.app.feature.exams
 
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +21,7 @@ import com.luolit.app.core.data.chaoxing.ChaoxingHomework
 import com.luolit.app.core.data.chaoxing.ChaoxingService
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.component.emph
+import com.luolit.app.login.HomeworkWebActivity
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiSheet
@@ -96,36 +94,55 @@ internal fun HomeworkDetailSheet(
                 MochiListRow(title = "当前状态", value = item.status.label)
                 MochiListRow(
                     title = "截止倒计时",
-                    value = item.remainRaw.ifBlank { "无截止时间" },
+                    value = when {
+                        item.remainRaw.isNotBlank() -> item.remainRaw
+                        item.isPending -> "已截止 / 未设期限"
+                        else -> "—"
+                    },
                 )
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 MochiButton(
                     onClick = {
-                        copyHomeworkTitle(context, item.name)
-                        Toast.makeText(context, "已复制作业标题", Toast.LENGTH_SHORT).show()
-                    },
-                    style = MochiButtonStyle.Tonal,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("复制标题")
-                }
-                MochiButton(
-                    onClick = {
-                        if (!openChaoxing(context)) {
-                            Toast.makeText(context, "未找到学习通或浏览器", Toast.LENGTH_SHORT).show()
-                        }
+                        val target = item.url.ifBlank { ChaoxingService.WORK_LIST_URL }
+                        HomeworkWebActivity.open(context, target, item.name)
                     },
                     style = MochiButtonStyle.Filled,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("打开学习通")
+                    Text(if (item.url.isNotBlank()) "打开这条作业详情" else "打开学习通作业列表")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MochiButton(
+                        onClick = {
+                            copyHomeworkTitle(context, item.name)
+                            Toast.makeText(context, "已复制作业标题", Toast.LENGTH_SHORT).show()
+                        },
+                        style = MochiButtonStyle.Tonal,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("复制标题")
+                    }
+                    MochiButton(
+                        onClick = {
+                            if (!openChaoxingApp(context)) {
+                                Toast.makeText(context, "未安装超星学习通", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        style = MochiButtonStyle.Tonal,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("打开学习通 App")
+                    }
                 }
             }
         }
@@ -137,18 +154,11 @@ private fun copyHomeworkTitle(context: Context, title: String) {
     cm.setPrimaryClip(ClipData.newPlainText("作业标题", title))
 }
 
-private fun openChaoxing(context: Context): Boolean {
+private fun openChaoxingApp(context: Context): Boolean {
     val appIntent = context.packageManager.getLaunchIntentForPackage(ChaoxingService.APP_PACKAGE)
-    if (appIntent != null) {
-        return runCatching {
-            context.startActivity(appIntent)
-            true
-        }.getOrDefault(false)
-    }
-    return try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ChaoxingService.WORK_LIST_URL)))
+        ?: return false
+    return runCatching {
+        context.startActivity(appIntent)
         true
-    } catch (_: ActivityNotFoundException) {
-        false
-    }
+    }.getOrDefault(false)
 }

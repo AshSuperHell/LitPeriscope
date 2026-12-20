@@ -98,6 +98,12 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 超星学习通作业详情内置网页：复用已免登的 WebView Cookie -->
+        <activity
+            android:name=".login.HomeworkWebActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+
         <!-- 官方智能查寝直达页：复用统一身份会话并自动放行定位权限 -->
         <activity
             android:name=".login.CheckinWebActivity"

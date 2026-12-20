@@ -65,6 +65,42 @@ class ChaoxingServiceTest {
     }
 
     @Test
+    fun `提取 li data 或 href 中的详情链接并区分已截止与进行中`() {
+        val html = """
+            <ul>
+              <li data="https://mooc1-api.chaoxing.com/mooc-ans/moocWork/stuWork?workId=1&amp;courseId=2">
+                <p>实验四：动态规划</p>
+                <span>未提交</span>
+                <span>《算法设计》</span>
+                <span>剩余5小时18分钟</span>
+              </li>
+              <li>
+                <a href="/mooc-ans/work/doHomeWorkNew?workId=9">
+                  <p>往期作业</p>
+                  <span>未提交</span>
+                  <span>《旧课程》</span>
+                </a>
+              </li>
+            </ul>
+        """.trimIndent()
+        val list = ChaoxingService.parse(html)
+        assertEquals(2, list.size)
+        assertEquals(
+            "https://mooc1-api.chaoxing.com/mooc-ans/moocWork/stuWork?workId=1&courseId=2",
+            list[0].url,
+        )
+        assertTrue(list[0].hasDeadline)
+        assertFalse(list[0].isPastOrNoDeadline)
+
+        assertEquals(
+            "https://mooc1-api.chaoxing.com/mooc-ans/work/doHomeWorkNew?workId=9",
+            list[1].url,
+        )
+        assertTrue(list[1].isPastOrNoDeadline)
+        assertEquals("往期/已截止", list[1].pillText)
+    }
+
+    @Test
     fun `空页面或全无状态条目返回空列表`() {
         assertTrue(ChaoxingService.parse("<html><body><ul><li><p>首页</p></li></ul></body></html>").isEmpty())
     }

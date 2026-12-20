@@ -101,10 +101,11 @@ fun ExamsScreen(
     var weeksOpen by remember { mutableStateOf(false) }
     var segment by rememberSaveable { mutableStateOf(0) }
     var homeworkFilter by rememberSaveable { mutableStateOf(HomeworkFilter.Pending) }
+    var showPastPending by rememberSaveable { mutableStateOf(false) }
     var selectedHomework by remember { mutableStateOf<ChaoxingHomework?>(null) }
 
     LaunchedEffect(segment) {
-        if (segment == 1) onLoadHomework(false)
+        if (segment == 0) onLoadHomework(false)
     }
 
     val weekIndex = remember(state.weeks, draft.date) { weekIndexOf(draft.date, state.weeks) }
@@ -144,7 +145,7 @@ fun ExamsScreen(
     }
 
     when {
-        state.isLoading && segment == 0 -> MochiLargeTitleScaffold(title = "考试", modifier = modifier) {
+        state.isLoading && segment == 1 -> MochiLargeTitleScaffold(title = "考试", modifier = modifier) {
             Box(
                 modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
                 contentAlignment = Alignment.Center,
@@ -160,6 +161,8 @@ fun ExamsScreen(
             onSelectSegment = { segment = it },
             homeworkFilter = homeworkFilter,
             onSelectHomeworkFilter = { homeworkFilter = it },
+            showPastPending = showPastPending,
+            onTogglePastPending = { showPastPending = !showPastPending },
             onLoadHomework = onLoadHomework,
             onOpenHomework = { selectedHomework = it },
             onTermSelected = onTermSelected,
@@ -468,6 +471,8 @@ private fun ExamsContent(
     onSelectSegment: (Int) -> Unit,
     homeworkFilter: HomeworkFilter,
     onSelectHomeworkFilter: (HomeworkFilter) -> Unit,
+    showPastPending: Boolean,
+    onTogglePastPending: () -> Unit,
     onLoadHomework: (force: Boolean) -> Unit,
     onOpenHomework: (ChaoxingHomework) -> Unit,
     onTermSelected: (String) -> Unit,
@@ -477,18 +482,19 @@ private fun ExamsContent(
     onEdit: (ExamItemUi) -> Unit,
     modifier: Modifier,
 ) {
-    val refreshing = rememberUpdatedState(if (segment == 0) state.isRefreshing else homeworkState.busy)
-    val segmentLabels = remember { persistentListOf("考试", "作业") }
+    val isHomework = segment == 0
+    val refreshing = rememberUpdatedState(if (isHomework) homeworkState.busy else state.isRefreshing)
+    val segmentLabels = remember { persistentListOf("作业", "考试") }
     val segmentBehavior = remember {
         MochiSegmentedDefaults.behavior(height = 42.dp, segmentPadding = 16.dp)
     }
 
     MochiLazyLargeTitleScaffold(
-        title = if (segment == 0) "考试" else "作业",
-        subtitle = if (segment == 0) examsSubtitleOf(state) else homeworkSubtitleOf(homeworkState),
+        title = if (isHomework) "作业" else "考试",
+        subtitle = if (isHomework) homeworkSubtitleOf(homeworkState) else examsSubtitleOf(state),
         modifier = modifier,
         actions = {
-            if (segment == 0) {
+            if (!isHomework) {
                 // 两个顶栏操作合进一颗 MochiBarGroup 胶囊：既贴合 iOS 26 规范，
                 // 也把顶栏的 AGSL 液态玻璃渲染节点从 2 块减到 1 块。
                 MochiBarGroup {
@@ -508,7 +514,7 @@ private fun ExamsContent(
             }
         },
         onRefresh = {
-            if (segment == 0) onRefresh() else onLoadHomework(true)
+            if (isHomework) onLoadHomework(true) else onRefresh()
             // 让下拉刷新指示器跟着真实请求结束，而不是调用后立刻收起
             val started = withTimeoutOrNull(1_500) {
                 snapshotFlow { refreshing.value }.first { it }
@@ -535,21 +541,23 @@ private fun ExamsContent(
                 )
             }
         }
-        if (segment == 0) {
+        if (isHomework) {
+            homeworkItems(
+                state = homeworkState,
+                filter = homeworkFilter,
+                showPastPending = showPastPending,
+                onTogglePastPending = onTogglePastPending,
+                onSelectFilter = onSelectHomeworkFilter,
+                onOpenDetail = onOpenHomework,
+                onRetry = { onLoadHomework(true) },
+                onOpenSettings = onOpenSettings,
+            )
+        } else {
             examsItems(
                 state = state,
                 onTermSelected = onTermSelected,
                 onAdd = onAdd,
                 onEdit = onEdit,
-            )
-        } else {
-            homeworkItems(
-                state = homeworkState,
-                filter = homeworkFilter,
-                onSelectFilter = onSelectHomeworkFilter,
-                onOpenDetail = onOpenHomework,
-                onRetry = { onLoadHomework(true) },
-                onOpenSettings = onOpenSettings,
             )
         }
     }
