@@ -41,9 +41,9 @@ internal fun homeworkSubtitleOf(
             HomeworkFilter.Pending -> {
                 val urgent = visible.count { it.isUrgent }
                 when {
-                    visible.isEmpty() -> "暂无未完成作业"
-                    urgent > 0 -> "$prefix${visible.size} 项未完成 · $urgent 项 24 小时内截止"
-                    else -> "$prefix${visible.size} 项未完成"
+                    visible.isEmpty() -> "暂无待完成作业"
+                    urgent > 0 -> "$prefix${visible.size} 项待完成 · $urgent 项 24 小时内截止"
+                    else -> "$prefix${visible.size} 项待完成"
                 }
             }
             HomeworkFilter.Finished -> {
@@ -63,6 +63,7 @@ internal fun homeworkToneColor(item: ChaoxingHomework): Color {
     val scheme = MochiTheme.colorScheme
     return when {
         item.isUrgent -> scheme.error
+        item.isPending && !item.hasDeadline -> scheme.error
         item.isPending && item.hasDeadline && item.remainMinutes <= 3 * 24 * 60 ->
             if (scheme.isDark) WarnDark else WarnLight
         item.isPending && item.hasDeadline -> scheme.primary
@@ -141,8 +142,10 @@ internal fun LazyListScope.homeworkItems(
     if (visible.isEmpty()) {
         item(key = "hw-empty") {
             MochiEmptyState(
-                title = if (filter == HomeworkFilter.Pending) "没有未完成作业" else "没有已完成作业",
-                message = if (termCourses.isNotEmpty()) {
+                title = if (filter == HomeworkFilter.Pending) "暂无待完成作业" else "没有已完成作业",
+                message = if (filter == HomeworkFilter.Pending) {
+                    "当前学期内没有截止日期前未提交的作业。"
+                } else if (termCourses.isNotEmpty()) {
                     "已按本学期课表自动筛选，下拉可重新同步。"
                 } else {
                     "下拉可重新同步超星学习通数据。"
@@ -155,7 +158,7 @@ internal fun LazyListScope.homeworkItems(
 
     val footer = if (termCourses.isNotEmpty()) {
         if (filter == HomeworkFilter.Pending) {
-            "仅展示与本学期课表匹配的作业 · 按截止时间排序 · 来源：超星学习通（只读）"
+            "仅展示截止日期内且未提交的本学期作业 · 按截止最早排序"
         } else {
             "仅展示与本学期课表匹配的作业 · 含待批阅 · 来源：超星学习通（只读）"
         }

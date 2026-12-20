@@ -56,9 +56,9 @@ internal fun HomeworkDetailSheet(
                             onDismiss()
                         }
                     },
-                    style = MochiButtonStyle.Text,
-                    minHeight = 36.dp,
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    style = MochiButtonStyle.Filled,
+                    minHeight = 34.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
                 ) {
                     Text("打开学习通")
                 }

@@ -245,6 +245,7 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "overview-bath" -> LitIcons.Bath
     "overview-checkin" -> LitIcons.Checkin
     "overview-exams" -> LitIcons.Exams
+    "overview-homework" -> LitIcons.Clipboard
     "overview-semester" -> LitIcons.Grades
     "overview-thisweek" -> LitIcons.Schedule
     "overview-reset" -> LitIcons.Refresh

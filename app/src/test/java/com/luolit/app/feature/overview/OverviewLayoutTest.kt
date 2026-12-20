@@ -33,8 +33,9 @@ class OverviewLayoutTest {
                 OverviewSection.Power,
                 OverviewSection.Bath,
                 OverviewSection.Checkin,
-                OverviewSection.Semester,
                 OverviewSection.Exams,
+                OverviewSection.Semester,
+                OverviewSection.Homework,
                 OverviewSection.ThisWeek,
             ),
             moved.order,
@@ -74,6 +75,7 @@ class OverviewLayoutTest {
             .withVisible(OverviewSection.Bath, false)
             .withVisible(OverviewSection.Checkin, false)
             .withVisible(OverviewSection.Exams, false)
+            .withVisible(OverviewSection.Homework, false)
             .withVisible(OverviewSection.Semester, false)
             .withVisible(OverviewSection.ThisWeek, false)
 
@@ -98,7 +100,8 @@ class OverviewLayoutTest {
         assertEquals(OverviewSection.Power, layout.order[4])
         assertEquals(OverviewSection.Bath, layout.order[5])
         assertEquals(OverviewSection.Checkin, layout.order[6])
-        assertEquals(OverviewSection.ThisWeek, layout.order[7])
+        assertEquals(OverviewSection.Homework, layout.order[7])
+        assertEquals(OverviewSection.ThisWeek, layout.order[8])
         assertEquals(OverviewSection.entries.size, layout.visible.size)
     }
 
@@ -127,6 +130,7 @@ class OverviewLayoutTest {
                 OverviewSection.Bath,
                 OverviewSection.Checkin,
                 OverviewSection.Exams,
+                OverviewSection.Homework,
                 OverviewSection.ThisWeek,
             ),
             layout.order,

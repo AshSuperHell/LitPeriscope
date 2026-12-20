@@ -55,6 +55,9 @@ data class ChaoxingHomework(
     /** 未提交但已无「剩余xx」倒计时，在超星列表中通常是已截止或往期作业。 */
     val isPastOrNoDeadline: Boolean get() = isPending && !hasDeadline
 
+    /** 是否属于「截止日期内且未提交、现在还能继续完成」的待完成作业。 */
+    val isActivePending: Boolean get() = isPending && hasDeadline && remainMinutes in 1 until Int.MAX_VALUE
+
     /** 右侧胶囊文案。 */
     val pillText: String
         get() = when {
@@ -116,6 +119,63 @@ object ChaoxingService {
     private val SPAN_TAG = Regex("""<span\b[^>]*>([\s\S]*?)</span>""", RegexOption.IGNORE_CASE)
     private val HTML_TAG = Regex("""<[^>]+>""")
     private val WHITESPACE = Regex("""\s+""")
+    private val COURSE_PAREN = Regex("""\([^)]*\)""")
+    private val COURSE_PREFIX = Regex(
+        """^(?:20\d{2}\s*[-–]\s*20\d{2}\s*[-–]?\s*[12秋春]?\s*|20\d{2}[秋春上下学期]*\s*|\d{2}[秋春级]\s*|\d{2}(?=[\u4e00-\u9fa5a-z]))""",
+    )
+    private val COURSE_NOISE = Regex("""[\s\-_—·.,，。、:：;；/\\]+""")
+
+    /**
+     * 归一化课程名用于跨平台比对（教务课表 vs 超星《26概率论与数理统计》）。
+     */
+    fun normalizeCourseName(raw: String): String {
+        var s = raw.trim()
+            .removePrefix("《")
+            .removeSuffix("》")
+            .replace('（', '(')
+            .replace('）', ')')
+            .lowercase()
+        s = COURSE_PAREN.replace(s, "")
+        s = COURSE_PREFIX.replace(s, "")
+        s = COURSE_NOISE.replace(s, "")
+        return s
+    }
+
+    /**
+     * 按教务当前学期课表过滤超星作业；课表快照为空时不过滤，避免空白。
+     */
+    fun filterByCurrentTerm(
+        items: List<ChaoxingHomework>,
+        termCourses: List<String>,
+    ): List<ChaoxingHomework> {
+        val normalizedRefs = termCourses
+            .map(::normalizeCourseName)
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (normalizedRefs.isEmpty()) return items
+        return items.filter { item ->
+            val target = normalizeCourseName(item.course)
+            if (target.isEmpty()) return@filter false
+            if (target in normalizedRefs) return@filter true
+            normalizedRefs.any { ref ->
+                minOf(target.length, ref.length) >= 3 && (target.contains(ref) || ref.contains(target))
+            }
+        }
+    }
+
+    /**
+     * 严格筛选「当前学期 + 未提交 + 在截止日期内（仍可继续完成）」的作业，
+     * 并按截止时间最早排在最上面。学业页与概览页共用这一份口径。
+     */
+    fun activePendingHomeworks(
+        items: List<ChaoxingHomework>,
+        termCourses: List<String>,
+    ): List<ChaoxingHomework> = filterByCurrentTerm(items, termCourses)
+        .filter { it.isActivePending }
+        .sortedWith(
+            compareBy<ChaoxingHomework> { it.remainMinutes }
+                .thenBy { it.name },
+        )
 
     /** 检查 Cookie 字符串中是否已包含超星登录态。 */
     fun hasAuthCookie(cookie: String?): Boolean {

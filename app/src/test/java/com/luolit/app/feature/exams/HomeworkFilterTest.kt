@@ -17,9 +17,9 @@ class HomeworkFilterTest {
     @Test
     fun `按当前学期课表过滤超星作业且无课表时不过滤`() {
         val items = listOf(
-            ChaoxingHomework("1", "期末练习一", "《26概率论与数理统计》", ChaoxingStatus.Pending, ""),
-            ChaoxingHomework("2", "第9章 数据库编程", "《Web程序设计》", ChaoxingStatus.Pending, ""),
-            ChaoxingHomework("3", "软考报名", "《创新创业实践》", ChaoxingStatus.Pending, ""),
+            ChaoxingHomework("1", "期末练习一", "《26概率论与数理统计》", ChaoxingStatus.Pending, "剩余2天"),
+            ChaoxingHomework("2", "第9章 数据库编程", "《Web程序设计》", ChaoxingStatus.Pending, "剩余5小时"),
+            ChaoxingHomework("3", "软考报名", "《创新创业实践》", ChaoxingStatus.Pending, "剩余1天"),
         )
         val termCourses = listOf("概率论与数理统计", "Web程序设计（A班）")
         val filtered = filterCurrentTermHomeworks(items, termCourses)
@@ -30,18 +30,19 @@ class HomeworkFilterTest {
     }
 
     @Test
-    fun `未完成按截止最早排最上面且无倒计时紧随其后`() {
+    fun `待完成严格只保留截止内未提交并按截止最早排最上面`() {
         val items = listOf(
-            ChaoxingHomework("no-dl-b", "B练习", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+            ChaoxingHomework("no-dl", "已截止或无期限", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+            ChaoxingHomework("expired", "已截止作业", "《Web程序设计》", ChaoxingStatus.Pending, "已截止"),
             ChaoxingHomework("3d", "实验五", "《Web程序设计》", ChaoxingStatus.Pending, "剩余3天"),
             ChaoxingHomework("6h", "期末练习二", "《26概率论与数理统计》", ChaoxingStatus.Pending, "剩余6小时"),
-            ChaoxingHomework("no-dl-a", "A练习", "《Web程序设计》", ChaoxingStatus.Pending, ""),
-            ChaoxingHomework("old", "旧作业", "《创新创业实践》", ChaoxingStatus.Pending, "剩余1小时"),
+            ChaoxingHomework("1d", "实验四", "《Web程序设计》", ChaoxingStatus.Pending, "剩余1天2小时"),
+            ChaoxingHomework("old", "旧学期作业", "《创新创业实践》", ChaoxingStatus.Pending, "剩余1小时"),
             ChaoxingHomework("done", "已完成作业", "《Web程序设计》", ChaoxingStatus.Finished, ""),
         )
         val termCourses = listOf("概率论与数理统计", "Web程序设计")
         val pending = visibleHomeworksOf(items, termCourses, HomeworkFilter.Pending)
-        assertEquals(listOf("6h", "3d", "no-dl-a", "no-dl-b"), pending.map { it.id })
+        assertEquals(listOf("6h", "1d", "3d"), pending.map { it.id })
     }
 
     @Test

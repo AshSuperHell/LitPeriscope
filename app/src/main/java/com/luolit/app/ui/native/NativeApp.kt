@@ -400,16 +400,19 @@ fun NativeApp(
                 }
                 MochiMaterialsScope(tabContentMaterials) {
                     when (pages.getOrNull(index)) {
-                        NavPage.Overview -> OverviewScreen(
-                            state = overviewState,
-                            onRefresh = onOverviewRefresh,
-                            onJumpToWeek = onOverviewJumpToWeek,
-                            onOpenTarget = onOverviewOpenTarget,
-                            onOpenSettings = { nav.push(SettingsRoute) },
-                            onOpenRecharge = onOverviewOpenRecharge,
-                            onLoadCardTrades = onOverviewLoadCardTrades,
-                            onLoadCardStatus = onOverviewLoadCardStatus,
-                        )
+                        NavPage.Overview -> {
+                            LaunchedEffect(Unit) { onLoadHomework(false) }
+                            OverviewScreen(
+                                state = overviewState,
+                                onRefresh = onOverviewRefresh,
+                                onJumpToWeek = onOverviewJumpToWeek,
+                                onOpenTarget = onOverviewOpenTarget,
+                                onOpenSettings = { nav.push(SettingsRoute) },
+                                onOpenRecharge = onOverviewOpenRecharge,
+                                onLoadCardTrades = onOverviewLoadCardTrades,
+                                onLoadCardStatus = onOverviewLoadCardStatus,
+                            )
+                        }
 
                         NavPage.Schedule -> ScheduleScreen(
                             state = scheduleState,

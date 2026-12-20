@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -62,6 +63,8 @@ import ui.feice.mochi.basic.MochiDropdown
 import ui.feice.mochi.basic.MochiDropdownDefaults
 import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiPopoverButton
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
@@ -491,11 +494,11 @@ private fun ExamsContent(
 ) {
     val isHomework = segment == 0
     val refreshing = rememberUpdatedState(if (isHomework) homeworkState.busy else state.isRefreshing)
-    var modeOpen by remember { mutableStateOf(false) }
     var hwFilterOpen by remember { mutableStateOf(false) }
     var examTermOpen by remember { mutableStateOf(false) }
-    val modeItems = remember {
-        persistentListOf(MochiItem("作业"), MochiItem("考试"))
+    val segmentLabels = remember { persistentListOf("作业", "考试") }
+    val segmentBehavior = remember {
+        MochiSegmentedDefaults.behavior(height = 40.dp, segmentPadding = 12.dp)
     }
     val hwFilterItems = remember {
         HomeworkFilter.entries.map { MochiItem(it.label) }.toPersistentList()
@@ -537,25 +540,16 @@ private fun ExamsContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MochiDropdown(
-                    expanded = modeOpen,
-                    onExpandedChange = { modeOpen = it },
-                    items = modeItems,
+                MochiSegmentedControl(
                     selectedIndex = segment,
-                    onItemClick = { index ->
-                        modeOpen = false
-                        onSelectSegment(index)
-                    },
-                    buttonMinHeight = 40.dp,
-                    buttonPadding = PaddingValues(horizontal = 16.dp),
-                    menuWidth = 148.dp,
-                    buttonContent = {
-                        Text(
-                            text = if (isHomework) "作业" else "考试",
-                            maxLines = 1,
-                        )
-                    },
+                    onSelect = onSelectSegment,
+                    items = segmentLabels,
+                    behavior = segmentBehavior,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .widthIn(min = 148.dp, max = 180.dp),
                 )
+                Spacer(Modifier.width(12.dp))
                 if (isHomework) {
                     MochiDropdown(
                         expanded = hwFilterOpen,

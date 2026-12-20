@@ -1,5 +1,7 @@
 package com.luolit.app.feature.overview
 
+import com.luolit.app.core.data.chaoxing.ChaoxingHomework
+import com.luolit.app.core.data.chaoxing.ChaoxingService
 import com.luolit.app.core.model.CourseColor
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Lesson
@@ -43,6 +45,7 @@ fun overviewUiStateOf(
     bath: com.luolit.app.model.BathUiState,
     checkin: com.luolit.app.model.CheckinUiState,
     manualExams: List<Exam>,
+    homeworks: List<ChaoxingHomework> = emptyList(),
     isLoading: Boolean = false,
     isRefreshing: Boolean = false,
     readOnly: Boolean = false,
@@ -72,6 +75,7 @@ fun overviewUiStateOf(
         bath = bath,
         checkin = checkin,
         manualExams = manualExams,
+        homeworks = homeworks,
         today = today,
         nowMinute = nowMinute,
         nowMillis = nowMillis,
@@ -147,6 +151,7 @@ private fun buildCards(
     bath: com.luolit.app.model.BathUiState,
     checkin: com.luolit.app.model.CheckinUiState,
     manualExams: List<Exam>,
+    homeworks: List<ChaoxingHomework>,
     today: LocalDate,
     nowMinute: Int,
     nowMillis: Long,
@@ -203,6 +208,17 @@ private fun buildCards(
     )
     if (exams.isNotEmpty()) {
         out += buildExams(exams = exams, today = today, nowMinute = nowMinute)
+    }
+
+    // 待完成作业：严格只保留本学期内截止前且未提交的作业，最早截止排最上面；没有时整块不出现
+    val termCourses = weeks
+        .flatMap { it.lessons }
+        .map { it.course.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+    val pendingHomeworks = ChaoxingService.activePendingHomeworks(homeworks, termCourses)
+    if (pendingHomeworks.isNotEmpty()) {
+        out += buildHomeworkCard(pendingHomeworks)
     }
 
     // 学期进度：没有周次数据时整块不出现
@@ -593,6 +609,32 @@ private fun buildExams(
     return OverviewCardUi.Exams(
         next = first.toExamUi(today, nowMinute),
         rest = exams.drop(1).map { it.toExamUi(today, nowMinute) },
+    )
+}
+
+private fun buildHomeworkCard(pending: List<ChaoxingHomework>): OverviewCardUi.Homework {
+    val mapped = pending.take(3).map { item ->
+        val mins = item.remainMinutes
+        val (big, unit) = when {
+            mins >= 24 * 60 -> "${mins / (24 * 60)}" to "天"
+            mins >= 60 -> "${mins / 60}" to "小时"
+            else -> "$mins" to "分钟"
+        }
+        HomeworkCountdownUi(
+            name = item.name,
+            course = item.course,
+            big = big,
+            unit = unit,
+            shortLabel = item.pillText,
+            urgent = item.isUrgent,
+            warn = !item.isUrgent && mins <= 3 * 24 * 60,
+        )
+    }
+    return OverviewCardUi.Homework(
+        next = mapped.first(),
+        rest = mapped.drop(1),
+        totalCount = pending.size,
+        urgentCount = pending.count { it.isUrgent },
     )
 }
 
