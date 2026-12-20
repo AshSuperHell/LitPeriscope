@@ -17,6 +17,7 @@ enum class OverviewSection(val label: String) {
     Bath("澡堂用水码"),
     Checkin("智能查寝"),
     Exams("考试倒计时"),
+    Homework("待完成作业"),
     Semester("学期进度"),
     ThisWeek("这一周"),
 }
@@ -109,6 +110,17 @@ data class OverviewLayout(
             OverviewSection.Power,
         )
 
+        private val V3_DEFAULT_ORDER = listOf(
+            OverviewSection.Timeline,
+            OverviewSection.Card,
+            OverviewSection.Power,
+            OverviewSection.Bath,
+            OverviewSection.Checkin,
+            OverviewSection.Exams,
+            OverviewSection.Semester,
+            OverviewSection.ThisWeek,
+        )
+
         /** 电费卡改名前的枚举名；旧偏好里存的是它。 */
         private const val LEGACY_POWER_NAME = "Grades"
 
@@ -129,7 +141,11 @@ data class OverviewLayout(
             val parsed = order.split(',')
                 .mapNotNull { parseSection(it) }
                 .distinct()
-            val full = if (parsed == LEGACY_DEFAULT_ORDER || parsed == V2_DEFAULT_ORDER) {
+            val full = if (
+                parsed == LEGACY_DEFAULT_ORDER ||
+                parsed == V2_DEFAULT_ORDER ||
+                parsed == V3_DEFAULT_ORDER
+            ) {
                 OverviewSection.entries.toList()
             } else {
                 parsed + OverviewSection.entries.filter { it !in parsed }

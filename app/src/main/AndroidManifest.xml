@@ -13,6 +13,11 @@
     <!-- 应用内下载更新包后交给系统安装器；仍需用户在系统里允许「安装未知应用」 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Android 11+ 包可见性：允许检查并拉起超星学习通官方 App -->
+    <queries>
+        <package android:name="com.chaoxing.mobile" />
+    </queries>
+
     <application
         android:name=".LitApplication"
         android:allowBackup="false"
@@ -93,6 +98,12 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 超星学习通作业详情内置网页：复用已免登的 WebView Cookie -->
+        <activity
+            android:name=".login.HomeworkWebActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+
         <!-- 官方智能查寝直达页：复用统一身份会话并自动放行定位权限 -->
         <activity
             android:name=".login.CheckinWebActivity"
@@ -151,6 +162,11 @@
         <!-- 澡堂预约码通知栏「取消预约」动作接收器 -->
         <receiver
             android:name="com.luolit.app.notify.BathNotificationActionReceiver"
+            android:exported="false" />
+
+        <!-- 应用更新下载通知栏「取消下载」动作接收器 -->
+        <receiver
+            android:name="com.luolit.app.notify.UpdateNotificationActionReceiver"
             android:exported="false" />
 
         <!-- 开机/改时区/权限变更后重排课前提醒与保活探针 -->

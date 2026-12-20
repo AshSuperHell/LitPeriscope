@@ -66,6 +66,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         applySystemBarIcons(container.appearance.ui.value.dark)
         pendingRoute = intent?.getStringExtra(EXTRA_ROUTE)
+        if (intent?.getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false) == true) {
+            container.update.openDownload()
+        }
         val store = container.store
         com.luolit.app.widget.ScheduleWidgets.refresh(applicationContext)
         IconPreloadScope.launch { MochiIonicons.preload(applicationContext) }
@@ -87,6 +90,7 @@ class MainActivity : ComponentActivity() {
             // 考试页：教务考次 + 手动记录，由自己的 ViewModel 合成
             val examsVm: ExamViewModel = viewModel(factory = ExamViewModel.factory(container))
             val examsState by examsVm.ui.collectAsState()
+            val homeworkState by container.homework.ui.collectAsState()
             // 课表页：只读教务快照，「看第几周」存在容器里，与概览/小组件共用
             val scheduleVm: ScheduleViewModel = viewModel(factory = ScheduleViewModel.factory(container))
             val scheduleState by scheduleVm.ui.collectAsState()
@@ -194,6 +198,7 @@ class MainActivity : ComponentActivity() {
                                 overviewState = overviewState,
                                 gradesState = gradesState,
                                 examsState = examsState,
+                                homeworkState = homeworkState,
                                 scheduleState = scheduleState,
                                 settingsState = settingsState,
                                 settingsActions = settingsVm.actions,
@@ -229,6 +234,7 @@ class MainActivity : ComponentActivity() {
                                 onExamRefresh = examsVm::refresh,
                                 onExamSave = examsVm::save,
                                 onExamDelete = examsVm::delete,
+                                onLoadHomework = container.homework::loadIfDue,
                                 onScheduleWeek = scheduleVm::selectWeek,
                                 onScheduleViewMode = scheduleVm::selectViewMode,
                                 onScheduleBackToThisWeek = scheduleVm::backToThisWeek,
@@ -258,6 +264,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute = it }
+        if (intent.getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false)) {
+            (application as? LitApplication)?.container?.update?.openDownload()
+        }
     }
 
     override fun onResume() {
@@ -272,6 +281,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_ROUTE = "extra_route"
+        const val EXTRA_OPEN_UPDATE_DIALOG = "extra_open_update_dialog"
     }
 }
 

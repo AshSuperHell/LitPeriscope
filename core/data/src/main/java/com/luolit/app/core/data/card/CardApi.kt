@@ -48,6 +48,12 @@ object CardApi {
     const val UA = "Mozilla/5.0 (Linux; Android 14; 23127PN0CC) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
 
+    /**
+     * 携带微信标识的移动版 UA。
+     * 一校通部分接口在校园网出口下会拦截非微信 UA 并返回「请使用微信客户端访问」。
+     */
+    const val UA_WECHAT = "$UA MicroMessenger/8.0.50"
+
     /** 一张卡的实时信息。金额保留字符串：显示要原样带两位小数，不该过 Double 的格式化。 */
     data class CardInfo(
         val balance: String,

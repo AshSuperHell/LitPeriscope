@@ -204,6 +204,16 @@ sealed interface OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Exams
     }
 
+    /** 待完成作业（截止日期内且未提交）。没有待完成时不出现。 */
+    data class Homework(
+        val next: HomeworkCountdownUi,
+        val rest: List<HomeworkCountdownUi>,
+        val totalCount: Int,
+        val urgentCount: Int,
+    ) : OverviewCardUi {
+        override val section: OverviewSection get() = OverviewSection.Homework
+    }
+
     /** 学期进度。整学期没有周次数据时不出现。 */
     data class Semester(
         val progress: SemesterProgress,
@@ -272,6 +282,20 @@ data class ExamCountdownUi(
     /** 后续几场右侧的短标签：「明天」/「6 天后」。 */
     val shortLabel: String,
     val running: Boolean,
+)
+
+/** 一项待完成作业（严格只包含本学期内、未提交且仍在截止日期前的作业）。 */
+data class HomeworkCountdownUi(
+    val name: String,
+    val course: String,
+    /** 主卡上的大数字，例如「6」「2」「45」。 */
+    val big: String,
+    /** 大数字下的单位：「小时」「天」「分钟」。 */
+    val unit: String,
+    /** 后续几条右侧的短标签：「剩 2 天」。 */
+    val shortLabel: String,
+    val urgent: Boolean,
+    val warn: Boolean,
 )
 
 /** 「这一周」网格里的一天。 */

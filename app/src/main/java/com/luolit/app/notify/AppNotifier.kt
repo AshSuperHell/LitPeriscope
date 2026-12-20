@@ -22,9 +22,11 @@ object AppNotifier {
     const val CHANNEL_POWER = "power_alert"
     const val CHANNEL_CHECKIN = "checkin_reminder"
     const val CHANNEL_BATH = "bath_order"
+    const val CHANNEL_UPDATE = "app_update"
     private const val POWER_NOTIFICATION_ID = 2001
     private const val CHECKIN_NOTIFICATION_ID = 2002
     private const val BATH_NOTIFICATION_ID = 2003
+    private const val UPDATE_NOTIFICATION_ID = 2004
 
     fun canPostNotifications(context: Context): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
@@ -68,6 +70,14 @@ object AppNotifier {
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
                 description = "预约澡堂后在通知栏常驻显示 6 位用水码与取消按钮"
+            },
+            NotificationChannel(
+                CHANNEL_UPDATE,
+                "应用更新",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "后台下载新版本时显示进度与取消按钮"
+                setShowBadge(false)
             },
         )
         channels.forEach { nm.createNotificationChannel(it) }
@@ -186,6 +196,81 @@ object AppNotifier {
         runCatching {
             context.getSystemService(NotificationManager::class.java)?.cancel(CHECKIN_NOTIFICATION_ID)
         }
+    }
+
+    /** 后台下载更新进度通知（静默渠道，附带「取消下载」按钮）。返回是否成功发出。 */
+    fun showUpdateProgress(
+        context: Context,
+        version: String,
+        percent: Int?,
+        detail: String,
+    ): Boolean {
+        if (!canPostNotifications(context)) return false
+        ensureChannels(context)
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        val notification = NotificationCompat.Builder(context, CHANNEL_UPDATE)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("正在下载更新 $version")
+            .setContentText(detail)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setProgress(100, (percent ?: 0).coerceIn(0, 100), percent == null)
+            .setContentIntent(openUpdateDialogIntent(context, 1006))
+            .addAction(0, "取消下载", cancelUpdateIntent(context))
+            .build()
+        nm.notify(UPDATE_NOTIFICATION_ID, notification)
+        return true
+    }
+
+    /** 后台下载完成通知，点击直接唤回应用内安装确认弹层。 */
+    fun showUpdateDownloaded(context: Context, version: String) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        val notification = NotificationCompat.Builder(context, CHANNEL_UPDATE)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("新版本 $version 下载完成")
+            .setContentText("点击安装（覆盖安装不会丢登录态）")
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(openUpdateDialogIntent(context, 1008))
+            .build()
+        nm.notify(UPDATE_NOTIFICATION_ID, notification)
+    }
+
+    fun cancelUpdate(context: Context) {
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.cancel(UPDATE_NOTIFICATION_ID)
+        }
+    }
+
+    private fun cancelUpdateIntent(context: Context): PendingIntent {
+        val intent = Intent(context, UpdateNotificationActionReceiver::class.java).apply {
+            action = UpdateNotificationActionReceiver.ACTION_CANCEL
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            1007,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun openUpdateDialogIntent(context: Context, requestCode: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_OPEN_UPDATE_DIALOG, true)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun revokeBathIntent(context: Context, orderNo: String): PendingIntent {

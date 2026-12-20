@@ -4,6 +4,7 @@ import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,16 @@ object UpdateDownloader {
     /** APK 至少这么大；更小的包一定是错误页或半截文件，不该交给安装器。 */
     private const val MinApkBytes = 512 * 1024L
 
+    /** 下载专用的短连接超时客户端：某个镜像失效或连不上时 5 秒内快速切下一个，最后直连 GitHub 兜底。 */
+    private val downloadClient by lazy {
+        LitHttp.newClient {
+            connectTimeout(5, TimeUnit.SECONDS)
+            readTimeout(20, TimeUnit.SECONDS)
+            followRedirects(true)
+            followSslRedirects(true)
+        }
+    }
+
     /** 下载进度：已经写了多少、总长多少（服务器没给长度时 [total] 为 -1）。 */
     data class Progress(val downloaded: Long, val total: Long) {
         /** 0..100；长度未知时为 null，界面该显示不确定进度。 */
@@ -32,7 +43,7 @@ object UpdateDownloader {
     }
 
     /**
-     * 按顺序尝试多个下载直链（例如首选 Gitee 国内直链，失败自动回退 GitHub 原链）。
+     * 按顺序尝试多个下载直链（**Gitee 国内直链优先 → GitHub 镜像 → GitHub 直连兜底**）。
      *
      * 用户主动取消（[CancellationException]）时立刻中止，不会继续尝试备用源。
      */
@@ -40,8 +51,8 @@ object UpdateDownloader {
         urls: List<String>,
         target: File,
         onProgress: (Progress) -> Unit = {},
-    ): File = download(urls, target, onProgress) { url, file, progress ->
-        download(url, file, progress)
+    ): File = download(UpdateChecker.expandDownloadCandidates(urls), target, onProgress) { url, file, progress ->
+        downloadSingle(url, file, progress)
     }
 
     internal suspend fun download(
@@ -74,19 +85,31 @@ object UpdateDownloader {
     }
 
     /**
-     * 下载 [url] 到 [target]，边下边回调进度。
+     * 下载单个 [url] 到 [target]；若是 GitHub 地址则自动按「国内镜像优先 → 直连兜底」回退。
      *
      * 回调在 IO 线程上，界面侧只管写状态。协程被取消时：
      *  - `invokeOnCancellation` 会立刻 `call.cancel()`，断开正在阻塞的连接/读流；
-     *  - 再配合循环里的 `ensureActive()`，半截文件在取消路径上会被删除。
+     *  - 再配合循环里的 `ensureActive()`，半截文件在取消路径上会被删除；
+     *  - 取消异常会直接抛出，不再尝试下一个镜像。
      *
-     * 只接受 https：更新地址来自 GitHub API，但万一被改成 http 或别的协议，
+     * 只接受 https：更新地址来自 Gitee / GitHub API 或内置 HTTPS 镜像前缀，
      * 宁可失败也不要明文下载一个安装包。
      */
     suspend fun download(
         url: String,
         target: File,
         onProgress: (Progress) -> Unit = {},
+    ): File = withContext(Dispatchers.IO) {
+        if (!url.startsWith("https://", ignoreCase = true)) {
+            throw ApiException(false, "更新地址不是 https，拒绝下载")
+        }
+        download(listOf(url), target, onProgress)
+    }
+
+    private suspend fun downloadSingle(
+        url: String,
+        target: File,
+        onProgress: (Progress) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         if (!url.startsWith("https://", ignoreCase = true)) {
             throw ApiException(false, "更新地址不是 https，拒绝下载")
@@ -102,7 +125,7 @@ object UpdateDownloader {
             .header("User-Agent", "LuolitLite")
             .header("Accept", "application/octet-stream")
             .build()
-        val call = LitHttp.redirecting.newCall(request)
+        val call = downloadClient.newCall(request)
         // 阻塞的 execute()/read() 不响应协程取消；取消时主动取消 OkHttp Call 断掉 socket
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
             if (cause != null) call.cancel()

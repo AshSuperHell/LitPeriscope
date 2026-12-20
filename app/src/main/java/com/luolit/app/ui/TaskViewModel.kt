@@ -228,6 +228,7 @@ open class TaskViewModel(
         container.campus.unbind("已退出统一身份账户")
         // 查寝的页面态不在 `CampusCoordinator` 手里，单独清一次
         container.checkin.reset()
+        container.homework.reset()
         // 退出 = 不再自动重登。密码已随会话一起清掉（没有会话，那些数字就是别人的）
         store.preference.ssoAutoLoginOn = false
         gate.bump()
@@ -254,6 +255,7 @@ open class TaskViewModel(
         container.card.reset()
         container.power.reset()
         container.bath.reset()
+        container.homework.reset()
         container.sso.reset()
         container.eduAuth.reset()
         // 连 WebView 的会话一起清：完全退出之后点「登录」必须重新输密码

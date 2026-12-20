@@ -27,6 +27,7 @@ import com.luolit.app.feature.checkin.CheckinUiState
 import com.luolit.app.feature.exams.ExamDraft
 import com.luolit.app.feature.exams.ExamsScreen
 import com.luolit.app.feature.exams.ExamsUiState
+import com.luolit.app.feature.exams.HomeworkUiState
 import com.luolit.app.feature.grades.GradesScreen
 import com.luolit.app.feature.grades.GradesUiState
 import com.luolit.app.feature.overview.OverviewScreen
@@ -131,6 +132,7 @@ fun NativeApp(
     overviewState: OverviewUiState,
     gradesState: GradesUiState,
     examsState: ExamsUiState,
+    homeworkState: HomeworkUiState = HomeworkUiState(),
     scheduleState: ScheduleUiState,
     settingsState: SettingsUiState,
     settingsActions: SettingsActions,
@@ -159,6 +161,7 @@ fun NativeApp(
     onExamRefresh: () -> Unit,
     onExamSave: (ExamDraft) -> Unit,
     onExamDelete: (String) -> Unit,
+    onLoadHomework: (Boolean) -> Unit = {},
     onScheduleWeek: (Int) -> Unit,
     onScheduleViewMode: (ScheduleViewMode) -> Unit,
     onScheduleBackToThisWeek: () -> Unit,
@@ -397,16 +400,19 @@ fun NativeApp(
                 }
                 MochiMaterialsScope(tabContentMaterials) {
                     when (pages.getOrNull(index)) {
-                        NavPage.Overview -> OverviewScreen(
-                            state = overviewState,
-                            onRefresh = onOverviewRefresh,
-                            onJumpToWeek = onOverviewJumpToWeek,
-                            onOpenTarget = onOverviewOpenTarget,
-                            onOpenSettings = { nav.push(SettingsRoute) },
-                            onOpenRecharge = onOverviewOpenRecharge,
-                            onLoadCardTrades = onOverviewLoadCardTrades,
-                            onLoadCardStatus = onOverviewLoadCardStatus,
-                        )
+                        NavPage.Overview -> {
+                            LaunchedEffect(Unit) { onLoadHomework(false) }
+                            OverviewScreen(
+                                state = overviewState,
+                                onRefresh = onOverviewRefresh,
+                                onJumpToWeek = onOverviewJumpToWeek,
+                                onOpenTarget = onOverviewOpenTarget,
+                                onOpenSettings = { nav.push(SettingsRoute) },
+                                onOpenRecharge = onOverviewOpenRecharge,
+                                onLoadCardTrades = onOverviewLoadCardTrades,
+                                onLoadCardStatus = onOverviewLoadCardStatus,
+                            )
+                        }
 
                         NavPage.Schedule -> ScheduleScreen(
                             state = scheduleState,
@@ -419,10 +425,12 @@ fun NativeApp(
 
                         NavPage.Exams -> ExamsScreen(
                             state = examsState,
+                            homeworkState = homeworkState,
                             onTermSelected = onExamTerm,
                             onRefresh = onExamRefresh,
                             onSave = onExamSave,
                             onDelete = onExamDelete,
+                            onLoadHomework = onLoadHomework,
                             onOpenSettings = { nav.push(SettingsRoute) },
                         )
 

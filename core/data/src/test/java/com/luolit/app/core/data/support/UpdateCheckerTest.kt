@@ -413,4 +413,86 @@ class UpdateCheckerTest {
             )
         }
     }
+
+    // -- 镜像候选与轻量重定向探测 ------------------------------------------- //
+
+    @Test
+    fun `github 下载链接镜像优先并由直连兜底`() {
+        val raw = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.6/app-release.apk"
+        val candidates = UpdateChecker.downloadCandidates(raw)
+        assertTrue(candidates.size >= 2)
+        assertEquals(raw, candidates.last())
+        assertTrue(candidates.dropLast(1).all { it.startsWith("https://") && it.endsWith(raw) })
+    }
+
+    @Test
+    fun `下载候选展开顺序为 Gitee 直链然后镜像最后 GitHub 直连`() {
+        val gitee = "https://gitee.com/ashsuperhell/lit_-periscope/releases/download/v2.5.8/app-release.apk"
+        val github = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.8/app-release.apk"
+        val expanded = UpdateChecker.expandDownloadCandidates(listOf(gitee, github))
+        assertEquals(gitee, expanded.first())
+        assertEquals(github, expanded.last())
+        assertTrue(expanded.size >= 3)
+        assertTrue(expanded.subList(1, expanded.lastIndex).all { it.endsWith(github) && it != github })
+    }
+
+    @Test
+    fun `非 github 下载链接不拼接镜像前缀`() {
+        val raw = "https://gitee.com/x/releases/download/v1.0.0/app-release.apk"
+        assertEquals(listOf(raw), UpdateChecker.downloadCandidates(raw))
+    }
+
+    @Test
+    fun `更新检查 API 与 atom 候选均为镜像优先并由直连兜底`() {
+        val apiList = UpdateChecker.apiCandidates()
+        assertTrue(apiList.size >= 2)
+        assertTrue(apiList.last().startsWith("https://api.github.com/"))
+        assertTrue(apiList.dropLast(1).all { it.startsWith("https://") && it.endsWith(apiList.last()) })
+        assertTrue(apiList.none { it.contains("gh.ddlc.top") })
+
+        val atomList = UpdateChecker.atomCandidates()
+        assertTrue(atomList.size >= 2)
+        assertTrue(atomList.last().startsWith("https://github.com/"))
+        assertTrue(atomList.dropLast(1).all { it.startsWith("https://") && it.endsWith(atomList.last()) })
+        assertTrue(atomList.none { it.contains("gh.ddlc.top") })
+    }
+
+    @Test
+    fun `从 releases atom 提取最大合规三段式 tag 且拒绝非 xml 错误页`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry><link rel="alternate" href="https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.6"/></entry>
+              <entry><link rel="alternate" href="https://github.com/AshSuperHell/LitPeriscope/releases/tag/1.2-20261110"/></entry>
+              <entry><link rel="alternate" href="https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.10"/></entry>
+              <entry><link rel="alternate" href="https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.7?ref=atom"/></entry>
+            </feed>
+        """.trimIndent()
+        assertEquals("v2.5.10", UpdateChecker.extractLatestTagFromAtom(xml))
+        assertNull(UpdateChecker.extractLatestTagFromAtom("<html><body>mirror down</body></html>"))
+    }
+
+    @Test
+    fun `从 releases latest 跳转头提取 tag`() {
+        assertEquals(
+            "v2.5.6",
+            UpdateChecker.extractTagFromLocation("https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.6"),
+        )
+        assertEquals(
+            "v2.5.6",
+            UpdateChecker.extractTagFromLocation("https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.6?ref=latest"),
+        )
+        assertNull(UpdateChecker.extractTagFromLocation("https://github.com/AshSuperHell/LitPeriscope/releases"))
+    }
+
+    @Test
+    fun `fallbackInfoForTag 构造可用的下载与跳转地址`() {
+        val info = UpdateChecker.fallbackInfoForTag("v2.5.6")
+        assertEquals("v2.5.6", info.version)
+        assertEquals(
+            "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.6/app-release.apk",
+            info.apkUrl,
+        )
+        assertTrue(info.pageUrl.endsWith("/releases/tag/v2.5.6"))
+    }
 }

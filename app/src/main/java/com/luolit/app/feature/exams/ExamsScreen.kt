@@ -1,14 +1,22 @@
 package com.luolit.app.feature.exams
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -17,12 +25,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.luolit.app.core.data.chaoxing.ChaoxingHomework
+import com.luolit.app.core.data.chaoxing.ChaoxingStatus
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
@@ -35,19 +50,21 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiAlign
-import ui.feice.mochi.basic.MochiBarGroup
-import ui.feice.mochi.basic.MochiBarGroupItem
 import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonDefaults
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiChipDefaults
 import ui.feice.mochi.basic.MochiConfirmationDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiDropdown
 import ui.feice.mochi.basic.MochiDropdownDefaults
+import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiPopoverButton
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
@@ -55,6 +72,8 @@ import ui.feice.mochi.basic.MochiSheetDetent
 import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.effect.glass.MochiGlassBlobs
+import ui.feice.mochi.effect.metaball.MochiBlob
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
@@ -86,12 +105,22 @@ fun ExamsScreen(
     onDelete: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    homeworkState: HomeworkUiState = HomeworkUiState(),
+    onLoadHomework: (force: Boolean) -> Unit = {},
 ) {
     var draft by remember { mutableStateOf(ExamDraft()) }
     var editing by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var weeksOpen by remember { mutableStateOf(false) }
+    var segment by rememberSaveable { mutableStateOf(0) }
+    var homeworkFilterIndex by rememberSaveable { mutableStateOf(0) }
+    val homeworkFilter = HomeworkFilter.entries.getOrElse(homeworkFilterIndex) { HomeworkFilter.Pending }
+    var selectedHomework by remember { mutableStateOf<ChaoxingHomework?>(null) }
+
+    LaunchedEffect(segment) {
+        if (segment == 0) onLoadHomework(false)
+    }
 
     val weekIndex = remember(state.weeks, draft.date) { weekIndexOf(draft.date, state.weeks) }
     val weekdayIndex = remember(draft.date) { weekdayIndexOf(draft.date) }
@@ -130,7 +159,7 @@ fun ExamsScreen(
     }
 
     when {
-        state.isLoading -> MochiLargeTitleScaffold(title = "考试", modifier = modifier) {
+        state.isLoading && segment == 1 -> MochiLargeTitleScaffold(title = "考试", modifier = modifier) {
             Box(
                 modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
                 contentAlignment = Alignment.Center,
@@ -141,6 +170,13 @@ fun ExamsScreen(
 
         else -> ExamsContent(
             state = state,
+            homeworkState = homeworkState,
+            segment = segment,
+            onSelectSegment = { segment = it },
+            homeworkFilter = homeworkFilter,
+            onSelectHomeworkFilter = { homeworkFilterIndex = it.ordinal },
+            onLoadHomework = onLoadHomework,
+            onOpenHomework = { selectedHomework = it },
             onTermSelected = onTermSelected,
             onRefresh = onRefresh,
             onOpenSettings = onOpenSettings,
@@ -152,6 +188,13 @@ fun ExamsScreen(
                 editing = true
             },
             modifier = modifier,
+        )
+    }
+
+    selectedHomework?.let { item ->
+        HomeworkDetailSheet(
+            item = item,
+            onDismiss = { selectedHomework = null },
         )
     }
 
@@ -435,6 +478,13 @@ fun ExamsScreen(
 @Composable
 private fun ExamsContent(
     state: ExamsUiState,
+    homeworkState: HomeworkUiState,
+    segment: Int,
+    onSelectSegment: (Int) -> Unit,
+    homeworkFilter: HomeworkFilter,
+    onSelectHomeworkFilter: (HomeworkFilter) -> Unit,
+    onLoadHomework: (force: Boolean) -> Unit,
+    onOpenHomework: (ChaoxingHomework) -> Unit,
     onTermSelected: (String) -> Unit,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -442,27 +492,35 @@ private fun ExamsContent(
     onEdit: (ExamItemUi) -> Unit,
     modifier: Modifier,
 ) {
-    val refreshing = rememberUpdatedState(state.isRefreshing)
+    val isHomework = segment == 0
+    val refreshing = rememberUpdatedState(if (isHomework) homeworkState.busy else state.isRefreshing)
+    var hwFilterOpen by remember { mutableStateOf(false) }
+    var examTermOpen by remember { mutableStateOf(false) }
+    val segmentLabels = remember { persistentListOf("作业", "考试") }
+    val segmentBehavior = remember {
+        MochiSegmentedDefaults.behavior(height = 40.dp, segmentPadding = 12.dp)
+    }
+    val hwFilterItems = remember {
+        HomeworkFilter.entries.map { MochiItem(it.label) }.toPersistentList()
+    }
 
     MochiLazyLargeTitleScaffold(
-        title = "考试",
-        // 筛选态下写「共 17 场」会和列表里 3 场的实际内容打架，得说清是全量还是筛出来的
-        subtitle = examsSubtitleOf(state),
+        title = if (isHomework) "作业" else "考试",
+        subtitle = if (isHomework) {
+            homeworkSubtitleOf(homeworkState, state.currentTermCourses, homeworkFilter)
+        } else {
+            examsSubtitleOf(state)
+        },
         modifier = modifier,
         actions = {
-            // 两个顶栏操作合进一颗 MochiBarGroup 胶囊：既贴合 iOS 26 规范，
-            // 也把顶栏的 AGSL 液态玻璃渲染节点从 2 块减到 1 块。
-            MochiBarGroup {
-                MochiBarGroupItem(onClick = onAdd, contentKey = "exams-add") {
-                    LitIcon(LitIcons.Add, contentDescription = "添加考试")
-                }
-                MochiBarGroupItem(onClick = onOpenSettings, contentKey = "settings") {
-                    LitIcon(LitIcons.Settings, contentDescription = "设置")
-                }
-            }
+            MorphingExamsBarActions(
+                showAdd = !isHomework,
+                onAdd = onAdd,
+                onOpenSettings = onOpenSettings,
+            )
         },
         onRefresh = {
-            onRefresh()
+            if (isHomework) onLoadHomework(true) else onRefresh()
             // 让下拉刷新指示器跟着真实请求结束，而不是调用后立刻收起
             val started = withTimeoutOrNull(1_500) {
                 snapshotFlow { refreshing.value }.first { it }
@@ -474,18 +532,247 @@ private fun ExamsContent(
             }
         },
     ) {
-        examsItems(
-            state = state,
-            onTermSelected = onTermSelected,
-            onAdd = onAdd,
-            onEdit = onEdit,
+        item(key = "academic-filters") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MochiSegmentedControl(
+                    selectedIndex = segment,
+                    onSelect = onSelectSegment,
+                    items = segmentLabels,
+                    behavior = segmentBehavior,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .widthIn(min = 148.dp, max = 180.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                if (isHomework) {
+                    MochiDropdown(
+                        expanded = hwFilterOpen,
+                        onExpandedChange = { hwFilterOpen = it },
+                        items = hwFilterItems,
+                        selectedIndex = homeworkFilter.ordinal,
+                        onItemClick = { index ->
+                            hwFilterOpen = false
+                            HomeworkFilter.entries.getOrNull(index)?.let(onSelectHomeworkFilter)
+                        },
+                        buttonMinHeight = 40.dp,
+                        buttonPadding = PaddingValues(horizontal = 16.dp),
+                        menuWidth = 148.dp,
+                        buttonContent = {
+                            Text(
+                                text = homeworkFilter.label,
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                } else if (state.termOptions.isNotEmpty()) {
+                    val examDropItems = remember(state.termOptions) {
+                        (listOf(MochiItem("全部")) + state.termOptions.map { MochiItem(it.title) })
+                            .toPersistentList()
+                    }
+                    val selectedTermIndex = remember(state.termOptions, state.selectedTerm) {
+                        if (state.selectedTerm.isBlank()) {
+                            0
+                        } else {
+                            (state.termOptions.indexOfFirst { it.key == state.selectedTerm } + 1)
+                                .coerceAtLeast(0)
+                        }
+                    }
+                    val selectedTermLabel = remember(state.termOptions, state.selectedTerm) {
+                        state.termOptions.firstOrNull { it.key == state.selectedTerm }?.title ?: "全部"
+                    }
+                    MochiDropdown(
+                        expanded = examTermOpen,
+                        onExpandedChange = { examTermOpen = it },
+                        items = examDropItems,
+                        selectedIndex = selectedTermIndex,
+                        onItemClick = { index ->
+                            examTermOpen = false
+                            val nextKey = if (index == 0) {
+                                ""
+                            } else {
+                                state.termOptions.getOrNull(index - 1)?.key.orEmpty()
+                            }
+                            onTermSelected(nextKey)
+                        },
+                        buttonMinHeight = 40.dp,
+                        buttonPadding = PaddingValues(horizontal = 16.dp),
+                        menuWidth = 168.dp,
+                        buttonContent = {
+                            Text(
+                                text = selectedTermLabel,
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        if (isHomework) {
+            homeworkItems(
+                state = homeworkState,
+                termCourses = state.currentTermCourses,
+                filter = homeworkFilter,
+                onOpenDetail = onOpenHomework,
+                onRetry = { onLoadHomework(true) },
+                onOpenSettings = onOpenSettings,
+            )
+        } else {
+            examsItems(
+                state = state,
+                onAdd = onAdd,
+                onEdit = onEdit,
+            )
+        }
+    }
+}
+
+/**
+ * 顶栏右上角水滴融合扩散操作组：
+ * - 作业态：单颗 `44.dp` 液态玻璃圆按钮（设置）；
+ * - 考试态：从设置圆向左平滑拉出液颈并扩散融合为合并胶囊（+ | 设置）。
+ *
+ * 与原装 `MochiBarGroup` 保持相同图标尺寸、间距与玻璃质感，
+ * 左侧额外预留 `8.dp` 给弹簧微过冲，避免 shader 裁切。
+ */
+@Composable
+private fun MorphingExamsBarActions(
+    showAdd: Boolean,
+    onAdd: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val barColors = MochiButtonDefaults.barColors()
+    val progress by animateFloatAsState(
+        targetValue = if (showAdd) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+        label = "exams-bar-morph",
+    )
+
+    val boxWidth = 104.dp
+    val boxHeight = 48.dp
+    val itemSize = 44.dp
+    val itemGap = 4.dp
+    val endPad = 2.dp
+    val topPad = 2.dp
+
+    val boxWidthPx = with(density) { boxWidth.toPx() }
+    val itemPx = with(density) { itemSize.toPx() }
+    val gapPx = with(density) { itemGap.toPx() }
+    val endPadPx = with(density) { endPad.toPx() }
+    val topPadPx = with(density) { topPad.toPx() }
+    val maxFusePx = with(density) { 22.dp.toPx() }
+    val travelPx = itemPx + gapPx
+    val radiusPx = itemPx / 2f
+
+    Box(
+        modifier = Modifier.size(width = boxWidth, height = boxHeight),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        MochiGlassBlobs(
+            blobs = {
+                val spread = progress.coerceAtLeast(0f)
+                val clamped = progress.coerceIn(0f, 1f)
+                val anchorLeft = boxWidthPx - endPadPx - itemPx
+                val anchorRight = anchorLeft + itemPx
+                val anchorRect = Rect(
+                    left = anchorLeft,
+                    top = topPadPx,
+                    right = anchorRight,
+                    bottom = topPadPx + itemPx,
+                )
+                val dropLeft = (anchorLeft - travelPx * spread).coerceAtLeast(2f)
+                // 扩散到后半段逐渐把两圆间的液颈填满，静止时严格还原成无缝合并胶囊
+                val bridgeT = ((clamped - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                val naturalDropRight = dropLeft + itemPx
+                val dropRight = naturalDropRight + (anchorRight - naturalDropRight) * bridgeT
+                val dropRect = Rect(
+                    left = dropLeft,
+                    top = topPadPx,
+                    right = dropRight,
+                    bottom = topPadPx + itemPx,
+                )
+                if (spread <= 0.005f) {
+                    listOf(MochiBlob(anchorRect, radiusPx))
+                } else {
+                    listOf(
+                        MochiBlob(anchorRect, radiusPx),
+                        MochiBlob(dropRect, radiusPx),
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            fuse = {
+                val clamped = progress.coerceIn(0f, 1f)
+                val bridgeT = ((clamped - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                maxFusePx * (1f - 0.35f * bridgeT)
+            },
         )
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(end = endPad, top = topPad, bottom = topPad),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val spread = progress.coerceAtLeast(0f)
+            val clamped = progress.coerceIn(0f, 1f)
+            val addAlpha = ((clamped - 0.2f) / 0.55f).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .size(itemSize)
+                    .graphicsLayer {
+                        alpha = addAlpha
+                        val scale = 0.45f + 0.55f * spread
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = travelPx * (1f - spread)
+                    }
+                    .clickable(
+                        enabled = showAdd && clamped > 0.35f,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onAdd,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                LitIcon(
+                    name = LitIcons.Add,
+                    tint = barColors.content,
+                    contentDescription = "添加考试",
+                )
+            }
+            Spacer(Modifier.width(itemGap))
+            Box(
+                modifier = Modifier
+                    .size(itemSize)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onOpenSettings,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                LitIcon(
+                    name = LitIcons.Settings,
+                    tint = barColors.content,
+                    contentDescription = "设置",
+                )
+            }
+        }
     }
 }
 
 private fun LazyListScope.examsItems(
     state: ExamsUiState,
-    onTermSelected: (String) -> Unit,
     onAdd: () -> Unit,
     onEdit: (ExamItemUi) -> Unit,
 ) {
@@ -509,32 +796,6 @@ private fun LazyListScope.examsItems(
                     subtitle = error,
                     leading = { LitIcon(LitIcons.Warning) },
                 )
-            }
-        }
-    }
-
-    if (state.termOptions.isNotEmpty()) {
-        item(key = "terms") {
-            // 同成绩页：避免 MochiChipGroup 的 Offscreen + DstOut 遮罩嵌套在玻璃 backdrop 内造成额外同步上传
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(MochiChipDefaults.Spacing),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MochiChip(
-                    label = "全部",
-                    selected = state.selectedTerm.isBlank(),
-                    onClick = { onTermSelected("") },
-                )
-                state.termOptions.forEach { term ->
-                    MochiChip(
-                        label = term.title,
-                        selected = state.selectedTerm == term.key,
-                        onClick = { onTermSelected(term.key) },
-                    )
-                }
             }
         }
     }
@@ -697,6 +958,7 @@ private fun ExamsScreenDarkPreview() {
     LitTheme(darkTheme = true, dynamicColor = false) {
         ExamsScreen(
             state = previewExamsState,
+            homeworkState = previewHomeworkState,
             onTermSelected = {},
             onRefresh = {},
             onSave = {},
@@ -705,6 +967,31 @@ private fun ExamsScreenDarkPreview() {
         )
     }
 }
+
+@Preview(name = "考试 · 大字号", showBackground = true, widthDp = 411, heightDp = 891, fontScale = 1.6f)
+@Composable
+private fun ExamsScreenLargeFontPreview() {
+    LitTheme(darkTheme = false, dynamicColor = false) {
+        ExamsScreen(
+            state = previewExamsState,
+            homeworkState = previewHomeworkState,
+            onTermSelected = {},
+            onRefresh = {},
+            onSave = {},
+            onDelete = {},
+            onOpenSettings = {},
+        )
+    }
+}
+
+private val previewHomeworkState = HomeworkUiState(
+    loaded = true,
+    items = listOf(
+        ChaoxingHomework("1", "实验四：动态规划与贪心算法报告", "《算法设计与分析》", ChaoxingStatus.Pending, "剩余5小时18分钟"),
+        ChaoxingHomework("2", "第 6 章课后习题", "《计算机网络》", ChaoxingStatus.Pending, "剩余2天4小时"),
+        ChaoxingHomework("3", "课堂小测 1", "《操作系统》", ChaoxingStatus.Finished, ""),
+    ),
+)
 
 private val previewExamsState = ExamsUiState(
     selectedTerm = "",

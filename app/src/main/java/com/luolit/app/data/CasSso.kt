@@ -122,11 +122,36 @@ internal object CasSso {
                 view = web
                 web.settings.javaScriptEnabled = true
                 web.settings.domStorageEnabled = true
+                runCatching {
+                    CookieManager.getInstance().apply {
+                        setAcceptCookie(true)
+                        setAcceptThirdPartyCookies(web, true)
+                    }
+                }
                 web.webViewClient = object : WebViewClient() {
+                    override fun onReceivedError(
+                        v: WebView,
+                        request: android.webkit.WebResourceRequest,
+                        error: android.webkit.WebResourceError,
+                    ) {
+                        if (request.isForMainFrame) {
+                            AuthLog.record(
+                                logTag,
+                                "error code=${error.errorCode} desc=${error.description} url=${AuthLog.sanitizeUrl(request.url.toString())}",
+                            )
+                        }
+                    }
+
                     override fun onPageFinished(v: WebView, url: String?) {
                         val host = runCatching { URL(url ?: "").host }.getOrNull()
                         val idsKeys = AuthLog.cookieKeys(readIdsCookie())
-                        if (host.equals(targetHost, ignoreCase = true)) {
+                        val hostMatched = if (targetHost.startsWith(".")) {
+                            host?.endsWith(targetHost, ignoreCase = true) == true ||
+                                host.equals(targetHost.removePrefix("."), ignoreCase = true)
+                        } else {
+                            host.equals(targetHost, ignoreCase = true)
+                        }
+                        if (hostMatched) {
                             pendingCasFail?.let { main.removeCallbacks(it) }
                             pendingCasFail = null
                             val cookie = pickMatchingCookie(url)

@@ -1,0 +1,58 @@
+package com.luolit.app.feature.exams
+
+import com.luolit.app.core.data.chaoxing.ChaoxingHomework
+import com.luolit.app.core.data.chaoxing.ChaoxingService
+import com.luolit.app.core.data.chaoxing.ChaoxingStatus
+
+/** 作业列表筛选选项（右侧胶囊下拉）：只留待完成与已完成两项。 */
+enum class HomeworkFilter(val label: String) {
+    Pending("待完成"),
+    Finished("已完成"),
+    ;
+
+    fun matches(item: ChaoxingHomework): Boolean = when (this) {
+        Pending -> item.isActivePending
+        Finished -> item.status == ChaoxingStatus.Reviewing || item.status == ChaoxingStatus.Finished
+    }
+}
+
+/** 「学业」页内「作业」分段的只读界面状态。 */
+data class HomeworkUiState(
+    val items: List<ChaoxingHomework> = emptyList(),
+    val loaded: Boolean = false,
+    val busy: Boolean = false,
+    val hasSso: Boolean = true,
+    val error: String? = null,
+    val fetchedAt: Long = 0L,
+) {
+    val activePendingCount: Int get() = items.count { it.isActivePending }
+    val urgentCount: Int get() = items.count { it.isUrgent }
+}
+
+/** 归一化课程名（转发至单一数据源 [ChaoxingService]）。 */
+internal fun normalizeCourseName(raw: String): String = ChaoxingService.normalizeCourseName(raw)
+
+/** 按教务当前学期课表过滤超星作业（转发至 [ChaoxingService]）。 */
+internal fun filterCurrentTermHomeworks(
+    items: List<ChaoxingHomework>,
+    termCourses: List<String>,
+): List<ChaoxingHomework> = ChaoxingService.filterByCurrentTerm(items, termCourses)
+
+/**
+ * 按筛选选项与排序规则得出最终展示的作业列表：
+ * - 待完成：严格只留本学期内截止前且未提交（可继续完成）的作业，按截止最早排最上面；
+ * - 已完成：合并「待批阅」和「已完成」（待批阅放前面方便关注）。
+ */
+internal fun visibleHomeworksOf(
+    items: List<ChaoxingHomework>,
+    termCourses: List<String>,
+    filter: HomeworkFilter,
+): List<ChaoxingHomework> = when (filter) {
+    HomeworkFilter.Pending -> ChaoxingService.activePendingHomeworks(items, termCourses)
+    HomeworkFilter.Finished -> ChaoxingService.filterByCurrentTerm(items, termCourses)
+        .filter { filter.matches(it) }
+        .sortedWith(
+            compareBy<ChaoxingHomework> { if (it.status == ChaoxingStatus.Reviewing) 0 else 1 }
+                .thenBy { it.name },
+        )
+}

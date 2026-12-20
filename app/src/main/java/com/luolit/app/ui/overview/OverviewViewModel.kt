@@ -7,6 +7,7 @@ import com.luolit.app.core.model.Exam
 import com.luolit.app.core.data.sync.SyncChannel
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.hasCampusIdentity
+import com.luolit.app.feature.exams.HomeworkUiState
 import com.luolit.app.feature.overview.OverviewLayout
 import com.luolit.app.feature.overview.OverviewUiState
 import com.luolit.app.feature.overview.nowMinuteOf
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.LocalTime
@@ -54,6 +56,7 @@ class OverviewViewModel(
     layout: Flow<OverviewLayout>,
     appearance: Flow<AppearanceUiState>,
     private val refreshAll: () -> Unit,
+    homework: Flow<HomeworkUiState> = flowOf(HomeworkUiState()),
     initial: OverviewUiState = OverviewUiState(isLoading = true),
 ) : ViewModel() {
 
@@ -79,10 +82,11 @@ class OverviewViewModel(
         val checkin: CheckinUiState,
     )
 
-    /** 其他：手动考试 + 外观称呼。 */
+    /** 其他：手动考试 + 外观称呼 + 超星学习通作业。 */
     private data class MiscPart(
         val exams: List<Exam>,
         val appearance: AppearanceUiState,
+        val homework: HomeworkUiState,
     )
 
     private val eduPart: Flow<EduPart> = combine(edu, layout) { e, l -> EduPart(e, l) }
@@ -90,7 +94,8 @@ class OverviewViewModel(
     private val campusPart: Flow<CampusPart> =
         combine(card, power, bath, checkin) { c, p, b, k -> CampusPart(c, p, b, k) }
 
-    private val miscPart: Flow<MiscPart> = combine(manualExams, appearance) { e, a -> MiscPart(e, a) }
+    private val miscPart: Flow<MiscPart> =
+        combine(manualExams, appearance, homework) { e, a, h -> MiscPart(e, a, h) }
 
     private val merged: Flow<OverviewUiState> = combine(
         eduPart,
@@ -108,6 +113,7 @@ class OverviewViewModel(
             bath = campus.bath,
             checkin = campus.checkin,
             manualExams = misc.exams,
+            homeworks = misc.homework.items,
             // 「首屏还没有任何快照」才算加载中：已有缓存时后台刷新不该整屏转圈
             isLoading = eduState.state.phase == Phase.Loading && eduState.state.snapshot == null,
             // 三块都可能各自在忙；只要有一块在跑，下拉指示器就该继续转
@@ -159,6 +165,7 @@ class OverviewViewModel(
                 manualExams = container.exams.manual,
                 layout = layout,
                 appearance = container.appearance.ui,
+                homework = container.homework.ui,
                 refreshAll = {
                     // 概览下拉 = **全刷新**：教务、校园卡、电费、澡堂、查寝各拉一次。
                     // 这一页是「我什么都想知道最新」的入口，所以不做最小化。
@@ -169,6 +176,7 @@ class OverviewViewModel(
                     container.card.refresh()
                     container.power.fetch()
                     container.bath.refresh()
+                    container.homework.loadIfDue(force = true)
                     // 只要本机持有统一身份，概览下拉就顺手刷新今日查寝状态；
                     // 避免首次或 xsfwCookie 刚被清时下拉跳过查寝导致一直不更新。
                     if (container.store.hasCampusIdentity()) {

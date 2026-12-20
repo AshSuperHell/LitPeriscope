@@ -95,7 +95,8 @@ object CardTradeService {
             url = url,
             method = "POST",
             headers = mapOf(
-                "User-Agent" to CardApi.UA,
+                // 一校通部分接口在校园网下会拦截非微信 UA 并提示「请使用微信客户端访问」。
+                "User-Agent" to CardApi.UA_WECHAT,
                 "Cookie" to cookie,
                 "Accept" to "application/json, text/javascript, */*; q=0.01",
                 "X-Requested-With" to "XMLHttpRequest",

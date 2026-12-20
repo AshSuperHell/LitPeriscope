@@ -8,9 +8,10 @@ import com.luolit.app.data.AppEvent
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.Store
 import com.luolit.app.model.UpdateUiState
+import com.luolit.app.notify.AppNotifier
 import com.luolit.app.notify.UpdateCheckPolicy
 import java.io.File
-import java.time.LocalDateTime
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -41,14 +42,26 @@ class UpdateController(
     private val _autoCheck = MutableStateFlow(store.preference.autoUpdateCheck)
     val autoCheck: StateFlow<Boolean> = _autoCheck.asStateFlow()
 
+    /** 当前检查任务：避免自动检查未改 UI 为 Checking 时连续 onResume 并发请求。 */
+    private var checkJob: Job? = null
+
     /** 当前下载任务。取消 / 重试都要先停掉它，否则两个协程会同时往一个文件里写。 */
     private var downloadJob: Job? = null
 
     /** 每次开始/取消都递增，旧协程的回调与收尾据此失效，避免取消后又被写回旧状态。 */
+    @Volatile
     private var downloadAttempt = 0
 
     /** 当前尚未完成的临时文件；取消时立即删除，避免留下半截文件。 */
+    @Volatile
     private var downloadTemp: File? = null
+
+    /** 通知栏进度节流状态：避免每次 write buffer 都刷一次系统通知。 */
+    @Volatile
+    private var lastNotifyAtMs: Long = 0L
+
+    @Volatile
+    private var lastNotifyPercent: Int? = null
 
     /** 设置页拨「自动检查更新」：落盘即可，真正触发在每次打开应用时。 */
     fun setAutoCheck(on: Boolean) {
@@ -57,21 +70,22 @@ class UpdateController(
     }
 
     /**
-     * 每天 9 点后第一次打开应用时调用。
+     * 回到前台时调用：按「成功冷却 2 小时 / 失败退避 30 分钟」决定要不要悄悄检查一次。
      *
-     * 用「本地日期」而不是 24 小时滚动窗口：用户 8 点开过一次，9 点后再开仍应该查；
-     * 同一天下午反复开则不再发请求。
+     * 探测流程先经国内镜像（失效则直连兜底）拉 `releases.atom` 轻量探版本号（不吃 API 配额），
+     * 确认有新版本才拉 API（同样镜像优先 → 直连兜底）拿正式版更新说明与 APK 直链并**直接弹窗提醒**。
      */
     fun checkAutoIfDue(currentVersion: String) {
         if (!store.preference.autoUpdateCheck) return
-        val now = LocalDateTime.now()
-        if (!UpdateCheckPolicy.isDue(store.preference.updateLastCheckDate, now)) return
-        store.preference.updateLastCheckDate = UpdateCheckPolicy.today(now)
+        val nowMs = System.currentTimeMillis()
+        if (!UpdateCheckPolicy.isDue(store.preference.updateLastCheckAt, store.preference.updateLastFailAt, nowMs)) {
+            return
+        }
         runCheck(currentVersion, auto = true)
     }
 
     /**
-     * 手动检查。
+     * 手动检查（永远重新请求远端，不被旧的 `Available` 结果锁死，修复 U8）。
      *
      * [currentVersion] 由调用方给：版本号来自 `PackageManager`，属于界面层的「关于」信息，
      * 不在这里再查一次包管理器。
@@ -81,39 +95,119 @@ class UpdateController(
     }
 
     private fun runCheck(currentVersion: String, auto: Boolean) {
-        // 正在下载时不打断：那会把用户刚点下的任务和文件一起丢掉
-        if (_ui.value is UpdateUiState.Downloading) return
-        if (_ui.value == UpdateUiState.Checking) return
-        _ui.value = UpdateUiState.Checking
-        scope.launch {
-            val next = try {
-                val info = UpdateChecker.latest()
+        // 正在下载/确认/已下载时不打断用户当前操作
+        val current = _ui.value
+        if (current is UpdateUiState.Downloading) return
+        if (current == UpdateUiState.Checking) return
+        if (checkJob?.isActive == true) return
+        if (auto && (current is UpdateUiState.Confirm || current is UpdateUiState.Downloaded)) return
+        if (!auto) _ui.value = UpdateUiState.Checking
+        checkJob = scope.launch {
+            val nowMs = System.currentTimeMillis()
+            val result = try {
+                val info = if (auto) {
+                    fetchLatestAuto(currentVersion)
+                } else {
+                    fetchLatestManual(currentVersion)
+                }
                 when {
-                    info == null -> UpdateUiState.Failed("还没有发布过版本")
-                    compareVersions(info.version, currentVersion) > 0 -> UpdateUiState.Available(info)
-                    else -> UpdateUiState.UpToDate
+                    info == null -> UpdateCheckOutcome.NoRelease
+                    compareVersions(info.version, currentVersion) > 0 -> UpdateCheckOutcome.HasUpdate(info)
+                    else -> UpdateCheckOutcome.UpToDate
                 }
             } catch (e: Exception) {
-                UpdateUiState.Failed(e.message ?: "检查更新失败")
+                UpdateCheckOutcome.Error(e.message ?: "检查更新失败")
             }
 
-            // 手动检查是用户主动点的，查到就直接把确认弹层摆出来（带更新说明），
-            // 不用再让他点第二下「点此下载安装」。自动检查则只发 toast，不打扰。
-            _ui.value = if (!auto && next is UpdateUiState.Available) {
-                UpdateUiState.Confirm(next.info)
-            } else {
-                next
-            }
-
-            // 自动检查不在设置页，给一句 toast；同一个版本只提示一次
-            if (auto && next is UpdateUiState.Available) {
-                val version = next.info.version
-                if (store.preference.updateNotifiedVersion != version) {
-                    store.preference.updateNotifiedVersion = version
-                    events.toast("发现新版本 $version，可在 设置 → 关于 查看")
+            when (result) {
+                is UpdateCheckOutcome.HasUpdate -> {
+                    store.preference.updateLastCheckAt = nowMs
+                    store.preference.updateLastFailAt = 0L
+                    val info = result.info
+                    if (auto) {
+                        // 自动检查查到新版本直接弹窗提醒；同一版本只自动弹一次
+                        if (store.preference.updateNotifiedVersion != info.version) {
+                            store.preference.updateNotifiedVersion = info.version
+                            _ui.value = UpdateUiState.Confirm(info)
+                        } else if (_ui.value is UpdateUiState.Idle || _ui.value is UpdateUiState.UpToDate) {
+                            _ui.value = UpdateUiState.Available(info)
+                        }
+                    } else {
+                        store.preference.updateNotifiedVersion = info.version
+                        _ui.value = UpdateUiState.Confirm(info)
+                    }
+                }
+                UpdateCheckOutcome.UpToDate -> {
+                    store.preference.updateLastCheckAt = nowMs
+                    store.preference.updateLastFailAt = 0L
+                    if (!auto) {
+                        _ui.value = UpdateUiState.UpToDate
+                    } else if (_ui.value is UpdateUiState.Idle) {
+                        _ui.value = UpdateUiState.UpToDate
+                    }
+                }
+                UpdateCheckOutcome.NoRelease -> {
+                    store.preference.updateLastFailAt = nowMs
+                    if (!auto) _ui.value = UpdateUiState.Failed("还没有发布过版本")
+                }
+                is UpdateCheckOutcome.Error -> {
+                    store.preference.updateLastFailAt = nowMs
+                    if (!auto) _ui.value = UpdateUiState.Failed(result.message)
                 }
             }
         }
+    }
+
+    /**
+     * 自动检查（严格按 **Gitee 国内直连 → 镜像 → GitHub 直连兜底**）：
+     * 1. 先查 Gitee 直连（不消耗 GitHub API 配额）；若已是新版直接返回；
+     * 2. 否则用 `releases.atom`（镜像优先 → GitHub 直连兜底）轻量探 GitHub 最新 tag，
+     *    确认比本机新再拉 API（镜像优先 → GitHub 直连兜底）拿正式版说明与 APK 直链；
+     * 3. 避免「Gitee 同步延迟」漏更新，也避免把预发布包误推给正式用户。
+     */
+    private suspend fun fetchLatestAuto(currentVersion: String): UpdateInfo? {
+        val giteeResult = runCatching { UpdateChecker.latestFromGitee() }
+        val gitee = giteeResult.getOrNull()
+        if (gitee != null && compareVersions(gitee.version, currentVersion) > 0) {
+            return gitee
+        }
+        val tag = runCatching { UpdateChecker.latestTagViaAtom() }.getOrNull()
+            ?: runCatching { UpdateChecker.latestTagViaRedirect() }.getOrNull()
+        if (!tag.isNullOrBlank() && compareVersions(tag, currentVersion) > 0) {
+            return runCatching { UpdateChecker.latestFromGithub() }.getOrElse {
+                UpdateChecker.fallbackInfoForTag(tag)
+            }
+        }
+        if (giteeResult.isSuccess) return gitee
+        return UpdateChecker.latestFromGithub()
+    }
+
+    /**
+     * 手动检查：严格按 **Gitee 国内直连 → 镜像 → GitHub 直连兜底**；
+     * 若主链路全部失败，再用 `releases.atom`（镜像 → 直连）与 `/releases/latest` 兜底。
+     */
+    private suspend fun fetchLatestManual(currentVersion: String): UpdateInfo? {
+        var apiError: Exception? = null
+        val apiInfo = try {
+            UpdateChecker.latest()
+        } catch (e: Exception) {
+            apiError = e
+            null
+        }
+        if (apiInfo != null) return apiInfo
+        val tag = runCatching { UpdateChecker.latestTagViaAtom() }.getOrNull()
+            ?: runCatching { UpdateChecker.latestTagViaRedirect() }.getOrNull()
+        if (!tag.isNullOrBlank()) {
+            return UpdateChecker.fallbackInfoForTag(tag)
+        }
+        throw apiError ?: IllegalStateException("检查更新失败")
+    }
+
+    private sealed interface UpdateCheckOutcome {
+        data class HasUpdate(val info: UpdateInfo) : UpdateCheckOutcome
+        data object UpToDate : UpdateCheckOutcome
+        data object NoRelease : UpdateCheckOutcome
+        data class Error(val message: String) : UpdateCheckOutcome
     }
 
     /**
@@ -161,26 +255,26 @@ class UpdateController(
         if (downloadJob?.isActive == true) return
 
         val attempt = ++downloadAttempt
-        val dir = File(store.appContext.cacheDir, "updates").apply { mkdirs() }
+        val dir = updateCacheDir().apply { mkdirs() }
         val target = File(dir, "luolit-${info.version}.apk")
         // 用带 attempt 的临时文件：旧任务即使晚一点才退出，也不会写进新任务的文件
         val temp = File(dir, "luolit-${info.version}.apk.part-$attempt")
         downloadTemp = temp
+        lastNotifyAtMs = 0L
+        lastNotifyPercent = null
         _ui.value = UpdateUiState.Downloading(info, percent = null)
         downloadJob = scope.launch {
-            runCatching {
-                dir.listFiles()
-                    ?.filter { it != temp && it.name.contains(".apk.part-") }
-                    ?.forEach { it.delete() }
-            }
+            clearPartFiles(dir, keep = temp)
             try {
                 if (temp.exists()) temp.delete()
                 UpdateDownloader.download(urls, temp) { progress ->
                     if (attempt != downloadAttempt) return@download
+                    var inBackground = false
                     // 与后台下载 / 打开弹层做原子更新：不能覆盖 showDialog，
                     // 否则刚点完「后台下载」会被下一秒的进度回调重新把弹层弹出来
                     _ui.update { current ->
                         if (current is UpdateUiState.Downloading && current.info.version == info.version) {
+                            inBackground = !current.showDialog
                             current.copy(
                                 percent = progress.percent,
                                 downloadedBytes = progress.downloaded,
@@ -189,6 +283,15 @@ class UpdateController(
                         } else {
                             current
                         }
+                    }
+                    if (inBackground) {
+                        maybeNotifyProgress(
+                            version = info.version,
+                            percent = progress.percent,
+                            downloaded = progress.downloaded,
+                            total = progress.total.coerceAtLeast(0L),
+                            force = false,
+                        )
                     }
                 }
                 if (attempt != downloadAttempt) {
@@ -201,28 +304,45 @@ class UpdateController(
                     temp.delete()
                 }
                 if (attempt == downloadAttempt) {
+                    clearPartFiles(dir, keep = downloadTemp)
+                    clearOldApks(dir, keep = target)
                     downloadTemp = null
+                    val wasBackground = (_ui.value as? UpdateUiState.Downloading)?.showDialog == false
                     _ui.value = UpdateUiState.Downloaded(info, target.absolutePath)
+                    if (wasBackground) {
+                        AppNotifier.showUpdateDownloaded(store.appContext, info.version)
+                        events.toast("新版本 ${info.version} 下载完成，点击安装")
+                    } else {
+                        AppNotifier.cancelUpdate(store.appContext)
+                    }
                 } else {
                     target.delete()
                 }
             } catch (e: CancellationException) {
-                // 用户点了取消：半截文件留着只会让下次「文件已存在」误判，直接删
+                // 用户点了取消：只删本任务的临时文件，避免误删紧接着重开的新任务碎片
                 temp.delete()
+                if (attempt == downloadAttempt) {
+                    clearPartFiles(dir, keep = downloadTemp)
+                    AppNotifier.cancelUpdate(store.appContext)
+                }
                 throw e
             } catch (e: Exception) {
                 temp.delete()
                 if (attempt == downloadAttempt) {
+                    clearPartFiles(dir, keep = downloadTemp)
                     downloadTemp = null
+                    val msg = e.message?.takeIf { it.isNotBlank() } ?: "下载失败，请重试"
+                    val wasBackground = (_ui.value as? UpdateUiState.Downloading)?.showDialog == false
+                    AppNotifier.cancelUpdate(store.appContext)
                     _ui.update { current ->
                         if (current is UpdateUiState.Downloading && current.info.version == info.version) {
-                            UpdateUiState.Failed(
-                                message = e.message?.takeIf { it.isNotBlank() } ?: "下载失败，请重试",
-                                info = info,
-                            )
+                            UpdateUiState.Failed(message = msg, info = info)
                         } else {
                             current
                         }
+                    }
+                    if (wasBackground) {
+                        events.toast("更新下载失败：$msg")
                     }
                 }
             } finally {
@@ -231,36 +351,52 @@ class UpdateController(
         }
     }
 
-    /** 下载中点「取消」：停掉任务并立即清掉临时文件，退回「有新版本」，用户随时能再来一次。 */
+    /** 下载中点「取消」：停掉任务、清空全部临时缓存并撤回进度通知，退回「有新版本」。 */
     fun cancelDownload() {
-        val state = _ui.value as? UpdateUiState.Downloading ?: return
+        val state = _ui.value as? UpdateUiState.Downloading
         // 先让旧协程的所有回调/收尾全部失效
         downloadAttempt++
         downloadJob?.cancel()
         downloadJob = null
-        // 立即删除临时文件，不等旧协程的取消异常走到 catch
+        // 立即删除当前临时文件与目录下遗留的全部 `.apk.part-*` 碎片
         downloadTemp?.delete()
         downloadTemp = null
-        _ui.update { current ->
-            if (current is UpdateUiState.Downloading && current.info.version == state.info.version) {
-                UpdateUiState.Available(state.info)
-            } else {
-                current
+        clearPartFiles(updateCacheDir())
+        AppNotifier.cancelUpdate(store.appContext)
+        lastNotifyAtMs = 0L
+        lastNotifyPercent = null
+        if (state != null) {
+            _ui.update { current ->
+                if (current is UpdateUiState.Downloading && current.info.version == state.info.version) {
+                    UpdateUiState.Available(state.info)
+                } else {
+                    current
+                }
             }
         }
     }
 
     /**
-     * 下载中点「后台下载」：收起弹层，任务继续跑。
-     *
-     * 大包在弱网下要下好几分钟，逼用户盯着一个不能关的弹层没道理；
-     * 收起后进度仍在「设置 → 关于」那一行上，点它能把弹层叫回来。
-     * 完成时照常弹「下载完成」，不会因为后台就静默装上去。
+     * 下载中点「后台下载」：收起弹层，任务继续跑并在通知栏展示进度与「取消下载」按钮。
      */
     fun backgroundDownload() {
+        val state = _ui.value as? UpdateUiState.Downloading ?: return
+        // 对话框按钮是「先 onClick、再 onDismissRequest」，已收起时直接幂等返回避免重复 toast
+        if (!state.showDialog) return
         _ui.update { current ->
             if (current is UpdateUiState.Downloading) current.copy(showDialog = false) else current
         }
+        val posted = maybeNotifyProgress(
+            version = state.info.version,
+            percent = state.percent,
+            downloaded = state.downloadedBytes,
+            total = state.totalBytes,
+            force = true,
+        )
+        events.toast(
+            if (posted) "已转入后台下载，可在通知栏查看进度"
+            else "已在后台下载，可在 设置 → 关于 查看进度",
+        )
     }
 
     /** 失败后点「重试」：复用同一个版本信息，重新下载。 */
@@ -297,13 +433,65 @@ class UpdateController(
     fun dismiss() {
         _ui.value = when (val state = _ui.value) {
             is UpdateUiState.Downloading -> return
-            is UpdateUiState.Confirm -> UpdateUiState.Available(state.info)
+            is UpdateUiState.Confirm -> {
+                // 点「不再提醒」（或关掉更新确认框）时确保该版本已记为已提醒，后续不再自动弹窗
+                store.preference.updateNotifiedVersion = state.info.version
+                UpdateUiState.Available(state.info)
+            }
             is UpdateUiState.Downloaded -> state.copy(showDialog = false)
             is UpdateUiState.Failed -> state.info?.let { UpdateUiState.Available(it) } ?: UpdateUiState.Idle
             // 弹层已经收起（只剩设置页那一行）时再调一次不能把它冲成 Idle：
             // 对话框按钮是「先 onClick、再 onDismissRequest」，取消与下载都会连续走两遍这里。
             is UpdateUiState.Available -> return
             else -> UpdateUiState.Idle
+        }
+    }
+
+    private fun updateCacheDir(): File = File(store.appContext.cacheDir, "updates")
+
+    private fun clearPartFiles(dir: File, keep: File? = null) {
+        runCatching {
+            dir.listFiles()
+                ?.filter { it != keep && it.name.contains(".apk.part-") }
+                ?.forEach { it.delete() }
+        }
+    }
+
+    private fun clearOldApks(dir: File, keep: File) {
+        runCatching {
+            dir.listFiles()
+                ?.filter { it != keep && it.name.endsWith(".apk", ignoreCase = true) }
+                ?.forEach { it.delete() }
+        }
+    }
+
+    private fun maybeNotifyProgress(
+        version: String,
+        percent: Int?,
+        downloaded: Long,
+        total: Long,
+        force: Boolean,
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        val percentStep = percent != null && (lastNotifyPercent == null || percent >= (lastNotifyPercent ?: 0) + 2)
+        if (!force && !percentStep && now - lastNotifyAtMs < 600L) return false
+        lastNotifyAtMs = now
+        lastNotifyPercent = percent
+        val detail = when {
+            percent != null && total > 0L -> "已完成 $percent%（${formatSize(downloaded)} / ${formatSize(total)}）"
+            downloaded > 0L -> "已获取 ${formatSize(downloaded)}"
+            else -> "正在连接服务器…"
+        }
+        return AppNotifier.showUpdateProgress(store.appContext, version, percent, detail)
+    }
+
+    private fun formatSize(bytes: Long): String {
+        if (bytes <= 0L) return "0 KB"
+        val kb = bytes / 1024.0
+        return if (kb < 1024.0) {
+            "${kb.toInt().coerceAtLeast(1)} KB"
+        } else {
+            String.format(Locale.US, "%.1f MB", kb / 1024.0)
         }
     }
 }

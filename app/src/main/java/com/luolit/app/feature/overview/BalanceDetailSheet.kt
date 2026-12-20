@@ -1,7 +1,6 @@
 package com.luolit.app.feature.overview
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +70,19 @@ private val TRADE_RANGE_OPTIONS = listOf(
     7 to "近一周",
     30 to "近30天",
     90 to "近90天",
+)
+
+/**
+ * 单次最多渲染的流水条数：
+ * `MochiSheetContent` 是非虚拟化滚动容器，近 30/90 天若一次渲染几百条 `MochiListRow` 会严重掉帧；
+ * 分页展开既保留顶部全量汇总，也保证打开与滑动始终流畅。
+ */
+private const val TRADES_PAGE_SIZE = 30
+
+private data class TradeDateGroup(
+    val dateKey: String,
+    val header: String,
+    val items: List<CardTrade>,
 )
 
 /**
@@ -236,7 +249,7 @@ internal fun BalanceDetailSheet(
 
             AnimatedVisibility(
                 visible = tradesExpanded,
-                enter = fadeIn() + expandVertically(),
+                enter = fadeIn(),
             ) {
                 CardTradesSection(
                     card = card,
@@ -267,6 +280,7 @@ private fun CardTradesSection(
     val cutoffDate = remember(today, selectedDays) {
         today.minusDays((selectedDays - 1).toLong()).toString()
     }
+    var visibleLimit by remember(selectedDays, filter) { mutableIntStateOf(TRADES_PAGE_SIZE) }
     val inRange = remember(card.trades, cutoffDate) {
         card.trades.filter { it.dateKey.isBlank() || it.dateKey >= cutoffDate }
     }
@@ -283,10 +297,32 @@ private fun CardTradesSection(
     val totalIncome = remember(inRange) {
         inRange.filter { it.amount > 0.0 }.sumOf { it.amount }
     }
-    val grouped = remember(filtered) {
+    // 每天标题上的支出金额按该日完整记录计算；实际渲染按 visibleLimit 分页切片
+    val dayExpenseMap = remember(filtered) {
         filtered.groupBy { it.dateKey }
+            .mapValues { (_, list) -> list.filter { it.amount < 0.0 }.sumOf { abs(it.amount) } }
+    }
+    val sortedFiltered = remember(filtered) {
+        filtered.sortedByDescending { it.time }
+    }
+    val visibleItems = remember(sortedFiltered, visibleLimit) {
+        if (sortedFiltered.size > visibleLimit) sortedFiltered.take(visibleLimit) else sortedFiltered
+    }
+    val remainingCount = (sortedFiltered.size - visibleItems.size).coerceAtLeast(0)
+    val grouped = remember(visibleItems, dayExpenseMap, today) {
+        visibleItems.groupBy { it.dateKey }
             .entries
             .sortedByDescending { it.key }
+            .map { (dateKey, items) ->
+                val daySpent = dayExpenseMap[dateKey] ?: 0.0
+                val header = buildString {
+                    append(formatDateGroup(dateKey, today))
+                    if (daySpent > 0.0) {
+                        append(" · 支出 ¥${formatMoney(daySpent)}")
+                    }
+                }
+                TradeDateGroup(dateKey = dateKey, header = header, items = items)
+            }
     }
     val rangeItems = remember {
         persistentListOf(*TRADE_RANGE_OPTIONS.map { MochiItem(it.second) }.toTypedArray())
@@ -468,18 +504,28 @@ private fun CardTradesSection(
             }
 
             else -> {
-                grouped.forEach { (dateKey, items) ->
-                    val daySpent = items.filter { it.amount < 0.0 }.sumOf { abs(it.amount) }
-                    val header = buildString {
-                        append(formatDateGroup(dateKey, today))
-                        if (daySpent > 0.0) {
-                            append(" · 支出 ¥${formatMoney(daySpent)}")
+                grouped.forEach { group ->
+                    key(group.dateKey) {
+                        MochiListSection(header = group.header) {
+                            group.items.forEachIndexed { idx, trade ->
+                                key("${trade.time}|${trade.amountText}|${trade.merchant}|$idx") {
+                                    TradeRow(trade = trade)
+                                }
+                            }
                         }
                     }
-                    MochiListSection(header = header) {
-                        items.forEach { trade ->
-                            TradeRow(trade = trade)
-                        }
+                }
+                if (remainingCount > 0) {
+                    val nextBatch = minOf(remainingCount, TRADES_PAGE_SIZE)
+                    MochiButton(
+                        onClick = { visibleLimit += TRADES_PAGE_SIZE },
+                        style = MochiButtonStyle.Tonal,
+                        minHeight = 40.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        Text("加载更多 $nextBatch 笔（剩余 $remainingCount 笔）")
                     }
                 }
             }

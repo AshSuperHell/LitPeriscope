@@ -258,18 +258,29 @@ class PreferenceStore(context: Context) {
         set(value) = prefs.edit { putString(KEY_LAUNCHER_ICON, value) }
 
     /**
-     * 是否每天自动检查一次更新，默认关。
+     * 是否自动检查更新，默认开启。
      *
-     * 只是「查 + 通知」，不静默安装；下载仍走系统浏览器。
+     * 轻量探测走 GitHub `/releases/latest` 重定向（不吃 60 次/小时 API 限流），
+     * 发现新版本后弹窗提醒（同版本只自动弹一次），仍由用户手动确认下载与安装。
      */
     var autoUpdateCheck: Boolean
-        get() = str(KEY_AUTO_UPDATE_CHECK, "off") == "on"
+        get() = str(KEY_AUTO_UPDATE_CHECK, "on") == "on"
         set(value) = prefs.edit { putString(KEY_AUTO_UPDATE_CHECK, if (value) "on" else "off") }
 
-    /** 上次自动检查更新的日期（`yyyy-MM-dd`）。空串 = 从没查过。 */
+    /** 上次自动检查更新的日期（旧版字段，保留兼容）。 */
     var updateLastCheckDate: String
         get() = str(KEY_UPDATE_LAST_CHECK_DATE)
         set(value) = prefs.edit { putString(KEY_UPDATE_LAST_CHECK_DATE, value) }
+
+    /** 上次**成功**自动检查更新的时间戳（毫秒），用于 2 小时冷却。 */
+    var updateLastCheckAt: Long
+        get() = num(KEY_UPDATE_LAST_CHECK_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_UPDATE_LAST_CHECK_AT, value) }
+
+    /** 上次自动检查更新**失败**的时间戳（毫秒），用于 30 分钟退避重试。 */
+    var updateLastFailAt: Long
+        get() = num(KEY_UPDATE_LAST_FAIL_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_UPDATE_LAST_FAIL_AT, value) }
 
     /** 上次已经通知过的版本号，避免同一个版本每天弹一次。 */
     var updateNotifiedVersion: String
@@ -727,6 +738,8 @@ class PreferenceStore(context: Context) {
         const val KEY_LAUNCHER_ICON = "launcherIcon"
         const val KEY_AUTO_UPDATE_CHECK = "autoUpdateCheck"
         const val KEY_UPDATE_LAST_CHECK_DATE = "updateLastCheckDate"
+        const val KEY_UPDATE_LAST_CHECK_AT = "updateLastCheckAt"
+        const val KEY_UPDATE_LAST_FAIL_AT = "updateLastFailAt"
         const val KEY_UPDATE_NOTIFIED_VERSION = "updateNotifiedVersion"
         const val KEY_DAV_EXAMS_HASH = "davExamsHash"
         const val KEY_DAV_PREFS_HASH = "davPrefsHash"

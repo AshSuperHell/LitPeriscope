@@ -27,6 +27,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -802,6 +803,108 @@ internal fun ExamsCard(card: OverviewCardUi.Exams, onOpenTarget: (OverviewTarget
                             text = item.shortLabel,
                             style = MochiTheme.textStyles.footnote,
                             color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 待完成作业卡：只展示本学期内截止前且未提交、还能继续完成的作业，
+ * 按截止时间从早到晚排序。点击整卡跳到学业 → 作业。
+ */
+@Composable
+internal fun HomeworkCard(
+    card: OverviewCardUi.Homework,
+    onOpenTarget: (OverviewTarget) -> Unit,
+) {
+    val scheme = MochiTheme.colorScheme
+    val warnColor = if (scheme.isDark) Color(0xFFFF9F0A) else Color(0xFFD97706)
+    val badgeColor = if (card.urgentCount > 0) scheme.error else scheme.primary
+    val nextColor = when {
+        card.next.urgent -> scheme.error
+        card.next.warn -> warnColor
+        else -> scheme.primary
+    }
+    val footer = if (card.totalCount > 3) "共 ${card.totalCount} 项待完成 · 点击查看全部" else null
+
+    MochiListSection(footer = footer) {
+        Column(
+            Modifier
+                .litCardPadding()
+                .tapToActivate { onOpenTarget(OverviewTarget.Exams) },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                LitCardTitle("待完成作业")
+                LitStatusPill("${card.totalCount} 项待交", badgeColor)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = card.next.name,
+                        style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (card.next.course.isNotBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = card.next.course,
+                            style = MochiTheme.textStyles.footnote,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = card.next.big,
+                        style = emph(MochiTheme.textStyles.headlineMedium, FontWeight.Black),
+                        color = nextColor,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = card.next.unit,
+                        style = MochiTheme.textStyles.footnote,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (card.rest.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outlineVariant))
+                card.rest.forEach { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = item.name,
+                            style = MochiTheme.textStyles.footnote,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = item.shortLabel,
+                            style = MochiTheme.textStyles.footnote,
+                            color = when {
+                                item.urgent -> scheme.error
+                                item.warn -> warnColor
+                                else -> scheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                         )
                     }

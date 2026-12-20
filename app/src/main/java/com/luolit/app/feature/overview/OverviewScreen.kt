@@ -294,6 +294,7 @@ private fun LazyListScope.overviewItems(
                     is OverviewCardUi.Bath -> BathCard(card, onOpenTarget)
                     is OverviewCardUi.Checkin -> CheckinCard(card, onOpenTarget)
                     is OverviewCardUi.Exams -> ExamsCard(card, onOpenTarget)
+                    is OverviewCardUi.Homework -> HomeworkCard(card, onOpenTarget)
                     is OverviewCardUi.Semester -> SemesterCard(card, onJumpToWeek)
                     is OverviewCardUi.ThisWeek -> ThisWeekCard(card, onOpenTarget)
                 }
