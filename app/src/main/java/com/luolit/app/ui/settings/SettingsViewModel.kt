@@ -243,6 +243,8 @@ class SettingsViewModel(
         // 名单由页面自己弹，ViewModel 不参与
         override fun openDevelopers() = Unit
         override fun openLicenses() = Unit
+        // 公告由页面自己弹并请求 GitHub，ViewModel 不参与
+        override fun openAnnouncement() = Unit
         override fun dismissUpdate() = container.update.dismiss()
 
         /* 账户 */

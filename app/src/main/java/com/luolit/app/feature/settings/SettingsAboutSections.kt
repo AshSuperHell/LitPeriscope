@@ -165,6 +165,12 @@ internal fun aboutSection(
             onChange = actions::setAutoUpdateCheck,
         ),
         SettingsRowUi.Action(
+            key = "about-announcement",
+            title = "查看公告",
+            subtitle = "来自 GitHub 仓库",
+            onClick = actions::openAnnouncement,
+        ),
+        SettingsRowUi.Action(
             key = "about-app",
             title = "洛理Lite",
             subtitle = "github.com/AshSuperHell/LitPeriscope",

@@ -6,7 +6,7 @@
 
 > 当前版本见 `gradle.properties` 的 `luolit.versionName`（唯一来源，本文不重复写）。
 >
-> 界面状态：旧 Web 主界面与 M3E 主题已删除，**界面全部原生**：底部 5 个标签页（概览 / 课表 / 考试 / 成绩 / 校园生活），推入页含设置、澡堂、查寝、任务日程、充电桩。学校登录页仍保留 WebView —— 那些页面学校随时会改，原生重写没有收益。
+> 界面状态：旧 Web 主界面与 M3E 主题已删除，**界面全部原生**：底部 5 个标签页（概览 / 课表 / 考试 / 成绩 / 校园生活），推入页含设置、澡堂、查寝、充电桩。学校登录页仍保留 WebView —— 那些页面学校随时会改，原生重写没有收益。
 
 仓库：<https://github.com/AshSuperHell/LitPeriscope>
 
@@ -102,14 +102,8 @@
 - 解绑收在设置 → 账户的`退出并清除统一身份认证`（连带清掉缓存余额）；退出教务登录时也会一起清掉：
   换个人登录不该看见上一个人的余额
 
-### 任务日程
-- 从校园生活首行进入，支持「执行 / 排期」两种模式：执行模式按当天列表打卡，排期模式管理任务与排期图
-- 任务支持一次性、每天、工作日、每周、每月、阳历每年、农历每年及自定义重复（间隔、指定星期、每月几号 / 月末 / 第几个星期），也可逐日点选或滑选日期并单独调整某日时段
-- 支持备注、网址或已安装应用快捷跳转、分组与自定义颜色；排期图支持双指缩放、横向拖卡片和年览
-- 支持从安卓系统日历导入未来 30 天日程，批量勾选加入；重复导入会跳过已加入的实例
-
 ### 校园生活
-- **一个标签页装四件事**：任务日程、充电桩、用水服务与智能查寝，统一从底部「校园生活」进入，少一层点击
+- **一个标签页装三件事**：充电桩、用水服务与智能查寝，统一从底部「校园生活」进入，少一层点击
 - **充电桩找桩**：进入后顶部一排控制项（校区选择、搜索名称或编号、距离 / 空闲筛选与定位刷新），
   下方按距离排序展示设备，支持空闲 / 使用中 / 离线状态、距离与可用插座数，点进详情可看站点、位置、
   客服电话、插座列表与计费规则；「设备信息」的位置行带「导航」，可跳转系统地图或高德网页导航；
@@ -128,6 +122,8 @@
 - **检查更新**：GitHub Releases API，**取 tag 版本号最大（`v a.b.c`）的那条**作为最新版，
   与数组顺序、发行时间都无关；预发布与老式「版本-日期」tag 不参赛（没有合规 tag 时才退回按时间）。
   下载中点「取消下载」会中断后台请求并清理临时文件，不留半成品
+- **公告**：**设置 → 关于 → 查看公告**从 GitHub 仓库根目录读取 `ANNOUNCEMENT.md`，
+  弹层右上角「刷新」可重新获取；文件为空时显示「暂无公告」
 - **后台保活默认开启**：统一身份保活不再需要手动打开；设置或新手向导里可一键跳转系统
   「允许无限制后台运行」，关闭保活前会二次确认，减少误触后被系统清理
 - **新手向导不强制登录**：教务、统一身份与坚果云都可跳过，先进入界面；之后随时可在设置里补登或连接
@@ -156,7 +152,7 @@
 - **只读**。所有教务请求都是读取，不提交成绩、不选课、不评教、不改任何教务数据。
 - **数据只在本机**。课表/考试/成绩缓存、校园卡余额、外观偏好都写在应用私有目录；
   账号密码只在开启自动登录时保存，用 Android Keystore 的 AES-GCM 加密后才落盘，可随时清除。
-- **没有自有服务器**。网络出口只有学校官方接口、GitHub（检查更新）、公开的充电桩接口
+- **没有自有服务器**。网络出口只有学校官方接口、GitHub（检查更新与公告）、公开的充电桩接口
   `cdj.topwayzk.com`（只读查询站点与实时插座状态）和你自己配置的 WebDAV，
   项目不接收任何上报，也没有埋点与统计。
 - **WebDAV 同步范围**包括课表、手动考试与外观设置。登录凭据和 Cookie 留在本机。
@@ -173,15 +169,15 @@ app/src/main/java/com/luolit/app/
 │   ├── Store.kt           # 缓存数据门面
 │   ├── CasSso / CasAutoAuth / CasSliderSolver   # WebView 登录流程
 │   ├── CaptchaOcr.kt      # 验证码识别（ONNX，平台能力，不进 core:data）
-│   ├── campus/            # 校园卡 / 电费 / 统一身份 / 澡堂 / 任务日程 / 跨域协调
+│   ├── campus/            # 校园卡 / 电费 / 统一身份 / 澡堂 / 跨域协调
 │   ├── charger/           # 充电桩找桩与实时插座状态编排
 │   ├── edu/               # 教务刷新与登录失效
 │   ├── checkin/ exams/ dav/ settings/   # 各域 Controller
 │   ├── onboarding/        # 首次启动引导
 │   └── StoreGradesRepository.kt          # 成绩仓库适配器
-├── model/      # 与 UI 无关的纯状态模型（AppearancePrefs / *UiState / ScheduledTask / TaskRepeatRule）
+├── model/      # 与 UI 无关的纯状态模型（AppearancePrefs / *UiState）
 ├── feature/    # 原生功能垂直切片，一页一个目录（不许 import app.data）
-│   ├── overview/ schedule/ exams/ grades/ tasks/
+│   ├── overview/ schedule/ exams/ grades/
 │   ├── campus/ checkin/ bath/ charger/ settings/
 │   └── onboarding/        # 首次启动引导
 ├── ui/         # 表现层公共部分与各页 ViewModel
@@ -194,7 +190,7 @@ core/
 ├── model/                # 课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
 ├── data/                 # 网络（LitHttp + LitApi）、解析、持久化、各业务端口（含充电桩 / 卡状态 / 水阀）
 └── designsystem/         # Mochi 主题 + Ionicons 图标语义层（含 LitPalette / CoursePalette）
-docs/                     # 文档索引：README / ARCHITECTURE / DEFECTS / HISTORY / PERFORMANCE / NAMING / ROADMAP / TASKS
+docs/                     # 文档索引：README / ARCHITECTURE / DEFECTS / HISTORY / PERFORMANCE / NAMING / ROADMAP
 ```
 
 构建方式、分层规则、数据流、扩展点与技术债见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)；

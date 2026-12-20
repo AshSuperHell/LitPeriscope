@@ -88,6 +88,7 @@ internal fun SettingsScaffold(
     var diagOpen by remember { mutableStateOf(false) }
     var devsOpen by remember { mutableStateOf(false) }
     var licensesOpen by remember { mutableStateOf(false) }
+    var announcementOpen by remember { mutableStateOf(false) }
     var confirmLogoutEdu by remember { mutableStateOf(false) }
     var confirmLogoutSso by remember { mutableStateOf(false) }
     var confirmFullLogout by remember { mutableStateOf(false) }
@@ -103,6 +104,7 @@ internal fun SettingsScaffold(
             openDiag = { diagOpen = true },
             openDevs = { devsOpen = true },
             showLicenses = { licensesOpen = true },
+            showAnnouncement = { announcementOpen = true },
             askLogoutEdu = { confirmLogoutEdu = true },
             askLogoutSso = { confirmLogoutSso = true },
             askFullLogout = { confirmFullLogout = true },
@@ -352,7 +354,8 @@ internal fun SettingsScaffold(
         visible = confirmFullLogout,
         onDismissRequest = { confirmFullLogout = false },
         title = "完全退出？",
-        message = "将清除本机的课表、成绩、校园卡数据与 WebDAV 配置，恢复为初始状态。此操作无法撤销。",
+        message = "将清除本机的课表、成绩、校园卡、手动考试数据，以及 WebDAV 配置，" +
+            "恢复为初始状态。此操作无法撤销。",
         actions = persistentListOf(
             MochiDialogAction(
                 label = "取消",
@@ -418,6 +421,11 @@ internal fun SettingsScaffold(
     /* ---------------- 开源许可 ---------------- */
     if (licensesOpen) {
         LicensesSheet(onDismiss = { licensesOpen = false })
+    }
+
+    /* ---------------- 公告 ---------------- */
+    if (announcementOpen) {
+        AnnouncementSheet(onDismiss = { announcementOpen = false })
     }
 
     /*
@@ -592,6 +600,7 @@ private class PageActions(
     private val openDiag: () -> Unit,
     private val openDevs: () -> Unit,
     private val showLicenses: () -> Unit,
+    private val showAnnouncement: () -> Unit,
     private val askLogoutEdu: () -> Unit,
     private val askLogoutSso: () -> Unit,
     private val askFullLogout: () -> Unit,
@@ -607,6 +616,8 @@ private class PageActions(
     override fun openDevelopers() = openDevs()
 
     override fun openLicenses() = showLicenses()
+
+    override fun openAnnouncement() = showAnnouncement()
 
     // 退出必须确认：直接转给 delegate 会一点就退，用户没机会后悔
     override fun logoutEdu() = askLogoutEdu()

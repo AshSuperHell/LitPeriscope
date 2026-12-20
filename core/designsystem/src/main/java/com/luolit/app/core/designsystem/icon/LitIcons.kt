@@ -85,6 +85,8 @@ object LitIcons {
     const val AutoDownload = "arrow-down-circle"
     /** 应用更新：普通下载箭头（不是云端，别和网盘那几行混）。 */
     const val Update = "download"
+    /** 公告：喇叭。设置 → 关于 → 查看公告。 */
+    const val Announcement = "megaphone"
 
     // 课表页
     const val Today = "today"

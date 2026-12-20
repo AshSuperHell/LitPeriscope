@@ -2,7 +2,7 @@
 
 > 适用于 `lit_-periscope`（洛理Lite · 洛阳理工学院教务客户端）。
 > 本文回答四个问题：代码怎么分层、依赖往哪边走、新功能该往哪加、现在欠了什么。
-> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除，全部页面原生（含任务日程、充电桩、澡堂、查寝）。
+> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除，全部页面原生（含充电桩、澡堂、查寝）。
 > 学校登录页仍保留 WebView。
 > 剩余工作与已知缺陷见 `docs/ROADMAP.md`、`docs/DEFECTS.md`，命名规则（文件 / 类型后缀 / 函数动词表）见 `docs/NAMING.md`。
 
@@ -82,10 +82,8 @@ com.luolit.app
 │       ├── SsoController.kt          统一身份：Keystore 凭证与自动重登熔断
 │       ├── CampusCoordinator.kt      跨域动作：绑定回调、模拟掉线、重登诊断、解绑
 │       ├── BathController.kt         澡堂：浴室列表、选时段、下单、退订、绑定水控设备与远程开/关阀
-│       ├── TaskScheduleController.kt 任务日程：任务增删改、重复规则展开、逐日打卡
-│       ├── SystemCalendar.kt         系统日历读取（导入日程）
 │       └── SsoRenew.kt               自动重登结果 → 异常的统一映射
-├── model/          与 UI 无关的纯状态模型（AppearancePrefs / *UiState / ScheduledTask / TaskRepeatRule）
+├── model/          与 UI 无关的纯状态模型（AppearancePrefs / *UiState）
 ├── feature/        原生功能垂直切片，一页一个目录，**不许 import app.data**
 │   │               （见 FeatureBoundaryTest）
 │   ├── overview/          OverviewScreen / Mapper / UiState + OverviewLogic / TimelineTouch / NextClassHint
@@ -96,7 +94,6 @@ com.luolit.app
 │   ├── campus/            CampusScreen / CampusMapper（校园生活入口）
 │   ├── checkin/           CheckinScreen / Mapper / UiState
 │   ├── bath/              BathScreen / Mapper / UiState
-│   ├── tasks/             TaskScheduleScreen / TaskEditor / TaskTimeline / TaskYearPreview / 日期选择
 │   ├── charger/           ChargerScreen / ChargerDetailScreen / Mapper / UiState
 │   └── settings/          SettingsScreen / Mapper / UiState
 ├── ui/             原生表现层的公共部分与 ViewModel
@@ -117,7 +114,7 @@ core/
 │   ├── charger/            ChargerService（cdj.topwayzk.com 公开只读接口）
 │   ├── campus/             洗浴、WaterValveService（远程水阀）、电费、查寝、用电预测
 │   ├── sync/               WebDav 客户端、同步包与冲突判定
-│   ├── support/            更新检查
+│   ├── support/            更新检查 / 公告读取
 │   ├── pref/               PreferenceStore：主题、排布、提醒开关、WebDAV 配置
 │   ├── session/            SessionStore：各类 cookie（Keystore 加密）、账号信息
 │   ├── security/           SyncSecret（Keystore AES-GCM）、SecretStore（自动登录凭证）
@@ -140,6 +137,11 @@ core/
 | 快照、手动考试、余额、电费、浴室、查寝记录 | `Store` | 全清 |
 
 三者共用同一个 `litkb` SharedPreferences 文件，所以老用户升级不需要迁移数据。
+
+写入约定：不可丢失的数据（密码、同步记录、引导进度）用 `commit`，快照、手动考试这类
+较大数据放文件并走「同目录临时文件 + `ATOMIC_MOVE` 替换」；电费历史/每日用电/流水等可重建
+缓存也走原子替换，失败会记 `AuthLog` 而不是静默吞掉。`Store` 里大文件与小缓存文件的写入
+都只经过私有辅助函数，避免各写各的。
 
 凭据用 `SyncSecret`（Android Keystore 里一把不可导出的 AES-256，AES/GCM）加密后存 `<key>.enc`。
 首次读到明文旧值时就地迁移：加密写回、删掉原文。Keystore 不可用（定制 ROM、被 root）时
@@ -195,7 +197,6 @@ NativeApp
       ├─ "setting/<page>"           设置分组页（账户 / 外观 / 概览卡片 / 页面设置 / 提醒 / 自动刷新 / 网盘同步 / 诊断 / 关于）
       ├─ "bath"                     用水服务
       ├─ "checkin"                  查寝详情
-      ├─ "tasks"                    任务日程
       ├─ "chargers"                 充电桩列表
       └─ "charger/<id>"             充电桩详情
 ```
@@ -636,8 +637,8 @@ WebDAV 把三类业务数据分别存到用户网盘（见 `SyncChannel`）。
   `400 Bad Request`（上传大快照时踩过，探活小文件没传这个头所以看不出问题）。
   `Host` / `Connection` 同理，不接受调用方覆盖。
 - **不自动跟随重定向**。教务用 302 表示「登录态失效」，跟过去只会拿到登录页 HTML，
-  再想分辨「过期」和「页面改版」就难了。只有更新检查这一个「拉公开内容」的
-  场景显式走 `LitHttp.redirecting`。
+  再想分辨「过期」和「页面改版」就难了。只有更新检查与公告读取这两个「拉公开内容」的
+  场景显式使用跟随重定向的客户端。
 
 #### 服务器地址里的 `/dav` 不是目录
 
@@ -791,7 +792,7 @@ Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 
 ```bash
 ./gradlew :app:assembleDebug
-./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :app:lintDebug
+./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :core:model:testDebugUnitTest :core:designsystem:testDebugUnitTest :app:lintDebug
 ./gradlew :app:assembleRelease
 ```
 

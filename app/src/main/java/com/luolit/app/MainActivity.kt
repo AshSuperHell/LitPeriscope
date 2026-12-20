@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import com.luolit.app.feature.tasks.TaskScheduleScreen
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +20,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.luolit.app.core.designsystem.icon.ProvideLitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.data.StoreGradesRepository
-import com.luolit.app.data.campus.readCalendarTasks
 import com.luolit.app.feature.grades.GradesViewModel
 import com.luolit.app.feature.onboarding.OnboardingScreen
 import com.luolit.app.model.RechargeTarget
@@ -44,7 +42,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.icons.MochiIonicons
@@ -207,29 +204,6 @@ class MainActivity : ComponentActivity() {
                                 chargerState = chargerState,
                                 chargerDetailState = chargerDetailState,
                                 chargerActions = chargerVm.actions,
-                                taskSchedule = {
-                                    val controller = container.tasks
-                                    val tasks by controller.tasks.collectAsState()
-                                    val mode by controller.viewMode.collectAsState()
-                                    TaskScheduleScreen(
-                                        tasks = tasks,
-                                        viewMode = mode,
-                                        onSwitchMode = controller::setViewMode,
-                                        onSave = controller::save,
-                                        onReadCalendar = { days ->
-                                            withContext(Dispatchers.IO) { readCalendarTasks(contentResolver, days) }
-                                        },
-                                        onImportCalendar = { drafts ->
-                                            withContext(Dispatchers.IO) { controller.importCalendarTasks(drafts) }
-                                        },
-                                        onComplete = controller::complete,
-                                        onDelete = controller::delete,
-                                        onMoveOccurrence = controller::moveOccurrence,
-                                        onSetOccurrenceTime = controller::setOccurrenceTime,
-                                        onResetOccurrenceTime = controller::clearDayTime,
-                                        onRemoveOccurrence = controller::removeOccurrence,
-                                    )
-                                },
                                 onOverviewRefresh = overviewVm::refresh,
                                 onOverviewJumpToWeek = { index ->
                                     // 概览的学期进度点某一周：先把课表切到那一周，再翻到课表页。

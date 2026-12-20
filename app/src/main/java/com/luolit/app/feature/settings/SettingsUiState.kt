@@ -350,6 +350,8 @@ interface SettingsActions {
     fun openDevelopers()
     /** 关于页点「开源许可」：页面自己弹出致谢列表。 */
     fun openLicenses()
+    /** 关于页点「查看公告」：页面自己弹出公告并拉取 GitHub 上的文件。 */
+    fun openAnnouncement()
     fun dismissUpdate()
     fun requestLogin()
 

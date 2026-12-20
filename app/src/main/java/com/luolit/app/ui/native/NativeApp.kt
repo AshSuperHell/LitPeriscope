@@ -65,7 +65,6 @@ private const val BathRoute = "bath"
 
 /** 查寝打卡页的路由（推入页）。 */
 private const val CheckinRoute = "checkin"
-private const val TasksRoute = "tasks"
 
 /** 充电桩列表页与详情页的路由（推入页）。 */
 private const val ChargersRoute = "chargers"
@@ -101,7 +100,7 @@ private fun String.isInSettings(): Boolean =
  * 那个写法，会出现「从澡堂点通知回课表」时澡堂页还压在栈里、返回键退不干净的怪事。
  */
 private fun String.isPushedPage(): Boolean =
-    isInSettings() || this == BathRoute || this == CheckinRoute || this == TasksRoute ||
+    isInSettings() || this == BathRoute || this == CheckinRoute ||
         this == ChargersRoute || startsWith(ChargerDetailPrefix)
 
 /**
@@ -142,7 +141,6 @@ fun NativeApp(
     chargerState: ChargerListUiState,
     chargerDetailState: ChargerDetailUiState,
     chargerActions: ChargerActions,
-    taskSchedule: @Composable () -> Unit,
     onOverviewRefresh: () -> Unit,
     onOverviewJumpToWeek: (Int) -> Unit,
     onOverviewOpenTarget: (OverviewTarget) -> Unit,
@@ -316,7 +314,6 @@ fun NativeApp(
                         onOpenPage = { nav.push(settingsPageRoute(it)) },
                         onOpenBath = { nav.push(BathRoute) },
                         onOpenCheckin = { nav.push(CheckinRoute) },
-                        onOpenTasks = { nav.push(TasksRoute) },
                     )
                 }
             }
@@ -326,7 +323,6 @@ fun NativeApp(
                 onOpenPage = { nav.push(settingsPageRoute(it)) },
                 onOpenBath = { nav.push(BathRoute) },
                 onOpenCheckin = { nav.push(CheckinRoute) },
-                onOpenTasks = { nav.push(TasksRoute) },
             )
 
             route == BathRoute -> {
@@ -351,8 +347,6 @@ fun NativeApp(
                     actions = checkinActions,
                 )
             }
-
-            route == TasksRoute -> taskSchedule()
 
             route == ChargersRoute -> {
                 LaunchedEffect(Unit) { chargerActions.refresh() }
@@ -454,7 +448,6 @@ fun NativeApp(
                                 checkinState = checkinState,
                                 onOpenBath = { nav.push(BathRoute) },
                                 onOpenCheckin = { nav.push(CheckinRoute) },
-                                onOpenTasks = { nav.push(TasksRoute) },
                                 onOpenChargers = { nav.push(ChargersRoute) },
                                 onOpenSettings = { nav.push(SettingsRoute) },
                                 onRefresh = {

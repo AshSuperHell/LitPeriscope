@@ -273,6 +273,7 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     "dav-overwrite" -> LitIcons.Upload
     "dav-auto-upload" -> LitIcons.AutoUpload
     "about-update" -> LitIcons.Update
+    "about-announcement" -> LitIcons.Announcement
     "about-app" -> LitIcons.Info
     "diag-version" -> LitIcons.Info
     "diag-edu" -> LitIcons.School
@@ -285,7 +286,6 @@ private fun SettingsRowUi.leadingIcon(): String = when (key) {
     // 「校园生活」两个入口：水与床，不和上面那五个分组撞形状
     "life-bath" -> LitIcons.Bath
     "life-checkin" -> LitIcons.Checkin
-    "life-tasks" -> LitIcons.Exams
     "nav-pages" -> LitIcons.Campus
     // 页面设置：每页一个和自己语义对得上的图标，别让五行一个样
     "pages-overview" -> LitIcons.Overview

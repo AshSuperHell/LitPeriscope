@@ -29,7 +29,7 @@
 
 ```bash
 ./gradlew :app:assembleDebug
-./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :app:lintDebug --console=plain
+./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :core:model:testDebugUnitTest :core:designsystem:testDebugUnitTest :app:lintDebug --console=plain
 ```
 
 Windows PowerShell 用 `.\gradlew.bat`。跑单个测试类：

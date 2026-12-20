@@ -85,6 +85,7 @@ class SettingsMapperTest {
         override fun openRepository() = Unit
         override fun openDevelopers() = Unit
         override fun openLicenses() = Unit
+        override fun openAnnouncement() = Unit
         override fun dismissUpdate() = Unit
         override fun requestLogin() = Unit
         override fun bindCard() = Unit
@@ -433,6 +434,20 @@ class SettingsMapperTest {
     fun `关于组带上版本号`() {
         val rows = sections(versionName = "2.0.0")
         assertEquals("2.0.0", (rows.row("about-update") as SettingsRowUi.Action).value)
+    }
+
+    @Test
+    fun `关于组有查看公告入口并接到刷新动作`() {
+        var opened = false
+        val actions = object : SettingsActions by noop {
+            override fun openAnnouncement() {
+                opened = true
+            }
+        }
+        val row = sections(actions = actions).row("about-announcement") as SettingsRowUi.Action
+        assertEquals("查看公告", row.title)
+        row.onClick()
+        assertTrue("点查看公告应打开公告弹层", opened)
     }
 
     @Test

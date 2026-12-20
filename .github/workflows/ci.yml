@@ -30,5 +30,6 @@ jobs:
       - name: 单元测试与 lint
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :app:lintDebug \
-            --no-daemon --console=plain
+          ./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest \
+            :core:model:testDebugUnitTest :core:designsystem:testDebugUnitTest \
+            :app:lintDebug --no-daemon --console=plain

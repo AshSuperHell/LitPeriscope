@@ -93,6 +93,20 @@ class Store(private val context: Context) {
 
     private fun bool(key: String, def: Boolean = false): Boolean = (prefs.all[key] as? Boolean) ?: def
 
+    /** 小文件原子写入：先写同目录临时文件再 ATOMIC_MOVE 替换，失败记日志而不是静默吞掉。 */
+    private fun writeJsonFile(file: File, text: String): Boolean = runCatching {
+        val target = file.absoluteFile
+        val directory = checkNotNull(target.parentFile)
+        directory.mkdirs()
+        val pending = File.createTempFile("store-", ".tmp", directory)
+        try {
+            pending.writeText(text)
+            Files.move(pending.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally {
+            pending.delete()
+        }
+    }.onFailure { AuthLog.record("Store", "${file.name} 写入失败：${it.message}") }.isSuccess
+
     /* ---- 快照 --------------------------------------------------------- */
 
     var dataAt: Long
@@ -337,7 +351,7 @@ class Store(private val context: Context) {
     }
 
     fun writeCardTrades(list: List<CardTrade>, days: Int, at: Long = System.currentTimeMillis()) {
-        runCatching { cardTradesFile.writeText(json.encodeToString(cardTradesCodec, list)) }
+        if (!writeJsonFile(cardTradesFile, json.encodeToString(cardTradesCodec, list))) return
         cardTradesAt = at
         cardTradesDays = days
     }
@@ -558,7 +572,7 @@ class Store(private val context: Context) {
             writePowerDaily(power.daily, room = power.dailyRoom.ifBlank { power.room }, at = power.dailyAt)
         }
         if (power.history.isNotEmpty()) {
-            runCatching { powerHistoryFile.writeText(json.encodeToString(powerHistoryCodec, power.history)) }
+            writeJsonFile(powerHistoryFile, json.encodeToString(powerHistoryCodec, power.history))
         }
     }
 
@@ -602,7 +616,7 @@ class Store(private val context: Context) {
                         .getOrDefault(item.date)
                     item.copy(date = shifted)
                 }
-                runCatching { powerDailyFile.writeText(json.encodeToString(powerDailyCodec, migrated)) }
+                writeJsonFile(powerDailyFile, json.encodeToString(powerDailyCodec, migrated))
                 powerDailySchema = POWER_DAILY_SCHEMA
                 return migrated
             }
@@ -616,7 +630,7 @@ class Store(private val context: Context) {
         room: String = "",
         at: Long = System.currentTimeMillis(),
     ) {
-        runCatching { powerDailyFile.writeText(json.encodeToString(powerDailyCodec, list)) }
+        if (!writeJsonFile(powerDailyFile, json.encodeToString(powerDailyCodec, list))) return
         powerDailySchema = POWER_DAILY_SCHEMA
         if (list.isNotEmpty()) {
             powerDailyAt = at
@@ -637,7 +651,7 @@ class Store(private val context: Context) {
             readPowerHistory(),
             PowerSample(at = at, kwh = kwh, money = money, room = info.room),
         )
-        runCatching { powerHistoryFile.writeText(json.encodeToString(powerHistoryCodec, updated)) }
+        writeJsonFile(powerHistoryFile, json.encodeToString(powerHistoryCodec, updated))
         return updated
     }
 

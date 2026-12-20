@@ -84,7 +84,6 @@ object SettingsMapper {
         onOpenPage: (SettingsPage) -> Unit,
         onOpenBath: (() -> Unit)? = null,
         onOpenCheckin: (() -> Unit)? = null,
-        onOpenTasks: (() -> Unit)? = null,
     ): List<SettingsSectionUi> {
         val rows = SettingsPage.entries.map { page ->
             SettingsRowUi.Action(
@@ -108,7 +107,7 @@ object SettingsMapper {
             // 查寝要 `bound && loaded`，而人恰恰是没订单、没绑定时才最需要进去）。
             // 所以只有它被关掉时，这里才回落出这一组，保证任何配置下都没有死路。
             if (!state.pages.isVisible(NavPage.Campus)) {
-                lifeSection(onOpenBath, onOpenCheckin, onOpenTasks)
+                lifeSection(onOpenBath, onOpenCheckin)
             } else {
                 null
             },
@@ -123,13 +122,9 @@ object SettingsMapper {
     fun lifeSection(
         onOpenBath: (() -> Unit)?,
         onOpenCheckin: (() -> Unit)?,
-        onOpenTasks: (() -> Unit)? = null,
     ): SettingsSectionUi? {
-        if (onOpenBath == null && onOpenCheckin == null && onOpenTasks == null) return null
+        if (onOpenBath == null && onOpenCheckin == null) return null
         val rows = buildList {
-            if (onOpenTasks != null) {
-                add(SettingsRowUi.Action(key = "life-tasks", title = "任务日程", onClick = onOpenTasks))
-            }
             if (onOpenBath != null) {
                 add(
                     SettingsRowUi.Action(

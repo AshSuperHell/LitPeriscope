@@ -34,9 +34,10 @@ android {
         applicationId = "com.luolit.lite"
         minSdk = 26
         targetSdk = 37
-        // 版本号只在 gradle.properties 里定义一次，发布 tag 必须与之相同
-        versionCode = providers.gradleProperty("luolit.versionCode").getOrElse("10101").toInt()
-        versionName = providers.gradleProperty("luolit.versionName").getOrElse("1.1.1")
+        // 版本号只在 gradle.properties 里定义一次，发布 tag 必须与之相同；
+        // 缺失时直接构建失败，不用回退值静默产出错误版本。
+        versionCode = providers.gradleProperty("luolit.versionCode").get().toInt()
+        versionName = providers.gradleProperty("luolit.versionName").get()
 
         /*
          * onnxruntime 的 AAR 带四个 ABI，全带上包体直接翻倍。对外发布的包只面向 arm64 真机，

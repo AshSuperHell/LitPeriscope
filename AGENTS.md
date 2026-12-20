@@ -29,7 +29,7 @@
 **提交前必须编译 + 跑单测**：
 
 ```bash
-./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :app:lintDebug --console=plain
+./gradlew :app:testDebugUnitTest :core:data:testDebugUnitTest :core:model:testDebugUnitTest :core:designsystem:testDebugUnitTest :app:lintDebug --console=plain
 ```
 
 Windows PowerShell 把 `./gradlew` 换成 `.\gradlew.bat`；插件的 `--console=plain` 等参数不变。
