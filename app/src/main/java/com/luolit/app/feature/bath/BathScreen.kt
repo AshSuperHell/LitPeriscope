@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.sp
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
-import java.time.LocalTime
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -78,7 +77,6 @@ fun BathScreen(
     state: BathUiState,
     actions: BathActions,
     modifier: Modifier = Modifier,
-    nowMinute: Int = BathMapper.nowMinuteOf(LocalTime.now()),
 ) {
     var confirmRevoke by remember { mutableStateOf(false) }
     var confirmOpenCode by remember { mutableStateOf<String?>(null) }
@@ -110,7 +108,6 @@ fun BathScreen(
         bathItems(
             state = state,
             actions = actions,
-            nowMinute = nowMinute,
             roomsOpen = roomsOpen,
             historyOpen = historyOpen,
             onRoomsOpenChange = { roomsOpen = it },
@@ -230,7 +227,6 @@ fun BathScreen(
 private fun LazyListScope.bathItems(
     state: BathUiState,
     actions: BathActions,
-    nowMinute: Int,
     roomsOpen: Boolean,
     historyOpen: Boolean,
     onRoomsOpenChange: (Boolean) -> Unit,
@@ -496,9 +492,7 @@ private fun LazyListScope.bathItems(
 
     // ---- 第 3 块：官方澡堂页面 ----
     item(key = "bath-official") {
-        MochiListSection(
-            footer = BathMapper.summaryOf(state, nowMinute).ifBlank { null },
-        ) {
+        MochiListSection {
             MochiListRow(
                 title = "官方澡堂页面",
                 leading = { LitIcon(LitIcons.Bath) },

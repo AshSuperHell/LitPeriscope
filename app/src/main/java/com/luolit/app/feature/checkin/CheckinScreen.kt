@@ -79,23 +79,22 @@ private fun LazyListScope.checkinItems(
     state: CheckinUiState,
     actions: CheckinActions,
 ) {
-    // 上一次操作的回执放最上面：签到成功 / 距离不够都只在这里说一次
     val message = state.message
-    if (message != null) {
-        item(key = "checkin-message") {
-            MochiListSection {
-                MochiListRow(
-                    title = message,
-                    subtitle = if (state.messageErr) "再试一次，或者下拉刷新看看现在的状态" else null,
-                    leading = { LitIcon(if (state.messageErr) LitIcons.Warning else LitIcons.Success) },
-                    onClick = actions::dismissMessage,
-                )
-            }
-        }
-    }
 
     // 没绑定：查寝用的是校园卡那份会话，摆按钮也点不动
     if (!state.bound) {
+        if (message != null) {
+            item(key = "checkin-message") {
+                MochiListSection {
+                    MochiListRow(
+                        title = message,
+                        subtitle = if (state.messageErr) "再试一次，或者下拉刷新看看现在的状态" else null,
+                        leading = { LitIcon(if (state.messageErr) LitIcons.Warning else LitIcons.Success) },
+                        onClick = actions::dismissMessage,
+                    )
+                }
+            }
+        }
         item(key = "checkin-unbound") {
             MochiEmptyState(
                 title = "还没绑定统一身份",
@@ -106,45 +105,32 @@ private fun LazyListScope.checkinItems(
         return
     }
 
-    state.error?.let { err ->
-        item(key = "checkin-error") {
-            MochiListSection {
+    // ---- 第 1 块：今日状态（操作回执 / 错误 / 状态合并在一张卡） ----
+    item(key = "checkin-status") {
+        MochiListSection(header = "今日状态") {
+            if (message != null) {
+                MochiListRow(
+                    title = message,
+                    subtitle = if (state.messageErr) "再试一次，或者下拉刷新看看现在的状态" else null,
+                    leading = { LitIcon(if (state.messageErr) LitIcons.Warning else LitIcons.Success) },
+                    onClick = actions::dismissMessage,
+                )
+            }
+            state.error?.let { err ->
                 MochiListRow(
                     title = err,
                     subtitle = "下拉可以重试",
                     leading = { LitIcon(LitIcons.Warning) },
                 )
             }
-        }
-    }
-
-    // 主按钮不是「打开官方页」时，再补一个常驻入口：
-    // 扫码签到、补签、异常状态处理都只能在官方页完成。
-    if (!CheckinMapper.buttonOpensOfficial(state)) {
-        item(key = "checkin-official") {
-            MochiListSection {
-                MochiListRow(
-                    title = "打开官方查寝页",
-                    subtitle = "扫码签到、补签等操作只能在这里完成",
-                    leading = { LitIcon(LitIcons.CheckinOfficial) },
-                    chevron = true,
-                    onClick = actions::openOfficial,
-                )
-            }
-        }
-    }
-
-    // 今日状态：一个图标 + 一句话 + 一句解释为什么
-    item(key = "checkin-status") {
-        MochiListSection(header = "今日状态") {
             StatusRow(state)
         }
     }
 
-    // 位置：只在真拿到过定位时画。没定位时不摆一个「距此 — 米」的空壳
-    if (state.distanceMeters != null) {
-        item(key = "checkin-location") {
-            MochiListSection(header = "签到位置") {
+    // ---- 第 2 块：签到位置 + 签到按钮 ----
+    item(key = "checkin-location") {
+        MochiListSection(header = "签到位置", footer = CheckinMapper.footerOf(state)) {
+            if (state.distanceMeters != null) {
                 MochiListRow(
                     title = state.nearestName.ifBlank { "最近签到点" },
                     subtitle = locationSubtitle(state),
@@ -170,13 +156,22 @@ private fun LazyListScope.checkinItems(
                     centered = true,
                 )
             }
+            ActionButton(state, actions)
         }
     }
 
-    // 主按钮：文字、能不能点、点下去做什么，全由 Mapper 决定
-    item(key = "checkin-action") {
-        MochiListSection(footer = CheckinMapper.footerOf(state)) {
-            ActionButton(state, actions)
+    // ---- 第 3 块：打开官方查寝页 ----
+    if (!CheckinMapper.buttonOpensOfficial(state)) {
+        item(key = "checkin-official") {
+            MochiListSection {
+                MochiListRow(
+                    title = "打开官方查寝页",
+                    subtitle = "扫码、补签等操作在官方页完成",
+                    leading = { LitIcon(LitIcons.CheckinOfficial) },
+                    chevron = true,
+                    onClick = actions::openOfficial,
+                )
+            }
         }
     }
 }

@@ -329,20 +329,9 @@ fun ChargerScreen(
                     }
                     state.areaFreePorts?.let { append("  ·  空闲 $it 个插座") }
                 }
-                val sortText = if (state.sort == ChargerSort.Distance) {
-                    "按距离从近到远"
-                } else {
-                    "按空闲插座从多到少"
-                }
-                val footer = when {
-                    state.loadingMore -> "$sortText，正在加载…"
-                    state.hasMore -> "$sortText，已显示 ${state.items.size}/${state.matchedCount} 台，继续下滑加载更多"
-                    else -> "$sortText，共 ${state.matchedCount} 台"
-                }
                 mochiListSection(
                     key = "charger-list",
                     header = header,
-                    footer = footer,
                 ) {
                     rows(state.items, key = { it.id }) { item ->
                         MochiListRow(
