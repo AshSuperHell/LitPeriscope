@@ -97,3 +97,13 @@ jobs:
           files: app/build/outputs/apk/release/*.apk
           name: ${{ github.ref_name }}
           body_path: release-notes.md
+
+      - name: 同步发布到 Gitee Releases
+        if: startsWith(github.ref, 'refs/tags/')
+        continue-on-error: true
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_REPO: ${{ vars.GITEE_REPO || 'ashsuperhell/lit_-periscope' }}
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          python3 .github/scripts/sync_gitee_release.py "$GITHUB_REF_NAME" "$APK" release-notes.md

@@ -32,6 +32,48 @@ object UpdateDownloader {
     }
 
     /**
+     * 按顺序尝试多个下载直链（例如首选 Gitee 国内直链，失败自动回退 GitHub 原链）。
+     *
+     * 用户主动取消（[CancellationException]）时立刻中止，不会继续尝试备用源。
+     */
+    suspend fun download(
+        urls: List<String>,
+        target: File,
+        onProgress: (Progress) -> Unit = {},
+    ): File = download(urls, target, onProgress) { url, file, progress ->
+        download(url, file, progress)
+    }
+
+    internal suspend fun download(
+        urls: List<String>,
+        target: File,
+        onProgress: (Progress) -> Unit = {},
+        fetcher: suspend (String, File, (Progress) -> Unit) -> File,
+    ): File {
+        val candidates = urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (candidates.isEmpty()) {
+            throw ApiException(false, "没有可用的安装包下载地址")
+        }
+        var lastError: Exception? = null
+        candidates.forEachIndexed { index, url ->
+            if (index > 0) {
+                target.delete()
+                onProgress(Progress(0L, -1L))
+            }
+            try {
+                return fetcher(url, target, onProgress)
+            } catch (e: CancellationException) {
+                target.delete()
+                throw e
+            } catch (e: Exception) {
+                target.delete()
+                lastError = e
+            }
+        }
+        throw lastError ?: ApiException(false, "下载失败，请重试")
+    }
+
+    /**
      * 下载 [url] 到 [target]，边下边回调进度。
      *
      * 回调在 IO 线程上，界面侧只管写状态。协程被取消时：

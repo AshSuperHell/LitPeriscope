@@ -91,12 +91,13 @@ LocalDevelopment/
 | `LUOLIT_KEYSTORE_PASSWORD` | keystore 密码 |
 | `LUOLIT_KEY_ALIAS` | `luolit` |
 | `LUOLIT_KEY_PASSWORD` | key 密码（与 keystore 相同） |
+| `GITEE_TOKEN` | Gitee 私人令牌（可选，配置后发版自动同步到 Gitee Releases 供国内直连更新） |
 
-少配变量不会失败，只是产出未签名包。
+少配签名变量不会失败，只是产出未签名包；未配 `GITEE_TOKEN` 会自动跳过 Gitee 同步，不影响 GitHub 发版。
 **任何情况下都不要把 `.jks` 或密码提交进仓库** —— `.gitignore` 只是兜底，不是许可。
 
 发布入口只有 GitHub Actions：推 `v*` tag 触发 `.github/workflows/release.yml`。
-仓库、Issue、Release、检查更新都只在 GitHub。
+仓库与 Issue 在 GitHub；配置 `GITEE_TOKEN` 后发版会自动同步到 Gitee Releases，客户端检查更新优先 Gitee、失败自动回退 GitHub。
 
 ### 多人协作
 

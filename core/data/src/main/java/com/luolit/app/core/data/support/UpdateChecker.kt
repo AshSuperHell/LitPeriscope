@@ -1,9 +1,12 @@
 package com.luolit.app.core.data.support
 
 import com.luolit.app.core.data.net.LitHttp
-import com.luolit.app.core.model.User
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -12,14 +15,16 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * 通过 GitHub Releases 检查更新。
+ * 通过 Gitee / GitHub Releases 检查更新（优先国内直连 Gitee，失败自动回退 GitHub）。
  *
- * 仓库地址：https://github.com/AshSuperHell/LitPeriscope
- * 直接用 GitHub 公开 API 拉 release 列表，按 tag 里的版本号选出最大的那条：
- *   GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=100
+ * 仓库地址：
+ * - GitHub：https://github.com/AshSuperHell/LitPeriscope
+ * - Gitee 镜像：https://gitee.com/ashsuperhell/lit_-periscope
+ * 直接拉 release 列表，按 tag 里的版本号选出最大的那条：
+ * - GET https://gitee.com/api/v5/repos/{owner}/{repo}/releases?page=1&per_page=100
+ * - GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=100
  *
- * 只做「检查 + 提供下载链接」，不做静默安装——APK 由系统浏览器/下载器下载，
- * 由用户手动点击安装。这样不需要申请安装未知来源应用的权限。
+ * 只做「检查 + 提供下载链接」，不做静默安装——APK 下载完成后由用户确认交给系统安装器。
  */
 
 /** 一次版本检查的结果。 */
@@ -28,23 +33,53 @@ data class UpdateInfo(
     val version: String,
     val name: String,
     val notes: String,
-    /** APK 直链；找不到 apk 资源时为 null（仍可跳 release 页面） */
+    /** 首选 APK 直链；找不到 apk 资源时为 null（仍可跳 release 页面） */
     val apkUrl: String?,
     val pageUrl: String,
     val publishedAt: String,
-)
+    /** 备用 APK 直链（例如主源为 Gitee 时附带 GitHub 原链）。 */
+    val fallbackApkUrls: List<String> = emptyList(),
+) {
+    /** 按优先级去重后的全部可尝试下载直链。 */
+    val downloadUrls: List<String>
+        get() = (listOfNotNull(apkUrl) + fallbackApkUrls)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+}
 
 object UpdateChecker {
 
-    private const val OWNER = "AshSuperHell"
-    private const val REPO = "LitPeriscope"
+    private const val GITHUB_OWNER = "AshSuperHell"
+    private const val GITHUB_REPO = "LitPeriscope"
+    private const val GITEE_OWNER = "ashsuperhell"
+    private const val GITEE_REPO = "lit_-periscope"
+
     // per_page 取上限 100：只看前 10 条的话，历史 release 攒多了以后
     // 真正最大的那个 tag 可能压根不在第一页里，于是「按 tag 最大」直接失效。
-    private const val API =
-        "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=100"
-    const val RELEASES_PAGE = "https://github.com/$OWNER/$REPO/releases"
+    private const val GITHUB_API =
+        "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases?per_page=100"
+    private const val GITEE_API =
+        "https://gitee.com/api/v5/repos/$GITEE_OWNER/$GITEE_REPO/releases?page=1&per_page=100"
+
+    const val RELEASES_PAGE = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
+    const val GITEE_RELEASES_PAGE = "https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases"
+
     /** 仓库主页：关于页点「洛理Lite」跳这里。 */
-    const val REPOSITORY = "https://github.com/$OWNER/$REPO"
+    const val REPOSITORY = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO"
+
+    /** Gitee 已经返回后，最多再等 GitHub 这么久，避免海外域名黑洞拖慢检查。 */
+    private const val SECONDARY_GRACE_MS = 3_000L
+
+    // 短超时并跟随重定向：国内无代理时 GitHub 偶发阻断，不让用户干等。
+    private val client by lazy {
+        LitHttp.newClient {
+            connectTimeout(8, TimeUnit.SECONDS)
+            readTimeout(10, TimeUnit.SECONDS)
+            followRedirects(true)
+            followSslRedirects(true)
+        }
+    }
 
     /** 规范版本 tag：`v1.2.3` / `1.2.3`（`v` 可省、可大写）。只有它参与「谁是最新版」。 */
     private val SEMVER_TAG = Regex("^[vV]?(\\d+)\\.(\\d+)\\.(\\d+)$")
@@ -52,16 +87,87 @@ object UpdateChecker {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /**
-     * 拉取最新 release。
+     * 拉取最新 release：并行查询 Gitee 镜像与 GitHub 上游。
      *
      * 「最新」的判定：**tag 里版本号最大的那条**（规则见 [parseReleases]）。
-     *
      * 预发布（`prerelease=true`）不参与，避免把测试包推给正式用户。
      *
-     * 返回 null 表示「没有发布过任何 release」；网络/解析失败抛异常由调用方提示。
+     * 返回 null 表示「没有发布过任何 release」；两源都失败时抛异常由调用方提示。
      */
     suspend fun latest(): UpdateInfo? = withContext(Dispatchers.IO) {
-        parseReleases(get(API))
+        resolveLatest(
+            fetchGitee = {
+                parseReleases(
+                    body = get(GITEE_API, GITEE_RELEASES_PAGE, "Gitee"),
+                    releasesPage = GITEE_RELEASES_PAGE,
+                )
+            },
+            fetchGithub = {
+                parseReleases(
+                    body = get(GITHUB_API, RELEASES_PAGE, "GitHub"),
+                    releasesPage = RELEASES_PAGE,
+                )
+            },
+        )
+    }
+
+    /**
+     * 合并 Gitee 与 GitHub 两个源的检查结果：
+     * - 优先等待 Gitee；Gitee 已拿到结果后，最多再等 GitHub [secondaryGraceMs] 毫秒核对是否有更新版本。
+     * - 同版本时优先用 Gitee 的 APK 直链，并把 GitHub 直链放进 [UpdateInfo.fallbackApkUrls]。
+     * - 如果 Gitee 镜像落后于 GitHub，返回版本更高的 GitHub 结果，避免静默漏更新。
+     */
+    internal suspend fun resolveLatest(
+        fetchGitee: suspend () -> UpdateInfo?,
+        fetchGithub: suspend () -> UpdateInfo?,
+        secondaryGraceMs: Long = SECONDARY_GRACE_MS,
+    ): UpdateInfo? = coroutineScope {
+        val giteeJob = async { runCatching { fetchGitee() } }
+        val githubJob = async { runCatching { fetchGithub() } }
+        try {
+            val giteeResult = giteeJob.await()
+            val githubResult: Result<UpdateInfo?>? = if (giteeResult.getOrNull() != null) {
+                val waited = withTimeoutOrNull(secondaryGraceMs) { githubJob.await() }
+                if (waited == null) githubJob.cancel()
+                waited
+            } else {
+                githubJob.await()
+            }
+
+            val gitee = giteeResult.getOrNull()
+            val github = githubResult?.getOrNull()
+            when {
+                gitee != null && github != null -> {
+                    val cmp = compareVersions(gitee.version, github.version)
+                    when {
+                        cmp > 0 -> gitee
+                        cmp < 0 -> github
+                        else -> {
+                            val primaryApk = gitee.apkUrl ?: github.apkUrl
+                            val fallbackApks = listOfNotNull(github.apkUrl)
+                                .filter { it.isNotBlank() && it != primaryApk }
+                            gitee.copy(
+                                apkUrl = primaryApk,
+                                pageUrl = gitee.pageUrl,
+                                notes = gitee.notes.ifBlank { github.notes },
+                                publishedAt = gitee.publishedAt.ifBlank { github.publishedAt },
+                                fallbackApkUrls = fallbackApks,
+                            )
+                        }
+                    }
+                }
+                gitee != null -> gitee
+                github != null -> github
+                giteeResult.isSuccess && (githubResult == null || githubResult.isSuccess) -> null
+                giteeResult.isSuccess && githubResult?.isFailure == true ->
+                    throw githubResult.exceptionOrNull()!!
+                else -> throw (giteeResult.exceptionOrNull()
+                    ?: githubResult?.exceptionOrNull()
+                    ?: IllegalStateException("检查更新失败"))
+            }
+        } finally {
+            if (githubJob.isActive) githubJob.cancel()
+        }
     }
 
     /**
@@ -95,7 +201,7 @@ object UpdateChecker {
      * 抽成纯函数是为了能直接喂真实响应做单测——之前「选最新」的逻辑只存在于
      * 单测里自己写的一份副本，于是线上 tag 与 APK 版本号对不上时没人发现。
      */
-    internal fun parseReleases(body: String): UpdateInfo? {
+    internal fun parseReleases(body: String, releasesPage: String = RELEASES_PAGE): UpdateInfo? {
         val arr = runCatching { json.parseToJsonElement(body) as JsonArray }.getOrNull()
             ?: return null
 
@@ -161,7 +267,7 @@ object UpdateChecker {
             name = s("name").ifBlank { tag },
             notes = s("body"),
             apkUrl = apkOf(newest),
-            pageUrl = RELEASES_PAGE,
+            pageUrl = releasesPage,
             publishedAt = s("published_at").ifBlank { s("created_at") },
         )
     }
@@ -171,25 +277,24 @@ object UpdateChecker {
             .getOrNull()
 
 
-    private fun get(url: String): String {
+    private suspend fun get(url: String, referer: String, providerName: String): String {
         val request = LitHttp.request(
             url = url,
             method = "GET",
             headers = mapOf(
                 "Accept" to "application/json",
                 "User-Agent" to "Luo-lit-update-checker",
-                "Referer" to RELEASES_PAGE,
+                "Referer" to referer,
             ),
         )
-        // 走跟随重定向的 client：API 域名偶有 301/302 跳转
-        return LitHttp.blocking(LitHttp.redirecting, request).use { response ->
+        // 走短超时、跟随重定向的协程客户端：取消或超时会立刻断开底层连接。
+        return LitHttp.execute(client, request).use { response ->
             val code = response.code
             if (code !in 200..299) {
-                // GitHub 对匿名 API 限 60 次/小时/IP，超了给可操作的提示，
-                // 而不是把 HTTP 码直接甩给用户
+                // 匿名 API 偶有频率限制，给可操作的提示，而不是把 HTTP 码直接甩给用户
                 val hint = when (code) {
-                    403, 429 -> "GitHub 暂时限制访问，请稍后再试"
-                    in 500..599 -> "GitHub 服务异常，请稍后再试"
+                    403, 429 -> "$providerName 暂时限制访问，请稍后再试"
+                    in 500..599 -> "$providerName 服务异常，请稍后再试"
                     else -> "检查更新失败：HTTP $code"
                 }
                 throw IllegalStateException(hint)
