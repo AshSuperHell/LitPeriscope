@@ -66,7 +66,7 @@ internal fun LazyListScope.homeworkItems(
     if (!state.hasSso && state.items.isEmpty() && !state.busy) {
         item(key = "hw-no-sso") {
             MochiEmptyState(
-                title = "登录统一身份认证后自动同步",
+                title = "登录后自动同步作业",
                 message = "无需额外输入学习通密码，直接使用学校账号免登获取作业列表。",
                 icon = { LitIcon(LitIcons.Lock, size = 44.dp) },
                 action = {

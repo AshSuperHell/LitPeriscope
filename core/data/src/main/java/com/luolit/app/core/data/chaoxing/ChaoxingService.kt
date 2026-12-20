@@ -96,6 +96,7 @@ object ChaoxingService {
     const val APP_PACKAGE = "com.chaoxing.mobile"
 
     private const val TAG = "Chaoxing"
+    private val AUTH_COOKIE_NAMES = setOf("p_auth_token", "_uid", "UID")
     private const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
@@ -105,6 +106,64 @@ object ChaoxingService {
     private val SPAN_TAG = Regex("""<span\b[^>]*>([\s\S]*?)</span>""", RegexOption.IGNORE_CASE)
     private val HTML_TAG = Regex("""<[^>]+>""")
     private val WHITESPACE = Regex("""\s+""")
+
+    /** 检查 Cookie 字符串中是否已包含超星登录态。 */
+    fun hasAuthCookie(cookie: String?): Boolean {
+        if (cookie.isNullOrBlank()) return false
+        return cookie.split(';').any { part ->
+            val eq = part.indexOf('=')
+            val name = (if (eq >= 0) part.substring(0, eq) else part).trim()
+            val value = if (eq >= 0) part.substring(eq + 1).trim() else ""
+            name in AUTH_COOKIE_NAMES && value.isNotEmpty()
+        }
+    }
+
+    /**
+     * 使用隐藏 WebView 通过学校 CAS 指纹校验后拿到的超星 Cookie 拉取作业列表。
+     * 不携带任何写死的设备标识（`schild`/`device`），只使用通用移动浏览器 UA。
+     */
+    fun fetchHomeworksWithCookie(chaoxingCookie: String): List<ChaoxingHomework> {
+        if (!hasAuthCookie(chaoxingCookie)) {
+            throw ApiException(true, "学习通登录态缺失，请下拉重试")
+        }
+        val t0 = System.currentTimeMillis()
+        val client = LitHttp.newClient {
+            connectTimeout(8, TimeUnit.SECONDS)
+            readTimeout(15, TimeUnit.SECONDS)
+            followRedirects(true)
+            followSslRedirects(true)
+        }
+        val listRequest = Request.Builder()
+            .url(WORK_LIST_URL)
+            .header("User-Agent", MOBILE_UA)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Referer", PORTAL_ENTRY)
+            .header("Cookie", chaoxingCookie)
+            .build()
+
+        return LitHttp.blocking(client, listRequest).use { resp ->
+            val finalUrl = resp.request.url.toString()
+            val code = resp.code
+            val html = resp.body.string()
+            val ms = System.currentTimeMillis() - t0
+            if (isLoginPage(finalUrl, html) || html.contains("passport2.chaoxing.com/login")) {
+                AuthLog.record(TAG, "list auth-expired code=$code ms=$ms final=${AuthLog.sanitizeUrl(finalUrl)}")
+                throw ApiException(true, "学习通登录已失效，请下拉重试")
+            }
+            if (code !in 200..299) {
+                AuthLog.record(TAG, "list http-error code=$code ms=$ms")
+                throw ApiException(false, "学习通返回异常（HTTP $code）")
+            }
+            val items = parse(html)
+            if (items.isEmpty() && !html.contains("<ul class=\"nav\">")) {
+                val snippet = html.replace(WHITESPACE, " ").take(120)
+                AuthLog.record(TAG, "list structure-unknown len=${html.length} ms=$ms head=$snippet")
+                throw ApiException(false, "学习通作业页结构有变化或暂不可用")
+            }
+            AuthLog.record(TAG, "list ok count=${items.size} ms=$ms")
+            items
+        }
+    }
 
     /** 用 `ids.lit.edu.cn` 的现有会话静默换取超星登录态并拉取全部作业。 */
     fun fetchHomeworks(idsCookie: String): List<ChaoxingHomework> {

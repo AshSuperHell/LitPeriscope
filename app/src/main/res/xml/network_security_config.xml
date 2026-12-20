@@ -20,8 +20,7 @@
         <domain includeSubdomains="false">ids.lit.edu.cn</domain>
         <!-- 智慧用电（寝室电费），同样只有 http -->
         <domain includeSubdomains="false">zhyd.sec.lit.edu.cn</domain>
-        <!-- 超星学习通学校 SSO 跳板域名（仅登录跳转使用 http，作业列表走 https） -->
-        <domain includeSubdomains="false">lit.fysso.chaoxing.com</domain>
-        <domain includeSubdomains="false">lit1.fanya.chaoxing.com</domain>
+        <!-- 超星学习通学校 SSO 跳板与回调链路（内部跳转含多个 http 子域，作业列表仍走 https） -->
+        <domain includeSubdomains="true">chaoxing.com</domain>
     </domain-config>
 </network-security-config>

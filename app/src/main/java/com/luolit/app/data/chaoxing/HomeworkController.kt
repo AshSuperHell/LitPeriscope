@@ -1,5 +1,6 @@
 package com.luolit.app.data.chaoxing
 
+import android.webkit.CookieManager
 import com.luolit.app.core.data.chaoxing.ChaoxingHomework
 import com.luolit.app.core.data.chaoxing.ChaoxingService
 import com.luolit.app.core.data.jw.AuthLog
@@ -99,7 +100,7 @@ class HomeworkController(
 
             _ui.update { it.copy(busy = true, hasSso = true, error = null) }
             try {
-                val items = fetchWithRenew(initialIds)
+                val items = fetchWithWebSso()
                 if (!gate.isCurrent(gen)) return@launch
                 val at = System.currentTimeMillis()
                 cachedDay = today
@@ -121,10 +122,13 @@ class HomeworkController(
                 throw e
             } catch (e: ApiException) {
                 if (!gate.isCurrent(gen)) return@launch
+                val stillHasTgc = CasSso.hasTgc(CasSso.readIdsCookie())
                 _ui.update {
                     it.copy(
                         busy = false,
-                        hasSso = !e.auth,
+                        // 只有在确实没有 TGC 且未自动登回时才显示「未登录」空态；
+                        // 否则把真实报错与重试按钮显示出来，不吞错误。
+                        hasSso = stillHasTgc || !e.auth,
                         error = e.message ?: "读取学习通作业失败",
                     )
                 }
@@ -140,11 +144,12 @@ class HomeworkController(
         }
     }
 
-    private suspend fun fetchWithRenew(initialIds: String): List<ChaoxingHomework> {
-        var ids = initialIds
-        if (CasSso.hasTgc(ids)) {
+    private suspend fun fetchWithWebSso(): List<ChaoxingHomework> {
+        // 1. 先复用 WebView CookieManager 里可能已有的超星登录态，省掉一次隐藏 WebView
+        val existingCookie = readChaoxingCookie()
+        if (ChaoxingService.hasAuthCookie(existingCookie)) {
             val first = runCatching {
-                withContext(Dispatchers.IO) { ChaoxingService.fetchHomeworks(ids) }
+                withContext(Dispatchers.IO) { ChaoxingService.fetchHomeworksWithCookie(existingCookie) }
             }
             first.getOrNull()?.let { return it }
             val failure = first.exceptionOrNull()
@@ -152,14 +157,44 @@ class HomeworkController(
                 throw failure ?: ApiException(false, "读取学习通作业失败")
             }
         }
-        // TGC 失效或缺失时，尝试一次自动重登再重走 SSO
-        val renewed = CasAutoAuth.tryAutoLoginIfEnabled(store.appContext, store, bypassCooldown = true)
-        if (renewed !is CasAutoAuth.Result.Success) {
-            throw ApiException(true, "统一身份认证已失效，请前往设置重新登录")
+
+        // 2. 学校 CAS 校验浏览器指纹，纯 OkHttp 换票 100% 失败，必须走隐藏 WebView 静默换票
+        val hasTgc = CasSso.hasTgc(CasSso.readIdsCookie())
+        var webCookie = if (hasTgc) {
+            obtainChaoxingCookie()
+        } else {
+            null
         }
-        ids = CasSso.readIdsCookie().ifBlank { ids }
-        return withContext(Dispatchers.IO) { ChaoxingService.fetchHomeworks(ids) }
+        if (webCookie.isNullOrBlank() && !hasTgc) {
+            // 3. 确实没有 TGC 时才尝试一次自动重登，再换一次票
+            val renewed = CasAutoAuth.tryAutoLoginIfEnabled(store.appContext, store, bypassCooldown = true)
+            if (renewed !is CasAutoAuth.Result.Success) {
+                throw ApiException(true, "统一身份认证已失效，请前往设置重新登录")
+            }
+            webCookie = obtainChaoxingCookie()
+        }
+        val finalCookie = readChaoxingCookie().takeIf { ChaoxingService.hasAuthCookie(it) }
+            ?: webCookie
+            ?: throw ApiException(false, "学习通免登回调未返回登录态，请稍后重试")
+        return withContext(Dispatchers.IO) {
+            ChaoxingService.fetchHomeworksWithCookie(finalCookie)
+        }
     }
+
+    private suspend fun obtainChaoxingCookie(): String? = CasSso.obtainSessionWeb(
+        context = store.appContext,
+        homeUrl = ChaoxingService.SSO_ENTRY,
+        targetHost = ".chaoxing.com",
+        fallbackCookieUrl = ChaoxingService.WORK_LIST_URL,
+        logTag = "ChaoxingWeb",
+        cookiePredicate = { ChaoxingService.hasAuthCookie(it) },
+        postDelayMs = 1_500L,
+        tolerateCasRedirect = true,
+    )
+
+    private fun readChaoxingCookie(): String = runCatching {
+        CookieManager.getInstance().getCookie(ChaoxingService.WORK_LIST_URL).orEmpty()
+    }.getOrDefault("")
 
     /** 退出统一身份认证 / 完全退出时清空内存与本机缓存。 */
     fun reset() {
