@@ -34,6 +34,7 @@ object CardTradeService {
 
     private const val TAG = "CardTrade"
     private const val AUTH_ERROR = "校园卡登录已失效，请重新登录"
+    private const val NETWORK_GATE_ERROR = "校园网无法访问流水服务，请切换移动数据"
     private val JSON_MEDIA = "application/json; charset=UTF-8".toMediaType()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -75,7 +76,8 @@ object CardTradeService {
             url = url,
             method = "POST",
             headers = mapOf(
-                "User-Agent" to CardApi.UA,
+                // 一校通部分接口在校园网下会拦截非微信 UA 并提示「请使用微信客户端访问」。
+                "User-Agent" to CardApi.UA_WECHAT,
                 "Cookie" to cookie,
                 "Accept" to "application/json, text/javascript, */*; q=0.01",
                 "X-Requested-With" to "XMLHttpRequest",
@@ -103,6 +105,10 @@ object CardTradeService {
                 throw ApiException(false, "流水查询服务返回 HTTP $code")
             }
             val raw = resp.body.string()
+            if (isNetworkGate(raw)) {
+                AuthLog.record(TAG, "fetch network-gate code=$code ms=$ms")
+                throw ApiException(false, NETWORK_GATE_ERROR)
+            }
             val list = parse(raw)
             AuthLog.record(TAG, "fetch ok code=$code ms=$ms count=${list.size} range=$beginDate..$endDate")
             list
@@ -112,6 +118,9 @@ object CardTradeService {
     /** 解析流水响应 JSON；按交易时间倒序返回。 */
     fun parse(rawJson: String): List<CardTrade> {
         if (rawJson.isBlank()) throw ApiException(false, "流水接口返回空内容")
+        if (isNetworkGate(rawJson)) {
+            throw ApiException(false, NETWORK_GATE_ERROR)
+        }
         if (rawJson.contains(CardApi.CAS_HOST, ignoreCase = true)) {
             throw ApiException(true, AUTH_ERROR)
         }
@@ -143,6 +152,9 @@ object CardTradeService {
         }
         return out.sortedByDescending { it.time }
     }
+
+    /** 识别校园网出口或服务端非微信 UA 门禁文案，避免误判为会话失效去无效换票。 */
+    fun isNetworkGate(body: String): Boolean = body.contains("请使用微信客户端访问")
 
     private fun JsonObject.stringField(key: String): String =
         (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()

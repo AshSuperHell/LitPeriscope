@@ -142,8 +142,28 @@ fun ChargerDetailScreen(
                         MochiListRow(
                             title = "位置",
                             subtitle = state.address,
-                            value = if (canNavigate) "导航" else null,
-                            chevron = canNavigate,
+                            trailing = if (canNavigate) {
+                                {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = "导航",
+                                            style = MochiTheme.textStyles.body,
+                                            color = MochiTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                        LitIcon(
+                                            name = "chevron-forward",
+                                            size = 16.dp,
+                                            tint = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        )
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                             onClick = if (canNavigate) {
                                 {
                                     if (!openNavigation(context, state)) {

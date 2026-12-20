@@ -87,4 +87,19 @@ class CardTradeServiceTest {
         assertTrue(err != null && !err.auth)
         assertEquals("服务异常", err?.message)
     }
+
+    @Test
+    fun `返回微信客户端限制时按网络门禁提示且不误判登录失效`() {
+        val jsonErr = runCatching {
+            CardTradeService.parse("""{"success":false,"message":"请使用微信客户端访问"}""")
+        }.exceptionOrNull() as? ApiException
+        assertTrue(jsonErr != null && !jsonErr.auth)
+        assertEquals("校园网无法访问流水服务，请切换移动数据", jsonErr?.message)
+
+        val htmlErr = runCatching {
+            CardTradeService.parse("<html><body>请使用微信客户端访问</body></html>")
+        }.exceptionOrNull() as? ApiException
+        assertTrue(htmlErr != null && !htmlErr.auth)
+        assertEquals("校园网无法访问流水服务，请切换移动数据", htmlErr?.message)
+    }
 }
