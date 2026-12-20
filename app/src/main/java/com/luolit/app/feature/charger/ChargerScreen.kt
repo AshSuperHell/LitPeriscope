@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -473,24 +474,32 @@ private fun ChargerLoadRing(item: ChargerItemUi, modifier: Modifier = Modifier) 
     val congested = known && (1f - ratio) > 0.75f
     val ringColor = if (congested) red else green
     val unknown = item.tone == ChargerTone.Unknown || !known
-    Canvas(modifier.size(24.dp)) {
+    Canvas(modifier.fillMaxSize()) {
+        // 行首符号槽位宽高不一定相等（高跟随正文行高），取短边画同心正方形，避免被压成椭圆
+        val side = minOf(size.width, size.height)
+        val left = (size.width - side) / 2f
+        val top = (size.height - side) / 2f
         val stroke = 3.dp.toPx()
-        val topLeft = Offset(stroke / 2, stroke / 2)
-        val arcSize = Size(size.width - stroke, size.height - stroke)
+        val topLeft = Offset(left + stroke / 2f, top + stroke / 2f)
+        val arcSize = Size(side - stroke, side - stroke)
         if (item.tone == ChargerTone.Offline) {
-            val pad = size.width * 0.22f
+            val pad = side * 0.22f
+            val x0 = left + pad
+            val y0 = top + pad
+            val x1 = left + side - pad
+            val y1 = top + side - pad
             val strokeWidth = 2.4.dp.toPx()
             drawLine(
                 color = red,
-                start = Offset(pad, pad),
-                end = Offset(size.width - pad, size.height - pad),
+                start = Offset(x0, y0),
+                end = Offset(x1, y1),
                 strokeWidth = strokeWidth,
                 cap = StrokeCap.Round,
             )
             drawLine(
                 color = red,
-                start = Offset(size.width - pad, pad),
-                end = Offset(pad, size.height - pad),
+                start = Offset(x1, y0),
+                end = Offset(x0, y1),
                 strokeWidth = strokeWidth,
                 cap = StrokeCap.Round,
             )
