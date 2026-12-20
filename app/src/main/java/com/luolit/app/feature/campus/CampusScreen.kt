@@ -38,7 +38,7 @@ fun CampusScreen(
     val busy = rememberUpdatedState(bathState.busy || checkinState.busy)
     MochiLazyLargeTitleScaffold(
         title = "校园生活",
-        subtitle = "任务、充电、澡堂与查寝",
+        subtitle = "任务、充电、用水与查寝",
         modifier = modifier,
         actions = { LitSettingsButton(onClick = onOpenSettings) },
         onRefresh = onRefresh?.let { refresh ->

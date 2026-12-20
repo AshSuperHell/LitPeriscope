@@ -4,7 +4,7 @@ import com.luolit.app.feature.bath.BathUiState
 import com.luolit.app.feature.checkin.CheckinUiState
 
 /**
- * 「校园生活」页：澡堂与查寝两个入口。
+ * 「校园生活」页：用水服务与查寝两个入口。
  *
  * 这两件事在数据上互不相干（一个用水码、一个签到），但在用户心里是同一类
  * ——「宿舍楼里的事」，和课表成绩那种学业数据不是一回事。所以它们合成一个标签页，
@@ -23,7 +23,7 @@ data class CampusEntryUi(
 object CampusMapper {
 
     /**
-     * 澡堂入口。
+     * 用水服务入口。
      *
      * 用水码直接当行尾的值：这是用户点进来最想看的东西，摆在标签页上就少一次点击。
      * 没订单时不给值 —— 写「无」是噪音，副标题已经说清下一步。
@@ -32,7 +32,7 @@ object CampusMapper {
         val active = state.active
         return CampusEntryUi(
             key = "campus-bath",
-            title = "澡堂预约",
+            title = "用水服务",
             subtitle = when {
                 !state.bound -> "绑定统一身份后可预约"
                 active != null -> active.timeRange.ifBlank { null }
@@ -57,18 +57,26 @@ object CampusMapper {
         subtitle = when {
             !state.bound -> "绑定统一身份后可签到"
             state.signed -> if (state.signedAt.isNotBlank()) "${state.signedAt} 已签到" else "今天已完成签到"
-            // 副标题只放「下一步做什么」，不复述状态：值那半边已经写了「非考勤日」，
-            // 副标题再写「今天不是考勤日」既重复，又让人以为漏了什么。
-            else -> state.statusDetail.takeIf(::hasNextStep)
+            // 入口行只放简短下一步，完整解释留给查寝详情页，避免小字折行撑高行。
+            else -> conciseNextStep(state)
         },
         value = state.statusText.takeIf { it.isNotBlank() && state.bound },
     )
 
-    /** 解释里有没有能照着做的动作。没有就只剩一句复述，不如不写。 */
-    private fun hasNextStep(detail: String): Boolean =
-        detail.isNotBlank() && NEXT_STEP_WORDS.any { detail.contains(it) }
-
-    private val NEXT_STEP_WORDS = listOf("下拉", "刷新", "到点", "现场", "官方页", "范围", "核对", "绑定")
+    private fun conciseNextStep(state: CheckinUiState): String? {
+        val detail = state.statusDetail
+        return when {
+            detail.isBlank() -> null
+            detail.contains("下拉") || detail.contains("刷新") -> "下拉刷新状态"
+            detail.contains("核对") || detail.contains("位置") -> "核对位置后签到"
+            detail.contains("范围") -> "进入范围后签到"
+            detail.contains("扫码") || detail.contains("现场") -> "需到现场扫码"
+            detail.contains("官方页") -> "用官方页签到"
+            detail.contains("到点") || detail.contains("时段") -> "到点后可签到"
+            detail.contains("绑定") -> "绑定统一身份后可签到"
+            else -> null
+        }
+    }
 
     fun of(bath: BathUiState, checkin: CheckinUiState): List<CampusEntryUi> =
         listOf(bathRow(bath), checkinRow(checkin))

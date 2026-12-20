@@ -23,7 +23,9 @@ class CampusMapperTest {
 
     @Test
     fun `两个入口都在`() {
-        assertEquals(listOf("campus-bath", "campus-checkin"), CampusMapper.of(BathUiState(), CheckinUiState()).map { it.key })
+        val rows = CampusMapper.of(BathUiState(), CheckinUiState())
+        assertEquals(listOf("campus-bath", "campus-checkin"), rows.map { it.key })
+        assertEquals("用水服务", rows.first().title)
     }
 
     @Test
@@ -93,7 +95,7 @@ class CampusMapperTest {
         )
         val row = rows(checkin = checkin).getValue("campus-checkin")
         assertEquals("可立即签到", row.value)
-        assertEquals("在签到时段内，核对下面的位置后点签到", row.subtitle)
+        assertEquals("核对位置后签到", row.subtitle)
     }
 
     @Test
@@ -144,7 +146,18 @@ class CampusMapperTest {
                 statusDetail = "还没到签到时段，到点后这里会亮起来",
             ),
         ).getValue("campus-checkin")
-        assertEquals("还没到签到时段，到点后这里会亮起来", row.subtitle)
+        assertEquals("到点后可签到", row.subtitle)
+
+        val qr = rows(
+            checkin = CheckinUiState(
+                bound = true,
+                loaded = true,
+                statusText = "未到时段",
+                statusDetail = "这学期用的是扫码签到，要到现场用官方页扫",
+                mode = SignMode.QrCode,
+            ),
+        ).getValue("campus-checkin")
+        assertEquals("需到现场扫码", qr.subtitle)
     }
 
     @Test

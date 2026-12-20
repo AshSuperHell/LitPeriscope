@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -343,7 +348,7 @@ fun ChargerScreen(
                             title = item.title,
                             subtitle = item.subtitle.takeIf { it.isNotBlank() },
                             value = item.distanceLabel,
-                            leading = { LitIcon(LitIcons.Charging) },
+                            leading = { ChargerLoadRing(item) },
                             status = { ChargerStatusChip(item) },
                             chevron = true,
                             onClick = { onOpenCharger(item.id) },
@@ -445,6 +450,77 @@ private fun LocationHint(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * 列表左侧容量环：弧长 = 空闲插座 / 总插座，占用超过 75% 时变红，其余绿色；
+ * 离线画红色叉，状态未知画灰色空环。
+ */
+@Composable
+private fun ChargerLoadRing(item: ChargerItemUi, modifier: Modifier = Modifier) {
+    val scheme = MochiTheme.colorScheme
+    val green = if (scheme.isDark) Color(0xFF22C55E) else Color(0xFF16A34A)
+    val red = scheme.error
+    val total = item.totalPorts
+    val free = item.availableCount
+    val ratio = if (free != null && total > 0) {
+        (free.toFloat() / total).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val known = free != null && total > 0
+    val congested = known && (1f - ratio) > 0.75f
+    val ringColor = if (congested) red else green
+    val unknown = item.tone == ChargerTone.Unknown || !known
+    Canvas(modifier.size(24.dp)) {
+        val stroke = 3.dp.toPx()
+        val topLeft = Offset(stroke / 2, stroke / 2)
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        if (item.tone == ChargerTone.Offline) {
+            val pad = size.width * 0.22f
+            val strokeWidth = 2.4.dp.toPx()
+            drawLine(
+                color = red,
+                start = Offset(pad, pad),
+                end = Offset(size.width - pad, size.height - pad),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = red,
+                start = Offset(size.width - pad, pad),
+                end = Offset(pad, size.height - pad),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round,
+            )
+            return@Canvas
+        }
+        val trackColor = when {
+            unknown -> scheme.surfaceVariant
+            congested -> red.copy(alpha = 0.22f)
+            else -> green.copy(alpha = 0.18f)
+        }
+        drawArc(
+            color = trackColor,
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = stroke),
+        )
+        if (!unknown && ratio > 0f) {
+            drawArc(
+                color = ringColor,
+                startAngle = -90f,
+                sweepAngle = 360f * ratio,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+        }
     }
 }
 
