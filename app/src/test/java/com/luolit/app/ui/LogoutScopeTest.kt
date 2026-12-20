@@ -94,6 +94,18 @@ class LogoutScopeTest {
     }
 
     @Test
+    fun `只退出统一身份也会关掉查寝提醒`() {
+        val vm = seeded()
+        store.preference.checkinReminderOn = true
+        store.preference.checkinReminderNextAt = System.currentTimeMillis() + 3_600_000L
+
+        vm.logoutSso()
+
+        assertFalse("退出统一身份后查寝提醒必须关掉", store.preference.checkinReminderOn)
+        assertEquals(0L, store.preference.checkinReminderNextAt)
+    }
+
+    @Test
     fun `完全退出清除网盘配置并回到初始登录页`() {
         val vm = seeded()
         vm.fullLogout()

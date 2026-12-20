@@ -226,8 +226,11 @@ open class TaskViewModel(
     open fun logoutSso() {
         AuthLog.record("Lifecycle", "logoutSso")
         container.campus.unbind("已退出统一身份账户")
-        // 查寝的页面态不在 `CampusCoordinator` 手里，单独清一次
+        // 查寝的页面态不在 `CampusCoordinator` 手里，单独清一次并停掉晚间查寝闹钟
         container.checkin.reset()
+        store.preference.checkinReminderOn = false
+        store.preference.checkinReminderNextAt = 0L
+        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         container.homework.reset()
         // 退出 = 不再自动重登。密码已随会话一起清掉（没有会话，那些数字就是别人的）
         store.preference.ssoAutoLoginOn = false

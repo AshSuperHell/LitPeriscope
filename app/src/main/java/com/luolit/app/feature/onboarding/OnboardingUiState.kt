@@ -71,11 +71,14 @@ interface OnboardingActions {
     fun setDavPassword(value: String)
     fun testDav()
 
-    /* 后台保活页（复用 NotifyController） */
+    /* 后台保活与可选提醒页（复用 NotifyController） */
     fun setKeepAlive(on: Boolean)
+    fun setCheckinReminder(on: Boolean)
+    fun openNotificationSettings()
     fun openBatterySettings()
     fun openExactAlarmSettings()
     fun openBackgroundPowerSettings()
+    fun refreshNotifyHealth()
 
     /* 外观预览页（直接作用于全局 AppearanceController / LitTheme） */
     fun setThemeMode(mode: ThemeMode)

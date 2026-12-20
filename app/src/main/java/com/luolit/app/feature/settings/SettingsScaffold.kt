@@ -39,8 +39,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.util.LruCache
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import com.luolit.app.core.data.support.GithubContributor
 import com.luolit.app.core.data.support.GithubContributors
 import com.luolit.app.core.designsystem.icon.LitIcon
@@ -94,9 +100,36 @@ internal fun SettingsScaffold(
     var confirmFullLogout by remember { mutableStateOf(false) }
     var confirmDisableKeepAlive by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    var pendingEnableReminder by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        // 不论允许还是拒绝都按用户意图开启提醒开关（非强制），并在设置页同步最新权限状态
+        val task = pendingEnableReminder
+        pendingEnableReminder = null
+        task?.invoke()
+        actions.refreshNotifyHealth()
+    }
+    val enableReminderWithOptionalPermission: (() -> Unit) -> Unit = remember(context, notificationPermissionLauncher) {
+        { enable ->
+            val needsPrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
+            if (needsPrompt) {
+                pendingEnableReminder = enable
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                enable()
+            }
+        }
+    }
+
     // mapper 拿不到页面自己的状态（它必须是纯函数），所以「打开 sheet」这类意图
     // 由页面截下来处理，其余原样转发给 ViewModel。
-    val pageActions = remember(actions) {
+    val pageActions = remember(actions, enableReminderWithOptionalPermission) {
         PageActions(
             delegate = actions,
             openNickname = { nicknameEdit = it },
@@ -109,6 +142,7 @@ internal fun SettingsScaffold(
             askLogoutSso = { confirmLogoutSso = true },
             askFullLogout = { confirmFullLogout = true },
             askDisableKeepAlive = { confirmDisableKeepAlive = true },
+            enableReminder = enableReminderWithOptionalPermission,
         )
     }
 
@@ -605,6 +639,7 @@ private class PageActions(
     private val askLogoutSso: () -> Unit,
     private val askFullLogout: () -> Unit,
     private val askDisableKeepAlive: () -> Unit,
+    private val enableReminder: (() -> Unit) -> Unit,
 ) : SettingsActions by delegate {
 
     override fun editNickname(current: String) = openNickname(current)
@@ -628,5 +663,18 @@ private class PageActions(
     // 默认开启的保活，关闭前再确认一次；开启直接生效
     override fun setKeepAlive(on: Boolean) {
         if (on) delegate.setKeepAlive(true) else askDisableKeepAlive()
+    }
+
+    // 提醒开启时顺手申请一次通知权限（Android 13+），拒绝也不强制阻断开关
+    override fun setClassReminder(on: Boolean) {
+        if (on) enableReminder { delegate.setClassReminder(true) } else delegate.setClassReminder(false)
+    }
+
+    override fun setPowerLowAlert(on: Boolean) {
+        if (on) enableReminder { delegate.setPowerLowAlert(true) } else delegate.setPowerLowAlert(false)
+    }
+
+    override fun setCheckinReminder(on: Boolean) {
+        if (on) enableReminder { delegate.setCheckinReminder(true) } else delegate.setCheckinReminder(false)
     }
 }

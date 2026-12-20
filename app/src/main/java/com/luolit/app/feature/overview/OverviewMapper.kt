@@ -589,8 +589,8 @@ private fun buildCheckin(checkin: com.luolit.app.model.CheckinUiState): Overview
         "距 $name $meters 米"
     }.orEmpty()
     return OverviewCardUi.Checkin(
-        statusText = checkin.statusText.ifBlank { if (checkin.hasQd) "已签到" else "今天还没签到" },
-        signed = checkin.hasQd,
+        statusText = checkin.statusText.ifBlank { if (checkin.hasQd || checkin.isZcgs) "已签到" else "今天还没签到" },
+        signed = checkin.hasQd || checkin.isZcgs,
         signedAt = checkin.qdsj,
         distance = distance,
     )

@@ -15,6 +15,7 @@ import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
 import com.luolit.app.data.XsfwWebSession
 import com.luolit.app.data.ZhydWebSession
+import com.luolit.app.data.hasCampusIdentity
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
@@ -97,9 +98,38 @@ class KeepAliveProbeJob : JobService() {
             val t0 = System.currentTimeMillis()
             val prevAt = withContext(Dispatchers.IO) { store.preference.keepAliveLastAt }
 
-            val cardState = probeCard(appContext, store, autoTimeoutMs)
-            val zhydState = probePower(appContext, store, autoTimeoutMs)
-            val xsfwState = probeXsfw(appContext, store, autoTimeoutMs)
+            val cardState: String
+            val zhydState: String
+            val xsfwState: String
+            if (CheckinReminderScheduler.shouldPrioritizeXsfw(t0)) {
+                xsfwState = probeXsfw(appContext, store, autoTimeoutMs)
+                cardState = probeCard(appContext, store, autoTimeoutMs)
+                zhydState = probePower(appContext, store, autoTimeoutMs)
+            } else {
+                cardState = probeCard(appContext, store, autoTimeoutMs)
+                zhydState = probePower(appContext, store, autoTimeoutMs)
+                xsfwState = probeXsfw(appContext, store, autoTimeoutMs)
+            }
+
+            // 晚间查寝窗口内若探针也没能拿到最新查寝状态，且 20:35 闹钟未触发过，补发一次兜底提醒
+            val afterProbeAt = System.currentTimeMillis()
+            if (xsfwState !in setOf("ok", "renewed", "auto-relogin") &&
+                store.hasCampusIdentity() &&
+                CheckinReminderScheduler.shouldFallbackCatchUp(
+                    nowMillis = afterProbeAt,
+                    reminderOn = store.preference.checkinReminderOn,
+                    lastNotifiedDate = store.preference.checkinReminderLastDate,
+                )
+            ) {
+                val today = Instant.ofEpochMilli(afterProbeAt).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                store.preference.checkinReminderLastDate = today
+                AuthLog.record("Checkin", "probe fallback catch-up notify xsfw=$xsfwState")
+                AppNotifier.notifyCheckin(
+                    appContext,
+                    "晚间查寝提醒",
+                    "已过 20:35 查寝时间，点此确认今晚是否需要定位签到",
+                )
+            }
 
             val now = System.currentTimeMillis()
             val ms = now - t0
@@ -394,7 +424,12 @@ class KeepAliveProbeJob : JobService() {
             withContext(Dispatchers.IO) {
                 store.session.xsfwCookie = cookie
                 store.saveCheckinStatus(status, now)
-                if (status.hasQd || !status.inDate || !status.inTime) {
+                if (CheckinReminderScheduler.shouldCancelNotification(
+                        status = status,
+                        nowMillis = now,
+                        lastNotifiedDate = store.preference.checkinReminderLastDate,
+                    )
+                ) {
                     AppNotifier.cancelCheckin(context)
                 }
                 // 20:35 闹钟被系统推迟或丢弃时，由保活探针在晚间查寝窗口内补发一次提醒

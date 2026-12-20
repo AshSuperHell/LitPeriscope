@@ -656,6 +656,14 @@ class OverviewMapperTest {
     }
 
     @Test
+    fun `查寝正常归宿在概览卡也显示为已签态`() {
+        val s = state(checkin = CheckinUiState(bound = true, loaded = true, isZcgs = true))
+        val card = s.cards.filterIsInstance<OverviewCardUi.Checkin>().single()
+        assertTrue(card.signed)
+        assertEquals("已签到", card.statusText)
+    }
+
+    @Test
     fun `没有未来的考试就不画`() {
         val past = Exam(
             date = "2026-10-01",

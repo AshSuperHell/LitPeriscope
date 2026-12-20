@@ -38,6 +38,8 @@ internal fun KeepAlivePage(
     notify: NotifyUiState,
     onBack: () -> Unit,
     onSetKeepAlive: (Boolean) -> Unit,
+    onSetCheckinReminder: (Boolean) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onOpenBackgroundPowerSettings: () -> Unit,
@@ -154,6 +156,63 @@ internal fun KeepAlivePage(
         actionEnabled = true,
         onAction = onOpenExactAlarmSettings,
     )
+
+    Spacer(Modifier.height(12.dp))
+
+    // 5. 可选：通知权限（非强制，建议开启以便接收晚间查寝 / 课前 / 电费提醒）
+    AccountConnectCard(
+        icon = LitIcons.Bell,
+        iconBg = TealAccent.copy(alpha = 0.14f),
+        iconTint = TealIconTint,
+        title = "通知权限（可选）",
+        subtitle = "接收课前、低电费与晚间查寝提醒，不开启也能正常使用",
+        done = notify.notificationsAllowed,
+        doneLabel = "已允许",
+        actionLabel = "去开启",
+        actionEnabled = true,
+        onAction = onOpenNotificationSettings,
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    // 6. 可选：晚间查寝提醒（默认关闭，用户自愿开启）
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(toggleShape)
+            .background(scheme.surfaceContainer)
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.65f), toggleShape)
+            .padding(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
+        ) {
+            GlyphBadge(
+                icon = LitIcons.Checkin,
+                container = scheme.secondaryContainer.copy(alpha = 0.55f),
+                tint = scheme.onSecondaryContainer,
+                size = 42.dp,
+            )
+            Text(
+                text = "晚间查寝提醒（可选）",
+                style = MochiTheme.textStyles.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            MochiSwitch(
+                checked = notify.checkinReminderOn,
+                onCheckedChange = onSetCheckinReminder,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "每晚 20:35 自动核对是否在考勤名单内，未签时提醒一次；也可跳过，之后随时在「设置 → 提醒」里开启。",
+            style = MochiTheme.textStyles.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+            color = scheme.onSurfaceVariant,
+        )
+    }
 
     Spacer(Modifier.height(16.dp))
 
