@@ -272,4 +272,45 @@ class UpdateCheckerTest {
         assertEquals("v1.3.0", info?.version)
         assertEquals("https://gitee.com/x/releases/download/v1.3.0/new.apk", info?.apkUrl)
     }
+
+    // -- 镜像候选与轻量重定向探测 ------------------------------------------- //
+
+    @Test
+    fun `github 下载链接优先直连并附带实测镜像前缀`() {
+        val raw = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.6/app-release.apk"
+        val candidates = UpdateChecker.downloadCandidates(raw)
+        assertEquals(raw, candidates.first())
+        assertTrue(candidates.size >= 2)
+        assertTrue(candidates.drop(1).all { it.startsWith("https://") && it.endsWith(raw) })
+    }
+
+    @Test
+    fun `非 github 下载链接不拼接镜像前缀`() {
+        val raw = "https://gitee.com/x/releases/download/v1.0.0/app-release.apk"
+        assertEquals(listOf(raw), UpdateChecker.downloadCandidates(raw))
+    }
+
+    @Test
+    fun `从 releases latest 跳转头提取 tag`() {
+        assertEquals(
+            "v2.5.6",
+            UpdateChecker.extractTagFromLocation("https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.6"),
+        )
+        assertEquals(
+            "v2.5.6",
+            UpdateChecker.extractTagFromLocation("https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.6?ref=latest"),
+        )
+        assertNull(UpdateChecker.extractTagFromLocation("https://github.com/AshSuperHell/LitPeriscope/releases"))
+    }
+
+    @Test
+    fun `fallbackInfoForTag 构造可用的下载与跳转地址`() {
+        val info = UpdateChecker.fallbackInfoForTag("v2.5.6")
+        assertEquals("v2.5.6", info.version)
+        assertEquals(
+            "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.6/app-release.apk",
+            info.apkUrl,
+        )
+        assertTrue(info.pageUrl.endsWith("/releases/tag/v2.5.6"))
+    }
 }

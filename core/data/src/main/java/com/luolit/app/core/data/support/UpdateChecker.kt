@@ -43,13 +43,88 @@ object UpdateChecker {
     private const val API =
         "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=100"
     const val RELEASES_PAGE = "https://github.com/$OWNER/$REPO/releases"
+    private const val LATEST_REDIRECT_URL = "https://github.com/$OWNER/$REPO/releases/latest"
     /** 仓库主页：关于页点「洛理Lite」跳这里。 */
     const val REPOSITORY = "https://github.com/$OWNER/$REPO"
+
+    /**
+     * 实测可用的 GitHub Release 加速镜像前缀（仅用于公开 APK 下载兜底，不携带任何账号凭证）。
+     * 第三方公益镜像可能不定期失效，下载器会按「直连 → 依次镜像」自动回退。
+     */
+    val MIRROR_PREFIXES: List<String> = listOf(
+        "https://cdn.gh-proxy.com/",
+        "https://gh.ddlc.top/",
+        "https://gh-proxy.com/",
+    )
 
     /** 规范版本 tag：`v1.2.3` / `1.2.3`（`v` 可省、可大写）。只有它参与「谁是最新版」。 */
     private val SEMVER_TAG = Regex("^[vV]?(\\d+)\\.(\\d+)\\.(\\d+)$")
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /**
+     * 生成 APK 下载候选地址：优先直连，失败后依次尝试实测可用的 HTTPS 镜像。
+     * 只为 `https://github.com/` 的公开资源地址拼接前缀，避免误把其他站点或非 https 链接交给镜像。
+     */
+    fun downloadCandidates(url: String): List<String> {
+        val clean = url.trim()
+        if (clean.isEmpty()) return emptyList()
+        if (!clean.startsWith("https://github.com/", ignoreCase = true)) {
+            return listOf(clean)
+        }
+        return buildList {
+            add(clean)
+            MIRROR_PREFIXES.forEach { prefix ->
+                add(prefix + clean)
+            }
+        }.distinct()
+    }
+
+    /**
+     * 通过 GitHub 网页端 `/releases/latest` 的 302 `Location` 头轻量探测最新正式版 tag。
+     *
+     * 不走 `api.github.com`，因此不消耗未认证 API 的 60 次/小时/IP 配额，响应仅数百字节。
+     * 返回 null 表示跳转地址里不含 tag；网络失败时抛异常由调用方走失败退避。
+     */
+    suspend fun latestTagViaRedirect(): String? = withContext(Dispatchers.IO) {
+        val request = LitHttp.request(
+            url = LATEST_REDIRECT_URL,
+            method = "GET",
+            headers = mapOf(
+                "User-Agent" to "Luo-lit-update-checker",
+                "Referer" to RELEASES_PAGE,
+            ),
+        )
+        LitHttp.blocking(request).use { response ->
+            val location = response.header("Location").orEmpty()
+            extractTagFromLocation(location)
+        }
+    }
+
+    internal fun extractTagFromLocation(location: String): String? {
+        val marker = "/releases/tag/"
+        val idx = location.indexOf(marker)
+        if (idx < 0) return null
+        val tail = location.substring(idx + marker.length)
+            .substringBefore('?')
+            .substringBefore('#')
+            .substringBefore('/')
+            .trim()
+        return tail.takeIf { it.isNotEmpty() }
+    }
+
+    /** 当轻量探测确认有新版但 `api.github.com` 被限流/失败时，构造可弹窗和可下载的兜底信息。 */
+    fun fallbackInfoForTag(tag: String): UpdateInfo {
+        val cleanTag = tag.trim()
+        return UpdateInfo(
+            version = cleanTag,
+            name = cleanTag,
+            notes = "发现新版本 $cleanTag（更新说明暂时无法从 GitHub API 获取，可点击下载直接安装，或前往发布页查看详情）。",
+            apkUrl = "https://github.com/$OWNER/$REPO/releases/download/$cleanTag/app-release.apk",
+            pageUrl = "$RELEASES_PAGE/tag/$cleanTag",
+            publishedAt = "",
+        )
+    }
 
     /**
      * 拉取最新 release。

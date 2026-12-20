@@ -66,6 +66,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         applySystemBarIcons(container.appearance.ui.value.dark)
         pendingRoute = intent?.getStringExtra(EXTRA_ROUTE)
+        if (intent?.getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false) == true) {
+            container.update.openDownload()
+        }
         val store = container.store
         com.luolit.app.widget.ScheduleWidgets.refresh(applicationContext)
         IconPreloadScope.launch { MochiIonicons.preload(applicationContext) }
@@ -258,6 +261,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute = it }
+        if (intent.getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false)) {
+            (application as? LitApplication)?.container?.update?.openDownload()
+        }
     }
 
     override fun onResume() {
@@ -272,6 +278,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_ROUTE = "extra_route"
+        const val EXTRA_OPEN_UPDATE_DIALOG = "extra_open_update_dialog"
     }
 }
 

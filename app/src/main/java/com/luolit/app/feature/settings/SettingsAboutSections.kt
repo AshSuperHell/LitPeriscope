@@ -160,7 +160,7 @@ internal fun aboutSection(
         SettingsRowUi.Toggle(
             key = "about-auto-update",
             title = "自动检查更新",
-            subtitle = if (autoUpdateCheck) "每天一次" else "默认关闭",
+            subtitle = if (autoUpdateCheck) "有新版弹窗提醒" else "已关闭",
             checked = autoUpdateCheck,
             onChange = actions::setAutoUpdateCheck,
         ),

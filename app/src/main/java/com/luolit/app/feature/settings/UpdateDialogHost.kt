@@ -2,8 +2,11 @@ package com.luolit.app.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -15,6 +18,8 @@ import androidx.compose.ui.unit.sp
 import com.luolit.app.model.UpdateUiState
 import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiConfirmationDialog
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
@@ -51,34 +56,53 @@ fun UpdateDialogHost(update: UpdateUiState, actions: SettingsActions) {
             onDismissRequest = actions::dismissUpdate,
             title = "发现新版本 ${update.info.version}",
             dismissOnOutsideTap = true,
-            actions = persistentListOf(
-                MochiDialogAction(
-                    label = "取消",
-                    role = MochiDialogActionRole.Cancel,
-                    onClick = actions::dismissUpdate,
-                ),
-                MochiDialogAction(
-                    label = "下载",
-                    role = MochiDialogActionRole.Primary,
-                    onClick = actions::startUpdateDownload,
-                ),
-            ),
+            actions = persistentListOf(),
         ) {
             val notes = remember(update.info.notes) { notesOf(update.info.notes) }
             val notesHeight = minOf(
                 MochiDialogScrollContentDefaults.MaxHeight,
-                LocalConfiguration.current.screenHeightDp.dp * .5f,
+                LocalConfiguration.current.screenHeightDp.dp * .45f,
             )
-            MochiDialogScrollContent(maxHeight = notesHeight) {
-                Text(
-                    text = notes,
-                    style = MochiTheme.textStyles.bodyLarge.copy(
-                        fontSize = 15.sp,
-                        lineHeight = 20.sp,
-                        letterSpacing = 0.sp,
-                    ),
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                MochiDialogScrollContent(maxHeight = notesHeight) {
+                    Text(
+                        text = notes,
+                        style = MochiTheme.textStyles.bodyLarge.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            letterSpacing = 0.sp,
+                        ),
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                // 两个按钮采用实心主色 vs 柔和浅底，拉开明确视觉与颜色区分
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MochiButton(
+                        onClick = actions::dismissUpdate,
+                        style = MochiButtonStyle.Tonal,
+                        minHeight = 44.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = "不再提醒",
+                            color = MochiTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    MochiButton(
+                        onClick = actions::startUpdateDownload,
+                        style = MochiButtonStyle.Filled,
+                        minHeight = 44.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("下载更新")
+                    }
+                }
             }
         }
 
@@ -86,9 +110,9 @@ fun UpdateDialogHost(update: UpdateUiState, actions: SettingsActions) {
         // showDialog = false（点过「后台下载」）时让它自己播完收起动画。
         is UpdateUiState.Downloading -> MochiDialog(
             visible = update.showDialog,
-            onDismissRequest = {},
-            // 下载中不许返回键关掉：关掉就没有任何入口能看到进度，任务还在后台跑
-            dismissOnBack = false,
+            onDismissRequest = actions::backgroundUpdateDownload,
+            // 返回键平滑转入后台下载（进度保留在通知栏与「设置 → 关于」），不再硬锁住用户
+            dismissOnBack = true,
             title = "正在下载 ${update.info.version}",
             actions = persistentListOf(
                 MochiDialogAction(

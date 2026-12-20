@@ -1,35 +1,41 @@
 package com.luolit.app.notify
 
-import java.time.LocalDateTime
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 自动检查更新的「9 点后、每天一次」规则。
+ * 自动检查更新的冷却与失败退避规则。
  *
- * 打开应用会频繁触发；先过 [UpdateCheckPolicy.isDue] 再决定要不要发网络请求。
+ * - 成功检查后冷却 2 小时，避免回到前台就反复发请求；
+ * - 失败（断网/超时/限流）只退避 30 分钟，不锁死一整天。
  */
 class UpdateCheckPolicyTest {
 
-    private val day = LocalDateTime.of(2026, 12, 9, 9, 0)
+    private val baseMs = 1_700_000_000_000L
 
     @Test
-    fun `9 点前不查，9 点整开始查`() {
-        assertFalse(UpdateCheckPolicy.isDue("", day.withHour(8).withMinute(59)))
-        assertTrue(UpdateCheckPolicy.isDue("", day))
-        assertTrue(UpdateCheckPolicy.isDue("", day.withHour(15)))
+    fun `从未检查过时立即到期`() {
+        assertTrue(UpdateCheckPolicy.isDue(lastSuccessAt = 0L, lastFailAt = 0L, nowMs = baseMs))
     }
 
     @Test
-    fun `同一天只查一次，第二天才重新到期`() {
-        assertFalse(UpdateCheckPolicy.isDue("2026-12-09", day.withHour(18)))
-        assertTrue(UpdateCheckPolicy.isDue("2026-12-08", day))
-        assertTrue(UpdateCheckPolicy.isDue("2026-12-08", day.plusDays(1)))
+    fun `成功检查 2 小时内冷却，满 2 小时重新到期`() {
+        val cooldown = UpdateCheckPolicy.SUCCESS_COOLDOWN_MS
+        assertFalse(UpdateCheckPolicy.isDue(baseMs, 0L, baseMs + cooldown - 1))
+        assertTrue(UpdateCheckPolicy.isDue(baseMs, 0L, baseMs + cooldown))
     }
 
     @Test
-    fun `today 用本地日期字符串`() {
-        assertTrue(UpdateCheckPolicy.today(day) == "2026-12-09")
+    fun `失败后仅退避 30 分钟，不锁死一整天`() {
+        val backoff = UpdateCheckPolicy.FAIL_BACKOFF_MS
+        assertFalse(UpdateCheckPolicy.isDue(0L, baseMs, baseMs + backoff - 1))
+        assertTrue(UpdateCheckPolicy.isDue(0L, baseMs, baseMs + backoff))
+    }
+
+    @Test
+    fun `时钟回拨时不卡死检查`() {
+        assertTrue(UpdateCheckPolicy.isDue(baseMs, 0L, baseMs - 10_000L))
+        assertTrue(UpdateCheckPolicy.isDue(0L, baseMs, baseMs - 10_000L))
     }
 }

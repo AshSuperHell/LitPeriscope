@@ -451,14 +451,14 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `自动更新默认关闭，打开后显示每天一次`() {
+    fun `自动更新关闭与开启时的副标题`() {
         val off = sections().row("about-auto-update") as SettingsRowUi.Toggle
-        assertFalse("默认必须是关的", off.checked)
-        assertEquals("默认关闭", off.subtitle)
+        assertFalse(off.checked)
+        assertEquals("已关闭", off.subtitle)
 
         val on = sections(autoUpdateCheck = true).row("about-auto-update") as SettingsRowUi.Toggle
         assertTrue(on.checked)
-        assertEquals("每天一次", on.subtitle)
+        assertEquals("有新版弹窗提醒", on.subtitle)
     }
 
     @Test
@@ -495,6 +495,12 @@ class SettingsMapperTest {
         assertTrue("再次点击必须重新检查更新", checked)
         assertFalse("不能只重开旧的下载弹层", downloaded)
         assertFalse("不能把新版本提示直接收起", dismissed)
+
+        checked = false
+        val availRow = sections(update = UpdateUiState.Available(info), actions = actions)
+            .row("about-update") as SettingsRowUi.Action
+        availRow.onClick()
+        assertTrue("Available 状态再点同样重新检查远端", checked)
     }
 
     @Test
