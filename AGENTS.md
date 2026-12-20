@@ -91,13 +91,31 @@ LocalDevelopment/
 | `LUOLIT_KEYSTORE_PASSWORD` | keystore 密码 |
 | `LUOLIT_KEY_ALIAS` | `luolit` |
 | `LUOLIT_KEY_PASSWORD` | key 密码（与 keystore 相同） |
-| `GITEE_TOKEN` | Gitee 私人令牌（可选，配置后发版自动同步到 Gitee Releases 供国内直连更新） |
 
-少配签名变量不会失败，只是产出未签名包；未配 `GITEE_TOKEN` 会自动跳过 Gitee 同步，不影响 GitHub 发版。
+少配签名变量不会失败，只是产出未签名包。
 **任何情况下都不要把 `.jks` 或密码提交进仓库** —— `.gitignore` 只是兜底，不是许可。
 
-发布入口只有 GitHub Actions：推 `v*` tag 触发 `.github/workflows/release.yml`。
-仓库与 Issue 在 GitHub；配置 `GITEE_TOKEN` 后发版会自动同步到 Gitee Releases，客户端检查更新优先 Gitee、失败自动回退 GitHub。
+GitHub Release 入口只有 GitHub Actions：推 `v*` tag 触发 `.github/workflows/release.yml`。
+Gitee Release **不在 Actions 里同步** —— 从 `ubuntu-latest` 跨境上传 14MB APK 到 Gitee 会超时
+（曾重试 3 次共耗 30 分钟仍无附件）；发版后在本地执行一次同步脚本即可（通常 8 秒）：
+
+```bash
+# 本地构建并签名 release APK（签名变量见 DEVICE-SETUP.md）
+./gradlew :app:assembleRelease --console=plain
+
+# 生成与 GitHub Release 相同的说明
+TAG=vX.Y.Z
+python3 .github/scripts/release_notes.py "$TAG" > /tmp/gitee-notes.md
+
+# 推 master/tag 到 Gitee，创建 Release 并上传 APK
+# 令牌放在本地不入库的 DevFile/secrets/gitee-token，或直接 export GITEE_TOKEN
+GITEE_TOKEN="$(cat DevFile/secrets/gitee-token)" \
+  python3 .github/scripts/sync_gitee_release.py "$TAG" \
+  app/build/outputs/apk/release/app-release.apk /tmp/gitee-notes.md
+```
+
+脚本幂等：Release 已存在会复用，旧附件按同名替换；上传后会校验 Gitee 上的附件确实落地。
+仓库与 Issue 在 GitHub；客户端检查更新优先 Gitee、失败或版本落后时自动回退 GitHub。
 
 ### 多人协作
 
