@@ -1,14 +1,21 @@
 package com.luolit.app.feature.exams
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -22,6 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.data.chaoxing.ChaoxingHomework
@@ -38,9 +49,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiAlign
-import ui.feice.mochi.basic.MochiBarGroup
-import ui.feice.mochi.basic.MochiBarGroupItem
 import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonDefaults
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiConfirmationDialog
@@ -59,6 +69,8 @@ import ui.feice.mochi.basic.MochiSheetDetent
 import ui.feice.mochi.basic.MochiSheetHeader
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.effect.glass.MochiGlassBlobs
+import ui.feice.mochi.effect.metaball.MochiBlob
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
@@ -498,24 +510,11 @@ private fun ExamsContent(
         },
         modifier = modifier,
         actions = {
-            if (!isHomework) {
-                // 两个顶栏操作合进一颗 MochiBarGroup 胶囊：既贴合 iOS 26 规范，
-                // 也把顶栏的 AGSL 液态玻璃渲染节点从 2 块减到 1 块。
-                MochiBarGroup {
-                    MochiBarGroupItem(onClick = onAdd, contentKey = "exams-add") {
-                        LitIcon(LitIcons.Add, contentDescription = "添加考试")
-                    }
-                    MochiBarGroupItem(onClick = onOpenSettings, contentKey = "settings") {
-                        LitIcon(LitIcons.Settings, contentDescription = "设置")
-                    }
-                }
-            } else {
-                MochiBarGroup {
-                    MochiBarGroupItem(onClick = onOpenSettings, contentKey = "settings") {
-                        LitIcon(LitIcons.Settings, contentDescription = "设置")
-                    }
-                }
-            }
+            MorphingExamsBarActions(
+                showAdd = !isHomework,
+                onAdd = onAdd,
+                onOpenSettings = onOpenSettings,
+            )
         },
         onRefresh = {
             if (isHomework) onLoadHomework(true) else onRefresh()
@@ -635,6 +634,145 @@ private fun ExamsContent(
                 onAdd = onAdd,
                 onEdit = onEdit,
             )
+        }
+    }
+}
+
+/**
+ * 顶栏右上角水滴融合扩散操作组：
+ * - 作业态：单颗 `44.dp` 液态玻璃圆按钮（设置）；
+ * - 考试态：从设置圆向左平滑拉出液颈并扩散融合为合并胶囊（+ | 设置）。
+ *
+ * 与原装 `MochiBarGroup` 保持相同图标尺寸、间距与玻璃质感，
+ * 左侧额外预留 `8.dp` 给弹簧微过冲，避免 shader 裁切。
+ */
+@Composable
+private fun MorphingExamsBarActions(
+    showAdd: Boolean,
+    onAdd: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val barColors = MochiButtonDefaults.barColors()
+    val progress by animateFloatAsState(
+        targetValue = if (showAdd) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+        label = "exams-bar-morph",
+    )
+
+    val boxWidth = 104.dp
+    val boxHeight = 48.dp
+    val itemSize = 44.dp
+    val itemGap = 4.dp
+    val endPad = 2.dp
+    val topPad = 2.dp
+
+    val boxWidthPx = with(density) { boxWidth.toPx() }
+    val itemPx = with(density) { itemSize.toPx() }
+    val gapPx = with(density) { itemGap.toPx() }
+    val endPadPx = with(density) { endPad.toPx() }
+    val topPadPx = with(density) { topPad.toPx() }
+    val maxFusePx = with(density) { 22.dp.toPx() }
+    val travelPx = itemPx + gapPx
+    val radiusPx = itemPx / 2f
+
+    Box(
+        modifier = Modifier.size(width = boxWidth, height = boxHeight),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        MochiGlassBlobs(
+            blobs = {
+                val spread = progress.coerceAtLeast(0f)
+                val clamped = progress.coerceIn(0f, 1f)
+                val anchorLeft = boxWidthPx - endPadPx - itemPx
+                val anchorRight = anchorLeft + itemPx
+                val anchorRect = Rect(
+                    left = anchorLeft,
+                    top = topPadPx,
+                    right = anchorRight,
+                    bottom = topPadPx + itemPx,
+                )
+                val dropLeft = (anchorLeft - travelPx * spread).coerceAtLeast(2f)
+                // 扩散到后半段逐渐把两圆间的液颈填满，静止时严格还原成无缝合并胶囊
+                val bridgeT = ((clamped - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                val naturalDropRight = dropLeft + itemPx
+                val dropRight = naturalDropRight + (anchorRight - naturalDropRight) * bridgeT
+                val dropRect = Rect(
+                    left = dropLeft,
+                    top = topPadPx,
+                    right = dropRight,
+                    bottom = topPadPx + itemPx,
+                )
+                if (spread <= 0.005f) {
+                    listOf(MochiBlob(anchorRect, radiusPx))
+                } else {
+                    listOf(
+                        MochiBlob(anchorRect, radiusPx),
+                        MochiBlob(dropRect, radiusPx),
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            fuse = {
+                val clamped = progress.coerceIn(0f, 1f)
+                val bridgeT = ((clamped - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                maxFusePx * (1f - 0.35f * bridgeT)
+            },
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(end = endPad, top = topPad, bottom = topPad),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val spread = progress.coerceAtLeast(0f)
+            val clamped = progress.coerceIn(0f, 1f)
+            val addAlpha = ((clamped - 0.2f) / 0.55f).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .size(itemSize)
+                    .graphicsLayer {
+                        alpha = addAlpha
+                        val scale = 0.45f + 0.55f * spread
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = travelPx * (1f - spread)
+                    }
+                    .clickable(
+                        enabled = showAdd && clamped > 0.35f,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onAdd,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                LitIcon(
+                    name = LitIcons.Add,
+                    tint = barColors.content,
+                    contentDescription = "添加考试",
+                )
+            }
+            Spacer(Modifier.width(itemGap))
+            Box(
+                modifier = Modifier
+                    .size(itemSize)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onOpenSettings,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                LitIcon(
+                    name = LitIcons.Settings,
+                    tint = barColors.content,
+                    contentDescription = "设置",
+                )
+            }
         }
     }
 }
