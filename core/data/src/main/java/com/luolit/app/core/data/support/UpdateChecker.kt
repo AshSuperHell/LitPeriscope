@@ -2,6 +2,7 @@ package com.luolit.app.core.data.support
 
 import com.luolit.app.core.data.net.LitHttp
 import com.luolit.app.core.model.User
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -44,40 +45,117 @@ object UpdateChecker {
         "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=100"
     const val RELEASES_PAGE = "https://github.com/$OWNER/$REPO/releases"
     private const val LATEST_REDIRECT_URL = "https://github.com/$OWNER/$REPO/releases/latest"
+    private const val RELEASES_ATOM_URL = "https://github.com/$OWNER/$REPO/releases.atom"
     /** 仓库主页：关于页点「洛理Lite」跳这里。 */
     const val REPOSITORY = "https://github.com/$OWNER/$REPO"
 
     /**
-     * 实测可用的 GitHub Release 加速镜像前缀（仅用于公开 APK 下载兜底，不携带任何账号凭证）。
-     * 第三方公益镜像可能不定期失效，下载器会按「直连 → 依次镜像」自动回退。
+     * 实测可用的 GitHub Release APK 下载加速镜像前缀（不携带任何账号凭证）。
+     * 按「国内镜像优先 → GitHub 直连兜底」回退：镜像失效、跑路或返回非 APK 时自动切换，
+     * 最后由 GitHub 官方直连兜底；安装包另由系统校验签名证书。
      */
     val MIRROR_PREFIXES: List<String> = listOf(
+        "https://gh-proxy.com/",
         "https://cdn.gh-proxy.com/",
         "https://gh.ddlc.top/",
+    )
+
+    /**
+     * 实测可代理 `api.github.com` 与 `releases.atom` 的镜像前缀（`gh.ddlc.top` 对这两类接口返回 429）。
+     * 同样按「国内镜像优先 → GitHub 直连兜底」回退。
+     */
+    val API_MIRROR_PREFIXES: List<String> = listOf(
         "https://gh-proxy.com/",
+        "https://cdn.gh-proxy.com/",
+        "https://edgeone.gh-proxy.com/",
     )
 
     /** 规范版本 tag：`v1.2.3` / `1.2.3`（`v` 可省、可大写）。只有它参与「谁是最新版」。 */
     private val SEMVER_TAG = Regex("^[vV]?(\\d+)\\.(\\d+)\\.(\\d+)$")
 
+    /** 从 `releases.atom` 的 `<link ... href=".../releases/tag/vX.Y.Z"/>` 提取 tag。 */
+    private val ATOM_TAG_LINK = Regex("""/releases/tag/([^"/?#\s]+)""")
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    /** 更新检查专用短超时客户端：某个镜像跑路或无响应时 5 秒内快速切下一个，避免干等。 */
+    private val checkClient by lazy {
+        LitHttp.newClient {
+            connectTimeout(5, TimeUnit.SECONDS)
+            readTimeout(8, TimeUnit.SECONDS)
+            followRedirects(true)
+            followSslRedirects(true)
+        }
+    }
+
     /**
-     * 生成 APK 下载候选地址：优先直连，失败后依次尝试实测可用的 HTTPS 镜像。
+     * 生成 APK 下载候选地址：**国内镜像优先，GitHub 直连兜底**。
      * 只为 `https://github.com/` 的公开资源地址拼接前缀，避免误把其他站点或非 https 链接交给镜像。
      */
-    fun downloadCandidates(url: String): List<String> {
+    fun downloadCandidates(url: String): List<String> =
+        mirrorFirstCandidates(url, MIRROR_PREFIXES, allowedPrefix = "https://github.com/")
+
+    /** 生成更新检查 API 候选地址：国内镜像优先，GitHub API 直连兜底。 */
+    internal fun apiCandidates(url: String = API): List<String> =
+        mirrorFirstCandidates(url, API_MIRROR_PREFIXES, allowedPrefix = "https://api.github.com/")
+
+    /** 生成 `releases.atom` 候选地址：国内镜像优先，GitHub 直连兜底。 */
+    internal fun atomCandidates(url: String = RELEASES_ATOM_URL): List<String> =
+        mirrorFirstCandidates(url, API_MIRROR_PREFIXES, allowedPrefix = "https://github.com/")
+
+    private fun mirrorFirstCandidates(
+        url: String,
+        prefixes: List<String>,
+        allowedPrefix: String,
+    ): List<String> {
         val clean = url.trim()
         if (clean.isEmpty()) return emptyList()
-        if (!clean.startsWith("https://github.com/", ignoreCase = true)) {
+        if (!clean.startsWith(allowedPrefix, ignoreCase = true)) {
             return listOf(clean)
         }
         return buildList {
+            prefixes.forEach { prefix -> add(prefix + clean) }
             add(clean)
-            MIRROR_PREFIXES.forEach { prefix ->
-                add(prefix + clean)
-            }
         }.distinct()
+    }
+
+    /**
+     * 通过 `releases.atom` 轻量探测最新三段式 tag（**国内镜像优先，GitHub 直连兜底**）。
+     *
+     * 不走 `api.github.com`，因此不消耗未认证 API 的 60 次/小时/IP 配额。
+     * 注意 atom 不区分 `prerelease`，因此调用方检测到「比本机新」的 tag 后应再调 [latest] 确认正式版。
+     */
+    suspend fun latestTagViaAtom(): String? = withContext(Dispatchers.IO) {
+        val candidates = atomCandidates()
+        var lastError: Exception? = null
+        for (candidate in candidates) {
+            try {
+                val body = getText(candidate, accept = "application/atom+xml, application/xml, text/xml")
+                val tag = extractLatestTagFromAtom(body)
+                if (!tag.isNullOrBlank()) return@withContext tag
+                lastError = IllegalStateException("公告源未返回有效版本信息")
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        if (lastError != null) throw lastError
+        null
+    }
+
+    internal fun extractLatestTagFromAtom(xml: String): String? {
+        if (!xml.contains("<feed", ignoreCase = true)) return null
+        val tags = ATOM_TAG_LINK.findAll(xml)
+            .mapNotNull { match ->
+                val raw = match.groupValues[1].trim()
+                raw.takeIf { strictTagVersion(it) != null }
+            }
+            .distinct()
+            .toList()
+        return tags.maxWithOrNull { a, b ->
+            val va = strictTagVersion(a) ?: return@maxWithOrNull -1
+            val vb = strictTagVersion(b) ?: return@maxWithOrNull 1
+            compareVersions(va, vb)
+        }
     }
 
     /**
@@ -127,16 +205,30 @@ object UpdateChecker {
     }
 
     /**
-     * 拉取最新 release。
+     * 拉取最新 release（**国内镜像优先，GitHub API 直连兜底**）。
      *
      * 「最新」的判定：**tag 里版本号最大的那条**（规则见 [parseReleases]）。
-     *
      * 预发布（`prerelease=true`）不参与，避免把测试包推给正式用户。
      *
-     * 返回 null 表示「没有发布过任何 release」；网络/解析失败抛异常由调用方提示。
+     * 返回 null 表示「确实没有发布过正式 release」；所有线路均失败或返回非 JSON 数组
+     * （例如镜像跑路返回 HTML 错误页）时抛异常，避免误判为「没有版本」。
      */
     suspend fun latest(): UpdateInfo? = withContext(Dispatchers.IO) {
-        parseReleases(get(API))
+        val candidates = apiCandidates()
+        var lastError: Exception? = null
+        for (candidate in candidates) {
+            try {
+                val body = getText(candidate, accept = "application/json")
+                // 先校验必须是合法 JSON 数组，防止失效镜像返回 HTTP 200 的 HTML 页被误判为「无版本」
+                if (runCatching { json.parseToJsonElement(body) as JsonArray }.getOrNull() == null) {
+                    throw IllegalStateException("镜像或接口返回了无效 JSON")
+                }
+                return@withContext parseReleases(body)
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalStateException("检查更新失败")
     }
 
     /**
@@ -246,18 +338,18 @@ object UpdateChecker {
             .getOrNull()
 
 
-    private fun get(url: String): String {
+    private fun getText(url: String, accept: String): String {
         val request = LitHttp.request(
             url = url,
             method = "GET",
             headers = mapOf(
-                "Accept" to "application/json",
+                "Accept" to accept,
                 "User-Agent" to "Luo-lit-update-checker",
                 "Referer" to RELEASES_PAGE,
             ),
         )
-        // 走跟随重定向的 client：API 域名偶有 301/302 跳转
-        return LitHttp.blocking(LitHttp.redirecting, request).use { response ->
+        // 用短超时且跟随重定向的 client：镜像失效时快速回退，最终直连 GitHub 兜底
+        return LitHttp.blocking(checkClient, request).use { response ->
             val code = response.code
             if (code !in 200..299) {
                 // GitHub 对匿名 API 限 60 次/小时/IP，超了给可操作的提示，

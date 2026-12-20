@@ -72,8 +72,8 @@ class UpdateController(
     /**
      * 回到前台时调用：按「成功冷却 2 小时 / 失败退避 30 分钟」决定要不要悄悄检查一次。
      *
-     * 探测流程先走 GitHub `/releases/latest` 的 302 `Location` 头（不消耗 60 次/小时 API 限流），
-     * 确认有新版本才拉 API 拿更新说明并**直接弹窗提醒**（同一版本只自动弹一次）。
+     * 探测流程先经国内镜像（失效则直连兜底）拉 `releases.atom` 轻量探版本号（不吃 API 配额），
+     * 确认有新版本才拉 API（同样镜像优先 → 直连兜底）拿正式版更新说明与 APK 直链并**直接弹窗提醒**。
      */
     fun checkAutoIfDue(currentVersion: String) {
         if (!store.preference.autoUpdateCheck) return
@@ -159,24 +159,30 @@ class UpdateController(
     }
 
     /**
-     * 自动检查：先用 `/releases/latest` 302 轻量探版本号（不吃 API 限流）。
-     * - 没新版本直接返回本机等效信息（0 次 API 请求）；
-     * - 有新版本再拉 API 更新说明与 APK 直链；API 若被限流/失败则用 tag 兜底信息照常弹窗下载。
+     * 自动检查：
+     * 1. 先走 `releases.atom`（国内镜像优先 → 直连兜底）轻量探版本号，不吃 API 配额；
+     *    若全部失败再试 GitHub 直连 `/releases/latest` 的 302 跳转。
+     * 2. 没新版本直接返回本机等效信息（0 次 API 请求）；
+     * 3. 有新版本再拉 API（镜像优先 → 直连兜底）确认不是 prerelease 并拿更新说明与 APK 直链；
+     *    仅当 API 确实请求失败时才用 tag 兜底信息弹窗下载（若 API 正常返回旧正式版则不误弹测试包）。
      */
     private suspend fun fetchLatestAuto(currentVersion: String): UpdateInfo? {
-        val tag = runCatching { UpdateChecker.latestTagViaRedirect() }.getOrNull()
+        val tag = runCatching { UpdateChecker.latestTagViaAtom() }.getOrNull()
+            ?: runCatching { UpdateChecker.latestTagViaRedirect() }.getOrNull()
         if (!tag.isNullOrBlank()) {
             if (compareVersions(tag, currentVersion) <= 0) {
                 return UpdateChecker.fallbackInfoForTag(tag)
             }
-            return runCatching { UpdateChecker.latest() }.getOrNull()
-                ?: UpdateChecker.fallbackInfoForTag(tag)
+            return runCatching { UpdateChecker.latest() }.getOrElse {
+                UpdateChecker.fallbackInfoForTag(tag)
+            }
         }
         return UpdateChecker.latest()
     }
 
     /**
-     * 手动检查：优先拉 API 拿完整更新说明；若 API 限流/失败，回退用 `/releases/latest` 重定向兜底。
+     * 手动检查：优先拉 API（国内镜像优先 → 直连兜底）拿完整更新说明；
+     * 若全部失败，依次回退 `/releases/latest`（直连）与 `releases.atom`（镜像优先 → 直连兜底）。
      */
     private suspend fun fetchLatestManual(currentVersion: String): UpdateInfo? {
         var apiError: Exception? = null
@@ -188,6 +194,7 @@ class UpdateController(
         }
         if (apiInfo != null) return apiInfo
         val tag = runCatching { UpdateChecker.latestTagViaRedirect() }.getOrNull()
+            ?: runCatching { UpdateChecker.latestTagViaAtom() }.getOrNull()
         if (!tag.isNullOrBlank()) {
             return UpdateChecker.fallbackInfoForTag(tag)
         }

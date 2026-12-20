@@ -26,7 +26,7 @@ object UpdateDownloader {
     /** APK 至少这么大；更小的包一定是错误页或半截文件，不该交给安装器。 */
     private const val MinApkBytes = 512 * 1024L
 
-    /** 下载专用的短连接超时客户端：直连连不上 GitHub 时 5 秒内快速回退国内镜像，避免干等 15 秒。 */
+    /** 下载专用的短连接超时客户端：某个镜像失效或连不上时 5 秒内快速切下一个，最后直连 GitHub 兜底。 */
     private val downloadClient by lazy {
         LitHttp.newClient {
             connectTimeout(5, TimeUnit.SECONDS)
@@ -43,7 +43,7 @@ object UpdateDownloader {
     }
 
     /**
-     * 下载 [url] 到 [target]，按「直连 → 镜像」候选地址自动回退，边下边回调进度。
+     * 下载 [url] 到 [target]，按「国内镜像优先 → GitHub 直连兜底」自动回退，边下边回调进度。
      *
      * 回调在 IO 线程上，界面侧只管写状态。协程被取消时：
      *  - `invokeOnCancellation` 会立刻 `call.cancel()`，断开正在阻塞的连接/读流；
