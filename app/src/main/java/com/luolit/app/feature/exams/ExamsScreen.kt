@@ -17,12 +17,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.luolit.app.core.data.chaoxing.ChaoxingHomework
+import com.luolit.app.core.data.chaoxing.ChaoxingStatus
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
@@ -48,6 +51,8 @@ import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiDropdownDefaults
 import ui.feice.mochi.basic.MochiPopoverButton
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
@@ -86,12 +91,21 @@ fun ExamsScreen(
     onDelete: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    homeworkState: HomeworkUiState = HomeworkUiState(),
+    onLoadHomework: (force: Boolean) -> Unit = {},
 ) {
     var draft by remember { mutableStateOf(ExamDraft()) }
     var editing by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var weeksOpen by remember { mutableStateOf(false) }
+    var segment by rememberSaveable { mutableStateOf(0) }
+    var homeworkFilter by rememberSaveable { mutableStateOf(HomeworkFilter.Pending) }
+    var selectedHomework by remember { mutableStateOf<ChaoxingHomework?>(null) }
+
+    LaunchedEffect(segment) {
+        if (segment == 1) onLoadHomework(false)
+    }
 
     val weekIndex = remember(state.weeks, draft.date) { weekIndexOf(draft.date, state.weeks) }
     val weekdayIndex = remember(draft.date) { weekdayIndexOf(draft.date) }
@@ -130,7 +144,7 @@ fun ExamsScreen(
     }
 
     when {
-        state.isLoading -> MochiLargeTitleScaffold(title = "考试", modifier = modifier) {
+        state.isLoading && segment == 0 -> MochiLargeTitleScaffold(title = "考试", modifier = modifier) {
             Box(
                 modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
                 contentAlignment = Alignment.Center,
@@ -141,6 +155,13 @@ fun ExamsScreen(
 
         else -> ExamsContent(
             state = state,
+            homeworkState = homeworkState,
+            segment = segment,
+            onSelectSegment = { segment = it },
+            homeworkFilter = homeworkFilter,
+            onSelectHomeworkFilter = { homeworkFilter = it },
+            onLoadHomework = onLoadHomework,
+            onOpenHomework = { selectedHomework = it },
             onTermSelected = onTermSelected,
             onRefresh = onRefresh,
             onOpenSettings = onOpenSettings,
@@ -152,6 +173,13 @@ fun ExamsScreen(
                 editing = true
             },
             modifier = modifier,
+        )
+    }
+
+    selectedHomework?.let { item ->
+        HomeworkDetailSheet(
+            item = item,
+            onDismiss = { selectedHomework = null },
         )
     }
 
@@ -435,6 +463,13 @@ fun ExamsScreen(
 @Composable
 private fun ExamsContent(
     state: ExamsUiState,
+    homeworkState: HomeworkUiState,
+    segment: Int,
+    onSelectSegment: (Int) -> Unit,
+    homeworkFilter: HomeworkFilter,
+    onSelectHomeworkFilter: (HomeworkFilter) -> Unit,
+    onLoadHomework: (force: Boolean) -> Unit,
+    onOpenHomework: (ChaoxingHomework) -> Unit,
     onTermSelected: (String) -> Unit,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -442,27 +477,38 @@ private fun ExamsContent(
     onEdit: (ExamItemUi) -> Unit,
     modifier: Modifier,
 ) {
-    val refreshing = rememberUpdatedState(state.isRefreshing)
+    val refreshing = rememberUpdatedState(if (segment == 0) state.isRefreshing else homeworkState.busy)
+    val segmentLabels = remember { persistentListOf("考试", "作业") }
+    val segmentBehavior = remember {
+        MochiSegmentedDefaults.behavior(height = 42.dp, segmentPadding = 16.dp)
+    }
 
     MochiLazyLargeTitleScaffold(
-        title = "考试",
-        // 筛选态下写「共 17 场」会和列表里 3 场的实际内容打架，得说清是全量还是筛出来的
-        subtitle = examsSubtitleOf(state),
+        title = if (segment == 0) "考试" else "作业",
+        subtitle = if (segment == 0) examsSubtitleOf(state) else homeworkSubtitleOf(homeworkState),
         modifier = modifier,
         actions = {
-            // 两个顶栏操作合进一颗 MochiBarGroup 胶囊：既贴合 iOS 26 规范，
-            // 也把顶栏的 AGSL 液态玻璃渲染节点从 2 块减到 1 块。
-            MochiBarGroup {
-                MochiBarGroupItem(onClick = onAdd, contentKey = "exams-add") {
-                    LitIcon(LitIcons.Add, contentDescription = "添加考试")
+            if (segment == 0) {
+                // 两个顶栏操作合进一颗 MochiBarGroup 胶囊：既贴合 iOS 26 规范，
+                // 也把顶栏的 AGSL 液态玻璃渲染节点从 2 块减到 1 块。
+                MochiBarGroup {
+                    MochiBarGroupItem(onClick = onAdd, contentKey = "exams-add") {
+                        LitIcon(LitIcons.Add, contentDescription = "添加考试")
+                    }
+                    MochiBarGroupItem(onClick = onOpenSettings, contentKey = "settings") {
+                        LitIcon(LitIcons.Settings, contentDescription = "设置")
+                    }
                 }
-                MochiBarGroupItem(onClick = onOpenSettings, contentKey = "settings") {
-                    LitIcon(LitIcons.Settings, contentDescription = "设置")
+            } else {
+                MochiBarGroup {
+                    MochiBarGroupItem(onClick = onOpenSettings, contentKey = "settings") {
+                        LitIcon(LitIcons.Settings, contentDescription = "设置")
+                    }
                 }
             }
         },
         onRefresh = {
-            onRefresh()
+            if (segment == 0) onRefresh() else onLoadHomework(true)
             // 让下拉刷新指示器跟着真实请求结束，而不是调用后立刻收起
             val started = withTimeoutOrNull(1_500) {
                 snapshotFlow { refreshing.value }.first { it }
@@ -474,12 +520,38 @@ private fun ExamsContent(
             }
         },
     ) {
-        examsItems(
-            state = state,
-            onTermSelected = onTermSelected,
-            onAdd = onAdd,
-            onEdit = onEdit,
-        )
+        item(key = "academic-segment") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
+            ) {
+                MochiSegmentedControl(
+                    selectedIndex = segment,
+                    onSelect = onSelectSegment,
+                    items = segmentLabels,
+                    behavior = segmentBehavior,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        if (segment == 0) {
+            examsItems(
+                state = state,
+                onTermSelected = onTermSelected,
+                onAdd = onAdd,
+                onEdit = onEdit,
+            )
+        } else {
+            homeworkItems(
+                state = homeworkState,
+                filter = homeworkFilter,
+                onSelectFilter = onSelectHomeworkFilter,
+                onOpenDetail = onOpenHomework,
+                onRetry = { onLoadHomework(true) },
+                onOpenSettings = onOpenSettings,
+            )
+        }
     }
 }
 
@@ -697,6 +769,7 @@ private fun ExamsScreenDarkPreview() {
     LitTheme(darkTheme = true, dynamicColor = false) {
         ExamsScreen(
             state = previewExamsState,
+            homeworkState = previewHomeworkState,
             onTermSelected = {},
             onRefresh = {},
             onSave = {},
@@ -705,6 +778,31 @@ private fun ExamsScreenDarkPreview() {
         )
     }
 }
+
+@Preview(name = "考试 · 大字号", showBackground = true, widthDp = 411, heightDp = 891, fontScale = 1.6f)
+@Composable
+private fun ExamsScreenLargeFontPreview() {
+    LitTheme(darkTheme = false, dynamicColor = false) {
+        ExamsScreen(
+            state = previewExamsState,
+            homeworkState = previewHomeworkState,
+            onTermSelected = {},
+            onRefresh = {},
+            onSave = {},
+            onDelete = {},
+            onOpenSettings = {},
+        )
+    }
+}
+
+private val previewHomeworkState = HomeworkUiState(
+    loaded = true,
+    items = listOf(
+        ChaoxingHomework("1", "实验四：动态规划与贪心算法报告", "《算法设计与分析》", ChaoxingStatus.Pending, "剩余5小时18分钟"),
+        ChaoxingHomework("2", "第 6 章课后习题", "《计算机网络》", ChaoxingStatus.Pending, "剩余2天4小时"),
+        ChaoxingHomework("3", "课堂小测 1", "《操作系统》", ChaoxingStatus.Finished, ""),
+    ),
+)
 
 private val previewExamsState = ExamsUiState(
     selectedTerm = "",

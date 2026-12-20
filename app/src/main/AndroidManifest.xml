@@ -13,6 +13,11 @@
     <!-- 应用内下载更新包后交给系统安装器；仍需用户在系统里允许「安装未知应用」 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Android 11+ 包可见性：允许检查并拉起超星学习通官方 App -->
+    <queries>
+        <package android:name="com.chaoxing.mobile" />
+    </queries>
+
     <application
         android:name=".LitApplication"
         android:allowBackup="false"

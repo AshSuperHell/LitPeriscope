@@ -1,0 +1,289 @@
+package com.luolit.app.core.data.chaoxing
+
+import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.net.LitHttp
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.Serializable
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.Request
+
+@Serializable
+enum class ChaoxingStatus(val label: String) {
+    Pending("未提交"),
+    Reviewing("待批阅"),
+    Finished("已完成"),
+    Unknown("其他"),
+    ;
+
+    companion object {
+        fun of(raw: String): ChaoxingStatus =
+            entries.firstOrNull { it.label == raw.trim() } ?: Unknown
+    }
+}
+
+@Serializable
+data class ChaoxingHomework(
+    val id: String,
+    val name: String,
+    val course: String,
+    val status: ChaoxingStatus,
+    /** 页面原文，例如「剩余12小时30分钟」；无截止时间为空串。 */
+    val remainRaw: String = "",
+) {
+    val isPending: Boolean get() = status == ChaoxingStatus.Pending
+    val hasDeadline: Boolean get() = remainRaw.isNotBlank()
+
+    /** 剩余分钟数，用于排序；无截止时间排最后。 */
+    val remainMinutes: Int
+        get() {
+            if (remainRaw.isBlank()) return Int.MAX_VALUE
+            var total = 0
+            numberBefore("天", remainRaw)?.let { total += it * 24 * 60 }
+            numberBefore("小时", remainRaw)?.let { total += it * 60 }
+            numberBefore("分钟", remainRaw)?.let { total += it }
+            return if (total > 0) total else Int.MAX_VALUE
+        }
+
+    /** 是否属于 24 小时内的紧迫未提交作业。 */
+    val isUrgent: Boolean get() = isPending && remainMinutes in 1 until 24 * 60
+
+    /** 右侧胶囊文案。 */
+    val pillText: String
+        get() = when {
+            status != ChaoxingStatus.Pending -> status.label
+            remainRaw.isBlank() -> "无截止时间"
+            else -> shortRemain(remainRaw)
+        }
+
+    private fun shortRemain(raw: String): String {
+        val text = raw.removePrefix("剩余").trim()
+        val days = numberBefore("天", text)
+        val hours = numberBefore("小时", text)
+        val minutes = numberBefore("分钟", text)
+        return when {
+            days != null && days > 0 -> "剩 ${days} 天"
+            hours != null && hours > 0 -> "剩 ${hours} 小时"
+            minutes != null && minutes > 0 -> "剩 ${minutes} 分钟"
+            else -> text.ifBlank { "待提交" }
+        }
+    }
+
+    private fun numberBefore(unit: String, text: String): Int? {
+        val idx = text.indexOf(unit)
+        if (idx <= 0) return null
+        var start = idx - 1
+        while (start >= 0 && text[start].isDigit()) start--
+        val digits = text.substring(start + 1, idx)
+        return digits.toIntOrNull()
+    }
+}
+
+/**
+ * 超星学习通作业服务（只读）。
+ *
+ * 链路：携带学校统一身份认证 `ids.lit.edu.cn` 的 Cookie 访问 `SSO_ENTRY`，
+ * 顺着服务端 302 完成免登后拿到超星会话 Cookie，再拉取移动端作业列表页 HTML 解析。
+ * 不复用任何抓包里写死的设备标识（`schild`/`device`），只使用通用移动浏览器 UA。
+ */
+object ChaoxingService {
+
+    const val SSO_ENTRY = "http://lit.fysso.chaoxing.com/sso/lit"
+    const val PORTAL_ENTRY = "http://lit1.fanya.chaoxing.com/portal"
+    const val WORK_LIST_URL = "https://mooc1-api.chaoxing.com/mooc-ans/work/stu-work"
+    const val APP_PACKAGE = "com.chaoxing.mobile"
+
+    private const val TAG = "Chaoxing"
+    private const val MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
+
+    private val LI_BLOCK = Regex("""<li\b[^>]*>([\s\S]*?)</li>""", RegexOption.IGNORE_CASE)
+    private val P_TAG = Regex("""<p\b[^>]*>([\s\S]*?)</p>""", RegexOption.IGNORE_CASE)
+    private val SPAN_TAG = Regex("""<span\b[^>]*>([\s\S]*?)</span>""", RegexOption.IGNORE_CASE)
+    private val HTML_TAG = Regex("""<[^>]+>""")
+    private val WHITESPACE = Regex("""\s+""")
+
+    /** 用 `ids.lit.edu.cn` 的现有会话静默换取超星登录态并拉取全部作业。 */
+    fun fetchHomeworks(idsCookie: String): List<ChaoxingHomework> {
+        if (idsCookie.isBlank()) {
+            throw ApiException(true, "请先登录学校统一身份认证")
+        }
+        val t0 = System.currentTimeMillis()
+        val jar = MemoryCookieJar(idsCookie)
+        val client = LitHttp.newClient {
+            connectTimeout(8, TimeUnit.SECONDS)
+            readTimeout(15, TimeUnit.SECONDS)
+            followRedirects(true)
+            followSslRedirects(true)
+            cookieJar(jar)
+        }
+
+        val ssoRequest = Request.Builder()
+            .url(SSO_ENTRY)
+            .header("User-Agent", MOBILE_UA)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .build()
+
+        val ssoOk = LitHttp.blocking(client, ssoRequest).use { resp ->
+            val finalUrl = resp.request.url.toString()
+            val body = resp.body.string()
+            if (isLoginPage(finalUrl, body)) {
+                AuthLog.record(TAG, "sso expired final=${AuthLog.sanitizeUrl(finalUrl)}")
+                throw ApiException(true, "统一身份认证已失效，请重新登录")
+            }
+            jar.hasChaoxingAuth()
+        }
+        if (!ssoOk) {
+            AuthLog.record(TAG, "sso missing chaoxing cookie ms=${System.currentTimeMillis() - t0}")
+            throw ApiException(false, "未能完成学习通免登，请稍后重试")
+        }
+
+        val listRequest = Request.Builder()
+            .url(WORK_LIST_URL)
+            .header("User-Agent", MOBILE_UA)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Referer", PORTAL_ENTRY)
+            .build()
+
+        return LitHttp.blocking(client, listRequest).use { resp ->
+            val finalUrl = resp.request.url.toString()
+            val code = resp.code
+            val html = resp.body.string()
+            val ms = System.currentTimeMillis() - t0
+            if (isLoginPage(finalUrl, html) || html.contains("passport2.chaoxing.com/login")) {
+                AuthLog.record(TAG, "list auth-expired code=$code ms=$ms")
+                throw ApiException(true, "学习通登录已失效，请下拉重试")
+            }
+            if (code !in 200..299) {
+                AuthLog.record(TAG, "list http-error code=$code ms=$ms")
+                throw ApiException(false, "学习通返回异常（HTTP $code）")
+            }
+            val items = parse(html)
+            if (items.isEmpty() && !html.contains("<ul class=\"nav\">")) {
+                AuthLog.record(TAG, "list structure-unknown len=${html.length} ms=$ms")
+                throw ApiException(false, "学习通作业页结构有变化或暂不可用")
+            }
+            AuthLog.record(TAG, "list ok count=${items.size} ms=$ms")
+            items
+        }
+    }
+
+    /** 解析 `stu-work` HTML，按剩余时间由近到远排序（无截止时间排最后）。 */
+    fun parse(html: String): List<ChaoxingHomework> {
+        val result = mutableListOf<ChaoxingHomework>()
+        for (liMatch in LI_BLOCK.findAll(html)) {
+            val block = liMatch.groupValues[1]
+            val rawName = P_TAG.find(block)?.groupValues?.get(1) ?: continue
+            val name = cleanText(rawName)
+            if (name.isBlank()) continue
+
+            var status = ChaoxingStatus.Unknown
+            var course = ""
+            var remain = ""
+            for (spanMatch in SPAN_TAG.findAll(block)) {
+                val text = cleanText(spanMatch.groupValues[1])
+                if (text.isBlank()) continue
+                val matched = ChaoxingStatus.of(text)
+                when {
+                    matched != ChaoxingStatus.Unknown -> status = matched
+                    text.contains("《") -> course = text
+                    text.contains("剩余") -> remain = text
+                }
+            }
+            // 没有状态字样的列表项（例如导航菜单）一律忽略
+            if (status == ChaoxingStatus.Unknown) continue
+            val id = "${name}|${course}|${status.name}"
+            result += ChaoxingHomework(
+                id = id,
+                name = name,
+                course = course,
+                status = status,
+                remainRaw = remain,
+            )
+        }
+        return result.sortedWith(
+            compareBy<ChaoxingHomework> { it.remainMinutes }
+                .thenBy { it.name },
+        )
+    }
+
+    private fun isLoginPage(url: String, html: String): Boolean =
+        url.contains("authserver/login", ignoreCase = true) ||
+            html.contains("id=\"loginForm\"") ||
+            html.contains("id='loginForm'")
+
+    private fun cleanText(raw: String): String =
+        decodeEntities(HTML_TAG.replace(raw, " "))
+            .replace(WHITESPACE, " ")
+            .trim()
+
+    private fun decodeEntities(text: String): String = text
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
+
+    /** 仅用于单次 SSO 跳转链的内存 Cookie 容器，不污染全局 WebView。 */
+    private class MemoryCookieJar(initialIdsCookie: String) : CookieJar {
+        private val lock = Any()
+        private val store = mutableListOf<Cookie>()
+
+        init {
+            initialIdsCookie.split(';')
+                .map { it.trim() }
+                .filter { it.contains('=') }
+                .forEach { pair ->
+                    val idx = pair.indexOf('=')
+                    val name = pair.substring(0, idx).trim()
+                    val value = pair.substring(idx + 1).trim()
+                    if (name.isNotEmpty()) {
+                        store += Cookie.Builder()
+                            .name(name)
+                            .value(value)
+                            .domain("ids.lit.edu.cn")
+                            .path("/")
+                            .build()
+                    }
+                }
+        }
+
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            synchronized(lock) {
+                for (incoming in cookies) {
+                    store.removeAll {
+                        it.name == incoming.name &&
+                            it.domain == incoming.domain &&
+                            it.path == incoming.path
+                    }
+                    store += incoming
+                }
+            }
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val now = System.currentTimeMillis()
+            synchronized(lock) {
+                store.removeAll { it.expiresAt < now }
+                return store.filter { it.matches(url) }
+            }
+        }
+
+        fun hasChaoxingAuth(): Boolean = synchronized(lock) {
+            store.any { cookie ->
+                cookie.domain.contains("chaoxing.com", ignoreCase = true) &&
+                    cookie.name in AUTH_COOKIE_NAMES &&
+                    cookie.value.isNotBlank()
+            }
+        }
+
+        companion object {
+            private val AUTH_COOKIE_NAMES = setOf("p_auth_token", "_uid", "UID")
+        }
+    }
+}

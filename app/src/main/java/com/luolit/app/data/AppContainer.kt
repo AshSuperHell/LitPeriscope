@@ -7,6 +7,7 @@ import com.luolit.app.data.campus.CampusCoordinator
 import com.luolit.app.data.campus.CardController
 import com.luolit.app.data.campus.PowerController
 import com.luolit.app.data.campus.SsoController
+import com.luolit.app.data.chaoxing.HomeworkController
 import com.luolit.app.data.charger.ChargerController
 import com.luolit.app.data.checkin.CheckinController
 import com.luolit.app.data.dav.DavController
@@ -165,6 +166,11 @@ class AppContainer(val store: Store) {
     /** 充电桩：校园生活页的只读找桩入口，实时插座状态来自公开接口。 */
     val chargers: ChargerController by lazy {
         ChargerController(store, appScope)
+    }
+
+    /** 学习通作业：挂在「学业」页「作业」分段下，懒加载 + 5 分钟缓存。 */
+    val homework: HomeworkController by lazy {
+        HomeworkController(store, gate, appScope)
     }
 
     /**

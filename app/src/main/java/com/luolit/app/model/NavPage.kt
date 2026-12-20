@@ -20,7 +20,7 @@ enum class NavPage(
 ) {
     Overview("overview", "概览"),
     Schedule("schedule", "课表"),
-    Exams("exams", "考试"),
+    Exams("exams", "学业"),
     Grades("grades", "成绩"),
     Campus("campus", "校园生活"),
     ;
