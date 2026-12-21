@@ -95,6 +95,10 @@ class ChargerController internal constructor(
         if (_ui.value.area == area) return
         _ui.update { it.copy(area = area, visibleLimit = ChargerUiState.PAGE_SIZE) }
         ensurePrice(area)
+        val state = _ui.value
+        if (state.loaded && !state.loading && !state.refreshing) {
+            ensureStatuses(nearestIds(catalog, area, state.locationLat, state.locationLng))
+        }
     }
 
     fun updateQuery(query: String) {
@@ -104,27 +108,19 @@ class ChargerController internal constructor(
 
     fun selectSort(sort: ChargerSort) {
         _ui.update { it.copy(sort = sort, visibleLimit = ChargerUiState.PAGE_SIZE) }
-        // 按「空闲最多」排序需要知道当前区域全部设备的空闲数，一次补全后缓存；
-        // 默认「距离最近」只用懒加载可见的 30 个，不预先请求整个校外 200+ 个设备。
-        if (sort == ChargerSort.Available) {
-            val area = _ui.value.area
-            val ids = _ui.value.devices
-                .filter { inArea(it.stationId, area) }
-                .map { it.id }
-            ensureStatuses(ids)
-        }
     }
 
     fun loadMore() {
         _ui.update { it.copy(visibleLimit = it.visibleLimit + ChargerUiState.PAGE_SIZE) }
     }
 
-    /** 给当前可见设备补拉实时状态，已缓存/请求中的 ID 不再发请求。 */
+    /** 给当前可见设备补拉实时状态，单批最多 10 台；已缓存/请求中的 ID 不再发请求。 */
     fun ensureStatuses(ids: List<Long>) {
         if (ids.isEmpty() || _ui.value.loading || _ui.value.refreshing) return
-        val missing = ids.distinct().filter { id ->
-            id > 0L && !statusCache.containsKey(id) && inFlightStatusIds.add(id)
-        }
+        val missing = ids.distinct()
+            .filter { id -> id > 0L && !statusCache.containsKey(id) && !inFlightStatusIds.contains(id) }
+            .take(ChargerUiState.PAGE_SIZE)
+            .filter { id -> inFlightStatusIds.add(id) }
         if (missing.isEmpty()) return
         val gen = refreshGeneration
         _ui.update { it.copy(loadingMore = true) }
@@ -215,6 +211,22 @@ class ChargerController internal constructor(
     private fun inArea(stationId: Long, area: ChargerArea): Boolean =
         stationId == area.stationId
 
+    /** 按与 [ChargerMapper] 相同的距离口径，选出指定校区最近的若干台设备 ID。 */
+    private fun nearestIds(
+        entries: List<CatalogCharger>,
+        area: ChargerArea,
+        lat: Double,
+        lng: Double,
+        limit: Int = ChargerUiState.PAGE_SIZE,
+    ): List<Long> = entries
+        .filter { inArea(it.stationId, area) }
+        .sortedWith(
+            compareBy<CatalogCharger> { metersBetween(it.lat, it.lng, lat, lng) ?: Int.MAX_VALUE }
+                .thenBy { it.name },
+        )
+        .take(limit)
+        .map { it.id }
+
     fun refresh() {
         val current = _ui.value
         if (current.loading || current.refreshing) return
@@ -232,6 +244,7 @@ class ChargerController internal constructor(
                 loading = first,
                 refreshing = !first,
                 loadingMore = false,
+                visibleLimit = ChargerUiState.PAGE_SIZE,
                 error = null,
                 hasLocationPermission = allowed,
                 refreshVersion = it.refreshVersion + 1,
@@ -240,17 +253,23 @@ class ChargerController internal constructor(
         refreshJob = scope.launch {
             try {
                 val entries = withContext(ioDispatcher) { catalog }
-                // 计费规则与定位在后台并行更新；下面一次性拉齐全部校内站点（39 台 < 单批上限 80）的实时状态
+                // 计费规则与定位在后台并行更新；实时状态按距离只刷新当前校区最近的 10 台，避免一次请求过多
                 ensurePrice(_ui.value.area)
                 if (allowed) locateNow()
 
+                val targetIds = nearestIds(
+                    entries = entries,
+                    area = _ui.value.area,
+                    lat = _ui.value.locationLat,
+                    lng = _ui.value.locationLng,
+                )
                 var statusError: Exception? = null
                 try {
-                    val fetched = if (entries.isEmpty()) {
+                    val fetched = if (targetIds.isEmpty()) {
                         emptyMap()
                     } else {
                         withContext(ioDispatcher) {
-                            fetchStatusesRemote(entries.map { it.id })
+                            fetchStatusesRemote(targetIds)
                         }
                     }
                     if (gen != refreshGeneration) return@launch
@@ -346,6 +365,10 @@ class ChargerController internal constructor(
                             )
                         },
                     )
+                }
+                val latest = _ui.value
+                if (latest.loaded && !latest.loading && !latest.refreshing) {
+                    ensureStatuses(nearestIds(catalog, latest.area, gcj.lat, gcj.lng))
                 }
             } catch (e: CancellationException) {
                 throw e

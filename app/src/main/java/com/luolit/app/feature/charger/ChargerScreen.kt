@@ -43,6 +43,7 @@ import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.model.ChargerArea
 import com.luolit.app.model.ChargerSort
+import com.luolit.app.model.ChargerUiState
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -88,22 +89,12 @@ fun ChargerScreen(
     var sortOpen by remember { mutableStateOf(false) }
     var priceOpen by remember { mutableStateOf(false) }
 
-    // 补拉尚未拿到状态的可见设备（进入与刷新已批量拉取全校站点，这里仅作兜底）
-    LaunchedEffect(state.area, state.sort, state.query, state.visibleLimit, state.loaded, state.refreshing) {
-        if (state.loaded && !state.loading && !state.refreshing && state.error == null && state.items.isNotEmpty()) {
-            actions.ensureStatuses(state.items.map { it.id })
+    val visibleIds = state.items.map { it.id }
+    // 为当前可见设备补拉尚未拿到状态的记录（单批最多 10 台，缓存命中的不重复请求）
+    LaunchedEffect(visibleIds, state.loaded, state.loading, state.refreshing, state.error) {
+        if (state.loaded && !state.loading && !state.refreshing && state.error == null && visibleIds.isNotEmpty()) {
+            actions.ensureStatuses(visibleIds)
         }
-    }
-
-    // 滑到列表底部附近自动追加下一页（每页 30 台）
-    LaunchedEffect(listState, state.hasMore, state.items.size) {
-        if (!state.hasMore) return@LaunchedEffect
-        snapshotFlow {
-            val info = listState.layoutInfo
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
-        }.first { it }
-        actions.loadMore()
     }
     val areaItems = remember {
         persistentListOf(
@@ -347,6 +338,29 @@ fun ChargerScreen(
                             chevron = true,
                             onClick = { onOpenCharger(item.id) },
                         )
+                    }
+                }
+                if (state.hasMore) {
+                    item(key = "charger-load-more") {
+                        val remaining = (state.matchedCount - state.items.size).coerceAtLeast(0)
+                        val nextBatch = minOf(remaining, ChargerUiState.PAGE_SIZE)
+                        MochiButton(
+                            onClick = actions::loadMore,
+                            enabled = !state.loadingMore,
+                            style = MochiButtonStyle.Tonal,
+                            minHeight = 40.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                if (state.loadingMore) {
+                                    "正在加载…"
+                                } else {
+                                    "加载更多 $nextBatch 台（剩余 $remaining 台）"
+                                },
+                            )
+                        }
                     }
                 }
             }

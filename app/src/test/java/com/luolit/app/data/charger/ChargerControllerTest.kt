@@ -3,6 +3,7 @@ package com.luolit.app.data.charger
 import com.luolit.app.core.data.charger.ChargerService
 import com.luolit.app.data.DeviceLocation
 import com.luolit.app.model.ChargerArea
+import com.luolit.app.model.ChargerUiState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -19,41 +20,46 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChargerControllerTest {
 
-    private val sampleCatalog = listOf(
+    private val kaiyuanChargers = (1..12).map { index ->
         ChargerController.CatalogCharger(
-            id = 101L,
-            sn = "SN101",
-            name = "开元1号充电站",
+            id = 100L + index,
+            sn = "SN${100 + index}",
+            name = "开元${index.toString().padStart(2, '0')}号充电站",
             stationId = ChargerArea.Kaiyuan.stationId!!,
             stationName = "洛阳理工学院开元校区",
             address = "开元大道",
-            lat = 34.612323,
+            // 按 index 递增逐渐远离默认坐标 (34.612323, 112.422146)
+            lat = 34.612323 + index * 0.001,
             lng = 112.422146,
             totalPorts = 4,
-        ),
-        ChargerController.CatalogCharger(
-            id = 201L,
-            sn = "SN201",
-            name = "王城1号充电站",
-            stationId = ChargerArea.Wangcheng.stationId!!,
-            stationName = "洛阳理工学院王城校区",
-            address = "王城大道",
-            lat = 34.609895,
-            lng = 112.435709,
-            totalPorts = 4,
-        ),
-        ChargerController.CatalogCharger(
-            id = 301L,
-            sn = "SN301",
-            name = "九都1号充电站",
-            stationId = ChargerArea.Jiudu.stationId!!,
-            stationName = "洛阳理工学院九都校区",
-            address = "九都东路",
-            lat = 34.649947,
-            lng = 112.414026,
-            totalPorts = 2,
-        ),
+        )
+    }
+
+    private val wangchengCharger = ChargerController.CatalogCharger(
+        id = 201L,
+        sn = "SN201",
+        name = "王城01号充电站",
+        stationId = ChargerArea.Wangcheng.stationId!!,
+        stationName = "洛阳理工学院王城校区",
+        address = "王城大道",
+        lat = 34.609895,
+        lng = 112.435709,
+        totalPorts = 4,
     )
+
+    private val jiuduCharger = ChargerController.CatalogCharger(
+        id = 301L,
+        sn = "SN301",
+        name = "九都01号充电站",
+        stationId = ChargerArea.Jiudu.stationId!!,
+        stationName = "洛阳理工学院九都校区",
+        address = "九都东路",
+        lat = 34.649947,
+        lng = 112.414026,
+        totalPorts = 2,
+    )
+
+    private val sampleCatalog = kaiyuanChargers.reversed() + wangchengCharger + jiuduCharger
 
     private fun status(id: Long, vararg ports: String) = ChargerService.Status(
         chargerId = id,
@@ -79,7 +85,7 @@ class ChargerControllerTest {
     )
 
     @Test
-    fun `首次进入刷新一次即拉齐各校区站点实时状态`() = runTest {
+    fun `首次进入按距离只刷新当前校区最近的十台设备`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val requestedIds = mutableListOf<List<Long>>()
         val controller = ChargerController(
@@ -87,11 +93,10 @@ class ChargerControllerTest {
             loadCatalogData = { sampleCatalog },
             fetchStatusesRemote = { ids ->
                 requestedIds += ids
-                mapOf(
-                    101L to status(101L, "IDLE", "IDLE", "CHARGING", "CHARGING"),
-                    201L to status(201L, "IDLE", "CHARGING", "CHARGING", "CHARGING"),
-                    301L to status(301L, "IDLE", "IDLE"),
-                )
+                ids.associateWith { id ->
+                    if (id == 101L) status(id, "IDLE", "IDLE", "CHARGING", "CHARGING")
+                    else status(id, "IDLE", "CHARGING", "CHARGING", "CHARGING")
+                }
             },
             fetchChargerRemote = ::emptyDetail,
             hasLocationPermission = { false },
@@ -109,20 +114,58 @@ class ChargerControllerTest {
         assertFalse(state.loading)
         assertFalse(state.refreshing)
         assertNull(state.error)
-        assertEquals(listOf(listOf(101L, 201L, 301L)), requestedIds)
-        assertEquals(3, state.devices.size)
-        assertTrue(state.devices.all { it.statusLoaded })
-        assertEquals(2, state.devices.first { it.id == 101L }.availablePorts)
-        assertEquals(1, state.devices.first { it.id == 201L }.availablePorts)
-        assertEquals(2, state.devices.first { it.id == 301L }.availablePorts)
+        assertEquals(ChargerUiState.PAGE_SIZE, state.visibleLimit)
 
-        // 切换到王城/九都直接复用已拉取的实时状态，不额外发请求
-        controller.selectArea(ChargerArea.Wangcheng)
-        controller.ensureStatuses(state.devices.filter { it.stationId == ChargerArea.Wangcheng.stationId }.map { it.id })
-        controller.selectArea(ChargerArea.Jiudu)
-        controller.ensureStatuses(state.devices.filter { it.stationId == ChargerArea.Jiudu.stationId }.map { it.id })
+        val expectedNearest = (101L..110L).toList()
+        assertEquals(listOf(expectedNearest), requestedIds)
+        assertTrue(expectedNearest.all { id -> state.devices.first { it.id == id }.statusLoaded })
+        assertEquals(2, state.devices.first { it.id == 101L }.availablePorts)
+        assertFalse(state.devices.first { it.id == 111L }.statusLoaded)
+        assertFalse(state.devices.first { it.id == 112L }.statusLoaded)
+        assertFalse(state.devices.first { it.id == 201L }.statusLoaded)
+        assertFalse(state.devices.first { it.id == 301L }.statusLoaded)
+
+        // 加载更多后按需补拉第 11、12 台
+        controller.loadMore()
+        controller.ensureStatuses((101L..112L).toList())
+        advanceUntilIdle()
+        assertEquals(listOf(expectedNearest, listOf(111L, 112L)), requestedIds)
+        assertTrue(controller.ui.value.devices.first { it.id == 111L }.statusLoaded)
+        assertTrue(controller.ui.value.devices.first { it.id == 112L }.statusLoaded)
+    }
+
+    @Test
+    fun `切换校区按距离补拉该校区最近十台不重复请求已缓存设备`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val requestedIds = mutableListOf<List<Long>>()
+        val controller = ChargerController(
+            scope = this,
+            loadCatalogData = { sampleCatalog },
+            fetchStatusesRemote = { ids ->
+                requestedIds += ids
+                ids.associateWith { id -> status(id, "IDLE", "CHARGING") }
+            },
+            fetchChargerRemote = ::emptyDetail,
+            hasLocationPermission = { false },
+            locateDevice = { null },
+            ioDispatcher = dispatcher,
+            defaultDispatcher = dispatcher,
+            locateSpinMinMs = 0L,
+        )
+
+        controller.refresh()
         advanceUntilIdle()
         assertEquals(1, requestedIds.size)
+
+        controller.selectArea(ChargerArea.Wangcheng)
+        advanceUntilIdle()
+        assertEquals(listOf((101L..110L).toList(), listOf(201L)), requestedIds)
+        assertTrue(controller.ui.value.devices.first { it.id == 201L }.statusLoaded)
+
+        // 切回开元不再重复请求已缓存的前十台
+        controller.selectArea(ChargerArea.Kaiyuan)
+        advanceUntilIdle()
+        assertEquals(2, requestedIds.size)
     }
 
     @Test
@@ -133,14 +176,13 @@ class ChargerControllerTest {
         val controller = ChargerController(
             scope = this,
             loadCatalogData = { sampleCatalog },
-            fetchStatusesRemote = {
+            fetchStatusesRemote = { ids ->
                 callCount++
                 if (callCount == 1) {
-                    mapOf(
-                        101L to status(101L, "IDLE", "IDLE", "CHARGING", "CHARGING"),
-                        201L to status(201L, "IDLE", "CHARGING", "CHARGING", "CHARGING"),
-                        301L to status(301L, "IDLE", "CHARGING"),
-                    )
+                    ids.associateWith { id ->
+                        if (id == 101L) status(id, "IDLE", "IDLE", "CHARGING", "CHARGING")
+                        else status(id, "IDLE", "CHARGING", "CHARGING", "CHARGING")
+                    }
                 } else {
                     secondBatch.await()
                 }
@@ -155,6 +197,8 @@ class ChargerControllerTest {
 
         controller.refresh()
         advanceUntilIdle()
+        controller.loadMore()
+        assertEquals(20, controller.ui.value.visibleLimit)
         assertEquals(2, controller.ui.value.devices.first { it.id == 101L }.availablePorts)
 
         controller.refresh()
@@ -163,23 +207,23 @@ class ChargerControllerTest {
         val during = controller.ui.value
         assertTrue(during.refreshing)
         assertTrue(during.loaded)
+        assertEquals(ChargerUiState.PAGE_SIZE, during.visibleLimit)
         assertEquals(2, during.devices.first { it.id == 101L }.availablePorts)
         assertTrue(during.devices.first { it.id == 101L }.statusLoaded)
 
         secondBatch.complete(
-            mapOf(
-                101L to status(101L, "IDLE", "CHARGING", "CHARGING", "CHARGING"),
-                201L to status(201L, "IDLE", "IDLE", "IDLE", "CHARGING"),
-                301L to status(301L, "CHARGING", "CHARGING"),
-            ),
+            (101L..110L).associateWith { id ->
+                if (id == 101L) status(id, "IDLE", "CHARGING", "CHARGING", "CHARGING")
+                else status(id, "IDLE", "IDLE", "IDLE", "CHARGING")
+            },
         )
         advanceUntilIdle()
 
         val after = controller.ui.value
         assertFalse(after.refreshing)
         assertEquals(1, after.devices.first { it.id == 101L }.availablePorts)
-        assertEquals(3, after.devices.first { it.id == 201L }.availablePorts)
-        assertEquals(0, after.devices.first { it.id == 301L }.availablePorts)
+        assertEquals(3, after.devices.first { it.id == 102L }.availablePorts)
+        assertFalse(after.devices.first { it.id == 111L }.statusLoaded)
     }
 
     @Test
@@ -189,9 +233,9 @@ class ChargerControllerTest {
         val controller = ChargerController(
             scope = this,
             loadCatalogData = { sampleCatalog },
-            fetchStatusesRemote = {
+            fetchStatusesRemote = { ids ->
                 if (shouldFail) throw IllegalStateException("网络异常")
-                mapOf(101L to status(101L, "IDLE", "IDLE", "CHARGING", "CHARGING"))
+                ids.associateWith { id -> status(id, "IDLE", "IDLE", "CHARGING", "CHARGING") }
             },
             fetchChargerRemote = ::emptyDetail,
             hasLocationPermission = { false },
@@ -209,7 +253,7 @@ class ChargerControllerTest {
         assertFalse(failed.loading)
         assertFalse(failed.refreshing)
         assertEquals("网络异常", failed.error)
-        assertEquals(3, failed.devices.size)
+        assertEquals(sampleCatalog.size, failed.devices.size)
         assertFalse(failed.devices.first { it.id == 101L }.statusLoaded)
 
         shouldFail = false
@@ -229,9 +273,9 @@ class ChargerControllerTest {
         val controller = ChargerController(
             scope = this,
             loadCatalogData = { sampleCatalog },
-            fetchStatusesRemote = {
+            fetchStatusesRemote = { ids ->
                 if (shouldFail) throw IllegalStateException("超时")
-                mapOf(101L to status(101L, "IDLE", "IDLE", "IDLE", "CHARGING"))
+                ids.associateWith { id -> status(id, "IDLE", "IDLE", "IDLE", "CHARGING") }
             },
             fetchChargerRemote = ::emptyDetail,
             hasLocationPermission = { false },
@@ -257,47 +301,106 @@ class ChargerControllerTest {
     }
 
     @Test
-    fun `定位完成后保存正确经纬度供后续刷新复用`() = runTest {
+    fun `定位完成后保存正确经纬度并补拉新进入前十的设备`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
+        val requestedIds = mutableListOf<List<Long>>()
+        val locateDeferred = CompletableDeferred<DeviceLocation.Fix?>()
         val controller = ChargerController(
             scope = this,
             loadCatalogData = { sampleCatalog },
-            fetchStatusesRemote = {
-                mapOf(101L to status(101L, "IDLE", "CHARGING", "CHARGING", "CHARGING"))
+            fetchStatusesRemote = { ids ->
+                requestedIds += ids
+                ids.associateWith { id -> status(id, "IDLE", "CHARGING", "CHARGING", "CHARGING") }
             },
             fetchChargerRemote = ::emptyDetail,
             hasLocationPermission = { true },
-            locateDevice = {
-                DeviceLocation.Fix(
-                    lngWgs84 = 112.422146,
-                    latWgs84 = 34.612323,
-                    lngBd09 = 112.428,
-                    latBd09 = 34.618,
-                    accuracyMeters = 10f,
-                    provider = "test",
-                )
-            },
+            locateDevice = { locateDeferred.await() },
             ioDispatcher = dispatcher,
             defaultDispatcher = dispatcher,
             locateSpinMinMs = 0L,
         )
 
+        // 首次刷新先按默认坐标拉取 101..110，此时定位仍挂起
         controller.refresh()
+        runCurrent()
+        assertEquals(listOf((101L..110L).toList()), requestedIds)
+        assertTrue(controller.ui.value.loaded)
+        assertFalse(controller.ui.value.devices.first { it.id == 112L }.statusLoaded)
+
+        // 真实定位落在 112 号设备附近，应自动补拉新进入前十的 111、112
+        locateDeferred.complete(
+            DeviceLocation.Fix(
+                lngWgs84 = 112.422146,
+                latWgs84 = 34.612323 + 12 * 0.001,
+                lngBd09 = 112.428,
+                latBd09 = 34.630,
+                accuracyMeters = 10f,
+                provider = "test",
+            ),
+        )
         advanceUntilIdle()
 
         val first = controller.ui.value
         assertTrue(first.usingRealLocation)
-        assertEquals(34.61, first.locationLat, 0.05)
-        assertEquals(112.42, first.locationLng, 0.05)
-        val distFirst = first.devices.first { it.id == 101L }.distanceMeters
+        assertEquals(34.624, first.locationLat, 0.01)
+        assertEquals(112.422, first.locationLng, 0.01)
+        val distFirst = first.devices.first { it.id == 112L }.distanceMeters
         assertNotNull(distFirst)
-        assertTrue("预期距开元校区 1km 内，实际 ${distFirst}m", distFirst!! < 1_000)
+        assertTrue("预期距 112 号设备 1km 内，实际 ${distFirst}m", distFirst!! < 1_000)
+        assertTrue(first.devices.first { it.id == 112L }.statusLoaded)
+        assertTrue(first.devices.first { it.id == 111L }.statusLoaded)
+        assertEquals(2, requestedIds.size)
+        assertTrue(requestedIds[1].containsAll(listOf(111L, 112L)))
+        assertTrue(requestedIds[1].size <= ChargerUiState.PAGE_SIZE)
 
         controller.refresh()
         advanceUntilIdle()
 
-        val distSecond = controller.ui.value.devices.first { it.id == 101L }.distanceMeters
+        val distSecond = controller.ui.value.devices.first { it.id == 112L }.distanceMeters
         assertNotNull(distSecond)
         assertTrue("二次刷新后距离仍应在 1km 内，实际 ${distSecond}m", distSecond!! < 1_000)
+    }
+
+    @Test
+    fun `单次补拉严格限制最多十台且不泄漏在途状态`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val extraCatalog = (1..15).map { index ->
+            ChargerController.CatalogCharger(
+                id = 500L + index,
+                sn = "SN${500 + index}",
+                name = "测试${index.toString().padStart(2, '0')}号充电站",
+                stationId = ChargerArea.Kaiyuan.stationId!!,
+                stationName = "洛阳理工学院开元校区",
+                address = "开元大道",
+                lat = 34.612323 + index * 0.001,
+                lng = 112.422146,
+                totalPorts = 4,
+            )
+        }
+        val requestedIds = mutableListOf<List<Long>>()
+        val controller = ChargerController(
+            scope = this,
+            loadCatalogData = { extraCatalog },
+            fetchStatusesRemote = { ids ->
+                requestedIds += ids
+                ids.associateWith { id -> status(id, "IDLE", "CHARGING") }
+            },
+            fetchChargerRemote = ::emptyDetail,
+            hasLocationPermission = { false },
+            locateDevice = { null },
+            ioDispatcher = dispatcher,
+            defaultDispatcher = dispatcher,
+            locateSpinMinMs = 0L,
+        )
+
+        val allIds = (501L..515L).toList()
+        controller.ensureStatuses(allIds)
+        advanceUntilIdle()
+        assertEquals(listOf((501L..510L).toList()), requestedIds)
+
+        // 再次调用应能正常拉取之前被截断的 511..515（未被泄漏到 inFlightStatusIds）
+        controller.ensureStatuses(allIds)
+        advanceUntilIdle()
+        assertEquals(listOf((501L..510L).toList(), (511L..515L).toList()), requestedIds)
     }
 }
