@@ -121,20 +121,21 @@ internal fun ScheduleWeekGridCard(
         }
     }
 
-    MochiListCard(modifier = modifier) {
+    MochiListCard(
+        modifier = modifier.weekAxisSwipe(
+            state = axisState,
+            currentPage = weekIndex,
+            pageCount = pages.size,
+            maxSwipePage = maxSwipeIndex,
+            canPrevious = canPrevious,
+            canNext = canNext,
+            onWeekSelected = onWeekSelected,
+            isPageActive = isPageActive,
+        ),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weekAxisSwipe(
-                    state = axisState,
-                    currentPage = weekIndex,
-                    pageCount = pages.size,
-                    maxSwipePage = maxSwipeIndex,
-                    canPrevious = canPrevious,
-                    canNext = canNext,
-                    onWeekSelected = onWeekSelected,
-                    isPageActive = isPageActive,
-                )
                 .padding(horizontal = 8.dp, vertical = 10.dp),
         ) {
             // 表头：左侧固定月份 + 右侧横轴滑动的星期与日期

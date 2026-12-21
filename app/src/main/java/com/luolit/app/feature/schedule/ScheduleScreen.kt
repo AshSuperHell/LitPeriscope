@@ -30,7 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -341,83 +344,157 @@ private fun ScheduleControlRow(
     val dropdownBehavior = remember {
         MochiDropdownDefaults.behavior(align = MochiAlign.End)
     }
+    val backLabel = "回到本周"
+    val backTextStyle = emph(MochiTheme.textStyles.subhead, FontWeight.Medium)
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val reservedBackWidthPx = remember(textMeasurer, backTextStyle, density) {
+        val textWidth = textMeasurer.measure(backLabel, style = backTextStyle).size.width
+        with(density) {
+            maxOf(
+                CONTROL_HEIGHT.roundToPx(),
+                textWidth + (BACK_BUTTON_HORIZONTAL_PADDING * 2).roundToPx(),
+            )
+        }
+    }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MochiSegmentedControl(
-            selectedIndex = if (state.viewMode == ScheduleViewMode.Week) 0 else 1,
-            onSelect = { idx ->
-                onViewModeSelected(if (idx == 0) ScheduleViewMode.Week else ScheduleViewMode.Day)
-            },
-            items = modeLabels,
-            behavior = modeBehavior,
-        )
-
-        if (!state.isCurrentWeek) {
+    ScheduleControlBarLayout(
+        showBackButton = !state.isCurrentWeek,
+        reservedBackWidthPx = reservedBackWidthPx,
+        modeControl = {
+            MochiSegmentedControl(
+                selectedIndex = if (state.viewMode == ScheduleViewMode.Week) 0 else 1,
+                onSelect = { idx ->
+                    onViewModeSelected(if (idx == 0) ScheduleViewMode.Week else ScheduleViewMode.Day)
+                },
+                items = modeLabels,
+                behavior = modeBehavior,
+            )
+        },
+        weekDropdown = {
+            MochiDropdown(
+                expanded = expanded,
+                onExpandedChange = { expanded = it },
+                items = items,
+                onItemClick = { index ->
+                    expanded = false
+                    onWeekSelected(index)
+                },
+                selectedIndex = state.weekIndex,
+                behavior = dropdownBehavior,
+                menuWidth = WEEK_MENU_WIDTH,
+                buttonMinHeight = CONTROL_HEIGHT,
+                buttonPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                // 与 Mochi 列表卡片同款圆角，避免两行文字被全圆角鼓成椭圆药丸
+                buttonCornerRadius = DROPDOWN_CORNER,
+                buttonContent = {
+                    Column(Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.heightIn(min = WEEK_TITLE_ROW_MIN_HEIGHT),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = current?.let { "第 ${it.no} 周" } ?: "选择周次",
+                                style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (current != null && current.badge.isNotBlank()) {
+                                Spacer(Modifier.width(6.dp))
+                                WeekBadge(current.badge, highlighted = current.badge == "本周")
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = current?.range ?: "共 ${state.weeks.size} 个教学周",
+                            style = MochiTheme.textStyles.footnote,
+                            color = MochiTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+            )
+        },
+        backButton = {
             MochiButton(
                 onClick = onBackToThisWeek,
                 style = MochiButtonStyle.Tonal,
                 minHeight = CONTROL_HEIGHT,
-                contentPadding = PaddingValues(horizontal = 12.dp),
+                contentPadding = PaddingValues(horizontal = BACK_BUTTON_HORIZONTAL_PADDING),
             ) {
                 Text(
-                    text = "回到本周",
-                    style = emph(MochiTheme.textStyles.subhead, FontWeight.Medium),
+                    text = backLabel,
+                    style = backTextStyle,
                     maxLines = 1,
                     softWrap = false,
                 )
             }
-        }
+        },
+    )
+}
 
-        MochiDropdown(
-            expanded = expanded,
-            onExpandedChange = { expanded = it },
-            items = items,
-            onItemClick = { index ->
-                expanded = false
-                onWeekSelected(index)
-            },
-            selectedIndex = state.weekIndex,
-            modifier = Modifier.weight(1f),
-            behavior = dropdownBehavior,
-            menuWidth = WEEK_MENU_WIDTH,
-            buttonMinHeight = CONTROL_HEIGHT,
-            buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            // 与 Mochi 列表卡片同款圆角，避免两行文字被全圆角鼓成椭圆药丸
-            buttonCornerRadius = DROPDOWN_CORNER,
-            buttonContent = {
-                Column(Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier.heightIn(min = WEEK_TITLE_ROW_MIN_HEIGHT),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = current?.let { "第 ${it.no} 周" } ?: "选择周次",
-                            style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (current != null && current.badge.isNotBlank()) {
-                            Spacer(Modifier.width(6.dp))
-                            WeekBadge(current.badge, highlighted = current.badge == "本周")
-                        }
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = current?.range ?: "共 ${state.weeks.size} 个教学周",
-                        style = MochiTheme.textStyles.footnote,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            },
+/**
+ * 固定「第 X 周」下拉胶囊的宽度与右对齐位置：无论当前是否在本周，都预留左侧「回到本周」的槽位，
+ * 避免切离本周时胶囊突然变窄或左右跳动。
+ */
+@Composable
+private fun ScheduleControlBarLayout(
+    showBackButton: Boolean,
+    reservedBackWidthPx: Int,
+    modeControl: @Composable () -> Unit,
+    weekDropdown: @Composable () -> Unit,
+    backButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val gapPx = with(LocalDensity.current) { CONTROL_ROW_GAP.roundToPx() }
+    val maxDropdownWidthPx = with(LocalDensity.current) { WEEK_DROPDOWN_MAX_WIDTH.roundToPx() }
+    Layout(
+        modifier = modifier.fillMaxWidth(),
+        content = {
+            modeControl()
+            weekDropdown()
+            if (showBackButton) {
+                backButton()
+            }
+        },
+    ) { measurables, constraints ->
+        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val modePlaceable = measurables[0].measure(looseConstraints)
+        val backPlaceable = measurables.getOrNull(2)?.measure(looseConstraints)
+        val backSlotWidth = maxOf(reservedBackWidthPx, backPlaceable?.width ?: 0)
+        val availableForDropdown =
+            (constraints.maxWidth - modePlaceable.width - gapPx * 2 - backSlotWidth).coerceAtLeast(0)
+        val dropdownWidth = minOf(availableForDropdown, maxDropdownWidthPx)
+        val dropdownPlaceable = measurables[1].measure(
+            constraints.copy(
+                minWidth = dropdownWidth,
+                maxWidth = dropdownWidth,
+                minHeight = 0,
+            ),
         )
+        val rowHeight = maxOf(
+            modePlaceable.height,
+            dropdownPlaceable.height,
+            backPlaceable?.height ?: 0,
+        )
+        val layoutWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            modePlaceable.width + gapPx * 2 + backSlotWidth + dropdownPlaceable.width
+        }
+        val dropdownX = (layoutWidth - dropdownPlaceable.width).coerceAtLeast(0)
+        layout(layoutWidth, rowHeight) {
+            modePlaceable.placeRelative(0, (rowHeight - modePlaceable.height) / 2)
+            backPlaceable?.let { back ->
+                val backX = (dropdownX - gapPx - back.width)
+                    .coerceAtLeast(modePlaceable.width + gapPx)
+                back.placeRelative(backX, (rowHeight - back.height) / 2)
+            }
+            dropdownPlaceable.placeRelative(dropdownX, (rowHeight - dropdownPlaceable.height) / 2)
+        }
     }
 }
 
@@ -629,8 +706,17 @@ private const val AFTERNOON_START_SECTION = 5
 /** 顶部控制行三个控件统一高度。 */
 private val CONTROL_HEIGHT = 48.dp
 
-/** 两行周次下拉按钮圆角，与 MochiListCard 保持一致。 */
-private val DROPDOWN_CORNER = 14.dp
+/** 顶部控制行控件间距。 */
+private val CONTROL_ROW_GAP = 8.dp
+
+/** 「回到本周」胶囊左右内边距。 */
+private val BACK_BUTTON_HORIZONTAL_PADDING = 12.dp
+
+/** 周次下拉胶囊宽度上限，保证大屏上不会拉得过长。 */
+private val WEEK_DROPDOWN_MAX_WIDTH = 216.dp
+
+/** 两行周次下拉按钮圆角：与 MochiListCard 的 `sectionCorner`（26dp）保持一致。 */
+private val DROPDOWN_CORNER = 26.dp
 
 /** 周次下拉第一行最小高度，保证有无「本周」胶囊时行高一致、不顶动下方卡片。 */
 private val WEEK_TITLE_ROW_MIN_HEIGHT = 22.dp

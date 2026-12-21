@@ -129,4 +129,42 @@ class ScheduleWeekSwipeTest {
         assertFalse(shouldResetWeekOnLeave(wasShown = false, isShown = true, isCurrentWeek = false, hasWeeks = true))
         assertFalse(shouldResetWeekOnLeave(wasShown = true, isShown = true, isCurrentWeek = false, hasWeeks = true))
     }
+
+    @Test
+    fun `轴锁在阈值内保持未定 提前锁定横滑 并允许斜滑接管`() {
+        val slop = 24f
+        assertEquals(AxisLockDecision.Undecided, decideWeekAxisLock(dx = 10f, dy = 4f, touchSlopPx = slop))
+        // 0.75 * 24 = 18，抢在外层 24px 无条件横滑之前先锁定
+        assertEquals(AxisLockDecision.Horizontal, decideWeekAxisLock(dx = -18f, dy = 8f, touchSlopPx = slop))
+        // 自然略斜的拇指横滑（|dx|=20, |dy|=25 -> 20*1.6=32 >= 25）
+        assertEquals(AxisLockDecision.Horizontal, decideWeekAxisLock(dx = -20f, dy = 25f, touchSlopPx = slop))
+        // 单帧跳变已达 touchSlop，兜底锁定横滑
+        assertEquals(AxisLockDecision.Horizontal, decideWeekAxisLock(dx = 24f, dy = 60f, touchSlopPx = slop))
+        // 明显偏纵向时先让出给列表/下拉刷新
+        assertEquals(AxisLockDecision.YieldVertical, decideWeekAxisLock(dx = 4f, dy = 28f, touchSlopPx = slop))
+        // 让出未被消费后若横移达到 0.75 * slop，仍锁回课表横滑
+        assertEquals(
+            AxisLockDecision.Undecided,
+            decideWeekAxisLock(dx = 12f, dy = 32f, touchSlopPx = slop, verticalAlreadyYielded = true),
+        )
+        assertEquals(
+            AxisLockDecision.Horizontal,
+            decideWeekAxisLock(dx = -18f, dy = 32f, touchSlopPx = slop, verticalAlreadyYielded = true),
+        )
+    }
+
+    @Test
+    fun `连续快滑时过滤旧目标回声 不影响最新目标和外部跳转`() {
+        val pending = ArrayDeque<Int>()
+        // 连续快滑 15 -> 16 -> 17
+        pending.addLast(16)
+        pending.addLast(17)
+        // 16 是旧的中间回声，应丢弃
+        assertTrue(resolveGestureEchoSync(incomingPage = 16, pendingGesturePages = pending))
+        assertEquals(listOf(17), pending.toList())
+        // 17 是当前最新目标，不应按旧回声丢弃
+        assertFalse(resolveGestureEchoSync(incomingPage = 17, pendingGesturePages = pending))
+        // 外部跳转 14 也不应被过滤
+        assertFalse(resolveGestureEchoSync(incomingPage = 14, pendingGesturePages = pending))
+    }
 }
