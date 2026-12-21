@@ -62,7 +62,7 @@ data class ChargerUiState(
     companion object {
         const val DEFAULT_LAT = 34.612323
         const val DEFAULT_LNG = 112.422146
-        const val PAGE_SIZE = 10
+        const val PAGE_SIZE = 30
     }
 }
 

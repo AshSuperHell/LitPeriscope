@@ -73,7 +73,7 @@ import ui.feice.mochi.theme.MochiTheme
  * 充电桩页：顶部一排控制项（位置、搜索、排序筛选），下面是当前区域的设备列表。
  *
  * 列表按距离递增；筛选器切到「空闲最多」时按可用插座数倒序，再看距离。
- * 右上角定位按钮请求系统定位权限并读取真实位置，没权限时退回开元校区坐标。
+ * 右下角定位按钮请求系统定位权限并读取真实位置，没权限时退回开元校区坐标。
  */
 @Composable
 fun ChargerScreen(
@@ -90,7 +90,7 @@ fun ChargerScreen(
     var priceOpen by remember { mutableStateOf(false) }
 
     val visibleIds = state.items.map { it.id }
-    // 为当前可见设备补拉尚未拿到状态的记录（单批最多 10 台，缓存命中的不重复请求）
+    // 兜底补拉当前可见但尚未拿到状态的设备（进入/切校区已一次拉齐当前校区全部设备，缓存命中的不重复请求）
     LaunchedEffect(visibleIds, state.loaded, state.loading, state.refreshing, state.error) {
         if (state.loaded && !state.loading && !state.refreshing && state.error == null && visibleIds.isNotEmpty()) {
             actions.ensureStatuses(visibleIds)
@@ -451,7 +451,7 @@ private fun LocationHint(
                 state.locating -> "正在获取当前位置…"
                 state.usingRealLocation -> "已使用系统当前位置"
                 state.hasLocationPermission -> state.locationHint
-                else -> "未授权定位，已使用开元校区位置 · 点右上角授权"
+                else -> "未授权定位，已使用开元校区位置 · 点右下角授权"
             },
             style = MochiTheme.textStyles.footnote,
             color = scheme.onSurfaceVariant,

@@ -45,7 +45,7 @@ class PushedPageEntryTest {
         val text = nativeApp.readText()
         assertTrue("进澡堂页应触发一次 refresh", text.contains("bathActions.refresh()"))
         assertTrue("进查寝页应触发一次 refresh", text.contains("checkinActions.refresh()"))
-        assertTrue("进充电桩页应触发一次 refresh", text.contains("chargerActions.refresh()"))
+        assertTrue("进充电桩页应触发一次 refresh", text.contains("chargerActions.refreshIfStale()"))
     }
 
     /**

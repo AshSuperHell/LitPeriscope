@@ -48,7 +48,7 @@ object ChargerMapper {
             hasLocationPermission = raw.hasLocationPermission,
             usingRealLocation = raw.usingRealLocation,
             locationHint = raw.locationHint.ifBlank {
-                if (raw.hasLocationPermission) "点击右上角定位" else "未授权定位，已使用开元校区位置"
+                if (raw.hasLocationPermission) "点击右下角定位" else "未授权定位，已使用开元校区位置"
             },
             area = raw.area,
             query = raw.query,

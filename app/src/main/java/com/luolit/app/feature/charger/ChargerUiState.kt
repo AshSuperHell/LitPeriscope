@@ -85,6 +85,8 @@ interface ChargerActions {
     fun updateQuery(query: String)
     fun selectSort(sort: ChargerSort)
     fun refresh()
+    /** 进页自动刷新：当前校区在冷却期内且缓存完整时不发请求。 */
+    fun refreshIfStale()
     fun locateNow()
     fun onLocationPermissionResult(granted: Boolean)
     fun openDetail(id: Long)

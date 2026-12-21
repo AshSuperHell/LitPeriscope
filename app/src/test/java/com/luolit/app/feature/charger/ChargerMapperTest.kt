@@ -94,4 +94,16 @@ class ChargerMapperTest {
         assertEquals("空闲 4/10", ui.items.single().statusLabel)
         assertEquals(4, ui.areaFreePorts)
     }
+
+    @Test
+    fun `已授权定位且无提示文案时引导点击右下角定位`() {
+        val ui = ChargerMapper.map(
+            ChargerUiState(
+                loaded = true,
+                hasLocationPermission = true,
+                locationHint = "",
+            ),
+        )
+        assertEquals("点击右下角定位", ui.locationHint)
+    }
 }

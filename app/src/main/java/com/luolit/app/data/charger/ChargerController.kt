@@ -50,6 +50,7 @@ class ChargerController internal constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val locateSpinMinMs: Long = LOCATE_SPIN_MIN_MS,
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
 
     constructor(
@@ -76,6 +77,7 @@ class ChargerController internal constructor(
     private val statusCache = java.util.concurrent.ConcurrentHashMap<Long, ChargerService.Status>()
     private val inFlightStatusIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
     private val priceCache = java.util.concurrent.ConcurrentHashMap<Long, PriceInfo>()
+    private val areaRefreshedAt = java.util.concurrent.ConcurrentHashMap<ChargerArea, Long>()
 
     private var refreshGeneration: Long = 0L
     private var refreshJob: Job? = null
@@ -94,10 +96,11 @@ class ChargerController internal constructor(
     fun selectArea(area: ChargerArea) {
         if (_ui.value.area == area) return
         _ui.update { it.copy(area = area, visibleLimit = ChargerUiState.PAGE_SIZE) }
-        ensurePrice(area)
         val state = _ui.value
-        if (state.loaded && !state.loading && !state.refreshing) {
-            ensureStatuses(nearestIds(catalog, area, state.locationLat, state.locationLng))
+        if (state.loaded && !state.loading && !state.refreshing && !isAreaFresh(area)) {
+            refresh()
+        } else {
+            ensurePrice(area)
         }
     }
 
@@ -114,7 +117,7 @@ class ChargerController internal constructor(
         _ui.update { it.copy(visibleLimit = it.visibleLimit + ChargerUiState.PAGE_SIZE) }
     }
 
-    /** 给当前可见设备补拉实时状态，单批最多 10 台；已缓存/请求中的 ID 不再发请求。 */
+    /** 给当前可见设备补拉实时状态，单批最多 [ChargerUiState.PAGE_SIZE] 台；已缓存/请求中的 ID 不再发请求。 */
     fun ensureStatuses(ids: List<Long>) {
         if (ids.isEmpty() || _ui.value.loading || _ui.value.refreshing) return
         val missing = ids.distinct()
@@ -211,33 +214,36 @@ class ChargerController internal constructor(
     private fun inArea(stationId: Long, area: ChargerArea): Boolean =
         stationId == area.stationId
 
-    /** 按与 [ChargerMapper] 相同的距离口径，选出指定校区最近的若干台设备 ID。 */
-    private fun nearestIds(
-        entries: List<CatalogCharger>,
-        area: ChargerArea,
-        lat: Double,
-        lng: Double,
-        limit: Int = ChargerUiState.PAGE_SIZE,
-    ): List<Long> = entries
-        .filter { inArea(it.stationId, area) }
-        .sortedWith(
-            compareBy<CatalogCharger> { metersBetween(it.lat, it.lng, lat, lng) ?: Int.MAX_VALUE }
-                .thenBy { it.name },
-        )
-        .take(limit)
-        .map { it.id }
+    /** 指定校区的全部设备 ID。 */
+    private fun areaIds(entries: List<CatalogCharger>, area: ChargerArea): List<Long> =
+        entries.filter { inArea(it.stationId, area) }.map { it.id }
+
+    /** 当前校区缓存是否完整且仍在自动刷新冷却期内。 */
+    private fun isAreaFresh(area: ChargerArea, now: Long = nowMs()): Boolean {
+        val state = _ui.value
+        if (!state.loaded || state.error != null) return false
+        val lastAt = areaRefreshedAt[area] ?: return false
+        if (now - lastAt >= AUTO_REFRESH_COOLDOWN_MS) return false
+        return areaIds(catalog, area).all { statusCache.containsKey(it) }
+    }
+
+    /** 进页自动刷新：仍在冷却期且缓存完整时不发请求，避免反复进出制造无谓连接。 */
+    fun refreshIfStale() {
+        if (isAreaFresh(_ui.value.area)) return
+        refresh()
+    }
 
     fun refresh() {
         val current = _ui.value
         if (current.loading || current.refreshing) return
         val first = !current.loaded
         val allowed = hasLocationPermission()
+        val targetArea = current.area
         val gen = ++refreshGeneration
         statusJob?.cancel()
         statusJob = null
         inFlightStatusIds.clear()
-        // 计费规则清掉重拉；实时状态缓存保留到本次请求成功后再替换，避免重进或失败时闪回「请刷新」
-        priceCache.clear()
+        // 计费规则按校区在会话内缓存，不随刷新清空；实时状态缓存保留到本次成功后再按校区替换
         refreshJob?.cancel()
         _ui.update {
             it.copy(
@@ -253,16 +259,11 @@ class ChargerController internal constructor(
         refreshJob = scope.launch {
             try {
                 val entries = withContext(ioDispatcher) { catalog }
-                // 计费规则与定位在后台并行更新；实时状态按距离只刷新当前校区最近的 10 台，避免一次请求过多
-                ensurePrice(_ui.value.area)
+                // 计费规则（命中缓存不发请求）与定位在后台并行更新；一次批量请求拉齐当前校区全部设备
+                ensurePrice(targetArea)
                 if (allowed) locateNow()
 
-                val targetIds = nearestIds(
-                    entries = entries,
-                    area = _ui.value.area,
-                    lat = _ui.value.locationLat,
-                    lng = _ui.value.locationLng,
-                )
+                val targetIds = areaIds(entries, targetArea)
                 var statusError: Exception? = null
                 try {
                     val fetched = if (targetIds.isEmpty()) {
@@ -273,8 +274,9 @@ class ChargerController internal constructor(
                         }
                     }
                     if (gen != refreshGeneration) return@launch
-                    statusCache.clear()
+                    targetIds.forEach { statusCache.remove(it) }
                     statusCache.putAll(fetched)
+                    areaRefreshedAt[targetArea] = nowMs()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -365,10 +367,6 @@ class ChargerController internal constructor(
                             )
                         },
                     )
-                }
-                val latest = _ui.value
-                if (latest.loaded && !latest.loading && !latest.refreshing) {
-                    ensureStatuses(nearestIds(catalog, latest.area, gcj.lat, gcj.lng))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -519,6 +517,7 @@ class ChargerController internal constructor(
     companion object {
         private const val CATALOG_ASSET = "charger-catalog.json"
         private const val LOCATE_SPIN_MIN_MS = 800L
+        internal const val AUTO_REFRESH_COOLDOWN_MS = 60_000L
 
         private fun loadCatalogFromAssets(store: Store): List<CatalogCharger> {
             val text = store.appContext.assets.open(CATALOG_ASSET).bufferedReader().use { it.readText() }
