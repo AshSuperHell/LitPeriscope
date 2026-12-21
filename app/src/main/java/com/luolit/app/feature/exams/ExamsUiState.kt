@@ -3,6 +3,25 @@ package com.luolit.app.feature.exams
 import com.luolit.app.core.data.jw.ManualExam
 import com.luolit.app.core.model.Exam
 
+/** 学业页的分段：作业（默认）或考试。 */
+enum class AcademicSection(val index: Int) {
+    Homework(0),
+    Exams(1),
+    ;
+
+    companion object {
+        fun fromIndex(index: Int): AcademicSection =
+            entries.firstOrNull { it.index == index } ?: Homework
+
+        /** 外部路由提示需要自动切到哪个分段；非学业页路由返回 null。 */
+        fun fromRoute(route: String?): AcademicSection? = when (route?.trim()?.lowercase()) {
+            "exam", "exams" -> Exams
+            "homework" -> Homework
+            else -> null
+        }
+    }
+}
+
 /**
  * 考试页的不可变 UI 状态；不持有 data 层类型。
  *

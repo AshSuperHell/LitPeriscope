@@ -835,7 +835,7 @@ internal fun HomeworkCard(
         Column(
             Modifier
                 .litCardPadding()
-                .tapToActivate { onOpenTarget(OverviewTarget.Exams) },
+                .tapToActivate { onOpenTarget(OverviewTarget.Homework) },
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

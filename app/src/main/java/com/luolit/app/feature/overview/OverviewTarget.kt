@@ -15,8 +15,11 @@ enum class OverviewTarget(val route: String) {
     /** 课表页，「这一周」卡与学期进度的某一周都跳这里 */
     Schedule("schedule"),
 
-    /** 考试页，「考试倒计时」卡跳这里 */
+    /** 学业页 → 考试，「考试倒计时」卡跳这里 */
     Exams("exams"),
+
+    /** 学业页 → 作业，「待完成作业」卡跳这里 */
+    Homework("homework"),
 
     /**
      * 校园卡余额卡跳这里 —— 落地是设置 → 账户分组页。

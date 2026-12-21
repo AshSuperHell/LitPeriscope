@@ -45,7 +45,7 @@ enum class NavPage(
         fun fromRoute(route: String?): NavPage? = when (route?.trim()?.lowercase()) {
             "overview" -> Overview
             "week", "schedule" -> Schedule
-            "exam", "exams" -> Exams
+            "exam", "exams", "homework" -> Exams
             "grades", "grade" -> Grades
             "campus", "life" -> Campus
             else -> null
