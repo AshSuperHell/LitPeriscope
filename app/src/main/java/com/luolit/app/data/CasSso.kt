@@ -29,6 +29,7 @@ internal object CasSso {
     private val cardRenewMutex = Mutex()
     private val powerRenewMutex = Mutex()
     private val xsfwRenewMutex = Mutex()
+    private val eduRenewMutex = Mutex()
 
     suspend fun <T> withWebLock(block: suspend () -> T): T = webMutex.withLock { block() }
 
@@ -37,6 +38,8 @@ internal object CasSso {
     suspend fun <T> withPowerRenewLock(block: suspend () -> T): T = powerRenewMutex.withLock { block() }
 
     suspend fun <T> withXsfwRenewLock(block: suspend () -> T): T = xsfwRenewMutex.withLock { block() }
+
+    suspend fun <T> withEduRenewLock(block: suspend () -> T): T = eduRenewMutex.withLock { block() }
 
     /** 读取 WebView 中 `ids.lit.edu.cn/authserver/` 的 CAS Cookie。 */
     fun readIdsCookie(): String = runCatching {
@@ -75,6 +78,8 @@ internal object CasSso {
         /** 换票过程中会短暂经过 CAS 页时不要提前判失败（查寝链路会这样）。 */
         tolerateCasRedirect: Boolean = false,
         casRedirectGraceMs: Long = DEFAULT_CAS_REDIRECT_GRACE_MS,
+        urlPredicate: (String?) -> Boolean = { true },
+        beforeLoad: (() -> Unit)? = null,
     ): String? = webMutex.withLock {
         if (requireTgc && !hasTgc(readIdsCookie())) {
             AuthLog.record(logTag, "obtain skip: no TGC after lock")
@@ -165,7 +170,7 @@ internal object CasSso {
                         } else {
                             host.equals(targetHost, ignoreCase = true)
                         }
-                        if (hostMatched) {
+                        if (hostMatched && urlPredicate(url)) {
                             pendingCasFail?.let { main.removeCallbacks(it) }
                             pendingCasFail = null
                             val cookie = pickMatchingCookie(url)
@@ -195,6 +200,8 @@ internal object CasSso {
                                 pendingCookieCheck = poll
                                 main.postDelayed(poll, initialDelay)
                             }
+                        } else if (hostMatched) {
+                            AuthLog.record(logTag, "pageFinished ignored url=${AuthLog.sanitizeUrl(url)} ids=$idsKeys")
                         } else if (host.equals(CAS_HOST, ignoreCase = true)) {
                             pendingCookieCheck?.let { main.removeCallbacks(it) }
                             pendingCookieCheck = null
@@ -221,6 +228,7 @@ internal object CasSso {
                         }
                     }
                 }
+                beforeLoad?.invoke()
                 web.loadUrl(homeUrl)
             }
             cont.invokeOnCancellation { main.post { settle(null, "cancelled") } }

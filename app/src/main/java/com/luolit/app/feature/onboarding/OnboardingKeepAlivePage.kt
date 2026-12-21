@@ -60,7 +60,7 @@ internal fun KeepAlivePage(
     )
     Spacer(Modifier.height(10.dp))
     Text(
-        text = "建议开启后台保活并放开系统限制，减少校园卡、电费与查寝掉线。",
+        text = "建议开启后台保活并放开系统限制，减少教务、校园卡、电费与查寝掉线。",
         style = MochiTheme.textStyles.body.copy(fontSize = 17.sp, lineHeight = 25.sp),
         color = scheme.onSurfaceVariant,
     )
@@ -89,7 +89,7 @@ internal fun KeepAlivePage(
                 size = 42.dp,
             )
             Text(
-                text = "统一身份后台保活",
+                text = "后台会话保活",
                 style = MochiTheme.textStyles.titleMedium.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold),
                 color = scheme.onSurface,
                 modifier = Modifier.weight(1f),
@@ -103,7 +103,7 @@ internal fun KeepAlivePage(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "每 15 分钟静默续一次统一身份会话，不发打扰通知。",
+            text = "每 15 分钟静默续一次教务与统一身份会话，不发打扰通知。",
             style = MochiTheme.textStyles.body.copy(fontSize = 16.sp, lineHeight = 24.sp),
             color = scheme.onSurfaceVariant,
         )
@@ -236,7 +236,7 @@ internal fun KeepAlivePage(
         visible = confirmDisable,
         onDismissRequest = { confirmDisable = false },
         title = "关闭后台保活？",
-        message = "关闭后不再每 15 分钟自动续统一身份会话，校园卡、电费可能更快掉线。确定关闭吗？",
+        message = "关闭后不再每 15 分钟自动续教务与统一身份会话，可能更快掉线。确定关闭吗？",
         actions = persistentListOf(
             MochiDialogAction(
                 label = "保持开启",

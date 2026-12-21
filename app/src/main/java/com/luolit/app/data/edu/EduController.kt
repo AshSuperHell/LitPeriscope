@@ -24,6 +24,7 @@ import com.luolit.app.model.EduUiState
 import com.luolit.app.model.Phase
 import com.luolit.app.model.RefreshMark
 import com.luolit.app.notify.ClassReminderScheduler
+import com.luolit.app.notify.KeepAliveScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -540,6 +541,8 @@ class EduController(
         // 换了账号：上一个账号还在飞的刷新结果不能再落到这个账号上
         gate.bump()
         store.session.startEduSession(cookie)
+        auth.reset()
+        runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         events.toast("登录成功")
         refreshAfterLogin(silent = false)
     }

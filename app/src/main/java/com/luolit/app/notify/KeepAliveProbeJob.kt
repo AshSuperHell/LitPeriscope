@@ -9,15 +9,21 @@ import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.card.CardService
 import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.jw.CaptchaSolver
+import com.luolit.app.core.data.jw.JwAuth
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.security.SecretStore
+import com.luolit.app.data.CaptchaOcr
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
+import com.luolit.app.data.EduWebSession
 import com.luolit.app.data.Store
 import com.luolit.app.data.XsfwWebSession
 import com.luolit.app.data.ZhydWebSession
 import com.luolit.app.data.hasCampusIdentity
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -82,6 +88,7 @@ class KeepAliveProbeJob : JobService() {
             val cardState: String,
             val zhydState: String,
             val xsfwState: String,
+            val eduState: String,
             val hasTgc: Boolean,
             val summary: String,
         )
@@ -110,6 +117,8 @@ class KeepAliveProbeJob : JobService() {
                 zhydState = probePower(appContext, store, autoTimeoutMs)
                 xsfwState = probeXsfw(appContext, store, autoTimeoutMs)
             }
+            // 教务放在最后：前面三路如果已顺手刷出了新的 CAS TGC，这里直接复用，不再重复解滑块。
+            val eduState = probeEdu(appContext, store, autoTimeoutMs)
 
             // 晚间查寝窗口内若探针也没能拿到最新查寝状态，且 20:35 闹钟未触发过，补发一次兜底提醒
             val afterProbeAt = System.currentTimeMillis()
@@ -140,24 +149,221 @@ class KeepAliveProbeJob : JobService() {
             val batteryIgnored = runCatching {
                 BackgroundHealth.check(appContext).ignoringBatteryOptimizations
             }.getOrDefault(false)
-            val baseSummary = "卡:${labelOf(cardState)} · 电:${labelOf(zhydState)}"
-            val summary = buildString {
-                append(baseSummary)
-                if (xsfwState != "skip") {
-                    append(" · 查寝:${labelOf(xsfwState)}")
-                }
-                append(" · TGC:${if (hasTgc) "有" else "无"}")
-            }
+            val summary = formatSummary(cardState, zhydState, xsfwState, eduState, hasTgc)
             withContext(Dispatchers.IO) {
                 store.preference.keepAliveLastAt = now
                 store.preference.keepAliveLastSummary = summary
             }
             AuthLog.record(
                 "KeepAlive",
-                "source=$source card=$cardState zhyd=$zhydState xsfw=$xsfwState tgc=$hasTgc gapMin=$gapMin ms=$ms " +
+                "source=$source card=$cardState zhyd=$zhydState xsfw=$xsfwState edu=$eduState tgc=$hasTgc gapMin=$gapMin ms=$ms " +
                     "batteryIgnored=$batteryIgnored ids=${AuthLog.cookieKeys(idsCookie)}",
             )
-            ProbeResult(cardState, zhydState, xsfwState, hasTgc, summary)
+            ProbeResult(cardState, zhydState, xsfwState, eduState, hasTgc, summary)
+        }
+
+        internal fun formatSummary(
+            cardState: String,
+            zhydState: String,
+            xsfwState: String,
+            eduState: String,
+            hasTgc: Boolean,
+        ): String = buildString {
+            append("卡:${labelOf(cardState)} · 电:${labelOf(zhydState)}")
+            if (eduState != "skip") {
+                append(" · 教务:${labelOf(eduState)}")
+            }
+            if (xsfwState != "skip") {
+                append(" · 查寝:${labelOf(xsfwState)}")
+            }
+            append(" · TGC:${if (hasTgc) "有" else "无"}")
+        }
+
+        internal suspend fun probeEdu(
+            context: Context,
+            store: Store,
+            autoTimeoutMs: Long = 18_000L,
+            verifyCookie: suspend (String) -> Unit = { cookie ->
+                withContext(Dispatchers.IO) { EduWebSession.verify(cookie) }
+            },
+            loadEduCreds: suspend () -> SecretStore.Credentials? = {
+                withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
+            },
+            loginJw: suspend (String, String) -> JwAuth.Session = { user, pass ->
+                withContext(Dispatchers.IO) {
+                    JwAuth.login(user, pass, CaptchaSolver { jpeg -> CaptchaOcr.recognize(context, jpeg) })
+                }
+            },
+            hasCasTgc: () -> Boolean = { CasSso.hasTgc(CasSso.readIdsCookie()) },
+            obtainCasEdu: suspend () -> String? = { EduWebSession.obtain(context) },
+            tryCasAutoLogin: suspend () -> CasAutoAuth.Result = {
+                CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)
+            },
+        ): String {
+            val existing = withContext(Dispatchers.IO) { store.session.cookie }
+            if (existing.isNotBlank()) {
+                val res = try {
+                    verifyCookie(existing)
+                    Result.success(Unit)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                if (res.isSuccess) {
+                    withContext(Dispatchers.IO) {
+                        store.session.eduEverLoggedIn = true
+                        store.session.sessionExpired = false
+                    }
+                    return "ok"
+                }
+                val err = res.exceptionOrNull()
+                if ((err as? ApiException)?.auth != true) return "net-err"
+            }
+
+            return CasSso.withEduRenewLock {
+                val latest = withContext(Dispatchers.IO) { store.session.cookie }
+                if (latest.isNotBlank() && latest != existing) {
+                    val res = try {
+                        verifyCookie(latest)
+                        Result.success(Unit)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                    if (res.isSuccess) {
+                        withContext(Dispatchers.IO) {
+                            store.session.eduEverLoggedIn = true
+                            store.session.sessionExpired = false
+                        }
+                        return@withEduRenewLock "ok"
+                    }
+                    val err = res.exceptionOrNull()
+                    if ((err as? ApiException)?.auth != true) return@withEduRenewLock "net-err"
+                }
+
+                val hasEduCreds = store.session.secrets.has(SecretStore.Scope.Edu)
+                val eduExpected = store.session.eduExpected
+                if (!eduExpected && !hasEduCreds && existing.isBlank()) {
+                    return@withEduRenewLock "skip"
+                }
+
+                var jwFailureState: String? = null
+                if (hasEduCreds) {
+                    val creds = loadEduCreds()
+                    if (creds != null) {
+                        val jwRes = try {
+                            val session = loginJw(creds.account, creds.password)
+                            verifyCookie(session.cookie)
+                            Result.success(session.cookie)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Result.failure(e)
+                        }
+                        val freshCookie = jwRes.getOrNull()
+                        if (freshCookie != null) {
+                            withContext(Dispatchers.IO) {
+                                store.session.cookie = freshCookie
+                                store.session.eduEverLoggedIn = true
+                                store.session.sessionExpired = false
+                            }
+                            return@withEduRenewLock "auto-relogin"
+                        }
+                        val msg = jwRes.exceptionOrNull()?.message.orEmpty()
+                        AuthLog.record("KeepAlive", "edu jw-auth failed msg=$msg")
+                        jwFailureState = if (
+                            msg.contains("密码") || msg.contains("账号") || msg.contains("用户名") ||
+                            msg.contains("不存在") || msg.contains("锁定") || msg.contains("冻结")
+                        ) {
+                            "bad-creds"
+                        } else {
+                            "auto-failed"
+                        }
+                    }
+                }
+
+                val canTryCas = hasCasTgc() || store.session.secrets.has(SecretStore.Scope.Sso)
+                if (!canTryCas) {
+                    if ((jwFailureState == "bad-creds" || jwFailureState == null) &&
+                        (existing.isNotBlank() || latest.isNotBlank())
+                    ) {
+                        withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                    }
+                    return@withEduRenewLock jwFailureState ?: "expired"
+                }
+
+                val hasTgc = hasCasTgc()
+                var renewed = if (hasTgc) obtainCasEdu() else null
+                var viaAuto = false
+                if (renewed.isNullOrBlank()) {
+                    when (val res = tryCasAutoLogin()) {
+                        is CasAutoAuth.Result.Success -> {
+                            renewed = obtainCasEdu()
+                            viaAuto = true
+                        }
+                        is CasAutoAuth.Result.DynamicCodeRequired -> {
+                            if (existing.isNotBlank() || latest.isNotBlank()) {
+                                withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                            }
+                            return@withEduRenewLock "need-2fa"
+                        }
+                        is CasAutoAuth.Result.BadCredentials -> {
+                            if (existing.isNotBlank() || latest.isNotBlank()) {
+                                withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                            }
+                            return@withEduRenewLock "bad-creds"
+                        }
+                        is CasAutoAuth.Result.Failed -> {
+                            return@withEduRenewLock "auto-failed"
+                        }
+                        is CasAutoAuth.Result.Skipped -> {
+                            if (res.transient) return@withEduRenewLock "deferred"
+                            return@withEduRenewLock if (existing.isNotBlank() || latest.isNotBlank()) {
+                                withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                                if (hasTgc) "renew-failed" else "expired"
+                            } else {
+                                if (store.preference.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) {
+                                    "need-2fa"
+                                } else {
+                                    "expired"
+                                }
+                            }
+                        }
+                    }
+                }
+                if (renewed.isNullOrBlank()) {
+                    if (existing.isNotBlank() || latest.isNotBlank()) {
+                        withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                    }
+                    return@withEduRenewLock if (viaAuto) "auto-failed" else "renew-failed"
+                }
+                val verifyRes = try {
+                    verifyCookie(renewed)
+                    Result.success(Unit)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                if (verifyRes.isFailure) {
+                    val err = verifyRes.exceptionOrNull()
+                    if ((err as? ApiException)?.auth == true) {
+                        if (existing.isNotBlank() || latest.isNotBlank()) {
+                            withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                        }
+                        return@withEduRenewLock "renew-failed"
+                    }
+                    return@withEduRenewLock "net-err"
+                }
+                withContext(Dispatchers.IO) {
+                    store.session.cookie = renewed
+                    store.session.eduEverLoggedIn = true
+                    store.session.sessionExpired = false
+                }
+                if (viaAuto) "auto-relogin" else "renewed"
+            }
         }
 
         private suspend fun probeCard(

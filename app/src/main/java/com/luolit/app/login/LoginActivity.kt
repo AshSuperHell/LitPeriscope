@@ -626,9 +626,11 @@ class LoginActivity : ComponentActivity() {
                 secretStore.remember(SecretStore.Scope.Sso, creds.account, creds.password)
             }.getOrDefault(false)
             if (saved) {
+                pref.eduAutoLoginOn = true
                 pref.ssoAutoLoginOn = true
                 pref.ssoAutoBlockedReason = ""
                 pref.ssoAutoLastFailAt = 0L
+                pref.ssoAutoLastOkAt = 0L
                 pref.ssoAutoLoginCount = 0
             }
             AuthLog.record("JwLogin", "save sso creds ok=$saved")
