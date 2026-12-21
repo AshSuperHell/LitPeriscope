@@ -271,6 +271,11 @@ fun NativeApp(
         onConsumeRouteHint()
     }
 
+    // 每次进入充电桩页（含从详情页返回）都主动刷新各站点实时状态
+    LaunchedEffect(nav.current) {
+        if (nav.current == ChargersRoute) chargerActions.refresh()
+    }
+
     // 设置页由导航栈推入，不跟标签栏挤在一起。
     //
     // 用 MochiNavHost 而不是自己叠一层 Box：预测性返回（Android 13+ 的
@@ -352,7 +357,6 @@ fun NativeApp(
             }
 
             route == ChargersRoute -> {
-                LaunchedEffect(Unit) { chargerActions.refresh() }
                 ChargerScreen(
                     state = chargerState,
                     actions = chargerActions,

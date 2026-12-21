@@ -39,6 +39,7 @@ object ChargerMapper {
         } else {
             null
         }
+        val statusPending = raw.loading || raw.refreshing || raw.loadingMore
         return ChargerListUiState(
             loaded = raw.loaded,
             loading = raw.loading,
@@ -52,7 +53,7 @@ object ChargerMapper {
             area = raw.area,
             query = raw.query,
             sort = raw.sort,
-            items = sorted.take(raw.visibleLimit.coerceAtLeast(1)).map(::itemOf),
+            items = sorted.take(raw.visibleLimit.coerceAtLeast(1)).map { itemOf(it, statusPending) },
             totalInArea = inArea.size,
             areaFreePorts = areaFreePorts,
             priceSummary = raw.priceSummary,
@@ -115,7 +116,7 @@ object ChargerMapper {
     private fun inArea(device: ChargerDeviceState, area: ChargerArea): Boolean =
         device.stationId == area.stationId
 
-    private fun itemOf(device: ChargerDeviceState): ChargerItemUi {
+    private fun itemOf(device: ChargerDeviceState, statusPending: Boolean): ChargerItemUi {
         val tone = when {
             device.offline -> ChargerTone.Offline
             !device.statusLoaded || device.availablePorts == null -> ChargerTone.Unknown
@@ -124,7 +125,7 @@ object ChargerMapper {
         }
         val statusLabel = when (tone) {
             ChargerTone.Offline -> "离线"
-            ChargerTone.Unknown -> "请刷新"
+            ChargerTone.Unknown -> if (statusPending) "刷新中" else "请刷新"
             ChargerTone.Free -> "空闲 ${device.availablePorts}/${device.totalPorts}"
             ChargerTone.Full -> "暂无空闲"
         }

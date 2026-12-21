@@ -17,6 +17,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,10 +40,29 @@ import org.json.JSONObject
  * - 定位使用系统真实位置（[DeviceLocation]），坐标从 WGS-84 转成高德/腾讯地图
  *   使用的 GCJ-02 后再算与充电桩的距离；没权限时退回开元校区坐标。
  */
-class ChargerController(
-    private val store: Store,
+class ChargerController internal constructor(
     private val scope: CoroutineScope,
+    private val loadCatalogData: () -> List<CatalogCharger>,
+    private val fetchStatusesRemote: suspend (List<Long>) -> Map<Long, ChargerService.Status>,
+    private val fetchChargerRemote: suspend (Long) -> ChargerService.Detail,
+    private val hasLocationPermission: () -> Boolean,
+    private val locateDevice: suspend () -> DeviceLocation.Fix?,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val locateSpinMinMs: Long = LOCATE_SPIN_MIN_MS,
 ) {
+
+    constructor(
+        store: Store,
+        scope: CoroutineScope,
+    ) : this(
+        scope = scope,
+        loadCatalogData = { loadCatalogFromAssets(store) },
+        fetchStatusesRemote = ChargerService::fetchStatuses,
+        fetchChargerRemote = ChargerService::fetchCharger,
+        hasLocationPermission = { DeviceLocation.hasPermission(store.appContext) },
+        locateDevice = { DeviceLocation.locate(store.appContext) },
+    )
 
     private val _ui = MutableStateFlow(initialUi())
     val ui: StateFlow<ChargerUiState> = _ui.asStateFlow()
@@ -50,19 +70,21 @@ class ChargerController(
     private val _detail = MutableStateFlow(ChargerDetailState())
     val detail: StateFlow<ChargerDetailState> = _detail.asStateFlow()
 
-    private val catalog: List<CatalogCharger> by lazy { loadCatalog() }
+    private val catalog: List<CatalogCharger> by lazy { loadCatalogData() }
 
     /** 已取到的实时插座状态。切换区域/搜索/翻页后直接复用，避免重复请求。 */
     private val statusCache = java.util.concurrent.ConcurrentHashMap<Long, ChargerService.Status>()
     private val inFlightStatusIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
     private val priceCache = java.util.concurrent.ConcurrentHashMap<Long, PriceInfo>()
 
+    private var refreshGeneration: Long = 0L
     private var refreshJob: Job? = null
+    private var statusJob: Job? = null
     private var detailJob: Job? = null
     private var priceJob: Job? = null
 
     private fun initialUi(): ChargerUiState {
-        val allowed = DeviceLocation.hasPermission(store.appContext)
+        val allowed = hasLocationPermission()
         return ChargerUiState(
             hasLocationPermission = allowed,
             locationHint = if (allowed) "正在获取当前位置…" else "未授权定位，已使用开元校区位置",
@@ -99,15 +121,20 @@ class ChargerController(
 
     /** 给当前可见设备补拉实时状态，已缓存/请求中的 ID 不再发请求。 */
     fun ensureStatuses(ids: List<Long>) {
-        if (ids.isEmpty()) return
+        if (ids.isEmpty() || _ui.value.loading || _ui.value.refreshing) return
         val missing = ids.distinct().filter { id ->
             id > 0L && !statusCache.containsKey(id) && inFlightStatusIds.add(id)
         }
         if (missing.isEmpty()) return
+        val gen = refreshGeneration
         _ui.update { it.copy(loadingMore = true) }
-        scope.launch {
+        statusJob = scope.launch {
             try {
-                val fetched = withContext(Dispatchers.IO) { ChargerService.fetchStatuses(missing) }
+                val fetched = withContext(ioDispatcher) { fetchStatusesRemote(missing) }
+                if (gen != refreshGeneration) {
+                    inFlightStatusIds.removeAll(missing.toSet())
+                    return@launch
+                }
                 statusCache.putAll(fetched)
                 inFlightStatusIds.removeAll(missing.toSet())
                 _ui.update { current ->
@@ -121,14 +148,19 @@ class ChargerController(
                 }
             } catch (e: CancellationException) {
                 inFlightStatusIds.removeAll(missing.toSet())
+                if (gen == refreshGeneration) {
+                    _ui.update { it.copy(loadingMore = inFlightStatusIds.isNotEmpty()) }
+                }
                 throw e
             } catch (e: Exception) {
                 inFlightStatusIds.removeAll(missing.toSet())
-                _ui.update {
-                    it.copy(
-                        loadingMore = inFlightStatusIds.isNotEmpty(),
-                        error = e.message ?: "读取充电桩状态失败",
-                    )
+                if (gen == refreshGeneration) {
+                    _ui.update {
+                        it.copy(
+                            loadingMore = inFlightStatusIds.isNotEmpty(),
+                            error = e.message ?: "读取充电桩状态失败",
+                        )
+                    }
                 }
             }
         }
@@ -151,14 +183,14 @@ class ChargerController(
         _ui.update { it.copy(priceSummary = "", priceLines = emptyList(), priceLoading = true) }
         priceJob = scope.launch {
             try {
-                val representative = withContext(Dispatchers.Default) {
+                val representative = withContext(defaultDispatcher) {
                     catalog.firstOrNull { it.stationId == stationId }?.id
                 }
                 if (representative == null) {
                     if (_ui.value.area == area) _ui.update { it.copy(priceLoading = false) }
                     return@launch
                 }
-                val detail = withContext(Dispatchers.IO) { ChargerService.fetchCharger(representative) }
+                val detail = withContext(ioDispatcher) { fetchChargerRemote(representative) }
                 val info = PriceInfo(detail.priceSummary, detail.priceLines)
                 priceCache[stationId] = info
                 if (_ui.value.area == area) {
@@ -187,55 +219,79 @@ class ChargerController(
         val current = _ui.value
         if (current.loading || current.refreshing) return
         val first = !current.loaded
+        val allowed = hasLocationPermission()
+        val gen = ++refreshGeneration
+        statusJob?.cancel()
+        statusJob = null
+        inFlightStatusIds.clear()
+        // 计费规则清掉重拉；实时状态缓存保留到本次请求成功后再替换，避免重进或失败时闪回「请刷新」
+        priceCache.clear()
+        refreshJob?.cancel()
         _ui.update {
             it.copy(
                 loading = first,
                 refreshing = !first,
+                loadingMore = false,
                 error = null,
-                hasLocationPermission = DeviceLocation.hasPermission(store.appContext),
+                hasLocationPermission = allowed,
                 refreshVersion = it.refreshVersion + 1,
             )
         }
-        // 手动刷新/重新进入页面：实时状态与计费规则重新拉，旧的只在翻页时当缓存用
-        statusCache.clear()
-        priceCache.clear()
-        refreshJob?.cancel()
         refreshJob = scope.launch {
             try {
-                val allowed = DeviceLocation.hasPermission(store.appContext)
-                val lat = _ui.value.locationLat
-                val lng = _ui.value.locationLng
+                val entries = withContext(ioDispatcher) { catalog }
+                // 计费规则与定位在后台并行更新；下面一次性拉齐全部校内站点（39 台 < 单批上限 80）的实时状态
+                ensurePrice(_ui.value.area)
+                if (allowed) locateNow()
 
-                val devices = withContext(Dispatchers.IO) {
-                    val entries = catalog
-                    entries.map { entry -> entry.toDevice(statusCache[entry.id], lat, lng) }
+                var statusError: Exception? = null
+                try {
+                    val fetched = if (entries.isEmpty()) {
+                        emptyMap()
+                    } else {
+                        withContext(ioDispatcher) {
+                            fetchStatusesRemote(entries.map { it.id })
+                        }
+                    }
+                    if (gen != refreshGeneration) return@launch
+                    statusCache.clear()
+                    statusCache.putAll(fetched)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (gen != refreshGeneration) return@launch
+                    statusError = e
                 }
-                _ui.update {
-                    it.copy(
+
+                _ui.update { state ->
+                    val devices = entries.map { entry ->
+                        entry.toDevice(statusCache[entry.id], state.locationLat, state.locationLng)
+                    }
+                    val hint = when {
+                        !allowed -> "未授权定位，已使用开元校区位置"
+                        state.usingRealLocation -> "已使用系统当前位置"
+                        state.locationHint.isNotBlank() -> state.locationHint
+                        else -> "正在获取当前位置…"
+                    }
+                    state.copy(
                         loaded = true,
                         loading = false,
                         refreshing = false,
                         hasLocationPermission = allowed,
-                        locationHint = when {
-                            allowed && it.usingRealLocation -> "正在更新当前位置…"
-                            allowed -> "正在获取当前位置…"
-                            else -> "未授权定位，已使用开元校区位置"
-                        },
+                        locationHint = hint,
                         devices = devices,
-                        error = null,
+                        error = statusError?.let { it.message ?: "读取充电桩状态失败" },
                     )
                 }
-                // 设备列表先出来，位置和站点计费规则在后台更新
-                ensurePrice(_ui.value.area)
-                if (allowed) locateNow()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (gen != refreshGeneration) return@launch
                 _ui.update {
                     it.copy(
                         loading = false,
                         refreshing = false,
-                        hasLocationPermission = DeviceLocation.hasPermission(store.appContext),
+                        hasLocationPermission = hasLocationPermission(),
                         error = e.message ?: "读取充电桩失败",
                     )
                 }
@@ -246,7 +302,7 @@ class ChargerController(
     fun locateNow() {
         val state = _ui.value
         if (state.locating) return
-        if (!DeviceLocation.hasPermission(store.appContext)) {
+        if (!hasLocationPermission()) {
             _ui.update {
                 it.copy(
                     hasLocationPermission = false,
@@ -259,10 +315,10 @@ class ChargerController(
         scope.launch {
             val started = System.currentTimeMillis()
             try {
-                val fix = DeviceLocation.locate(store.appContext)
+                val fix = locateDevice()
                 // 定位常常几十毫秒就返回；让按钮至少转够一圈，用户点下去能看见反馈
                 val elapsed = System.currentTimeMillis() - started
-                if (elapsed < LOCATE_SPIN_MIN_MS) delay(LOCATE_SPIN_MIN_MS - elapsed)
+                if (locateSpinMinMs > 0L && elapsed < locateSpinMinMs) delay(locateSpinMinMs - elapsed)
                 if (fix == null) {
                     _ui.update {
                         it.copy(
@@ -278,8 +334,8 @@ class ChargerController(
                         locating = false,
                         hasLocationPermission = true,
                         usingRealLocation = true,
-                        locationLat = gcj.lng,
-                        locationLng = gcj.lat,
+                        locationLat = gcj.lat,
+                        locationLng = gcj.lng,
                         locationHint = "已使用系统当前位置",
                         error = null,
                         devices = current.devices.map { device ->
@@ -305,7 +361,7 @@ class ChargerController(
     }
 
     fun onLocationPermissionResult(granted: Boolean) {
-        val real = granted || DeviceLocation.hasPermission(store.appContext)
+        val real = granted || hasLocationPermission()
         _ui.update {
             it.copy(
                 hasLocationPermission = real,
@@ -326,8 +382,17 @@ class ChargerController(
         }
         detailJob = scope.launch {
             try {
-                val remote = withContext(Dispatchers.IO) { ChargerService.fetchCharger(id) }
+                val remote = withContext(ioDispatcher) { fetchChargerRemote(id) }
                 val local = catalog.firstOrNull { it.id == id }
+                val latestStatus = ChargerService.Status(id, remote.chargerStatus, remote.portStatuses)
+                statusCache[id] = latestStatus
+                _ui.update { current ->
+                    current.copy(
+                        devices = current.devices.map { device ->
+                            if (device.id == id) device.withStatus(latestStatus) else device
+                        },
+                    )
+                }
                 _detail.value = ChargerDetailState(
                     id = id,
                     loading = false,
@@ -411,45 +476,12 @@ class ChargerController(
         )
     }
 
-    private fun loadCatalog(): List<CatalogCharger> {
-        val text = store.appContext.assets.open(CATALOG_ASSET).bufferedReader().use { it.readText() }
-        val root = JSONObject(text)
-        val array = root.optJSONArray("chargers") ?: JSONArray()
-        return buildList(array.length()) {
-            for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                val id = item.optLong("id", 0L)
-                val stationId = item.optLong("stationId", 0L)
-                // 校外充电桩太多且不在当前功能范围，只保留三个校内校区
-                if (id <= 0L || stationId !in ChargerArea.campusStationIds) continue
-                add(
-                    CatalogCharger(
-                        id = id,
-                        sn = item.optString("sn").trim(),
-                        name = item.optString("name").trim(),
-                        stationId = stationId,
-                        stationName = item.optString("stationName").trim(),
-                        address = item.optString("address").trim(),
-                        lat = item.doubleOrNull("lat"),
-                        lng = item.doubleOrNull("lng"),
-                        totalPorts = item.optInt("totalPorts", 0),
-                    ),
-                )
-            }
-        }
-    }
-
-    private fun JSONObject.doubleOrNull(key: String): Double? {
-        if (!has(key) || isNull(key)) return null
-        return optDouble(key).takeUnless { it.isNaN() || it.isInfinite() || it in -0.0001..0.0001 }
-    }
-
     private data class PriceInfo(
         val summary: String,
         val lines: List<String>,
     )
 
-    private data class CatalogCharger(
+    internal data class CatalogCharger(
         val id: Long,
         val sn: String,
         val name: String,
@@ -464,6 +496,39 @@ class ChargerController(
     companion object {
         private const val CATALOG_ASSET = "charger-catalog.json"
         private const val LOCATE_SPIN_MIN_MS = 800L
+
+        private fun loadCatalogFromAssets(store: Store): List<CatalogCharger> {
+            val text = store.appContext.assets.open(CATALOG_ASSET).bufferedReader().use { it.readText() }
+            val root = JSONObject(text)
+            val array = root.optJSONArray("chargers") ?: JSONArray()
+            return buildList(array.length()) {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val id = item.optLong("id", 0L)
+                    val stationId = item.optLong("stationId", 0L)
+                    // 校外充电桩太多且不在当前功能范围，只保留三个校内校区
+                    if (id <= 0L || stationId !in ChargerArea.campusStationIds) continue
+                    add(
+                        CatalogCharger(
+                            id = id,
+                            sn = item.optString("sn").trim(),
+                            name = item.optString("name").trim(),
+                            stationId = stationId,
+                            stationName = item.optString("stationName").trim(),
+                            address = item.optString("address").trim(),
+                            lat = item.doubleOrNull("lat"),
+                            lng = item.doubleOrNull("lng"),
+                            totalPorts = item.optInt("totalPorts", 0),
+                        ),
+                    )
+                }
+            }
+        }
+
+        private fun JSONObject.doubleOrNull(key: String): Double? {
+            if (!has(key) || isNull(key)) return null
+            return optDouble(key).takeUnless { it.isNaN() || it.isInfinite() || it in -0.0001..0.0001 }
+        }
 
         /** 两点球面距离（米）；任一坐标缺失返回 null，界面显示「距离未知」。 */
         fun metersBetween(lat1: Double?, lng1: Double?, lat2: Double?, lng2: Double?): Int? {

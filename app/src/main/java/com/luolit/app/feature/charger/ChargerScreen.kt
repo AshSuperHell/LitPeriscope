@@ -82,15 +82,15 @@ fun ChargerScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val refreshing = rememberUpdatedState(state.refreshing)
+    val refreshing = rememberUpdatedState(state.refreshing || state.loading)
     val listState = rememberLazyListState()
     var areaOpen by remember { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
     var priceOpen by remember { mutableStateOf(false) }
 
-    // 只为当前可见的设备请求状态：首次打开/切换区域/搜索/翻页各按需发一轮，缓存命中的 ID 不再请求
-    LaunchedEffect(state.area, state.sort, state.query, state.visibleLimit, state.refreshVersion) {
-        if (state.items.isNotEmpty()) {
+    // 补拉尚未拿到状态的可见设备（进入与刷新已批量拉取全校站点，这里仅作兜底）
+    LaunchedEffect(state.area, state.sort, state.query, state.visibleLimit, state.loaded, state.refreshing) {
+        if (state.loaded && !state.loading && !state.refreshing && state.error == null && state.items.isNotEmpty()) {
             actions.ensureStatuses(state.items.map { it.id })
         }
     }
@@ -327,7 +327,11 @@ fun ChargerScreen(
                     } else {
                         append("搜索「${state.query.trim()}」  ${state.matchedCount} 台设备")
                     }
-                    state.areaFreePorts?.let { append("  ·  空闲 $it 个插座") }
+                    if (state.refreshing) {
+                        append("  ·  正在刷新…")
+                    } else {
+                        state.areaFreePorts?.let { append("  ·  空闲 $it 个插座") }
+                    }
                 }
                 mochiListSection(
                     key = "charger-list",
