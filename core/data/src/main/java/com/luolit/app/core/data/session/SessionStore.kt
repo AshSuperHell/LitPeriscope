@@ -40,6 +40,20 @@ class SessionStore(context: Context) {
 
     val loggedIn: Boolean get() = cookie.contains("JSESSIONID")
 
+    /** 登录过教务就算 true，会话失效不清，仅主动退出教务或完全退出时清除。 */
+    var eduEverLoggedIn: Boolean
+        get() = when (val raw = prefs.all[KEY_EDU_EVER_LOGGED_IN]) {
+            is String -> raw == "on"
+            is Number -> raw.toLong() > 0L
+            is Boolean -> raw
+            else -> false
+        }
+        set(value) = prefs.edit { putString(KEY_EDU_EVER_LOGGED_IN, if (value) "on" else "off") }
+
+    /** 本机是否有活跃或曾登录未退出的教务账号（主动退出会清掉三者）。 */
+    val eduExpected: Boolean
+        get() = loggedIn || sessionExpired || eduEverLoggedIn
+
     /** 新会话首次拉取完成前，磁盘上的快照仍属于原来的数据来源。 */
     var eduCachePending: Boolean
         get() = num(KEY_EDU_CACHE_PENDING, 0L) != 0L
@@ -47,6 +61,7 @@ class SessionStore(context: Context) {
 
     fun startEduSession(cookie: String) {
         eduCachePending = true
+        eduEverLoggedIn = true
         this.cookie = cookie
         sessionExpired = false
     }
@@ -145,6 +160,7 @@ class SessionStore(context: Context) {
         prefs.edit {
             remove(KEY_EXPIRED)
             remove(KEY_EDU_CACHE_PENDING)
+            remove(KEY_EDU_EVER_LOGGED_IN)
         }
     }
 
@@ -168,6 +184,7 @@ class SessionStore(context: Context) {
         prefs.edit {
             remove(KEY_EXPIRED)
             remove(KEY_EDU_CACHE_PENDING)
+            remove(KEY_EDU_EVER_LOGGED_IN)
             remove(KEY_NAME)
             remove(KEY_ID)
         }
@@ -239,6 +256,7 @@ class SessionStore(context: Context) {
         const val KEY_COOKIE = "cookie"
         const val KEY_EXPIRED = "sessionExpired"
         const val KEY_EDU_CACHE_PENDING = "eduCachePending"
+        const val KEY_EDU_EVER_LOGGED_IN = "eduEverLoggedIn"
         const val KEY_NAME = "userName"
         const val KEY_ID = "userId"
         const val KEY_CARD_COOKIE = "cardCookie"

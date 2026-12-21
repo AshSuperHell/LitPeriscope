@@ -109,6 +109,9 @@ class AppContainer(val store: Store) {
                 card.reload()
                 power.reload()
                 checkin.reload()
+                edu.reloadFromStore()
+                eduAuth.reset()
+                sso.reload()
             }
             it.onChanged = { dav.autoSync(setOf(SyncChannel.Prefs)) }
         }
@@ -156,6 +159,7 @@ class AppContainer(val store: Store) {
             it.onCheckinStale = { checkin.refreshStatus() }
             eduAuth.onLoginSucceeded = { it.onAutoLoginSucceeded() }
             eduAuth.onRefreshRequested = { silent -> it.refresh(silent = silent) }
+            eduAuth.onSsoChanged = { sso.reload() }
         }
     }
 
