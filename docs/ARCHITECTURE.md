@@ -227,6 +227,29 @@ NativeApp
 `isInSettings()` 判断要写成「等于设置首页 **或** 以 `setting/` 开头」：只判前缀的话，
 停在分组页时会叠出两层设置页。
 
+#### 课表区域的左右滑：内部横轴切周，不切标签
+
+`MochiTabScaffold` 整页左右滑切标签。课表页周视图里，外层课表卡片、左侧月份与时间纵轴、水平分隔线全部静止，
+只有右侧日期表头与课表列在裁剪视口内沿连续横轴左右滑动（左滑下一周、右滑上一周），实现在
+`app/src/main/java/com/luolit/app/feature/schedule/ScheduleWeekSwipe.kt` 与 `ScheduleWeekGrid.kt`。
+大标题、顶部控制行（左侧「周/日」分段切换、中间按需出现的「回到本周」胶囊、右侧两行醒目的「第 X 周」下拉，
+固定行高避免切离本周时顶动下方卡片）、卡片外的页边距仍然切标签；日视图不接管。
+
+- **离开课表自动回到本周**：`MochiTabScaffold` 会保活已访问标签，`DisposableEffect` 不会在切标签时触发。
+  `ScheduleScreen` 监听由 `NativeApp` 传入的 `isActive`（`effectivePage == NavPage.Schedule`）的
+  `true → false` 边沿，在退出转场延时后（若未开启减少动画）调用 `onBackToThisWeek()`；转场期间立刻切回会自动取消，
+  只判边沿而不判 `!isActive`，避免从概览点某一周跳进来前在后台被误复位。
+  横轴状态 `WeekAxisState.syncToPage` 在 `!isPageActive` 时直接 `snapTo`，保证切回时位置已到位。
+
+- **不抢手势靠 Compose 的事件顺序**：两边都是 `awaitHorizontalTouchSlopOrCancellation`，Main 阶段先子后父，
+  课表在越过触摸阈值时 `consume()`，外层切页看到已消费就放弃这一手。别把检测挪到 `Initial` 阶段，也别在外层套 `pointerInput`。
+- **统一纵轴与边界阻尼**：纵轴按全学期课程统一算，相邻周滑过时严格对齐刻度且卡片高度不跳动；第一周再右滑、
+  最后一个**有课**的周再左滑，只给橡皮筋回弹，不把尾部空周露出来，也不把手势漏给外层切页。
+  往后的边界是 `ScheduleUiState.lastLessonWeekIndex`，教务尾巴上多给的空周滑不进去，下拉里仍能选；
+  若从下拉手动选了尾部空周，`maxSwipeWeekIndex` 会停在该周，保证能往回滑但不能继续往后滑。
+- 只在横向位移大于纵向时接管，斜着滚列表不会误翻周；静止时只组合 1 周，拖动时最多组合相邻 2 周。
+- 判定（翻不翻、坐标阻尼、可见页下标）是纯函数，`ScheduleWeekSwipeTest` 锁住；手感要真机测。
+
 #### 推入页必须自带 `refresh()`
 
 各 Controller 初始是空状态。路由分支里要 `LaunchedEffect(Unit) { refresh() }`，

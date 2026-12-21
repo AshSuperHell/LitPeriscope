@@ -46,6 +46,14 @@ fun scheduleUiStateOf(
     // 「本周」用教务给的 currentWeek（教学周序号），不是下标：
     // 学期中途拉的数据，第一周的 no 可能是 8
     val currentNo = data?.currentWeek ?: 0
+    val weekPages = weeks.map { w ->
+        ScheduleWeekPageUi(
+            no = w.no,
+            monthLabel = w.monthLabel(),
+            days = w.toDayUis(todayIso = todayIso, nowMinute = nowMinute),
+        )
+    }
+    val currentPage = weekPages[index]
 
     return ScheduleUiState(
         isLoading = isLoading,
@@ -55,30 +63,15 @@ fun scheduleUiStateOf(
         weeks = weeks.map { w -> w.toWeekUi(currentNo = currentNo, todayIso = todayIso) },
         weekIndex = index,
         weekRange = week.rangeLabel(),
-        monthLabel = week.monthLabel(),
-        days = week.days.map { day ->
-            val lessons = week.lessonsOn(day.date)
-            val isToday = day.date == todayIso
-            val parsedDate = runCatching { LocalDate.parse(day.date) }.getOrNull()
-            val label = weekdayLabel(day.weekday)
-            ScheduleDayUi(
-                date = day.date,
-                weekday = day.weekday,
-                weekdayLabel = label,
-                dateLabel = parsedDate?.mdLabel() ?: day.date,
-                isToday = isToday,
-                lessons = lessons.map { lesson ->
-                    lesson.toLessonUi(isToday = isToday, nowMinute = nowMinute)
-                },
-                shortWeekday = label.removePrefix("周"),
-                dayOfMonth = parsedDate?.dayOfMonth?.toString().orEmpty(),
-            )
-        },
+        monthLabel = currentPage.monthLabel,
+        days = currentPage.days,
+        weekPages = weekPages,
         lessonCount = week.lessons.size,
         isCurrentWeek = week.no == currentNo,
         viewMode = viewMode,
         nowMinute = nowMinute,
         error = error,
+        lastLessonWeekIndex = weeks.indexOfLast { it.lessons.isNotEmpty() },
     )
 }
 
@@ -99,6 +92,26 @@ fun weekdayLabel(weekday: Int): String = com.luolit.app.core.model.weekdayLabel(
  * 两边各算一遍就会出现「课表紫色、桌面蓝色」。
  */
 fun courseColorIndex(course: String): Int = CourseColor.indexOf(course)
+
+private fun Week.toDayUis(todayIso: String, nowMinute: Int): List<ScheduleDayUi> =
+    days.map { day ->
+        val lessons = lessonsOn(day.date)
+        val isToday = day.date == todayIso
+        val parsedDate = runCatching { LocalDate.parse(day.date) }.getOrNull()
+        val label = weekdayLabel(day.weekday)
+        ScheduleDayUi(
+            date = day.date,
+            weekday = day.weekday,
+            weekdayLabel = label,
+            dateLabel = parsedDate?.mdLabel() ?: day.date,
+            isToday = isToday,
+            lessons = lessons.map { lesson ->
+                lesson.toLessonUi(isToday = isToday, nowMinute = nowMinute)
+            },
+            shortWeekday = label.removePrefix("周"),
+            dayOfMonth = parsedDate?.dayOfMonth?.toString().orEmpty(),
+        )
+    }
 
 private fun Week.toWeekUi(currentNo: Int, todayIso: String): ScheduleWeekUi {
     val courses = lessons.map { it.course }.distinct().size

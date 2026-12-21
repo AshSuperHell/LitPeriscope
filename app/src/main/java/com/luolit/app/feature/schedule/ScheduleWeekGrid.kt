@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,9 +33,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.component.emph
 import com.luolit.app.core.designsystem.icon.LitIcon
@@ -59,22 +63,33 @@ internal data class SelectedLesson(
 )
 
 /**
- * 整周课表网格卡片（智能 5/7 列）：
- * - 表头：左上角月份 + 每天星期简称与日期数字（今天高亮胶囊）；
- * - 主体：左侧节次/时间刻度 + 各天纵向时间轴（午休大空档自动压缩，不留大片空白）；
- * - 课程块：按课程稳定配色渲染，正在上课带高亮描边与实心点，点击弹出详情 [MochiSheet]。
+ * 整周课表网格卡片（智能 5/7 列，内部横轴连续滑切周）：
+ * - 外层卡片框、左侧月份与时间刻度纵轴、水平分隔线全部保持静止；
+ * - 右侧星期日期表头与课表列共用同一个 [axisState] 在裁剪视口内同步左右滑动；
+ * - 纵轴按全学期课程统一计算，滑动时相邻两周严格对齐时间刻度且卡片高度不跳动；
+ * - 课程块按课程稳定配色渲染，正在上课带高亮描边与实心点，点击弹出详情 [MochiSheet]。
  */
 @Composable
 internal fun ScheduleWeekGridCard(
-    days: List<ScheduleDayUi>,
-    monthLabel: String,
+    pages: List<ScheduleWeekPageUi>,
+    weekIndex: Int,
+    maxSwipeIndex: Int,
+    canPrevious: Boolean,
+    canNext: Boolean,
+    axisState: WeekAxisState,
+    emptyWeekMessage: String,
     nowMinute: Int,
+    onWeekSelected: (Int) -> Unit,
     onLessonClick: (ScheduleLessonUi, ScheduleDayUi) -> Unit,
     modifier: Modifier = Modifier,
+    isPageActive: Boolean = true,
 ) {
+    if (pages.isEmpty()) return
     val scheme = MochiTheme.colorScheme
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val allLessons = remember(days) { days.flatMap { it.lessons } }
+    val allLessons = remember(pages) {
+        pages.flatMap { page -> page.days.flatMap { it.lessons } }
+    }
     val bounds = remember(allLessons) { dayBoundsOf(allLessons) }
     val slots = remember(bounds, allLessons) { timeSlotsOf(bounds, allLessons) }
     val timeline = remember(slots) { ScheduleGridTimeline(slots) }
@@ -99,10 +114,30 @@ internal fun ScheduleWeekGridCard(
             null
         }
     }
+    val visibleMonthLabel by remember(axisState, pages) {
+        derivedStateOf {
+            val idx = axisState.position.value.roundToInt().coerceIn(0, pages.lastIndex)
+            pages.getOrNull(idx)?.monthLabel.orEmpty()
+        }
+    }
 
     MochiListCard(modifier = modifier) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp)) {
-            // 表头：月份 + 各天星期与日期
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weekAxisSwipe(
+                    state = axisState,
+                    currentPage = weekIndex,
+                    pageCount = pages.size,
+                    maxSwipePage = maxSwipeIndex,
+                    canPrevious = canPrevious,
+                    canNext = canNext,
+                    onWeekSelected = onWeekSelected,
+                    isPageActive = isPageActive,
+                )
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+        ) {
+            // 表头：左侧固定月份 + 右侧横轴滑动的星期与日期
             Row(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -112,17 +147,31 @@ internal fun ScheduleWeekGridCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = monthLabel,
+                        text = visibleMonthLabel,
                         style = MochiTheme.textStyles.labelSmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }
-                days.forEach { day ->
-                    GridDayHeaderCell(
-                        day = day,
-                        modifier = Modifier.weight(1f),
-                    )
+                WeekAxisTrack(
+                    axisState = axisState,
+                    pages = pages,
+                    maxSwipeIndex = maxSwipeIndex,
+                    modifier = Modifier.weight(1f),
+                    fillHeight = false,
+                    measureViewport = false,
+                ) { page ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        page.visibleGridDays.forEach { day ->
+                            GridDayHeaderCell(
+                                day = day,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -134,7 +183,7 @@ internal fun ScheduleWeekGridCard(
             )
             Spacer(Modifier.height(6.dp))
 
-            // 时间轴主体
+            // 时间轴主体：左侧固定刻度 + 右侧横轴滑动的课表列
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -174,70 +223,138 @@ internal fun ScheduleWeekGridCard(
                     }
                 }
 
-                // 每天一列
-                days.forEach { day ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (day.isToday) scheme.primary.copy(alpha = 0.05f) else Color.Transparent,
-                            )
-                            .padding(horizontal = 2.dp),
-                    ) {
-                        if (afternoonFraction != null) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .alignTopFraction(afternoonFraction)
-                                    .background(scheme.outlineVariant.copy(alpha = 0.4f)),
-                            )
-                        }
-                        if (day.isToday && nowFraction != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alignTopFraction(nowFraction),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(5.dp)
-                                        .clip(CircleShape)
-                                        .background(scheme.primary),
-                                )
-                                Box(
-                                    Modifier
-                                        .weight(1f)
-                                        .height(1.5.dp)
-                                        .background(scheme.primary.copy(alpha = 0.75f)),
-                                )
-                            }
-                        }
+                WeekAxisTrack(
+                    axisState = axisState,
+                    pages = pages,
+                    maxSwipeIndex = maxSwipeIndex,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    fillHeight = true,
+                    measureViewport = true,
+                ) { page ->
+                    WeekGridPageBody(
+                        page = page,
+                        bounds = bounds,
+                        timeline = timeline,
+                        afternoonFraction = afternoonFraction,
+                        nowFraction = nowFraction,
+                        isLandscape = isLandscape,
+                        emptyWeekMessage = emptyWeekMessage,
+                        onLessonClick = onLessonClick,
+                    )
+                }
+            }
+        }
+    }
+}
 
-                        day.lessons.forEach { lesson ->
-                            val from = lesson.startMinute.coerceIn(bounds.startMinute, bounds.endMinute)
-                            val to = lesson.endMinute.coerceIn(bounds.startMinute, bounds.endMinute)
-                            if (to > from) {
-                                val (topFrac, bottomFrac) = timeline.rangeOf(from, to)
-                                GridLessonBlock(
-                                    lesson = lesson,
-                                    compact = days.size >= 7,
-                                    landscape = isLandscape,
-                                    onClick = { onLessonClick(lesson, day) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .placeFraction(
-                                            topFraction = topFrac,
-                                            heightFraction = (bottomFrac - topFrac).coerceAtLeast(0.05f),
-                                        ),
-                                )
-                            }
+@Composable
+private fun WeekGridPageBody(
+    page: ScheduleWeekPageUi,
+    bounds: ScheduleDayBounds,
+    timeline: ScheduleGridTimeline,
+    afternoonFraction: Float?,
+    nowFraction: Float?,
+    isLandscape: Boolean,
+    emptyWeekMessage: String,
+    onLessonClick: (ScheduleLessonUi, ScheduleDayUi) -> Unit,
+) {
+    val scheme = MochiTheme.colorScheme
+    val gridDays = page.visibleGridDays
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {
+            gridDays.forEach { day ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (day.isToday) scheme.primary.copy(alpha = 0.05f) else Color.Transparent,
+                        )
+                        .padding(horizontal = 2.dp),
+                ) {
+                    if (afternoonFraction != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .alignTopFraction(afternoonFraction)
+                                .background(scheme.outlineVariant.copy(alpha = 0.4f)),
+                        )
+                    }
+                    if (day.isToday && nowFraction != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .alignTopFraction(nowFraction),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.primary),
+                            )
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(1.5.dp)
+                                    .background(scheme.primary.copy(alpha = 0.75f)),
+                            )
+                        }
+                    }
+
+                    day.lessons.forEach { lesson ->
+                        val from = lesson.startMinute.coerceIn(bounds.startMinute, bounds.endMinute)
+                        val to = lesson.endMinute.coerceIn(bounds.startMinute, bounds.endMinute)
+                        if (to > from) {
+                            val (topFrac, bottomFrac) = timeline.rangeOf(from, to)
+                            GridLessonBlock(
+                                lesson = lesson,
+                                compact = gridDays.size >= 7,
+                                landscape = isLandscape,
+                                onClick = { onLessonClick(lesson, day) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .placeFraction(
+                                        topFraction = topFrac,
+                                        heightFraction = (bottomFrac - topFrac).coerceAtLeast(0.05f),
+                                    ),
+                            )
                         }
                     }
                 }
+            }
+        }
+
+        if (page.isEmpty) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                LitIcon(
+                    LitIcons.Today,
+                    size = 36.dp,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                )
+                Text(
+                    text = "这一周没有排课",
+                    style = emph(
+                        MochiTheme.textStyles.subhead.copy(textAlign = TextAlign.Center),
+                        FontWeight.Medium,
+                    ),
+                    color = scheme.onSurface,
+                )
+                Text(
+                    text = emptyWeekMessage,
+                    style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
+                    color = scheme.onSurfaceVariant,
+                )
             }
         }
     }

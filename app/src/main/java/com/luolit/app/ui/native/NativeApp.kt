@@ -425,6 +425,7 @@ fun NativeApp(
                             onBackToThisWeek = onScheduleBackToThisWeek,
                             onRefresh = onScheduleRefresh,
                             onOpenSettings = { nav.push(SettingsRoute) },
+                            isActive = effectivePage == NavPage.Schedule,
                         )
 
                         NavPage.Exams -> ExamsScreen(

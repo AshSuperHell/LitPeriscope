@@ -368,4 +368,54 @@ class ScheduleMapperTest {
         assertEquals("08:00", marks[0].startTime)
         assertEquals("14:30", marks[1].startTime)
     }
+
+    @Test
+    fun `左右滑切周往后最多到最后一个有课的周`() {
+        // 第 1、2 周有课，第 3、4 周是教务多给的空周
+        val snap = snapshot(
+            weeks = listOf(
+                week(1, listOf(lesson(0))),
+                week(2, listOf(lesson(1)), offsetWeeks = 1),
+                week(3, emptyList(), offsetWeeks = 2),
+                week(4, emptyList(), offsetWeeks = 3),
+            ),
+        )
+        val first = stateOf(snap, weekIndex = 0)
+        assertEquals(1, first.lastLessonWeekIndex)
+        assertEquals(1, first.maxSwipeWeekIndex)
+        assertEquals(4, first.weekPages.size)
+        assertEquals(first.days, first.weekPages[0].days)
+        assertEquals(first.monthLabel, first.weekPages[0].monthLabel)
+        assertFalse("第一周不能再往前", first.canSwipeToPreviousWeek)
+        assertTrue(first.canSwipeToNextWeek)
+
+        val last = stateOf(snap, weekIndex = 1)
+        assertEquals(1, last.maxSwipeWeekIndex)
+        assertEquals(last.days, last.weekPages[1].days)
+        assertEquals(last.monthLabel, last.weekPages[1].monthLabel)
+        assertTrue(last.canSwipeToPreviousWeek)
+        assertFalse("最后一个有课的周不能再滑进空周", last.canSwipeToNextWeek)
+
+        // 从下拉选到了后面的空周：能滑回去，不能继续往后
+        val beyond = stateOf(snap, weekIndex = 3)
+        assertEquals(3, beyond.maxSwipeWeekIndex)
+        assertTrue(beyond.canSwipeToPreviousWeek)
+        assertFalse(beyond.canSwipeToNextWeek)
+    }
+
+    @Test
+    fun `整学期没课或没有课表时哪边都滑不动`() {
+        val empty = stateOf(snapshot(weeks = listOf(week(1, emptyList()), week(2, emptyList(), offsetWeeks = 1))))
+        assertEquals(-1, empty.lastLessonWeekIndex)
+        assertEquals(0, empty.maxSwipeWeekIndex)
+        assertEquals(2, empty.weekPages.size)
+        assertFalse(empty.canSwipeToNextWeek)
+        assertFalse(empty.canSwipeToPreviousWeek)
+
+        val none = stateOf(null)
+        assertEquals(-1, none.maxSwipeWeekIndex)
+        assertTrue(none.weekPages.isEmpty())
+        assertFalse(none.canSwipeToNextWeek)
+        assertFalse(none.canSwipeToPreviousWeek)
+    }
 }

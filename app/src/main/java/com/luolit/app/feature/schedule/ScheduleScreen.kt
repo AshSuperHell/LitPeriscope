@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
@@ -43,11 +44,16 @@ import com.luolit.app.core.designsystem.theme.CoursePalette
 import com.luolit.app.core.designsystem.theme.LitTheme
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiAlign
 import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiDropdown
+import ui.feice.mochi.basic.MochiDropdownDefaults
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiSegmentedControl
@@ -76,7 +82,31 @@ fun ScheduleScreen(
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    isActive: Boolean = true,
 ) {
+    // 离开课表标签页（切到其他标签且退出转场结束）后自动回到本周；只监听 true → false 边沿，
+    // 且在转场期间若立刻切回会自动取消，避免从概览点某一周跳进来时被误复位。
+    var wasActive by remember { mutableStateOf(isActive) }
+    val latestIsCurrentWeek by rememberUpdatedState(state.isCurrentWeek)
+    val latestHasWeeks by rememberUpdatedState(state.weeks.isNotEmpty())
+    val latestOnBackToThisWeek by rememberUpdatedState(onBackToThisWeek)
+    val reduceMotion = mochiReduceMotion()
+    LaunchedEffect(isActive) {
+        val leaving = shouldResetWeekOnLeave(
+            wasShown = wasActive,
+            isShown = isActive,
+            isCurrentWeek = latestIsCurrentWeek,
+            hasWeeks = latestHasWeeks,
+        )
+        wasActive = isActive
+        if (leaving) {
+            if (!reduceMotion) delay(LEAVE_RESET_DELAY_MS)
+            if (!latestIsCurrentWeek && latestHasWeeks) {
+                latestOnBackToThisWeek()
+            }
+        }
+    }
+
     when {
         state.isLoading -> MochiLargeTitleScaffold(title = "课表", modifier = modifier) {
             Box(
@@ -95,6 +125,7 @@ fun ScheduleScreen(
             onRefresh = onRefresh,
             onOpenSettings = onOpenSettings,
             modifier = modifier,
+            isActive = isActive,
         )
     }
 }
@@ -108,9 +139,11 @@ private fun ScheduleContent(
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier,
+    isActive: Boolean,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
     var selectedLesson by remember { mutableStateOf<SelectedLesson?>(null) }
+    val weekAxisState = rememberWeekAxisState(state.weekIndex)
 
     // 日视图选中哪一天：切到包含「今天」的周时自动落到今天，否则默认周一（下标 0）
     val defaultDayIndex = remember(state.weekIndex, state.days) {
@@ -163,6 +196,8 @@ private fun ScheduleContent(
 
         scheduleItems(
             state = state,
+            weekAxisState = weekAxisState,
+            isPageActive = isActive,
             selectedDayIndex = selectedDayIndex,
             onSelectDay = { selectedDayIndex = it },
             onWeekSelected = onWeekSelected,
@@ -183,6 +218,8 @@ private fun ScheduleContent(
 
 private fun LazyListScope.scheduleItems(
     state: ScheduleUiState,
+    weekAxisState: WeekAxisState,
+    isPageActive: Boolean,
     selectedDayIndex: Int,
     onSelectDay: (Int) -> Unit,
     onWeekSelected: (Int) -> Unit,
@@ -226,22 +263,28 @@ private fun LazyListScope.scheduleItems(
 
     when (state.viewMode) {
         ScheduleViewMode.Week -> {
-            if (state.days.all { it.isEmpty }) {
-                item(key = "empty-week") {
-                    MochiEmptyState(
-                        title = "这一周没有排课",
-                        message = emptyWeekMessage(state),
-                        icon = { LitIcon(LitIcons.Today, size = 44.dp) },
-                    )
-                }
-                return
+            val pages = state.weekPages.ifEmpty {
+                listOf(
+                    ScheduleWeekPageUi(
+                        no = state.weeks.getOrNull(state.weekIndex)?.no ?: 0,
+                        monthLabel = state.monthLabel,
+                        days = state.days,
+                    ),
+                )
             }
             item(key = "week-grid") {
                 ScheduleWeekGridCard(
-                    days = state.visibleGridDays,
-                    monthLabel = state.monthLabel,
+                    pages = pages,
+                    weekIndex = state.weekIndex,
+                    maxSwipeIndex = state.maxSwipeWeekIndex,
+                    canPrevious = state.canSwipeToPreviousWeek,
+                    canNext = state.canSwipeToNextWeek,
+                    axisState = weekAxisState,
+                    emptyWeekMessage = emptyWeekMessage(state),
                     nowMinute = state.nowMinute,
+                    onWeekSelected = onWeekSelected,
                     onLessonClick = onLessonClick,
+                    isPageActive = isPageActive,
                 )
             }
         }
@@ -268,7 +311,8 @@ private fun LazyListScope.scheduleItems(
 }
 
 /**
- * 顶部控制行：左侧「周 / 日」Mochi 分段切换器，右侧周次下拉选择器，下方按需展示「回到本周」。
+ * 顶部控制行：左侧「周 / 日」分段切换器，中间按需出现「回到本周」胶囊，右侧保留醒目的两行周次下拉，
+ * 避免切离本周时多出一行顶动下方课表卡片。
  */
 @Composable
 private fun ScheduleControlRow(
@@ -292,73 +336,88 @@ private fun ScheduleControlRow(
     }
     val modeLabels = remember { persistentListOf("周", "日") }
     val modeBehavior = remember {
-        MochiSegmentedDefaults.behavior(height = 48.dp, segmentPadding = 16.dp)
+        MochiSegmentedDefaults.behavior(height = CONTROL_HEIGHT, segmentPadding = 12.dp)
+    }
+    val dropdownBehavior = remember {
+        MochiDropdownDefaults.behavior(align = MochiAlign.End)
     }
 
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MochiSegmentedControl(
-                selectedIndex = if (state.viewMode == ScheduleViewMode.Week) 0 else 1,
-                onSelect = { idx ->
-                    onViewModeSelected(if (idx == 0) ScheduleViewMode.Week else ScheduleViewMode.Day)
-                },
-                items = modeLabels,
-                behavior = modeBehavior,
-            )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MochiSegmentedControl(
+            selectedIndex = if (state.viewMode == ScheduleViewMode.Week) 0 else 1,
+            onSelect = { idx ->
+                onViewModeSelected(if (idx == 0) ScheduleViewMode.Week else ScheduleViewMode.Day)
+            },
+            items = modeLabels,
+            behavior = modeBehavior,
+        )
 
-            MochiDropdown(
-                expanded = expanded,
-                onExpandedChange = { expanded = it },
-                items = items,
-                onItemClick = { index ->
-                    expanded = false
-                    onWeekSelected(index)
-                },
-                selectedIndex = state.weekIndex,
-                modifier = Modifier.weight(1f),
-                buttonPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                // 与 Mochi 列表卡片同款圆角，避免两行文字被全圆角鼓成椭圆药丸
-                buttonCornerRadius = DROPDOWN_CORNER,
-                buttonContent = {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = current?.let { "第 ${it.no} 周" } ?: "选择周次",
-                                style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
-                                maxLines = 1,
-                            )
-                            if (current != null && current.badge.isNotBlank()) {
-                                Spacer(Modifier.width(6.dp))
-                                WeekBadge(current.badge, highlighted = current.badge == "本周")
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = current?.range ?: "共 ${state.weeks.size} 个教学周",
-                            style = MochiTheme.textStyles.footnote,
-                            color = MochiTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-            )
-        }
         if (!state.isCurrentWeek) {
-            Spacer(Modifier.height(SECTION_GAP))
-            MochiListSection {
-                MochiListRow(
-                    title = "回到本周",
-                    subtitle = "跳到第 ${state.weeks.firstOrNull { it.badge == "本周" }?.no ?: "—"} 周",
-                    leading = { LitIcon(LitIcons.Today) },
-                    onClick = onBackToThisWeek,
+            MochiButton(
+                onClick = onBackToThisWeek,
+                style = MochiButtonStyle.Tonal,
+                minHeight = CONTROL_HEIGHT,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) {
+                Text(
+                    text = "回到本周",
+                    style = emph(MochiTheme.textStyles.subhead, FontWeight.Medium),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
+
+        MochiDropdown(
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
+            items = items,
+            onItemClick = { index ->
+                expanded = false
+                onWeekSelected(index)
+            },
+            selectedIndex = state.weekIndex,
+            modifier = Modifier.weight(1f),
+            behavior = dropdownBehavior,
+            menuWidth = WEEK_MENU_WIDTH,
+            buttonMinHeight = CONTROL_HEIGHT,
+            buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            // 与 Mochi 列表卡片同款圆角，避免两行文字被全圆角鼓成椭圆药丸
+            buttonCornerRadius = DROPDOWN_CORNER,
+            buttonContent = {
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.heightIn(min = WEEK_TITLE_ROW_MIN_HEIGHT),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = current?.let { "第 ${it.no} 周" } ?: "选择周次",
+                            style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (current != null && current.badge.isNotBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            WeekBadge(current.badge, highlighted = current.badge == "本周")
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = current?.range ?: "共 ${state.weeks.size} 个教学周",
+                        style = MochiTheme.textStyles.footnote,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+        )
     }
 }
 
@@ -567,11 +626,20 @@ private fun SectionRule(label: String) {
 /** 第几节起算下午。 */
 private const val AFTERNOON_START_SECTION = 5
 
-/** 区块之间的竖向间距，和 `MochiListDefaults.sectionSpacing` 保持一致。 */
-private val SECTION_GAP = 16.dp
+/** 顶部控制行三个控件统一高度。 */
+private val CONTROL_HEIGHT = 48.dp
 
-/** 周次按钮的圆角：与 Mochi 列表卡片的 `sectionCorner`（26dp）同值。 */
-private val DROPDOWN_CORNER = 26.dp
+/** 两行周次下拉按钮圆角，与 MochiListCard 保持一致。 */
+private val DROPDOWN_CORNER = 14.dp
+
+/** 周次下拉第一行最小高度，保证有无「本周」胶囊时行高一致、不顶动下方卡片。 */
+private val WEEK_TITLE_ROW_MIN_HEIGHT = 22.dp
+
+/** 周次下拉菜单展开宽度，确保完整展示「第 X 周 · N 节 · M 门 · 本周」。 */
+private val WEEK_MENU_WIDTH = 228.dp
+
+/** 切离课表标签页后延迟复位回本周，等退出转场完成再切，避免动画中途闪回。 */
+private const val LEAVE_RESET_DELAY_MS = 380L
 
 @Composable
 private fun courseColor(index: Int, ongoing: Boolean): Color {
@@ -631,6 +699,94 @@ private fun ScheduleScreenDarkPreview() {
     }
 }
 
+private val previewWeek2Days = listOf(
+    ScheduleDayUi(
+        date = "2026-09-07",
+        weekday = 1,
+        weekdayLabel = "周一",
+        dateLabel = "9月7日",
+        isToday = true,
+        shortWeekday = "一",
+        dayOfMonth = "7",
+        lessons = listOf(
+            ScheduleLessonUi(
+                course = "算法设计与分析",
+                teacher = "王伟静",
+                place = "开元校区 XC207",
+                startTime = "10:00",
+                endTime = "11:40",
+                sectionLabel = "03-04 节",
+                startSection = 3,
+                ongoing = true,
+                done = false,
+                colorIndex = 1,
+                startMinute = 600,
+                endMinute = 700,
+                shortPlace = "@XC207",
+                weekNumber = 2,
+            ),
+            ScheduleLessonUi(
+                course = "计算机网络",
+                teacher = "张一民",
+                place = "开元校区 XD414",
+                startTime = "14:30",
+                endTime = "16:10",
+                sectionLabel = "05-06 节",
+                startSection = 5,
+                ongoing = false,
+                done = false,
+                colorIndex = 3,
+                startMinute = 870,
+                endMinute = 970,
+                shortPlace = "@XD414",
+                weekNumber = 2,
+            ),
+        ),
+    ),
+    ScheduleDayUi(
+        date = "2026-09-08",
+        weekday = 2,
+        weekdayLabel = "周二",
+        dateLabel = "9月8日",
+        isToday = false,
+        shortWeekday = "二",
+        dayOfMonth = "8",
+        lessons = listOf(
+            ScheduleLessonUi(
+                course = "Python核心编程",
+                teacher = "刁文广",
+                place = "开元校区 XD514",
+                startTime = "08:00",
+                endTime = "09:40",
+                sectionLabel = "01-02 节",
+                startSection = 1,
+                ongoing = false,
+                done = false,
+                colorIndex = 4,
+                startMinute = 480,
+                endMinute = 580,
+                shortPlace = "@XD514",
+                weekNumber = 2,
+            ),
+        ),
+    ),
+    ScheduleDayUi("2026-09-09", 3, "周三", "9月9日", false, emptyList(), "三", "9"),
+    ScheduleDayUi("2026-09-10", 4, "周四", "9月10日", false, emptyList(), "四", "10"),
+    ScheduleDayUi("2026-09-11", 5, "周五", "9月11日", false, emptyList(), "五", "11"),
+    ScheduleDayUi("2026-09-12", 6, "周六", "9月12日", false, emptyList(), "六", "12"),
+    ScheduleDayUi("2026-09-13", 7, "周日", "9月13日", false, emptyList(), "日", "13"),
+)
+
+private val previewWeek1Days = listOf(
+    ScheduleDayUi("2026-08-31", 1, "周一", "8月31日", false, emptyList(), "一", "31"),
+    ScheduleDayUi("2026-09-01", 2, "周二", "9月1日", false, emptyList(), "二", "1"),
+    ScheduleDayUi("2026-09-02", 3, "周三", "9月2日", false, emptyList(), "三", "2"),
+    ScheduleDayUi("2026-09-03", 4, "周四", "9月3日", false, emptyList(), "四", "3"),
+    ScheduleDayUi("2026-09-04", 5, "周五", "9月4日", false, emptyList(), "五", "4"),
+    ScheduleDayUi("2026-09-05", 6, "周六", "9月5日", false, emptyList(), "六", "5"),
+    ScheduleDayUi("2026-09-06", 7, "周日", "9月6日", false, emptyList(), "日", "6"),
+)
+
 private val previewScheduleState = ScheduleUiState(
     termLabel = "2026-2027 学年第一学期",
     weeks = listOf(
@@ -644,81 +800,10 @@ private val previewScheduleState = ScheduleUiState(
     isCurrentWeek = true,
     viewMode = ScheduleViewMode.Week,
     nowMinute = 10 * 60 + 20,
-    days = listOf(
-        ScheduleDayUi(
-            date = "2026-09-07",
-            weekday = 1,
-            weekdayLabel = "周一",
-            dateLabel = "9月7日",
-            isToday = true,
-            shortWeekday = "一",
-            dayOfMonth = "7",
-            lessons = listOf(
-                ScheduleLessonUi(
-                    course = "算法设计与分析",
-                    teacher = "王伟静",
-                    place = "开元校区 XC207",
-                    startTime = "10:00",
-                    endTime = "11:40",
-                    sectionLabel = "03-04 节",
-                    startSection = 3,
-                    ongoing = true,
-                    done = false,
-                    colorIndex = 1,
-                    startMinute = 600,
-                    endMinute = 700,
-                    shortPlace = "@XC207",
-                    weekNumber = 2,
-                ),
-                ScheduleLessonUi(
-                    course = "计算机网络",
-                    teacher = "张一民",
-                    place = "开元校区 XD414",
-                    startTime = "14:30",
-                    endTime = "16:10",
-                    sectionLabel = "05-06 节",
-                    startSection = 5,
-                    ongoing = false,
-                    done = false,
-                    colorIndex = 3,
-                    startMinute = 870,
-                    endMinute = 970,
-                    shortPlace = "@XD414",
-                    weekNumber = 2,
-                ),
-            ),
-        ),
-        ScheduleDayUi(
-            date = "2026-09-08",
-            weekday = 2,
-            weekdayLabel = "周二",
-            dateLabel = "9月8日",
-            isToday = false,
-            shortWeekday = "二",
-            dayOfMonth = "8",
-            lessons = listOf(
-                ScheduleLessonUi(
-                    course = "Python核心编程",
-                    teacher = "刁文广",
-                    place = "开元校区 XD514",
-                    startTime = "08:00",
-                    endTime = "09:40",
-                    sectionLabel = "01-02 节",
-                    startSection = 1,
-                    ongoing = false,
-                    done = false,
-                    colorIndex = 4,
-                    startMinute = 480,
-                    endMinute = 580,
-                    shortPlace = "@XD514",
-                    weekNumber = 2,
-                ),
-            ),
-        ),
-        ScheduleDayUi("2026-09-09", 3, "周三", "9月9日", false, emptyList(), "三", "9"),
-        ScheduleDayUi("2026-09-10", 4, "周四", "9月10日", false, emptyList(), "四", "10"),
-        ScheduleDayUi("2026-09-11", 5, "周五", "9月11日", false, emptyList(), "五", "11"),
-        ScheduleDayUi("2026-09-12", 6, "周六", "9月12日", false, emptyList(), "六", "12"),
-        ScheduleDayUi("2026-09-13", 7, "周日", "9月13日", false, emptyList(), "日", "13"),
+    lastLessonWeekIndex = 1,
+    days = previewWeek2Days,
+    weekPages = listOf(
+        ScheduleWeekPageUi(no = 1, monthLabel = "8月", days = previewWeek1Days),
+        ScheduleWeekPageUi(no = 2, monthLabel = "9月", days = previewWeek2Days),
     ),
 )
