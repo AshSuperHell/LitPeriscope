@@ -30,9 +30,9 @@ class HomeworkFilterTest {
     }
 
     @Test
-    fun `待完成严格只保留截止内未提交并按截止最早排最上面`() {
+    fun `待完成保留未提交且未明确截止的作业并按截止最早排最上面`() {
         val items = listOf(
-            ChaoxingHomework("no-dl", "已截止或无期限", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+            ChaoxingHomework("no-dl", "未设截止时间", "《Web程序设计》", ChaoxingStatus.Pending, ""),
             ChaoxingHomework("expired", "已截止作业", "《Web程序设计》", ChaoxingStatus.Pending, "已截止"),
             ChaoxingHomework("3d", "实验五", "《Web程序设计》", ChaoxingStatus.Pending, "剩余3天"),
             ChaoxingHomework("6h", "期末练习二", "《26概率论与数理统计》", ChaoxingStatus.Pending, "剩余6小时"),
@@ -42,7 +42,7 @@ class HomeworkFilterTest {
         )
         val termCourses = listOf("概率论与数理统计", "Web程序设计")
         val pending = visibleHomeworksOf(items, termCourses, HomeworkFilter.Pending)
-        assertEquals(listOf("6h", "1d", "3d"), pending.map { it.id })
+        assertEquals(listOf("6h", "1d", "3d", "no-dl"), pending.map { it.id })
     }
 
     @Test

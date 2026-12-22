@@ -101,6 +101,41 @@ class ChaoxingServiceTest {
     }
 
     @Test
+    fun `无截止时间的未提交作业保留在末尾且明确已截止的被过滤`() {
+        val html = """
+            <ul>
+              <li>
+                <p>实验四 Python综合应用</p>
+                <span>未提交</span>
+                <span>《Python核心编程》</span>
+              </li>
+              <li>
+                <p>实验一 数列求和</p>
+                <span>未提交</span>
+                <span>《Python核心编程》</span>
+                <span>剩余215小时10分钟</span>
+              </li>
+              <li>
+                <p>往期作业</p>
+                <span>未提交</span>
+                <span>《Python核心编程》</span>
+                <span>已截止</span>
+              </li>
+            </ul>
+        """.trimIndent()
+        val active = ChaoxingService.activePendingHomeworks(
+            ChaoxingService.parse(html),
+            listOf("Python核心编程"),
+        )
+        assertEquals(2, active.size)
+        assertEquals("实验一 数列求和", active[0].name)
+        assertEquals("剩 8 天", active[0].pillText)
+        assertEquals("实验四 Python综合应用", active[1].name)
+        assertEquals("未提交", active[1].pillText)
+        assertFalse(active[1].hasDeadline)
+    }
+
+    @Test
     fun `空页面或全无状态条目返回空列表`() {
         assertTrue(ChaoxingService.parse("<html><body><ul><li><p>首页</p></li></ul></body></html>").isEmpty())
     }

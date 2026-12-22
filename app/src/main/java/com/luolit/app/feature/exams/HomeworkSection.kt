@@ -158,7 +158,7 @@ internal fun LazyListScope.homeworkItems(
 
     val footer = if (termCourses.isNotEmpty()) {
         if (filter == HomeworkFilter.Pending) {
-            "仅展示截止日期内且未提交的本学期作业 · 按截止最早排序"
+            "按本学期课表筛选未提交作业 · 有截止时间按最早排序"
         } else {
             "仅展示与本学期课表匹配的作业 · 含待批阅 · 来源：超星学习通（只读）"
         }

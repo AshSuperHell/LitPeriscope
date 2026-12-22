@@ -41,7 +41,7 @@ class OverviewHomeworkTest {
     )
 
     @Test
-    fun `概览作业卡只保留截止内未提交的本学期作业且最早截止排最上面`() {
+    fun `概览作业卡保留未设期限的未提交作业且排除明确已截止并按最早截止置顶`() {
         val state = overviewUiStateOf(
             snapshot = snapshot,
             layout = OverviewLayout.Default,
@@ -53,7 +53,8 @@ class OverviewHomeworkTest {
             checkin = CheckinUiState(),
             manualExams = emptyList(),
             homeworks = listOf(
-                ChaoxingHomework("exp", "已截止作业", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+                ChaoxingHomework("no-dl", "未设截止作业", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+                ChaoxingHomework("exp", "已截止作业", "《Web程序设计》", ChaoxingStatus.Pending, "已截止"),
                 ChaoxingHomework("old", "旧学期作业", "《创新创业实践》", ChaoxingStatus.Pending, "剩余1小时"),
                 ChaoxingHomework("3d", "实验五", "《Web程序设计》", ChaoxingStatus.Pending, "剩余3天"),
                 ChaoxingHomework("6h", "期末练习", "《26概率论与数理统计》", ChaoxingStatus.Pending, "剩余6小时"),
@@ -69,7 +70,7 @@ class OverviewHomeworkTest {
         val card = state.cards.filterIsInstance<OverviewCardUi.Homework>().firstOrNull()
         assertNotNull(card)
         card!!
-        assertEquals(4, card.totalCount)
+        assertEquals(5, card.totalCount)
         assertEquals(1, card.urgentCount)
         assertEquals("期末练习", card.next.name)
         assertEquals("6", card.next.big)
@@ -78,7 +79,7 @@ class OverviewHomeworkTest {
     }
 
     @Test
-    fun `没有截止内未提交作业时不渲染概览作业卡`() {
+    fun `没有未提交待完成作业时不渲染概览作业卡`() {
         val state = overviewUiStateOf(
             snapshot = snapshot,
             layout = OverviewLayout.Default,
@@ -90,7 +91,7 @@ class OverviewHomeworkTest {
             checkin = CheckinUiState(),
             manualExams = emptyList(),
             homeworks = listOf(
-                ChaoxingHomework("exp", "已截止", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+                ChaoxingHomework("exp", "已截止", "《Web程序设计》", ChaoxingStatus.Pending, "已截止"),
                 ChaoxingHomework("done", "已完成", "《Web程序设计》", ChaoxingStatus.Finished, ""),
             ),
             today = today,

@@ -55,8 +55,13 @@ data class ChaoxingHomework(
     /** 未提交但已无「剩余xx」倒计时，在超星列表中通常是已截止或往期作业。 */
     val isPastOrNoDeadline: Boolean get() = isPending && !hasDeadline
 
-    /** 是否属于「截止日期内且未提交、现在还能继续完成」的待完成作业。 */
-    val isActivePending: Boolean get() = isPending && hasDeadline && remainMinutes in 1 until Int.MAX_VALUE
+    /** 页面原文是否明确标示已截止或已过期。 */
+    val isExplicitlyExpired: Boolean
+        get() = remainRaw.contains("已截止") || remainRaw.contains("已过期")
+
+    /** 是否属于「未提交且未明确截止（含老师未设截止时间）」的待完成作业。 */
+    val isActivePending: Boolean
+        get() = isPending && !isExplicitlyExpired
 
     /** 右侧胶囊文案。 */
     val pillText: String
@@ -75,6 +80,7 @@ data class ChaoxingHomework(
         val minutes = numberBefore("分钟", text)
         return when {
             days != null && days > 0 -> "剩 ${days} 天"
+            hours != null && hours >= 24 -> "剩 ${hours / 24} 天"
             hours != null && hours > 0 -> "剩 ${hours} 小时"
             minutes != null && minutes > 0 -> "剩 ${minutes} 分钟"
             else -> text.ifBlank { "待提交" }
@@ -164,8 +170,8 @@ object ChaoxingService {
     }
 
     /**
-     * 严格筛选「当前学期 + 未提交 + 在截止日期内（仍可继续完成）」的作业，
-     * 并按截止时间最早排在最上面。学业页与概览页共用这一份口径。
+     * 筛选「当前学期 + 未提交 + 未明确已截止（包含老师未设截止时间的新作业）」的作业，
+     * 有截止时间的按剩余时间最早排在最上面，未设期限的排在最后。
      */
     fun activePendingHomeworks(
         items: List<ChaoxingHomework>,
