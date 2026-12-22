@@ -446,20 +446,15 @@ internal fun daySlotRect(
 }
 
 /**
- * 日期条切周松手后，进入周与退出周还需滑动的剩余宽度比例。
+ * 日期条连续周轴在拖拽中的目标坐标。
  *
- * 与拖拽期间的 `-p * dragWidthFraction` 严格互补，保证两周中心距恒为整条宽度 `1.0W`（零重叠、零跳变）。
+ * 任意相邻两周由 `(shownWeek - axis) * W` 排布，中心距恒为 `1.0W`，从根源上杜绝重叠或拉回。
  */
-internal fun stripWeekSlideRemaining(
-    dragAnchor: Any?,
-    initialWeek: Int,
+internal fun stripAxisTargetPosition(
+    week: Int,
     progress: Float,
     dragWidthFraction: Float = STRIP_DRAG_WIDTH_FRACTION,
-): Float = if (dragAnchor == initialWeek) {
-    (1f - abs(progress).coerceAtMost(1f) * dragWidthFraction).coerceIn(0f, 1f)
-} else {
-    1f
-}
+): Float = week + progress * dragWidthFraction
 
 /** 边界方向拖动进度的阻尼上限。 */
 internal const val BLOCKED_PROGRESS_CAP = 0.3f
@@ -488,8 +483,8 @@ internal const val CARD_DRAG_SCALE_DROP = 0.025f
 /** 日卡片拖拽时外层卡片壳呼吸微缩幅度。 */
 internal const val CARD_SHELL_SCALE_DROP = 0.008f
 
-/** 提交切换后延迟清理拖拽锚点，需大于切周推入动画时长（360ms），让退出项完整滑出视口。 */
-private const val EXIT_CLEANUP_DELAY_MS = 420L
+/** 提交切换后延迟清理拖拽锚点，服务于 `DayCard` 的 130ms `tween` 退出动画。 */
+private const val EXIT_CLEANUP_DELAY_MS = 260L
 
 /** 顺手一甩就提交的速度阈值（与周视图同口径）。 */
 private val STEP_FLING_VELOCITY = 400.dp

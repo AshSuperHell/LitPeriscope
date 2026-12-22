@@ -354,14 +354,13 @@ private fun LazyListScope.scheduleItems(
                 ScheduleDayStripCard(
                     pages = pages,
                     week = cursor.week,
+                    maxWeek = maxWeek,
                     selectedDay = cursor.day,
                     onSelectDay = { d -> onMoveCursor(DayCursor(cursor.week, d), cursor) },
                     daySwipe = daySwipe,
                     stripSwipe = stripSwipe,
                     hasSameWeekPrevious = prevDay?.week == cursor.week,
                     hasSameWeekNext = nextDay?.week == cursor.week,
-                    previewPreviousWeek = prevWeek?.week,
-                    previewNextWeek = nextWeek?.week,
                     modifier = Modifier.scheduleStepSwipe(
                         state = stripSwipe,
                         canPrevious = prevWeek != null,

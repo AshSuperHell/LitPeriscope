@@ -192,17 +192,23 @@ class ScheduleDaySwipeTest {
     }
 
     @Test
-    fun `日期条切周剩余比例 与拖拽位移互补且不匹配返回1`() {
-        val pos = stripWeekSlideRemaining(dragAnchor = 3, initialWeek = 3, progress = 0.5f)
-        assertEquals(1f, 0.5f * STRIP_DRAG_WIDTH_FRACTION + pos, 1e-4f)
+    fun `日期条连续周轴 拖拽方向与可见周间距正确且边界不露空周`() {
+        val nextAxis = stripAxisTargetPosition(week = 2, progress = 0.5f)
+        assertEquals(2f + 0.5f * STRIP_DRAG_WIDTH_FRACTION, nextAxis, 1e-4f)
+        assertEquals(listOf(2, 3), visibleAxisPageIndices(nextAxis, pageCount = 6, maxSwipeIndex = 4))
 
-        val neg = stripWeekSlideRemaining(dragAnchor = 3, initialWeek = 3, progress = -0.5f)
-        assertEquals(pos, neg, 1e-4f)
+        val prevAxis = stripAxisTargetPosition(week = 2, progress = -0.5f)
+        assertEquals(2f - 0.5f * STRIP_DRAG_WIDTH_FRACTION, prevAxis, 1e-4f)
+        assertEquals(listOf(1, 2), visibleAxisPageIndices(prevAxis, pageCount = 6, maxSwipeIndex = 4))
 
-        val clamped = stripWeekSlideRemaining(dragAnchor = 3, initialWeek = 3, progress = 1.8f)
-        assertEquals(1f - STRIP_DRAG_WIDTH_FRACTION, clamped, 1e-4f)
+        // 相邻两周在轴上的坐标差恒为 1（换算像素即 1.0W，不可能重叠）
+        assertEquals(1f, (3 - nextAxis) - (2 - nextAxis), 1e-4f)
+        assertEquals(1f, (2 - prevAxis) - (1 - prevAxis), 1e-4f)
 
-        assertEquals(1f, stripWeekSlideRemaining(dragAnchor = 2, initialWeek = 3, progress = 0.6f), 0f)
-        assertEquals(1f, stripWeekSlideRemaining(dragAnchor = null, initialWeek = 3, progress = 0.6f), 0f)
+        // 边界方向阻尼不露出第 0 周之前或 maxSwipeIndex 之后的空周
+        val leftEdge = stripAxisTargetPosition(week = 0, progress = -0.2f)
+        assertEquals(listOf(0), visibleAxisPageIndices(leftEdge, pageCount = 6, maxSwipeIndex = 4))
+        val rightEdge = stripAxisTargetPosition(week = 4, progress = 0.2f)
+        assertEquals(listOf(4), visibleAxisPageIndices(rightEdge, pageCount = 6, maxSwipeIndex = 4))
     }
 }

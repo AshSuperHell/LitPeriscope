@@ -1,13 +1,7 @@
 package com.luolit.app.feature.schedule
 
 import android.content.res.Configuration
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +24,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -55,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlinx.coroutines.launch
 import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.component.emph
@@ -543,114 +540,94 @@ private fun GridLessonBlock(
  *
  * - 选中态参考 `MochiTabBar`：单个液态融球气泡（双弹簧头尾分离 + 果冻形变），
  *   拖动下方日卡片时实时朝目标格拉丝延伸，松手零跳变接续滑入；
- * - 切周采用无重叠并排轨道：拖拽时当前周与相邻周严格错开一整条宽度 `W` 同步跟随，
- *   松手后按互补剩余比例锁步弹性推入/推出，零重影、零闪烁；
- * - 退出周锁定原选中气泡不瞬消，`targetState` 用周下标避免每 30 秒时钟重算自闪。
+ * - 切周使用单一连续浮点周轴 `stripAxis`（与周视图 [WeekAxisTrack] 同款数学不变式）：
+ *   任意相邻两周间距恒为 `1.0W`，由 [visibleAxisPageIndices] 裁剪渲染 1～2 周，零重叠、零拉回、零露空周；
+ * - 未切入的预览周不画气泡；切入生效后气泡弹性落位；退出周保持原选中气泡平稳滑出视口后卸载。
  */
 @Composable
 internal fun ScheduleDayStripCard(
     pages: List<ScheduleWeekPageUi>,
     week: Int,
+    maxWeek: Int,
     selectedDay: Int,
     onSelectDay: (Int) -> Unit,
     daySwipe: DaySwipeState,
     stripSwipe: DaySwipeState,
     hasSameWeekPrevious: Boolean,
     hasSameWeekNext: Boolean,
-    previewPreviousWeek: Int?,
-    previewNextWeek: Int?,
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = mochiReduceMotion()
     val metaballRenderer = rememberMochiMetaballRenderer()
     val haptics = rememberMochiHaptics(MochiHapticProfile.IosLike)
     val latestPages by rememberUpdatedState(pages)
+    val stripAxis = remember { Animatable(week.toFloat()) }
+
+    LaunchedEffect(week, stripSwipe.isDragging, reduceMotion) {
+        if (stripSwipe.isDragging && !reduceMotion) {
+            snapshotFlow { stripSwipe.progress.value }.collect { p ->
+                stripAxis.snapTo(stripAxisTargetPosition(week, p))
+            }
+        } else if (reduceMotion) {
+            stripAxis.snapTo(week.toFloat())
+        } else {
+            val target = week.toFloat()
+            val distance = target - stripAxis.value
+            if (abs(distance) > 1.5f) {
+                stripAxis.snapTo(target - sign(distance) * STRIP_JUMP_APPROACH_FRACTION)
+            }
+            stripAxis.animateTo(target, STRIP_AXIS_SETTLE_SPEC)
+        }
+    }
+
+    val visibleWeeks by remember(stripAxis, pages.size, maxWeek) {
+        derivedStateOf {
+            visibleAxisPageIndices(
+                position = stripAxis.value,
+                pageCount = pages.size,
+                maxSwipeIndex = maxWeek,
+            )
+        }
+    }
 
     MochiListCard(modifier = modifier) {
         Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
-            // 邻周并排预览层：严格错开整条宽度 ±W、100% 不透明，边界周传 null 绝不露空周
-            if (!reduceMotion && stripSwipe.dragAnchor == week) {
-                previewPreviousWeek?.let { prevW ->
-                    val prevDays = latestPages.getOrNull(prevW)?.days.orEmpty()
-                    DayStripPeekRow(
-                        days = prevDays,
-                        modifier = Modifier.graphicsLayer {
-                            val p = stripSwipe.progress.value
-                            if (p < -PEEK_SHOW_EPSILON) {
-                                alpha = 1f
-                                translationX = -p * size.width * STRIP_DRAG_WIDTH_FRACTION - size.width
-                            } else {
-                                alpha = 0f
-                            }
-                        },
-                    )
-                }
-                previewNextWeek?.let { nextW ->
-                    val nextDays = latestPages.getOrNull(nextW)?.days.orEmpty()
-                    DayStripPeekRow(
-                        days = nextDays,
-                        modifier = Modifier.graphicsLayer {
-                            val p = stripSwipe.progress.value
-                            if (p > PEEK_SHOW_EPSILON) {
-                                alpha = 1f
-                                translationX = -p * size.width * STRIP_DRAG_WIDTH_FRACTION + size.width
-                            } else {
-                                alpha = 0f
-                            }
-                        },
-                    )
-                }
-            }
-
-            AnimatedContent(
-                targetState = week,
-                transitionSpec = {
-                    if (reduceMotion) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        val dir = if (targetState > initialState) 1 else -1
-                        val remaining = stripWeekSlideRemaining(
-                            dragAnchor = stripSwipe.dragAnchor,
-                            initialWeek = initialState,
-                            progress = stripSwipe.progress.value,
-                        )
-                        slideInHorizontally(STRIP_WEEK_SLIDE_SPEC) { (dir * it * remaining).roundToInt() } togetherWith
-                            slideOutHorizontally(STRIP_WEEK_SLIDE_SPEC) { (-dir * it * remaining).roundToInt() }
+            visibleWeeks.forEach { shownWeek ->
+                key(shownWeek) {
+                    val isActiveWeek = shownWeek == week
+                    var latchedDay by remember(shownWeek) {
+                        mutableIntStateOf(if (isActiveWeek) selectedDay else -1)
                     }
-                },
-                label = "day-strip-week",
-                modifier = Modifier.fillMaxWidth(),
-            ) { shownWeek ->
-                val isActiveWeek = shownWeek == week
-                var latchedDay by remember(shownWeek) { mutableIntStateOf(selectedDay) }
-                if (isActiveWeek && latchedDay != selectedDay) {
-                    latchedDay = selectedDay
-                }
-                val days = latestPages.getOrNull(shownWeek)?.days.orEmpty()
+                    if (isActiveWeek && latchedDay != selectedDay) {
+                        latchedDay = selectedDay
+                    }
+                    val days = latestPages.getOrNull(shownWeek)?.days.orEmpty()
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            val p = if (reduceMotion) 0f else stripSwipe.progressFor(shownWeek)
-                            translationX = -p * size.width * STRIP_DRAG_WIDTH_FRACTION
-                        },
-                ) {
-                    DayStripWeekRow(
-                        shownWeek = shownWeek,
-                        days = days,
-                        latchedDay = latchedDay,
-                        isActiveWeek = isActiveWeek,
-                        daySwipe = daySwipe,
-                        hasSameWeekPrevious = hasSameWeekPrevious,
-                        hasSameWeekNext = hasSameWeekNext,
-                        reduceMotion = reduceMotion,
-                        metaballRenderer = metaballRenderer,
-                        onSelectDay = { index ->
-                            if (index != latchedDay) haptics.tick()
-                            onSelectDay(index)
-                        },
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                translationX = (shownWeek - stripAxis.value) * size.width
+                            },
+                    ) {
+                        DayStripWeekRow(
+                            shownWeek = shownWeek,
+                            days = days,
+                            latchedDay = latchedDay,
+                            isActiveWeek = isActiveWeek,
+                            daySwipe = daySwipe,
+                            hasSameWeekPrevious = hasSameWeekPrevious,
+                            hasSameWeekNext = hasSameWeekNext,
+                            reduceMotion = reduceMotion,
+                            metaballRenderer = metaballRenderer,
+                            onSelectDay = { index ->
+                                if (isActiveWeek) {
+                                    if (index != latchedDay) haptics.tick()
+                                    onSelectDay(index)
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -672,28 +649,41 @@ private fun DayStripWeekRow(
 ) {
     val scheme = MochiTheme.colorScheme
     val visible = remember(days) { visibleDayIndicesOf(days) }
-    val selectedSlot = visible.indexOf(latchedDay).coerceAtLeast(0)
+    val hasBubble = latchedDay >= 0
+    val selectedSlot = if (hasBubble) visible.indexOf(latchedDay).coerceAtLeast(0) else 0
     val head = remember(shownWeek) { Animatable(selectedSlot.toFloat()) }
     val tail = remember(shownWeek) { Animatable(selectedSlot.toFloat()) }
-    val popScale = remember(shownWeek) { Animatable(if (reduceMotion) 1f else BUBBLE_POP_INITIAL) }
+    val popScale = remember(shownWeek) {
+        Animatable(if (!reduceMotion && hasBubble) BUBBLE_POP_INITIAL else 1f)
+    }
+    var bubbleInitialized by remember(shownWeek) { mutableStateOf(hasBubble) }
 
-    LaunchedEffect(shownWeek) {
+    LaunchedEffect(hasBubble, reduceMotion) {
+        if (!hasBubble) return@LaunchedEffect
         if (reduceMotion) {
             popScale.snapTo(1f)
         } else {
+            popScale.snapTo(BUBBLE_POP_INITIAL)
             popScale.animateTo(1f, BUBBLE_POP_SPEC)
         }
     }
 
     LaunchedEffect(
         isActiveWeek,
+        hasBubble,
         daySwipe.isDragging,
         selectedSlot,
         hasSameWeekPrevious,
         hasSameWeekNext,
         reduceMotion,
     ) {
-        if (!isActiveWeek) return@LaunchedEffect
+        if (!isActiveWeek || !hasBubble) return@LaunchedEffect
+        if (!bubbleInitialized) {
+            bubbleInitialized = true
+            head.snapTo(selectedSlot.toFloat())
+            tail.snapTo(selectedSlot.toFloat())
+            return@LaunchedEffect
+        }
         if (daySwipe.isDragging && !reduceMotion) {
             snapshotFlow { daySwipe.progress.value }.collect { p ->
                 val offsets = dayBubbleDragOffsets(p, hasSameWeekPrevious, hasSameWeekNext)
@@ -719,7 +709,7 @@ private fun DayStripWeekRow(
             .fillMaxWidth()
             .padding(horizontal = STRIP_HORIZONTAL_PADDING, vertical = STRIP_VERTICAL_PADDING)
             .drawBehind {
-                if (slotCount <= 0) return@drawBehind
+                if (!hasBubble || slotCount <= 0) return@drawBehind
                 val gapPx = STRIP_CELL_GAP.toPx()
                 val cr = STRIP_CELL_CORNER.toPx()
                 val headPos = head.value
@@ -769,62 +759,10 @@ private fun DayStripWeekRow(
             val day = days[dayIndex]
             DayStripCell(
                 day = day,
-                focusProvider = { dayBubbleFocus(head.value, slotIndex) },
+                focusProvider = { if (hasBubble) dayBubbleFocus(head.value, slotIndex) else 0f },
                 onClick = { onSelectDay(dayIndex) },
                 modifier = Modifier.weight(1f),
             )
-        }
-    }
-}
-
-@Composable
-private fun DayStripPeekRow(
-    days: List<ScheduleDayUi>,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MochiTheme.colorScheme
-    val visible = remember(days) { visibleDayIndicesOf(days) }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = STRIP_HORIZONTAL_PADDING, vertical = STRIP_VERTICAL_PADDING),
-        horizontalArrangement = Arrangement.spacedBy(STRIP_CELL_GAP),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        visible.forEach { dayIndex ->
-            val day = days[dayIndex]
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = day.shortWeekday,
-                    style = MochiTheme.textStyles.labelSmall,
-                    color = if (day.isToday) scheme.primary else scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                Text(
-                    text = day.dayOfMonth.ifEmpty { day.dateLabel },
-                    style = emph(MochiTheme.textStyles.subhead, FontWeight.SemiBold),
-                    color = if (day.isToday) scheme.primary else scheme.onSurface,
-                    maxLines = 1,
-                )
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (day.lessons.isNotEmpty()) {
-                                if (day.isToday) scheme.primary else scheme.primary.copy(alpha = 0.65f)
-                            } else {
-                                Color.Transparent
-                            },
-                        ),
-                )
-            }
         }
     }
 }
@@ -902,7 +840,7 @@ private val BUBBLE_FUSE_MIN = 10.dp
 private val BUBBLE_FUSE_MAX = 24.dp
 
 private const val TODAY_BASE_ALPHA = 0.10f
-private const val PEEK_SHOW_EPSILON = 0.001f
+private const val STRIP_JUMP_APPROACH_FRACTION = 0.6f
 
 private const val BUBBLE_POP_INITIAL = 0.88f
 private const val BUBBLE_STRETCH_EPSILON = 0.01f
@@ -912,7 +850,7 @@ private const val BUBBLE_TAIL_SCALE_X = 0.90f
 private const val BUBBLE_TAIL_SCALE_Y = 0.88f
 private const val BUBBLE_FUSE_RATIO = 0.42f
 
-private val STRIP_WEEK_SLIDE_SPEC = mochiSpring<androidx.compose.ui.unit.IntOffset>(durationMillis = 360, bounce = 0.08)
+private val STRIP_AXIS_SETTLE_SPEC = mochiSpring<Float>(durationMillis = 340, bounce = 0.0)
 private val BUBBLE_POP_SPEC = mochiSpring<Float>(durationMillis = 360, bounce = 0.24)
 private val BUBBLE_HEAD_SPEC = mochiSpring<Float>(durationMillis = 340, bounce = 0.22)
 private val BUBBLE_TAIL_SPEC = mochiSpring<Float>(durationMillis = 460, bounce = 0.08)
