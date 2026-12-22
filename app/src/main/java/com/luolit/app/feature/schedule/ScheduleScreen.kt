@@ -1,5 +1,16 @@
 package com.luolit.app.feature.schedule
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -30,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +56,7 @@ import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.icon.LitSettingsButton
 import com.luolit.app.core.designsystem.theme.CoursePalette
 import com.luolit.app.core.designsystem.theme.LitTheme
+import kotlin.math.abs
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.delay
@@ -94,17 +106,22 @@ fun ScheduleScreen(
     val latestHasWeeks by rememberUpdatedState(state.weeks.isNotEmpty())
     val latestOnBackToThisWeek by rememberUpdatedState(onBackToThisWeek)
     val reduceMotion = mochiReduceMotion()
+    // 日视图光标提到这里：加载态切换时不丢，离开标签时也能一起复位到今天
+    val dayCursorState = remember { DayCursorState() }
     LaunchedEffect(isActive) {
-        val leaving = shouldResetWeekOnLeave(
+        val leftPage = wasActive && !isActive
+        val resetWeek = shouldResetWeekOnLeave(
             wasShown = wasActive,
             isShown = isActive,
             isCurrentWeek = latestIsCurrentWeek,
             hasWeeks = latestHasWeeks,
         )
         wasActive = isActive
-        if (leaving) {
+        if (leftPage) {
             if (!reduceMotion) delay(LEAVE_RESET_DELAY_MS)
-            if (!latestIsCurrentWeek && latestHasWeeks) {
+            // 光标置空 = 跟随当前周默认日（含今天就落今天）
+            dayCursorState.reset()
+            if (resetWeek && !latestIsCurrentWeek && latestHasWeeks) {
                 latestOnBackToThisWeek()
             }
         }
@@ -129,6 +146,7 @@ fun ScheduleScreen(
             onOpenSettings = onOpenSettings,
             modifier = modifier,
             isActive = isActive,
+            dayCursorState = dayCursorState,
         )
     }
 }
@@ -143,20 +161,35 @@ private fun ScheduleContent(
     onOpenSettings: () -> Unit,
     modifier: Modifier,
     isActive: Boolean,
+    dayCursorState: DayCursorState,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
     var selectedLesson by remember { mutableStateOf<SelectedLesson?>(null) }
     val weekAxisState = rememberWeekAxisState(state.weekIndex)
 
-    // 日视图选中哪一天：切到包含「今天」的周时自动落到今天，否则默认周一（下标 0）
-    val defaultDayIndex = remember(state.weekIndex, state.days) {
-        state.days.indexOfFirst { it.isToday }.takeIf { it >= 0 } ?: 0
+    // 日视图看哪一天：外部换周时置空跟随新周默认日；日视图自己跨周留下的回声由 syncDayCursor 过滤
+    LaunchedEffect(state.weekIndex) {
+        dayCursorState.cursor = syncDayCursor(
+            cursor = dayCursorState.cursor,
+            incomingWeek = state.weekIndex,
+            pendingWeeks = dayCursorState.pendingWeeks,
+        )
     }
-    var selectedDayIndex by remember(state.weekIndex) { mutableIntStateOf(defaultDayIndex) }
-    LaunchedEffect(state.days.size) {
-        if (state.days.isNotEmpty() && selectedDayIndex !in state.days.indices) {
-            selectedDayIndex = defaultDayIndex.coerceIn(0, state.days.lastIndex)
-        }
+    val dayCursor = resolveDayCursor(dayCursorState.cursor, state.weekIndex, state.weekPages)
+    val todayCursor = remember(state.weekPages) { todayCursorOf(state.weekPages) }
+    val daySwipe = rememberDaySwipeState()
+    val stripSwipe = rememberDaySwipeState()
+    val isDayMode = state.viewMode == ScheduleViewMode.Day
+    val backToToday = isDayMode && todayCursor != null
+    val showBackButton = if (backToToday) dayCursor != todayCursor else !state.isCurrentWeek
+    // 下拉选周 / 回到本周都是用户显式换周：先清光标与回声，让新周落默认日
+    val selectWeekExplicitly: (Int) -> Unit = { index ->
+        dayCursorState.reset()
+        onWeekSelected(index)
+    }
+    val backExplicitly: () -> Unit = {
+        dayCursorState.reset()
+        onBackToThisWeek()
     }
 
     MochiLazyLargeTitleScaffold(
@@ -201,19 +234,25 @@ private fun ScheduleContent(
             state = state,
             weekAxisState = weekAxisState,
             isPageActive = isActive,
-            selectedDayIndex = selectedDayIndex,
-            onSelectDay = { selectedDayIndex = it },
+            dayCursor = dayCursor,
+            daySwipe = daySwipe,
+            stripSwipe = stripSwipe,
+            onMoveCursor = { to, from -> dayCursorState.moveTo(to, from, onWeekSelected) },
+            showBackButton = showBackButton,
+            backLabel = if (backToToday) "回到今天" else "回到本周",
             onWeekSelected = onWeekSelected,
+            onWeekPicked = selectWeekExplicitly,
             onViewModeSelected = onViewModeSelected,
-            onBackToThisWeek = onBackToThisWeek,
+            onBackToThisWeek = backExplicitly,
             onLessonClick = { lesson, day -> selectedLesson = SelectedLesson(lesson, day) },
         )
     }
 
     selectedLesson?.let { detail ->
+        val detailWeek = if (isDayMode) dayCursor?.week ?: state.weekIndex else state.weekIndex
         ScheduleLessonDetailSheet(
             selected = detail,
-            weekNo = state.weeks.getOrNull(state.weekIndex)?.no,
+            weekNo = state.weeks.getOrNull(detailWeek)?.no,
             onDismiss = { selectedLesson = null },
         )
     }
@@ -223,9 +262,14 @@ private fun LazyListScope.scheduleItems(
     state: ScheduleUiState,
     weekAxisState: WeekAxisState,
     isPageActive: Boolean,
-    selectedDayIndex: Int,
-    onSelectDay: (Int) -> Unit,
+    dayCursor: DayCursor?,
+    daySwipe: DaySwipeState,
+    stripSwipe: DaySwipeState,
+    onMoveCursor: (to: DayCursor, from: DayCursor) -> Unit,
+    showBackButton: Boolean,
+    backLabel: String,
     onWeekSelected: (Int) -> Unit,
+    onWeekPicked: (Int) -> Unit,
     onViewModeSelected: (ScheduleViewMode) -> Unit,
     onBackToThisWeek: () -> Unit,
     onLessonClick: (ScheduleLessonUi, ScheduleDayUi) -> Unit,
@@ -258,7 +302,9 @@ private fun LazyListScope.scheduleItems(
     item(key = "week-picker") {
         ScheduleControlRow(
             state = state,
-            onWeekSelected = onWeekSelected,
+            showBackButton = showBackButton,
+            backLabel = backLabel,
+            onWeekSelected = onWeekPicked,
             onViewModeSelected = onViewModeSelected,
             onBackToThisWeek = onBackToThisWeek,
         )
@@ -293,21 +339,55 @@ private fun LazyListScope.scheduleItems(
         }
 
         ScheduleViewMode.Day -> {
-            if (state.days.isEmpty()) return
-            val safeIndex = selectedDayIndex.coerceIn(0, state.days.lastIndex)
+            val cursor = dayCursor ?: return
+            val pages = state.weekPages
+            val maxWeek = dayMaxWeekOf(state.lastLessonWeekIndex, cursor.week)
+            val prevDay = dayCursorStep(cursor, -1, pages, maxWeek)
+            val nextDay = dayCursorStep(cursor, 1, pages, maxWeek)
+            val prevWeek = weekCursorStep(cursor, -1, pages, maxWeek)
+            val nextWeek = weekCursorStep(cursor, 1, pages, maxWeek)
+            // 日期条横滑 = 切前后一周（保持星期几）
             item(key = "day-strip") {
                 ScheduleDayStripCard(
-                    days = state.days,
-                    selectedIndex = safeIndex,
-                    onSelectDay = onSelectDay,
+                    pages = pages,
+                    week = cursor.week,
+                    selectedDay = cursor.day,
+                    onSelectDay = { d -> onMoveCursor(DayCursor(cursor.week, d), cursor) },
+                    previewPrevious = prevDay?.takeIf { it.week == cursor.week }?.day,
+                    previewNext = nextDay?.takeIf { it.week == cursor.week }?.day,
+                    previewProgress = { daySwipe.progress.value },
+                    contentAlpha = { 1f - STEP_DIM_FRACTION * abs(stripSwipe.progress.value).coerceAtMost(1f) },
+                    modifier = Modifier.scheduleStepSwipe(
+                        state = stripSwipe,
+                        canPrevious = prevWeek != null,
+                        canNext = nextWeek != null,
+                        previousLabel = "上一周",
+                        nextLabel = "下一周",
+                    ) { delta -> (if (delta > 0) nextWeek else prevWeek)?.let { onMoveCursor(it, cursor) } },
                 )
             }
-            val currentDay = state.days[safeIndex]
-            item(key = "day-card-${currentDay.date}") {
-                DayCard(
-                    day = currentDay,
-                    onLessonClick = { lesson -> onLessonClick(lesson, currentDay) },
-                )
+            // key 必须固定：带日期的话换一天就是换一个 item，切换动画不会播
+            item(key = "day-card") {
+                // 手势挂在比卡片更高的 Box 上：空日卡片很矮，不延伸的话大半屏横滑仍会切标签
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = DAY_SWIPE_MIN_HEIGHT)
+                        .scheduleStepSwipe(
+                            state = daySwipe,
+                            canPrevious = prevDay != null,
+                            canNext = nextDay != null,
+                            previousLabel = "前一天",
+                            nextLabel = "后一天",
+                        ) { delta -> (if (delta > 0) nextDay else prevDay)?.let { onMoveCursor(it, cursor) } },
+                ) {
+                    DayCard(
+                        cursor = cursor,
+                        pages = pages,
+                        contentAlpha = { 1f - STEP_DIM_FRACTION * abs(daySwipe.progress.value).coerceAtMost(1f) },
+                        onLessonClick = onLessonClick,
+                    )
+                }
             }
         }
     }
@@ -320,6 +400,8 @@ private fun LazyListScope.scheduleItems(
 @Composable
 private fun ScheduleControlRow(
     state: ScheduleUiState,
+    showBackButton: Boolean,
+    backLabel: String,
     onWeekSelected: (Int) -> Unit,
     onViewModeSelected: (ScheduleViewMode) -> Unit,
     onBackToThisWeek: () -> Unit,
@@ -344,12 +426,13 @@ private fun ScheduleControlRow(
     val dropdownBehavior = remember {
         MochiDropdownDefaults.behavior(align = MochiAlign.End)
     }
-    val backLabel = "回到本周"
+    // 预留宽度按「回到本周」量：日视图的「回到今天」同为 4 字，槽位不变、胶囊不跳
+    val reserveLabel = "回到本周"
     val backTextStyle = emph(MochiTheme.textStyles.subhead, FontWeight.Medium)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val reservedBackWidthPx = remember(textMeasurer, backTextStyle, density) {
-        val textWidth = textMeasurer.measure(backLabel, style = backTextStyle).size.width
+        val textWidth = textMeasurer.measure(reserveLabel, style = backTextStyle).size.width
         with(density) {
             maxOf(
                 CONTROL_HEIGHT.roundToPx(),
@@ -359,7 +442,7 @@ private fun ScheduleControlRow(
     }
 
     ScheduleControlBarLayout(
-        showBackButton = !state.isCurrentWeek,
+        showBackButton = showBackButton,
         reservedBackWidthPx = reservedBackWidthPx,
         modeControl = {
             MochiSegmentedControl(
@@ -498,14 +581,49 @@ private fun ScheduleControlBarLayout(
     }
 }
 
-/** 一天一张卡：日期头 + 长条时间轴。 */
+/**
+ * 一天一张卡：卡片壳不动，壳内按 [cursor] 淡入淡出换天、高度弹簧过渡；不做任何坐标平移。
+ *
+ * `targetState` 用光标而不是 [ScheduleDayUi]：VM 每 30 秒按时钟重算，天数据会变，用它做 key 会自己闪。
+ */
 @Composable
 private fun DayCard(
+    cursor: DayCursor,
+    pages: List<ScheduleWeekPageUi>,
+    contentAlpha: () -> Float,
+    onLessonClick: (ScheduleLessonUi, ScheduleDayUi) -> Unit,
+) {
+    val reduceMotion = mochiReduceMotion()
+    val latestPages by rememberUpdatedState(pages)
+    MochiListCard {
+        AnimatedContent(
+            targetState = cursor,
+            transitionSpec = {
+                if (reduceMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None using null
+                } else {
+                    (fadeIn(tween(180, delayMillis = 60)) + scaleIn(tween(220), initialScale = 0.98f)) togetherWith
+                        fadeOut(tween(90)) using
+                        SizeTransform { _, _ -> spring(stiffness = Spring.StiffnessMediumLow) }
+                }
+            },
+            label = "day-card",
+            modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = contentAlpha() },
+        ) { shown ->
+            val day = latestPages.getOrNull(shown.week)?.days?.getOrNull(shown.day) ?: return@AnimatedContent
+            DayCardContent(day = day, onLessonClick = { lesson -> onLessonClick(lesson, day) })
+        }
+    }
+}
+
+/** 日卡片内容：日期头 + 长条时间轴。 */
+@Composable
+private fun DayCardContent(
     day: ScheduleDayUi,
     onLessonClick: (ScheduleLessonUi) -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
-    MochiListCard {
+    run {
         Column(Modifier.fillMaxWidth().litCardPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -699,6 +817,9 @@ private fun SectionRule(label: String) {
         Box(Modifier.weight(1f).height(1.dp).background(scheme.outlineVariant))
     }
 }
+
+/** 日卡片手势区最小高度：空日卡片很矮，往下延伸一段让横滑稳定命中切日。 */
+private val DAY_SWIPE_MIN_HEIGHT = 420.dp
 
 /** 第几节起算下午。 */
 private const val AFTERNOON_START_SECTION = 5

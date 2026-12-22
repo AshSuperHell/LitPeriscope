@@ -421,6 +421,8 @@ internal enum class AxisLockDecision {
 /**
  * 2D 轴锁判定：在 `0.75× touchSlop` 处先抢占横滑，防止外层 `MochiTabPageTransition`
  * 无条件消费；明显偏纵时先让出，交由 Final 阶段判断是否被列表/下拉刷新接管。
+ *
+ * 周视图连续横轴与日视图离散横滑共用。
  */
 internal fun decideWeekAxisLock(
     dx: Float,
@@ -451,6 +453,8 @@ internal fun decideWeekAxisLock(
 /**
  * 过滤连续快滑时的旧状态回声：若队列里仍有更新的手势目标且当前回声正是队首旧目标，
  * 则丢弃这次中间回声，避免把刚滑出的下一周拽回去。
+ *
+ * 周视图连续横轴与日视图跨周光标共用。
  */
 internal fun resolveGestureEchoSync(
     incomingPage: Int,
@@ -515,6 +519,7 @@ internal fun visibleAxisPageIndices(
  * 松手后翻到哪：1 = 下一周，-1 = 上一周，0 = 回弹。
  *
  * 拖过 [COMMIT_FRACTION] 宽，或顺着拖动方向快速一甩，就翻；往回甩算反悔；方向不允许时一律回弹。
+ * 周视图连续横轴与日视图离散横滑共用。
  */
 internal fun weekSwipeTargetOf(
     dragPx: Float,

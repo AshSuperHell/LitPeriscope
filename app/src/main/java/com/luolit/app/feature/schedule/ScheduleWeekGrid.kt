@@ -1,6 +1,14 @@
 package com.luolit.app.feature.schedule
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,9 +32,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
@@ -43,6 +54,7 @@ import com.luolit.app.core.designsystem.component.emph
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.CoursePalette
+import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiSheet
@@ -510,81 +522,150 @@ private fun GridLessonBlock(
 }
 
 /**
- * 「日」视图顶部的一周日期条：周一至周日 7 天一字排开，点哪天下方就切到哪天的长条卡片。
+ * 「日」视图顶部的一周日期条：只画可见日（周末无课跳过），点哪天下方就切到哪天。
+ *
+ * - 跨周换数据时整条淡入淡出（`targetState` 用周下标，不用天数据，避免每 30 秒时钟重算自闪）；
+ * - [previewPrevious] / [previewNext] 是日卡片横滑时的目标格，按 [previewProgress] 预告高亮（只重绘不重组）；
+ * - [contentAlpha] 给日期条自身横滑（切周）时的变暗反馈。
  */
 @Composable
 internal fun ScheduleDayStripCard(
-    days: List<ScheduleDayUi>,
-    selectedIndex: Int,
+    pages: List<ScheduleWeekPageUi>,
+    week: Int,
+    selectedDay: Int,
     onSelectDay: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    previewPrevious: Int? = null,
+    previewNext: Int? = null,
+    previewProgress: () -> Float = { 0f },
+    contentAlpha: () -> Float = { 1f },
 ) {
-    val scheme = MochiTheme.colorScheme
+    val reduceMotion = mochiReduceMotion()
+    val latestPages by rememberUpdatedState(pages)
     MochiListCard(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            days.forEachIndexed { index, day ->
-                val selected = index == selectedIndex
-                val cellShape = RoundedCornerShape(14.dp)
-                val container = when {
-                    selected -> scheme.primary
-                    day.isToday -> scheme.primary.copy(alpha = 0.10f)
-                    else -> Color.Transparent
+        AnimatedContent(
+            targetState = week,
+            transitionSpec = {
+                if (reduceMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    fadeIn(tween(180, delayMillis = 60)) togetherWith fadeOut(tween(90))
                 }
-                val weekdayColor = when {
-                    selected -> scheme.onPrimary.copy(alpha = 0.85f)
-                    day.isToday -> scheme.primary
-                    else -> scheme.onSurfaceVariant
-                }
-                val dayNumColor = when {
-                    selected -> scheme.onPrimary
-                    day.isToday -> scheme.primary
-                    else -> scheme.onSurface
-                }
-                val dotColor = when {
-                    selected -> scheme.onPrimary
-                    day.isToday -> scheme.primary
-                    else -> scheme.primary.copy(alpha = 0.65f)
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(cellShape)
-                        .background(container)
-                        .clickable { onSelectDay(index) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        text = day.shortWeekday,
-                        style = MochiTheme.textStyles.labelSmall,
-                        color = weekdayColor,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = day.dayOfMonth.ifEmpty { day.dateLabel },
-                        style = emph(MochiTheme.textStyles.subhead, FontWeight.SemiBold),
-                        color = dayNumColor,
-                        maxLines = 1,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(if (day.lessons.isNotEmpty()) dotColor else Color.Transparent),
+            },
+            label = "day-strip-week",
+            modifier = Modifier.graphicsLayer { alpha = contentAlpha() },
+        ) { shownWeek ->
+            val days = latestPages.getOrNull(shownWeek)?.days.orEmpty()
+            val visible = remember(days) { visibleDayIndicesOf(days) }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                visible.forEach { index ->
+                    val day = days[index]
+                    val selected = shownWeek == week && index == selectedDay
+                    val previewSign = when (index) {
+                        previewNext -> 1f
+                        previewPrevious -> -1f
+                        else -> 0f
+                    }
+                    DayStripCell(
+                        day = day,
+                        selected = selected,
+                        previewSign = previewSign,
+                        previewProgress = previewProgress,
+                        onClick = { onSelectDay(index) },
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
         }
     }
 }
+
+@Composable
+private fun DayStripCell(
+    day: ScheduleDayUi,
+    selected: Boolean,
+    previewSign: Float,
+    previewProgress: () -> Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MochiTheme.colorScheme
+    val cellShape = RoundedCornerShape(14.dp)
+    val container by animateColorAsState(
+        targetValue = when {
+            selected -> scheme.primary
+            day.isToday -> scheme.primary.copy(alpha = 0.10f)
+            else -> Color.Transparent
+        },
+        label = "day-cell-container",
+    )
+    val weekdayColor by animateColorAsState(
+        when {
+            selected -> scheme.onPrimary.copy(alpha = 0.85f)
+            day.isToday -> scheme.primary
+            else -> scheme.onSurfaceVariant
+        },
+        label = "day-cell-weekday",
+    )
+    val dayNumColor by animateColorAsState(
+        when {
+            selected -> scheme.onPrimary
+            day.isToday -> scheme.primary
+            else -> scheme.onSurface
+        },
+        label = "day-cell-num",
+    )
+    val dotColor = when {
+        selected -> scheme.onPrimary
+        day.isToday -> scheme.primary
+        else -> scheme.primary.copy(alpha = 0.65f)
+    }
+    val previewColor = scheme.primary
+
+    Column(
+        modifier = modifier
+            .clip(cellShape)
+            .drawBehind {
+                drawRect(container)
+                if (previewSign != 0f) {
+                    val amount = (previewProgress() * previewSign).coerceIn(0f, 1f)
+                    if (amount > 0f) drawRect(previewColor.copy(alpha = PREVIEW_MAX_ALPHA * amount))
+                }
+            }
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            text = day.shortWeekday,
+            style = MochiTheme.textStyles.labelSmall,
+            color = weekdayColor,
+            maxLines = 1,
+        )
+        Text(
+            text = day.dayOfMonth.ifEmpty { day.dateLabel },
+            style = emph(MochiTheme.textStyles.subhead, FontWeight.SemiBold),
+            color = dayNumColor,
+            maxLines = 1,
+        )
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(if (day.lessons.isNotEmpty()) dotColor else Color.Transparent),
+        )
+    }
+}
+
+/** 日期条目标格预告高亮的最大透明度。 */
+private const val PREVIEW_MAX_ALPHA = 0.18f
 
 /**
  * 课程详情底部弹层（Mochi 原生 [MochiSheet]）：周视图与日视图点击任意课程块共用。
