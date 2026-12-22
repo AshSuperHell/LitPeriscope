@@ -5,11 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -51,7 +46,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -549,7 +543,8 @@ private fun GridLessonBlock(
  *
  * - 选中态参考 `MochiTabBar`：单个液态融球气泡（双弹簧头尾分离 + 果冻形变），
  *   拖动下方日卡片时实时朝目标格拉丝延伸，松手零跳变接续滑入；
- * - 切周支持磁吸跟手、轻微景深（`scale` + `rotationY`）、邻周日期幽灵预览与方向性弹性轮转；
+ * - 切周采用无重叠并排轨道：拖拽时当前周与相邻周严格错开一整条宽度 `W` 同步跟随，
+ *   松手后按互补剩余比例锁步弹性推入/推出，零重影、零闪烁；
  * - 退出周锁定原选中气泡不瞬消，`targetState` 用周下标避免每 30 秒时钟重算自闪。
  */
 @Composable
@@ -567,30 +562,23 @@ internal fun ScheduleDayStripCard(
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = mochiReduceMotion()
-    val density = LocalDensity.current
     val metaballRenderer = rememberMochiMetaballRenderer()
     val haptics = rememberMochiHaptics(MochiHapticProfile.IosLike)
     val latestPages by rememberUpdatedState(pages)
-    val dragShiftPx = with(density) { STRIP_DRAG_SHIFT.toPx() }
-    val ghostOffsetPx = with(density) { STRIP_GHOST_OFFSET.toPx() }
 
     MochiListCard(modifier = modifier) {
         Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
-            // 邻周幽灵预览层：仅在日期条自身拖拽时按方向柔和入镜，边界周传 null 绝不露空周
-            if (!reduceMotion && stripSwipe.isDragging && stripSwipe.dragAnchor == week) {
+            // 邻周并排预览层：严格错开整条宽度 ±W、100% 不透明，边界周传 null 绝不露空周
+            if (!reduceMotion && stripSwipe.dragAnchor == week) {
                 previewPreviousWeek?.let { prevW ->
                     val prevDays = latestPages.getOrNull(prevW)?.days.orEmpty()
-                    DayStripGhostRow(
+                    DayStripPeekRow(
                         days = prevDays,
                         modifier = Modifier.graphicsLayer {
                             val p = stripSwipe.progress.value
-                            if (p < -GHOST_SHOW_THRESHOLD) {
-                                val t = ((-p - GHOST_SHOW_THRESHOLD) / (1f - GHOST_SHOW_THRESHOLD)).coerceIn(0f, 1f)
-                                val s = GHOST_MIN_SCALE + GHOST_SCALE_DELTA * t
-                                alpha = t * GHOST_MAX_ALPHA
-                                scaleX = s
-                                scaleY = s
-                                translationX = -(1f - abs(p).coerceAtMost(1f)) * ghostOffsetPx
+                            if (p < -PEEK_SHOW_EPSILON) {
+                                alpha = 1f
+                                translationX = -p * size.width * STRIP_DRAG_WIDTH_FRACTION - size.width
                             } else {
                                 alpha = 0f
                             }
@@ -599,17 +587,13 @@ internal fun ScheduleDayStripCard(
                 }
                 previewNextWeek?.let { nextW ->
                     val nextDays = latestPages.getOrNull(nextW)?.days.orEmpty()
-                    DayStripGhostRow(
+                    DayStripPeekRow(
                         days = nextDays,
                         modifier = Modifier.graphicsLayer {
                             val p = stripSwipe.progress.value
-                            if (p > GHOST_SHOW_THRESHOLD) {
-                                val t = ((p - GHOST_SHOW_THRESHOLD) / (1f - GHOST_SHOW_THRESHOLD)).coerceIn(0f, 1f)
-                                val s = GHOST_MIN_SCALE + GHOST_SCALE_DELTA * t
-                                alpha = t * GHOST_MAX_ALPHA
-                                scaleX = s
-                                scaleY = s
-                                translationX = (1f - abs(p).coerceAtMost(1f)) * ghostOffsetPx
+                            if (p > PEEK_SHOW_EPSILON) {
+                                alpha = 1f
+                                translationX = -p * size.width * STRIP_DRAG_WIDTH_FRACTION + size.width
                             } else {
                                 alpha = 0f
                             }
@@ -625,12 +609,13 @@ internal fun ScheduleDayStripCard(
                         EnterTransition.None togetherWith ExitTransition.None
                     } else {
                         val dir = if (targetState > initialState) 1 else -1
-                        (slideInHorizontally(STRIP_ENTER_SPEC) { (dir * it * STRIP_SLIDE_IN_FRACTION).roundToInt() } +
-                            fadeIn(tween(220, delayMillis = 50)) +
-                            scaleIn(STRIP_SCALE_ENTER_SPEC, initialScale = STRIP_SCALE)) togetherWith
-                            (slideOutHorizontally(tween(200)) { (-dir * it * STRIP_SLIDE_OUT_FRACTION).roundToInt() } +
-                                fadeOut(tween(150)) +
-                                scaleOut(tween(180), targetScale = STRIP_SCALE))
+                        val remaining = stripWeekSlideRemaining(
+                            dragAnchor = stripSwipe.dragAnchor,
+                            initialWeek = initialState,
+                            progress = stripSwipe.progress.value,
+                        )
+                        slideInHorizontally(STRIP_WEEK_SLIDE_SPEC) { (dir * it * remaining).roundToInt() } togetherWith
+                            slideOutHorizontally(STRIP_WEEK_SLIDE_SPEC) { (-dir * it * remaining).roundToInt() }
                     }
                 },
                 label = "day-strip-week",
@@ -648,14 +633,7 @@ internal fun ScheduleDayStripCard(
                         .fillMaxWidth()
                         .graphicsLayer {
                             val p = if (reduceMotion) 0f else stripSwipe.progressFor(shownWeek)
-                            val ap = abs(p).coerceAtMost(1f)
-                            val s = 1f - STRIP_DRAG_SCALE_DROP * ap
-                            translationX = -p * dragShiftPx
-                            scaleX = s
-                            scaleY = s
-                            rotationY = -p * STRIP_DRAG_ROTATION_DEG
-                            cameraDistance = STRIP_CAMERA_DISTANCE * density.density
-                            alpha = 1f - STRIP_DRAG_DIM_FRACTION * ap
+                            translationX = -p * size.width * STRIP_DRAG_WIDTH_FRACTION
                         },
                 ) {
                     DayStripWeekRow(
@@ -800,7 +778,7 @@ private fun DayStripWeekRow(
 }
 
 @Composable
-private fun DayStripGhostRow(
+private fun DayStripPeekRow(
     days: List<ScheduleDayUi>,
     modifier: Modifier = Modifier,
 ) {
@@ -920,24 +898,11 @@ private val STRIP_HORIZONTAL_PADDING = 8.dp
 private val STRIP_VERTICAL_PADDING = 8.dp
 private val STRIP_CELL_GAP = 4.dp
 private val STRIP_CELL_CORNER = 14.dp
-private val STRIP_DRAG_SHIFT = 34.dp
-private val STRIP_GHOST_OFFSET = 28.dp
 private val BUBBLE_FUSE_MIN = 10.dp
 private val BUBBLE_FUSE_MAX = 24.dp
 
 private const val TODAY_BASE_ALPHA = 0.10f
-private const val GHOST_SHOW_THRESHOLD = 0.05f
-private const val GHOST_MAX_ALPHA = 0.42f
-private const val GHOST_MIN_SCALE = 0.94f
-private const val GHOST_SCALE_DELTA = 0.04f
-
-private const val STRIP_SLIDE_IN_FRACTION = 0.42f
-private const val STRIP_SLIDE_OUT_FRACTION = 0.34f
-private const val STRIP_SCALE = 0.92f
-private const val STRIP_DRAG_SCALE_DROP = 0.025f
-private const val STRIP_DRAG_ROTATION_DEG = 7f
-private const val STRIP_CAMERA_DISTANCE = 14f
-private const val STRIP_DRAG_DIM_FRACTION = 0.22f
+private const val PEEK_SHOW_EPSILON = 0.001f
 
 private const val BUBBLE_POP_INITIAL = 0.88f
 private const val BUBBLE_STRETCH_EPSILON = 0.01f
@@ -947,8 +912,7 @@ private const val BUBBLE_TAIL_SCALE_X = 0.90f
 private const val BUBBLE_TAIL_SCALE_Y = 0.88f
 private const val BUBBLE_FUSE_RATIO = 0.42f
 
-private val STRIP_ENTER_SPEC = mochiSpring<androidx.compose.ui.unit.IntOffset>(durationMillis = 380, bounce = 0.14)
-private val STRIP_SCALE_ENTER_SPEC = mochiSpring<Float>(durationMillis = 380, bounce = 0.14)
+private val STRIP_WEEK_SLIDE_SPEC = mochiSpring<androidx.compose.ui.unit.IntOffset>(durationMillis = 360, bounce = 0.08)
 private val BUBBLE_POP_SPEC = mochiSpring<Float>(durationMillis = 360, bounce = 0.24)
 private val BUBBLE_HEAD_SPEC = mochiSpring<Float>(durationMillis = 340, bounce = 0.22)
 private val BUBBLE_TAIL_SPEC = mochiSpring<Float>(durationMillis = 460, bounce = 0.08)

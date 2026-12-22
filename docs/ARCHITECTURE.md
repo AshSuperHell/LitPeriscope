@@ -242,8 +242,9 @@ NativeApp
     隔离退出项与新进入项的进度避免 1 帧回弹闪烁（不以 `ScheduleDayUi` 作 key，避免 30 秒时钟重算导致自闪；Lazy item key 固定为 `"day-card"`）。
   - **日期条气泡**：参考 `MochiTabBar`，使用单个液态融球滑动气泡（`MochiMetaball` 100% 不透明快速路径 + 双弹簧头尾分离 + 果冻形变），
     拖动下方日卡片时实时朝目标格拉丝延伸（跨周或边界衰减为贴边蓄力），松手零跳变接续滑入；单元格文字与课程指示点按气泡聚焦度 `derivedStateOf` 连续插值墨水过渡。
-  - **日期条横滑 = 切前后一周**，尽量保持星期几（该周对应星期被隐藏时取最近可见日）；切周支持磁吸跟手、轻微景深（`scale` + `rotationY`）、
-    邻周日期幽灵预览（边界周不露空周）与方向性弹性轮转；退出周通过 `remember(shownWeek)` 锁定原选中气泡不瞬消。
+  - **日期条横滑 = 切前后一周**，尽量保持星期几（该周对应星期被隐藏时取最近可见日）；切周采用无重叠并排轨道：
+    拖拽时当前周与相邻周严格错开一整条宽度 `W` 同步跟随（完整不透明，边界周不露空周），
+    松手后按 `stripWeekSlideRemaining` 的互补比例锁步弹性推入/推出，零重影、零跳变；退出周通过 `remember(shownWeek)` 锁定原选中气泡不瞬消。
   - **跨周光标与回声**：日视图一律从 `state.weekPages[cursor.week]` 取数（跨周不闪旧周）；
     `DayCursorState` 跨周时先登记 `pendingWeeks` 再回调 `onWeekSelected`，由 `syncDayCursor` 复用 `resolveGestureEchoSync` 过滤快滑旧回声；
     外部换周（下拉 / 周视图横滑 / 回到本周）或离开标签复位时清队列并置空光标，跟随新周默认日（含今天落今天，否则首个可见日）。

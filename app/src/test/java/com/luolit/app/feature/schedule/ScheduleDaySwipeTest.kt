@@ -190,4 +190,19 @@ class ScheduleDaySwipeTest {
         assertEquals(120f, scaled.width, 1e-4f)
         assertEquals(48f, scaled.height, 1e-4f)
     }
+
+    @Test
+    fun `日期条切周剩余比例 与拖拽位移互补且不匹配返回1`() {
+        val pos = stripWeekSlideRemaining(dragAnchor = 3, initialWeek = 3, progress = 0.5f)
+        assertEquals(1f, 0.5f * STRIP_DRAG_WIDTH_FRACTION + pos, 1e-4f)
+
+        val neg = stripWeekSlideRemaining(dragAnchor = 3, initialWeek = 3, progress = -0.5f)
+        assertEquals(pos, neg, 1e-4f)
+
+        val clamped = stripWeekSlideRemaining(dragAnchor = 3, initialWeek = 3, progress = 1.8f)
+        assertEquals(1f - STRIP_DRAG_WIDTH_FRACTION, clamped, 1e-4f)
+
+        assertEquals(1f, stripWeekSlideRemaining(dragAnchor = 2, initialWeek = 3, progress = 0.6f), 0f)
+        assertEquals(1f, stripWeekSlideRemaining(dragAnchor = null, initialWeek = 3, progress = 0.6f), 0f)
+    }
 }

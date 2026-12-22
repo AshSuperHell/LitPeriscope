@@ -445,8 +445,27 @@ internal fun daySlotRect(
     return Rect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
 }
 
+/**
+ * 日期条切周松手后，进入周与退出周还需滑动的剩余宽度比例。
+ *
+ * 与拖拽期间的 `-p * dragWidthFraction` 严格互补，保证两周中心距恒为整条宽度 `1.0W`（零重叠、零跳变）。
+ */
+internal fun stripWeekSlideRemaining(
+    dragAnchor: Any?,
+    initialWeek: Int,
+    progress: Float,
+    dragWidthFraction: Float = STRIP_DRAG_WIDTH_FRACTION,
+): Float = if (dragAnchor == initialWeek) {
+    (1f - abs(progress).coerceAtMost(1f) * dragWidthFraction).coerceIn(0f, 1f)
+} else {
+    1f
+}
+
 /** 边界方向拖动进度的阻尼上限。 */
 internal const val BLOCKED_PROGRESS_CAP = 0.3f
+
+/** 日期条切周拖拽时的横向跟随幅度（占整条宽度的比例）。 */
+internal const val STRIP_DRAG_WIDTH_FRACTION = 0.28f
 
 /** 同周拖拽时液态气泡头部领先量（槽位比例）。 */
 internal const val DRAG_HEAD_LEAD = 0.68f
@@ -469,10 +488,11 @@ internal const val CARD_DRAG_SCALE_DROP = 0.025f
 /** 日卡片拖拽时外层卡片壳呼吸微缩幅度。 */
 internal const val CARD_SHELL_SCALE_DROP = 0.008f
 
-/** 提交切换后延迟清理拖拽锚点，让退出动画完整承接拖拽姿态。 */
-private const val EXIT_CLEANUP_DELAY_MS = 260L
+/** 提交切换后延迟清理拖拽锚点，需大于切周推入动画时长（360ms），让退出项完整滑出视口。 */
+private const val EXIT_CLEANUP_DELAY_MS = 420L
 
 /** 顺手一甩就提交的速度阈值（与周视图同口径）。 */
 private val STEP_FLING_VELOCITY = 400.dp
 
-private val RELEASE_BOUNCE_SPEC = mochiSpring<Float>(durationMillis = 340, bounce = 0.22)
+/** 取消拖拽时的回弹弹簧：零过冲，避免回弹闪出反方向邻周。 */
+private val RELEASE_BOUNCE_SPEC = mochiSpring<Float>(durationMillis = 320, bounce = 0.0)
