@@ -4,12 +4,13 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +65,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.anim.mochiReduceMotion
+import ui.feice.mochi.anim.mochiSpring
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiAlign
 import ui.feice.mochi.basic.MochiButton
@@ -353,16 +356,19 @@ private fun LazyListScope.scheduleItems(
                     week = cursor.week,
                     selectedDay = cursor.day,
                     onSelectDay = { d -> onMoveCursor(DayCursor(cursor.week, d), cursor) },
-                    previewPrevious = prevDay?.takeIf { it.week == cursor.week }?.day,
-                    previewNext = nextDay?.takeIf { it.week == cursor.week }?.day,
-                    previewProgress = { daySwipe.progress.value },
-                    contentAlpha = { 1f - STEP_DIM_FRACTION * abs(stripSwipe.progress.value).coerceAtMost(1f) },
+                    daySwipe = daySwipe,
+                    stripSwipe = stripSwipe,
+                    hasSameWeekPrevious = prevDay?.week == cursor.week,
+                    hasSameWeekNext = nextDay?.week == cursor.week,
+                    previewPreviousWeek = prevWeek?.week,
+                    previewNextWeek = nextWeek?.week,
                     modifier = Modifier.scheduleStepSwipe(
                         state = stripSwipe,
                         canPrevious = prevWeek != null,
                         canNext = nextWeek != null,
                         previousLabel = "上一周",
                         nextLabel = "下一周",
+                        anchorKey = cursor.week,
                     ) { delta -> (if (delta > 0) nextWeek else prevWeek)?.let { onMoveCursor(it, cursor) } },
                 )
             }
@@ -379,12 +385,13 @@ private fun LazyListScope.scheduleItems(
                             canNext = nextDay != null,
                             previousLabel = "前一天",
                             nextLabel = "后一天",
+                            anchorKey = cursor,
                         ) { delta -> (if (delta > 0) nextDay else prevDay)?.let { onMoveCursor(it, cursor) } },
                 ) {
                     DayCard(
                         cursor = cursor,
                         pages = pages,
-                        contentAlpha = { 1f - STEP_DIM_FRACTION * abs(daySwipe.progress.value).coerceAtMost(1f) },
+                        daySwipe = daySwipe,
                         onLessonClick = onLessonClick,
                     )
                 }
@@ -582,7 +589,8 @@ private fun ScheduleControlBarLayout(
 }
 
 /**
- * 一天一张卡：卡片壳不动，壳内按 [cursor] 淡入淡出换天、高度弹簧过渡；不做任何坐标平移。
+ * 一天一张卡：不做 1:1 坐标平移，拖动时卡片壳微幅呼吸缩放，内容随拖拽方向做聚焦压缩与偏移锚点；
+ * 松手按 [dayCursorDirection] 做方向性景深聚焦切换与高度弹簧过渡。
  *
  * `targetState` 用光标而不是 [ScheduleDayUi]：VM 每 30 秒按时钟重算，天数据会变，用它做 key 会自己闪。
  */
@@ -590,28 +598,58 @@ private fun ScheduleControlBarLayout(
 private fun DayCard(
     cursor: DayCursor,
     pages: List<ScheduleWeekPageUi>,
-    contentAlpha: () -> Float,
+    daySwipe: DaySwipeState,
     onLessonClick: (ScheduleLessonUi, ScheduleDayUi) -> Unit,
 ) {
     val reduceMotion = mochiReduceMotion()
+    val density = LocalDensity.current
+    val shiftInPx = with(density) { DAY_CARD_SHIFT_IN.roundToPx() }
+    val shiftOutPx = with(density) { DAY_CARD_SHIFT_OUT.roundToPx() }
     val latestPages by rememberUpdatedState(pages)
-    MochiListCard {
+    MochiListCard(
+        modifier = Modifier.graphicsLayer {
+            if (!reduceMotion && daySwipe.isDragging) {
+                val s = 1f - CARD_SHELL_SCALE_DROP * abs(daySwipe.progress.value).coerceAtMost(1f)
+                scaleX = s
+                scaleY = s
+            }
+        },
+    ) {
         AnimatedContent(
             targetState = cursor,
             transitionSpec = {
                 if (reduceMotion) {
                     EnterTransition.None togetherWith ExitTransition.None using null
                 } else {
-                    (fadeIn(tween(180, delayMillis = 60)) + scaleIn(tween(220), initialScale = 0.98f)) togetherWith
-                        fadeOut(tween(90)) using
-                        SizeTransform { _, _ -> spring(stiffness = Spring.StiffnessMediumLow) }
+                    val dir = dayCursorDirection(initialState, targetState).let { if (it == 0) 1 else it }
+                    (fadeIn(tween(240, delayMillis = 40)) +
+                        scaleIn(DAY_CARD_SCALE_ENTER_SPEC, initialScale = 0.96f) +
+                        slideInHorizontally(DAY_CARD_SLIDE_ENTER_SPEC) { dir * shiftInPx }) togetherWith
+                        (fadeOut(tween(110)) +
+                            scaleOut(tween(130), targetScale = 0.96f) +
+                            slideOutHorizontally(tween(130)) { -dir * shiftOutPx }) using
+                        SizeTransform(clip = true) { _, _ -> DAY_CARD_SIZE_SPEC }
                 }
             },
             label = "day-card",
-            modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = contentAlpha() },
+            modifier = Modifier.fillMaxWidth(),
         ) { shown ->
             val day = latestPages.getOrNull(shown.week)?.days?.getOrNull(shown.day) ?: return@AnimatedContent
-            DayCardContent(day = day, onLessonClick = { lesson -> onLessonClick(lesson, day) })
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val p = if (reduceMotion) 0f else daySwipe.progressFor(shown)
+                        val ap = abs(p).coerceAtMost(1f)
+                        val s = 1f - CARD_DRAG_SCALE_DROP * ap
+                        scaleX = s
+                        scaleY = s
+                        transformOrigin = TransformOrigin(0.5f + 0.14f * p, 0.5f)
+                        alpha = 1f - CARD_DRAG_DIM_FRACTION * ap
+                    },
+            ) {
+                DayCardContent(day = day, onLessonClick = { lesson -> onLessonClick(lesson, day) })
+            }
         }
     }
 }
@@ -623,68 +661,66 @@ private fun DayCardContent(
     onLessonClick: (ScheduleLessonUi) -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
-    run {
-        Column(Modifier.fillMaxWidth().litCardPadding()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = day.weekdayLabel,
-                    style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
-                    color = if (day.isToday) scheme.primary else scheme.onSurface,
-                )
+    Column(Modifier.fillMaxWidth().litCardPadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = day.weekdayLabel,
+                style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
+                color = if (day.isToday) scheme.primary else scheme.onSurface,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = day.dateLabel,
+                style = MochiTheme.textStyles.footnote,
+                color = scheme.onSurfaceVariant,
+            )
+            if (day.isToday) {
                 Spacer(Modifier.width(8.dp))
+                WeekBadge("今天", highlighted = true)
+            }
+            Spacer(Modifier.weight(1f))
+            if (day.lessons.isNotEmpty()) {
                 Text(
-                    text = day.dateLabel,
+                    text = "${day.lessons.size} 节",
                     style = MochiTheme.textStyles.footnote,
                     color = scheme.onSurfaceVariant,
                 )
-                if (day.isToday) {
-                    Spacer(Modifier.width(8.dp))
-                    WeekBadge("今天", highlighted = true)
-                }
-                Spacer(Modifier.weight(1f))
-                if (day.lessons.isNotEmpty()) {
-                    Text(
-                        text = "${day.lessons.size} 节",
-                        style = MochiTheme.textStyles.footnote,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
             }
+        }
 
-            if (day.isEmpty) {
-                Spacer(Modifier.height(16.dp))
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+        if (day.isEmpty) {
+            Spacer(Modifier.height(16.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LitIcon(
+                    LitIcons.Schedule,
+                    size = 28.dp,
+                    tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                )
+                Text(
+                    text = "这一天没有课",
+                    style = MochiTheme.textStyles.footnote,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            return@Column
+        }
+
+        Spacer(Modifier.height(10.dp))
+        day.lessons.forEachIndexed { i, lesson ->
+            if (i > 0) {
+                Spacer(Modifier.height(8.dp))
+                if (lesson.startSection >= AFTERNOON_START_SECTION &&
+                    day.lessons[i - 1].startSection < AFTERNOON_START_SECTION
                 ) {
-                    LitIcon(
-                        LitIcons.Schedule,
-                        size = 28.dp,
-                        tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    )
-                    Text(
-                        text = "这一天没有课",
-                        style = MochiTheme.textStyles.footnote,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-                return@Column
-            }
-
-            Spacer(Modifier.height(10.dp))
-            day.lessons.forEachIndexed { i, lesson ->
-                if (i > 0) {
+                    SectionRule("下午")
                     Spacer(Modifier.height(8.dp))
-                    if (lesson.startSection >= AFTERNOON_START_SECTION &&
-                        day.lessons[i - 1].startSection < AFTERNOON_START_SECTION
-                    ) {
-                        SectionRule("下午")
-                        Spacer(Modifier.height(8.dp))
-                    }
                 }
-                LessonRow(lesson = lesson, onClick = { onLessonClick(lesson) })
             }
+            LessonRow(lesson = lesson, onClick = { onLessonClick(lesson) })
         }
     }
 }
@@ -820,6 +856,13 @@ private fun SectionRule(label: String) {
 
 /** 日卡片手势区最小高度：空日卡片很矮，往下延伸一段让横滑稳定命中切日。 */
 private val DAY_SWIPE_MIN_HEIGHT = 420.dp
+
+/** 日卡片景深聚焦切换的极小方向位移提示（不做整页坐标平移）。 */
+private val DAY_CARD_SHIFT_IN = 22.dp
+private val DAY_CARD_SHIFT_OUT = 16.dp
+private val DAY_CARD_SCALE_ENTER_SPEC = mochiSpring<Float>(durationMillis = 360, bounce = 0.14)
+private val DAY_CARD_SLIDE_ENTER_SPEC = mochiSpring<androidx.compose.ui.unit.IntOffset>(durationMillis = 360, bounce = 0.10)
+private val DAY_CARD_SIZE_SPEC = mochiSpring<androidx.compose.ui.unit.IntSize>(durationMillis = 360, bounce = 0.06)
 
 /** 第几节起算下午。 */
 private const val AFTERNOON_START_SECTION = 5

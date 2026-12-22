@@ -1,5 +1,6 @@
 package com.luolit.app.feature.schedule
 
+import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -116,5 +117,77 @@ class ScheduleDaySwipeTest {
         assertEquals(10, dayMaxWeekOf(lastLessonWeekIndex = 10, cursorWeek = 3))
         assertEquals(15, dayMaxWeekOf(lastLessonWeekIndex = 10, cursorWeek = 15))
         assertEquals(0, dayMaxWeekOf(lastLessonWeekIndex = -1, cursorWeek = 0))
+    }
+
+    @Test
+    fun `光标方向 同周与跨周判断正确`() {
+        assertEquals(1, dayCursorDirection(DayCursor(1, 0), DayCursor(1, 2)))
+        assertEquals(-1, dayCursorDirection(DayCursor(1, 3), DayCursor(1, 1)))
+        assertEquals(1, dayCursorDirection(DayCursor(1, 4), DayCursor(2, 0)))
+        assertEquals(-1, dayCursorDirection(DayCursor(2, 0), DayCursor(1, 4)))
+        assertEquals(0, dayCursorDirection(DayCursor(2, 3), DayCursor(2, 3)))
+    }
+
+    @Test
+    fun `气泡拖拽偏移 同周拉丝 跨周与边界蓄力`() {
+        assertEquals(DayBubbleOffsets(0f, 0f), dayBubbleDragOffsets(0f, true, true))
+
+        val forward = dayBubbleDragOffsets(0.5f, hasSameWeekPrevious = true, hasSameWeekNext = true)
+        assertEquals(0.5f * DRAG_HEAD_LEAD, forward.head, 1e-4f)
+        assertEquals(0.5f * DRAG_TAIL_LEAD, forward.tail, 1e-4f)
+
+        val backward = dayBubbleDragOffsets(-0.5f, hasSameWeekPrevious = true, hasSameWeekNext = true)
+        assertEquals(-0.5f * DRAG_HEAD_LEAD, backward.head, 1e-4f)
+        assertEquals(-0.5f * DRAG_TAIL_LEAD, backward.tail, 1e-4f)
+
+        val edgeNext = dayBubbleDragOffsets(0.5f, hasSameWeekPrevious = true, hasSameWeekNext = false)
+        assertEquals(0.5f * EDGE_HEAD_LEAN, edgeNext.head, 1e-4f)
+        assertEquals(0.5f * EDGE_TAIL_LEAN, edgeNext.tail, 1e-4f)
+
+        val edgePrev = dayBubbleDragOffsets(-0.5f, hasSameWeekPrevious = false, hasSameWeekNext = true)
+        assertEquals(-0.5f * EDGE_HEAD_LEAN, edgePrev.head, 1e-4f)
+        assertEquals(-0.5f * EDGE_TAIL_LEAN, edgePrev.tail, 1e-4f)
+    }
+
+    @Test
+    fun `气泡聚焦度 落点1 中点0_5 远距离0`() {
+        assertEquals(1f, dayBubbleFocus(2f, 2), 1e-4f)
+        assertEquals(0.5f, dayBubbleFocus(1.5f, 2), 1e-4f)
+        assertEquals(0.5f, dayBubbleFocus(2.5f, 2), 1e-4f)
+        assertEquals(0f, dayBubbleFocus(0.9f, 2), 1e-4f)
+        assertEquals(0f, dayBubbleFocus(3f, 2), 1e-4f)
+    }
+
+    @Test
+    fun `日期条槽位矩形 多列位置与缩放对称`() {
+        assertEquals(Rect.Zero, daySlotRect(0f, 0, 500f, 60f, 4f))
+        assertEquals(Rect.Zero, daySlotRect(0f, 5, 0f, 60f, 4f))
+        assertEquals(Rect.Zero, daySlotRect(0f, 5, 500f, 0f, 4f))
+
+        // 5 列，宽 516，间距 4 -> cellW = (516 - 16) / 5 = 100
+        val first5 = daySlotRect(0f, 5, 516f, 60f, 4f)
+        val last5 = daySlotRect(4f, 5, 516f, 60f, 4f)
+        assertEquals(0f, first5.left, 1e-4f)
+        assertEquals(100f, first5.right, 1e-4f)
+        assertEquals(416f, last5.left, 1e-4f)
+        assertEquals(516f, last5.right, 1e-4f)
+
+        // 6 列，宽 620，间距 4 -> cellW = (620 - 20) / 6 = 100
+        val sixth = daySlotRect(5f, 6, 620f, 60f, 4f)
+        assertEquals(520f, sixth.left, 1e-4f)
+        assertEquals(620f, sixth.right, 1e-4f)
+
+        // 7 列，宽 724，间距 4 -> cellW = (724 - 24) / 7 = 100
+        val seventh = daySlotRect(6f, 7, 724f, 60f, 4f)
+        assertEquals(624f, seventh.left, 1e-4f)
+        assertEquals(724f, seventh.right, 1e-4f)
+
+        // 缩放围绕中心对称
+        val scaled = daySlotRect(2f, 5, 516f, 60f, 4f, scaleX = 1.2f, scaleY = 0.8f)
+        val base = daySlotRect(2f, 5, 516f, 60f, 4f)
+        assertEquals(base.center.x, scaled.center.x, 1e-4f)
+        assertEquals(base.center.y, scaled.center.y, 1e-4f)
+        assertEquals(120f, scaled.width, 1e-4f)
+        assertEquals(48f, scaled.height, 1e-4f)
     }
 }
