@@ -18,6 +18,7 @@ object KeepAliveScheduler {
 
     const val REQUEST_CODE = 4102
     const val WATCHDOG_JOB_ID = 4101
+    const val WATCHDOG_EXPEDITED_JOB_ID = 4103
     const val INTERVAL_MS = 15 * 60_000L
     const val WATCHDOG_INTERVAL_MS = 15 * 60_000L
     private const val STALE_GRACE_MS = 60_000L
@@ -78,6 +79,25 @@ object KeepAliveScheduler {
 
     fun scheduleNext(context: Context, store: Store) {
         sync(context, store, forceReschedule = true)
+    }
+
+    /**
+     * `alarm`（goAsync 10s 上限）超时或遇到需滑块重登时，排一个一次性短延迟 Job 接力完成，
+     * 避免把 10–13s 的正常自动过滑块重登拦腰掐断。
+     */
+    fun scheduleExpeditedWatchdog(context: Context) {
+        val appContext = context.applicationContext ?: context
+        val scheduler = appContext.getSystemService(JobScheduler::class.java) ?: return
+        val info = JobInfo.Builder(
+            WATCHDOG_EXPEDITED_JOB_ID,
+            ComponentName(appContext, KeepAliveProbeJob::class.java),
+        )
+            .setMinimumLatency(1_500L)
+            .setOverrideDeadline(5_000L)
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .build()
+        val ok = runCatching { scheduler.schedule(info) == JobScheduler.RESULT_SUCCESS }.getOrDefault(false)
+        AuthLog.record("KeepAlive", "expedited watchdog scheduled ok=$ok")
     }
 
     private fun scheduleWatchdog(context: Context) {

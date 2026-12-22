@@ -1,14 +1,20 @@
 package com.luolit.app.data.edu
 
+import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.jw.CaptchaSolver
 import com.luolit.app.core.data.jw.JwAuth
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.net.LitApi
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.CaptchaOcr
+import com.luolit.app.data.CasAutoAuth
+import com.luolit.app.data.CasSso
+import com.luolit.app.data.EduWebSession
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.model.AutoLoginUiState
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -70,13 +76,18 @@ class EduAuthController(
     private var retryJob: Job? = null
 
     /**
-     * 能不能自动重登：**只要本机存了教务凭证就能自动重登**。
+     * 能不能自动重登：
+     * 1. 本机存有教务自有凭证（[SecretStore.Scope.Edu]）；
+     * 2. 或走统一身份（CAS）登录的教务会话失效/仍处于期望登录态，且当前持有 `TGC` 或可用的 `Scope.Sso` 凭证。
      *
-     * 登录成功后会自动加密保存凭证；用户主动退出登录时会清除凭证，
-     * 不再依赖前端防误触已移除的开关位，避免旧配置把自动登录卡死在关闭态。
+     * 主动退出教务时会清掉 `loggedIn` 与 `sessionExpired`，因此不会越权把已退出的教务登回去。
      */
-    fun canAutoLogin(): Boolean =
-        store.session.secrets.has(SecretStore.Scope.Edu)
+    fun canAutoLogin(): Boolean {
+        if (store.session.secrets.has(SecretStore.Scope.Edu)) return true
+        val eduExpected = store.session.loggedIn || store.session.sessionExpired
+        if (!eduExpected) return false
+        return CasSso.hasTgc(CasSso.readIdsCookie()) || CasAutoAuth.canAttempt(store, bypassCooldown = true)
+    }
 
     /** 验证码识别依赖 ONNX 与模型 assets，留在 app 侧；数据层只认 [CaptchaSolver] 这个口子。 */
     private fun captchaSolver(): CaptchaSolver = CaptchaSolver { jpeg ->
@@ -136,47 +147,37 @@ class EduAuthController(
         _ui.update { it.copy(autoLogin = on) }
     }
 
-    /** 刷新前的静默补登：没有有效会话且本机存有凭证时，先登回来再刷。 */
+    /** 刷新前的静默补登：没有有效会话且可自动重登时，先登回来再刷。 */
     suspend fun autoLoginMissing() {
         val gen = gate.current()
-        val creds = if (canAutoLogin() && store.session.cookie.isBlank()) {
-            withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
-        } else {
-            null
-        }
-        if (creds != null) {
-            try {
-                val session = withContext(Dispatchers.IO) {
-                    JwAuth.login(creds.account, creds.password, captchaSolver())
-                }
-                // 登录期间用户可能已经退出：此时写盘会把刚清掉的 cookie 恢复回来
-                if (!gate.isCurrent(gen)) return
-                withContext(Dispatchers.IO) {
-                    store.session.cookie = session.cookie
-                    store.session.sessionExpired = false
-                }
-                _ui.update { it.copy(error = null) }
-            } catch (e: Exception) {
-                val message = (e as? ApiException)?.message ?: "教务自动登录失败"
-                _ui.update { it.copy(error = message) }
+        if (!canAutoLogin() || store.session.cookie.isNotBlank()) return
+        try {
+            val cookie = acquireEduCookie(autoTimeoutMs = 18_000L) ?: return
+            // 登录期间用户可能已经退出：此时写盘会把刚清掉的 cookie 恢复回来
+            if (!gate.isCurrent(gen)) return
+            withContext(Dispatchers.IO) {
+                store.session.cookie = cookie
+                store.session.sessionExpired = false
             }
+            _ui.update { it.copy(error = null) }
+        } catch (e: Exception) {
+            val message = (e as? ApiException)?.message ?: "教务自动登录失败"
+            AuthLog.record("JwAuto", "autoLoginMissing failed msg=${AuthLog.sanitizeMessage(message)}")
+            _ui.update { it.copy(error = message) }
         }
     }
 
-    /** 教务被判失效后用存下的凭证重登，成功就让教务补一次刷新。 */
+    /** 教务被判失效后尝试自动重登（优先自有凭证，否则走 CAS 换票/自动过滑块），成功就补一次刷新。 */
     fun retryWithAuto(report: Boolean = false) {
         if (!canAutoLogin()) return
         if (retryJob?.isActive == true) return
         val gen = gate.current()
         retryJob = scope.launch {
-            val creds = withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) } ?: return@launch
             try {
-                val session = withContext(Dispatchers.IO) {
-                    JwAuth.login(creds.account, creds.password, captchaSolver())
-                }
+                val cookie = acquireEduCookie(autoTimeoutMs = 18_000L) ?: return@launch
                 if (!gate.isCurrent(gen)) return@launch
                 withContext(Dispatchers.IO) {
-                    store.session.cookie = session.cookie
+                    store.session.cookie = cookie
                     store.session.sessionExpired = false
                 }
                 _ui.update { it.copy(error = null) }
@@ -186,9 +187,58 @@ class EduAuthController(
             } catch (e: Exception) {
                 if (!gate.isCurrent(gen)) return@launch
                 val message = (e as? ApiException)?.message ?: "教务自动登录失败"
+                AuthLog.record("JwAuto", "retry failed msg=${AuthLog.sanitizeMessage(message)}")
                 _ui.update { it.copy(error = message) }
             }
         }
+    }
+
+    private suspend fun acquireEduCookie(autoTimeoutMs: Long): String? = CasSso.withEduRenewLock {
+        // 等锁期间若别的协程已经把教务会话续回来了，直接复用避免重复登录
+        val latest = withContext(Dispatchers.IO) { store.session.cookie }
+        if (latest.isNotBlank() && !store.session.sessionExpired) {
+            return@withEduRenewLock latest
+        }
+
+        val eduCreds = withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
+        if (eduCreds != null) {
+            val session = withContext(Dispatchers.IO) {
+                JwAuth.login(eduCreds.account, eduCreds.password, captchaSolver())
+            }
+            AuthLog.record("JwAuto", "renewed via edu-creds")
+            return@withEduRenewLock session.cookie
+        }
+
+        // 没有教务自有凭证：走统一身份（CAS）无感换票；无 TGC 时再尝试一次自动过滑块。
+        var cookie = if (CasSso.hasTgc(CasSso.readIdsCookie())) {
+            EduWebSession.obtain(store.appContext)
+        } else {
+            null
+        }
+        var viaAuto = false
+        if (cookie.isNullOrBlank() && CasAutoAuth.canAttempt(store, bypassCooldown = true)) {
+            when (val res = CasAutoAuth.tryAutoLoginIfEnabled(store.appContext, store, timeoutMs = autoTimeoutMs, bypassCooldown = true)) {
+                is CasAutoAuth.Result.Success -> {
+                    cookie = EduWebSession.obtain(store.appContext)
+                    viaAuto = true
+                }
+                is CasAutoAuth.Result.DynamicCodeRequired -> throw ApiException(true, res.message)
+                is CasAutoAuth.Result.BadCredentials -> throw ApiException(true, res.message)
+                is CasAutoAuth.Result.Failed -> throw ApiException(false, res.message)
+                is CasAutoAuth.Result.Skipped -> {
+                    AuthLog.record("JwAuto", "cas skip reason=${res.reason} transient=${res.transient}")
+                    return@withEduRenewLock null
+                }
+            }
+        }
+        if (cookie.isNullOrBlank()) {
+            AuthLog.record("JwAuto", "cas renew failed viaAuto=$viaAuto")
+            return@withEduRenewLock null
+        }
+        val today = LocalDate.now()
+        withContext(Dispatchers.IO) { LitApi(cookie).calendar(today, today.plusDays(1)) }
+        AuthLog.record("JwAuto", "renewed via ${if (viaAuto) "cas-auto" else "cas-tgc"}")
+        cookie
     }
 
     /**

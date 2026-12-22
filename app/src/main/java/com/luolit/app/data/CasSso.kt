@@ -29,6 +29,7 @@ internal object CasSso {
     private val cardRenewMutex = Mutex()
     private val powerRenewMutex = Mutex()
     private val xsfwRenewMutex = Mutex()
+    private val eduRenewMutex = Mutex()
 
     suspend fun <T> withWebLock(block: suspend () -> T): T = webMutex.withLock { block() }
 
@@ -37,6 +38,8 @@ internal object CasSso {
     suspend fun <T> withPowerRenewLock(block: suspend () -> T): T = powerRenewMutex.withLock { block() }
 
     suspend fun <T> withXsfwRenewLock(block: suspend () -> T): T = xsfwRenewMutex.withLock { block() }
+
+    suspend fun <T> withEduRenewLock(block: suspend () -> T): T = eduRenewMutex.withLock { block() }
 
     /** 读取 WebView 中 `ids.lit.edu.cn/authserver/` 的 CAS Cookie。 */
     fun readIdsCookie(): String = runCatching {
@@ -75,6 +78,8 @@ internal object CasSso {
         /** 换票过程中会短暂经过 CAS 页时不要提前判失败（查寝链路会这样）。 */
         tolerateCasRedirect: Boolean = false,
         casRedirectGraceMs: Long = DEFAULT_CAS_REDIRECT_GRACE_MS,
+        /** 额外 URL 校验（例如教务落地必须在 `/new/` 内页且不含 `login`）。 */
+        urlPredicate: (String?) -> Boolean = { true },
     ): String? = webMutex.withLock {
         if (requireTgc && !hasTgc(readIdsCookie())) {
             AuthLog.record(logTag, "obtain skip: no TGC after lock")
@@ -166,6 +171,13 @@ internal object CasSso {
                             host.equals(targetHost, ignoreCase = true)
                         }
                         if (hostMatched) {
+                            if (!urlPredicate(url)) {
+                                AuthLog.record(
+                                    logTag,
+                                    "pageFinished wait-target url=${AuthLog.sanitizeUrl(url)} ids=$idsKeys",
+                                )
+                                return
+                            }
                             pendingCasFail?.let { main.removeCallbacks(it) }
                             pendingCasFail = null
                             val cookie = pickMatchingCookie(url)

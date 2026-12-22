@@ -20,14 +20,18 @@ import com.luolit.app.model.CardUiState
 import com.luolit.app.notify.KeepAliveScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -54,6 +58,9 @@ class CardController(
     private var rechargeJob: Job? = null
     private var tradesJob: Job? = null
     private var statusJob: Job? = null
+    private val fetchMutex = Mutex()
+    private var inFlightFetch: Deferred<CardApi.CardInfo>? = null
+    private var inFlightFetchGen: Int = -1
 
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<CardUiState> = _ui.asStateFlow()
@@ -108,6 +115,9 @@ class CardController(
         rechargeJob?.cancel()
         tradesJob?.cancel()
         statusJob?.cancel()
+        inFlightFetch?.cancel()
+        inFlightFetch = null
+        inFlightFetchGen = -1
         _ui.value = CardUiState()
     }
 
@@ -217,9 +227,45 @@ class CardController(
      * 无 `TGC` 时退到保存过密码的自动重登，再不行就直接短路返回失效。
      */
     suspend fun fetchOrRenew(cookie: String, idsCookie: String, forceRenew: Boolean = false): CardApi.CardInfo {
+        val gen = gate.current()
+        // 非强制刷新时复用同一代际的在途请求，避免前台刷新与 stale 补刷毫秒级双发同一接口。
+        if (!forceRenew) {
+            val shared = fetchMutex.withLock {
+                val existing = inFlightFetch
+                if (existing != null && existing.isActive && inFlightFetchGen == gen) {
+                    existing
+                } else {
+                    val created = scope.async {
+                        fetchOrRenewImpl(cookie, idsCookie, forceRenew = false, gen = gen)
+                    }
+                    inFlightFetch = created
+                    inFlightFetchGen = gen
+                    created.invokeOnCompletion {
+                        scope.launch {
+                            fetchMutex.withLock {
+                                if (inFlightFetch === created) {
+                                    inFlightFetch = null
+                                    inFlightFetchGen = -1
+                                }
+                            }
+                        }
+                    }
+                    created
+                }
+            }
+            return shared.await()
+        }
+        return fetchOrRenewImpl(cookie, idsCookie, forceRenew = true, gen = gen)
+    }
+
+    private suspend fun fetchOrRenewImpl(
+        cookie: String,
+        idsCookie: String,
+        forceRenew: Boolean,
+        gen: Int,
+    ): CardApi.CardInfo {
         // 换票可能横跨用户点「退出登录」：写盘前必须确认代际没变，否则会把
         // 刚清掉的卡会话与 cardEverBound 重新写回去（退出后澡堂又显示已登录）。
-        val gen = gate.current()
         if (!forceRenew && cookie.isNotBlank()) {
             val first = runCatching { withContext(Dispatchers.IO) { CardService.fetch(cookie) } }
             first.getOrNull()?.let {

@@ -9,14 +9,22 @@ import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.card.CardService
 import com.luolit.app.core.data.jw.AuthLog
+import com.luolit.app.core.data.jw.CaptchaSolver
+import com.luolit.app.core.data.jw.JwAuth
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.net.LitApi
+import com.luolit.app.core.data.security.SecretStore
+import com.luolit.app.data.CaptchaOcr
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
+import com.luolit.app.data.EduWebSession
 import com.luolit.app.data.Store
 import com.luolit.app.data.XsfwWebSession
 import com.luolit.app.data.ZhydWebSession
 import com.luolit.app.data.hasCampusIdentity
+import com.luolit.app.login.CheckinWebActivity
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,23 +52,25 @@ class KeepAliveProbeJob : JobService() {
             return false
         }
         val now = System.currentTimeMillis()
+        val expedited = params.jobId == KeepAliveScheduler.WATCHDOG_EXPEDITED_JOB_ID
         val stale = KeepAliveScheduler.isAlarmStale(appContext, store, now)
         val sinceLastMin = if (store.preference.keepAliveLastAt > 0L) (now - store.preference.keepAliveLastAt) / 60_000 else -1L
         val overdueMin = if (store.preference.keepAliveNextAt > 0L) (now - store.preference.keepAliveNextAt) / 60_000 else -1L
-        // 周期任务本身就是第二路探针：只有另一路 5 分钟内刚跑过才跳过，否则一定补探。
-        if (sinceLastMin in 0..4) {
+        // 周期任务本身就是第二路探针：只有另一路 5 分钟内刚跑过才跳过；一次性接力任务不受去重限制。
+        if (!expedited && shouldSkipRecentProbe(now, store.preference.keepAliveLastAt)) {
             if (stale) KeepAliveScheduler.scheduleNext(appContext, store)
             return false
         }
         if (stale) KeepAliveScheduler.scheduleNext(appContext, store)
+        val source = if (expedited) "expedited" else "watchdog"
         AuthLog.record(
             "KeepAlive",
-            "periodic probe stale=$stale overdueMin=$overdueMin sinceLastMin=$sinceLastMin",
+            "$source probe stale=$stale overdueMin=$overdueMin sinceLastMin=$sinceLastMin",
         )
         watchdogJob?.cancel()
         watchdogJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                runProbe(appContext, store, source = "watchdog", autoTimeoutMs = 18_000L)
+                runProbe(appContext, store, source = source, autoTimeoutMs = 18_000L)
             } finally {
                 jobFinished(params, false)
             }
@@ -76,6 +86,12 @@ class KeepAliveProbeJob : JobService() {
     }
 
     companion object {
+        const val MIN_PROBE_GAP_MS = 5 * 60_000L
+
+        /** 两路保活（alarm 与 periodic watchdog）共用去重判据：5 分钟内刚跑过就跳过。 */
+        fun shouldSkipRecentProbe(now: Long, lastAt: Long): Boolean =
+            lastAt > 0L && now - lastAt in 0L until MIN_PROBE_GAP_MS
+
         private val probeMutex = Mutex()
 
         data class ProbeResult(
@@ -84,6 +100,7 @@ class KeepAliveProbeJob : JobService() {
             val xsfwState: String,
             val hasTgc: Boolean,
             val summary: String,
+            val eduState: String = "skip",
         )
 
         suspend fun runProbe(
@@ -110,10 +127,12 @@ class KeepAliveProbeJob : JobService() {
                 zhydState = probePower(appContext, store, autoTimeoutMs)
                 xsfwState = probeXsfw(appContext, store, autoTimeoutMs)
             }
+            val eduState = probeEdu(appContext, store, autoTimeoutMs)
 
             // 晚间查寝窗口内若探针也没能拿到最新查寝状态，且 20:35 闹钟未触发过，补发一次兜底提醒
             val afterProbeAt = System.currentTimeMillis()
             if (xsfwState !in setOf("ok", "renewed", "auto-relogin") &&
+                !CheckinWebActivity.isCheckinActive &&
                 store.hasCampusIdentity() &&
                 CheckinReminderScheduler.shouldFallbackCatchUp(
                     nowMillis = afterProbeAt,
@@ -143,6 +162,9 @@ class KeepAliveProbeJob : JobService() {
             val baseSummary = "卡:${labelOf(cardState)} · 电:${labelOf(zhydState)}"
             val summary = buildString {
                 append(baseSummary)
+                if (eduState != "skip") {
+                    append(" · 教务:${labelOf(eduState)}")
+                }
                 if (xsfwState != "skip") {
                     append(" · 查寝:${labelOf(xsfwState)}")
                 }
@@ -154,10 +176,10 @@ class KeepAliveProbeJob : JobService() {
             }
             AuthLog.record(
                 "KeepAlive",
-                "source=$source card=$cardState zhyd=$zhydState xsfw=$xsfwState tgc=$hasTgc gapMin=$gapMin ms=$ms " +
+                "source=$source card=$cardState zhyd=$zhydState xsfw=$xsfwState jw=$eduState tgc=$hasTgc gapMin=$gapMin ms=$ms " +
                     "batteryIgnored=$batteryIgnored ids=${AuthLog.cookieKeys(idsCookie)}",
             )
-            ProbeResult(cardState, zhydState, xsfwState, hasTgc, summary)
+            ProbeResult(cardState, zhydState, xsfwState, hasTgc, summary, eduState)
         }
 
         private suspend fun probeCard(
@@ -414,6 +436,92 @@ class KeepAliveProbeJob : JobService() {
             }
         }
 
+        private suspend fun probeEdu(
+            context: Context,
+            store: Store,
+            autoTimeoutMs: Long,
+        ): String {
+            val expected = withContext(Dispatchers.IO) {
+                store.session.loggedIn || store.session.sessionExpired
+            }
+            if (!expected) return "skip"
+
+            val existing = withContext(Dispatchers.IO) { store.session.cookie }
+            val today = LocalDate.now()
+            if (existing.isNotBlank()) {
+                val res = runCatching {
+                    withContext(Dispatchers.IO) { LitApi(existing).calendar(today, today.plusDays(1)) }
+                }
+                if (res.isSuccess) return "ok"
+                val err = res.exceptionOrNull()
+                if ((err as? ApiException)?.auth != true) return "net-err"
+            }
+
+            return CasSso.withEduRenewLock {
+                val latest = withContext(Dispatchers.IO) { store.session.cookie }
+                if (latest.isNotBlank() && latest != existing) {
+                    val res = runCatching {
+                        withContext(Dispatchers.IO) { LitApi(latest).calendar(today, today.plusDays(1)) }
+                    }
+                    if (res.isSuccess) return@withEduRenewLock "ok"
+                    val err = res.exceptionOrNull()
+                    if ((err as? ApiException)?.auth != true) return@withEduRenewLock "net-err"
+                }
+
+                // 优先使用教务自有凭证（图片验证码），不占用 CAS 滑块额度
+                val eduCreds = withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
+                if (eduCreds != null) {
+                    val solver = CaptchaSolver { jpeg -> CaptchaOcr.recognize(context, jpeg) }
+                    val loginRes = runCatching {
+                        withContext(Dispatchers.IO) { JwAuth.login(eduCreds.account, eduCreds.password, solver) }
+                    }
+                    val session = loginRes.getOrNull()
+                    if (session != null) {
+                        withContext(Dispatchers.IO) {
+                            store.session.cookie = session.cookie
+                            store.session.sessionExpired = false
+                        }
+                        return@withEduRenewLock "auto-relogin"
+                    }
+                    return@withEduRenewLock "auto-failed"
+                }
+
+                // 走统一身份（CAS）登录的教务：先尝试用现有 TGC 无感换票
+                val hasTgc = CasSso.hasTgc(CasSso.readIdsCookie())
+                var renewed = if (hasTgc) EduWebSession.obtain(context) else null
+                var viaAuto = false
+                if (renewed.isNullOrBlank()) {
+                    when (CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)) {
+                        is CasAutoAuth.Result.Success -> {
+                            renewed = EduWebSession.obtain(context)
+                            viaAuto = true
+                        }
+                        is CasAutoAuth.Result.DynamicCodeRequired -> return@withEduRenewLock "need-2fa"
+                        is CasAutoAuth.Result.BadCredentials -> return@withEduRenewLock "bad-creds"
+                        is CasAutoAuth.Result.Failed -> return@withEduRenewLock "auto-failed"
+                        is CasAutoAuth.Result.Skipped -> {
+                            return@withEduRenewLock if (hasTgc) "renew-failed" else "expired"
+                        }
+                    }
+                }
+                if (renewed.isNullOrBlank()) {
+                    return@withEduRenewLock if (viaAuto) "auto-failed" else "renew-failed"
+                }
+                val verifyRes = runCatching {
+                    withContext(Dispatchers.IO) { LitApi(renewed).calendar(today, today.plusDays(1)) }
+                }
+                if (verifyRes.isFailure) {
+                    val err = verifyRes.exceptionOrNull()
+                    return@withEduRenewLock if ((err as? ApiException)?.auth == true) "renew-failed" else "net-err"
+                }
+                withContext(Dispatchers.IO) {
+                    store.session.cookie = renewed
+                    store.session.sessionExpired = false
+                }
+                if (viaAuto) "auto-relogin" else "renewed"
+            }
+        }
+
         private suspend fun saveXsfwStatus(
             context: Context,
             store: Store,
@@ -432,8 +540,10 @@ class KeepAliveProbeJob : JobService() {
                 ) {
                     AppNotifier.cancelCheckin(context)
                 }
-                // 20:35 闹钟被系统推迟或丢弃时，由保活探针在晚间查寝窗口内补发一次提醒
-                if (CheckinReminderScheduler.shouldCatchUpReminder(
+                // 20:35 闹钟被系统推迟或丢弃时，由保活探针在晚间查寝窗口内补发一次提醒；
+                // 用户正停留在查寝页面准备签到时不打扰。
+                if (!CheckinWebActivity.isCheckinActive &&
+                    CheckinReminderScheduler.shouldCatchUpReminder(
                         nowMillis = now,
                         reminderOn = store.preference.checkinReminderOn,
                         lastNotifiedDate = store.preference.checkinReminderLastDate,

@@ -41,8 +41,9 @@ import java.util.concurrent.Executors
  */
 class CheckinWebActivity : ComponentActivity() {
 
-    /** true = 查寝官方页（默认）；false = 复用容器的其它官方页（如澡堂）。 */
+    /** true = 查寝官方页（默认）；false = 复用容器的其它官方页（如澡堂 / 水控）。 */
     private var checkinMode = true
+    private val logTag: String get() = if (checkinMode) "CheckinWeb" else "CampusWeb"
     private var web: WebView? = null
     private var updatedCookie = false
     /** 当前主框架是否停在 lit.edu.cn；跨域导航后桥方法不再执行。 */
@@ -188,7 +189,7 @@ class CheckinWebActivity : ComponentActivity() {
                 super.onPageFinished(view, url)
                 trustedSchoolPage = SchoolWebHosts.isSchoolUrl(url)
                 val host = runCatching { URI.create(url ?: "").host }.getOrNull()
-                AuthLog.record("CheckinWeb", "pageFinished url=${AuthLog.sanitizeUrl(url)}")
+                AuthLog.record(logTag, "pageFinished url=${AuthLog.sanitizeUrl(url)}")
                 if (host.equals(CardApi.CAS_HOST, ignoreCase = true)) {
                     maybeFillCas()
                     return
@@ -209,7 +210,7 @@ class CheckinWebActivity : ComponentActivity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
                 if (SchoolWebHosts.isSchoolUrl(request.url.toString())) return false
-                AuthLog.record("CheckinWeb", "blocked navigation host=${request.url.host}")
+                AuthLog.record(logTag, "blocked navigation host=${request.url.host}")
                 return true
             }
         }
@@ -227,7 +228,11 @@ class CheckinWebActivity : ComponentActivity() {
             )
         }
 
-        AuthLog.record("CheckinWeb", "open xsfw WebView")
+        if (checkinMode) {
+            AuthLog.record(logTag, "open xsfw WebView")
+        } else {
+            AuthLog.record(logTag, "open webview url=${AuthLog.sanitizeUrl(pageUrl)}")
+        }
         webView.loadUrl(pageUrl)
 
         io.execute {
@@ -290,7 +295,7 @@ class CheckinWebActivity : ComponentActivity() {
                 pref.ssoAutoLastFailAt = 0L
                 pref.ssoAutoLoginCount = 0
             }
-            AuthLog.record("CheckinWeb", "save sso creds ok=$saved")
+            AuthLog.record(logTag, "save sso creds ok=$saved")
         }
     }
 
@@ -306,7 +311,18 @@ class CheckinWebActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (checkinMode) isCheckinActive = true
+    }
+
+    override fun onPause() {
+        if (checkinMode) isCheckinActive = false
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        if (checkinMode) isCheckinActive = false
         // 用 shutdown() 而非 shutdownNow()，确保离开 CAS 页触发的加密落盘执行完毕。
         io.shutdown()
         web?.destroy()
@@ -315,6 +331,9 @@ class CheckinWebActivity : ComponentActivity() {
     }
 
     companion object {
+        /** 用户当前是否停留在查寝页面，供后台探针避免重复弹补漏通知。 */
+        @Volatile var isCheckinActive: Boolean = false
+
         /** 要打开的官方页地址；不传则打开查寝页。 */
         const val EXTRA_URL = "official_url"
 
