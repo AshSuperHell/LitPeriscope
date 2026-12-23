@@ -42,6 +42,8 @@ data class ScheduleUiState(
     val monthLabel: String = "",
     /** 这一周的每一天。整周没课时也保留 7 天，让用户看清是放假而不是数据丢了。 */
     val days: List<ScheduleDayUi> = emptyList(),
+    /** 整学期各周的网格页面数据（按 [weeks] 顺序），供周视图内部横轴连续滑动。 */
+    val weekPages: List<ScheduleWeekPageUi> = emptyList(),
     /** 这一周共有几节课。 */
     val lessonCount: Int = 0,
     /** 是否是「本周」（判断要不要显示「回到本周」）。 */
@@ -51,7 +53,29 @@ data class ScheduleUiState(
     /** 此刻的分钟数（0..1439），用于在周网格的「今天」列画当前时刻线；< 0 表示不画。 */
     val nowMinute: Int = -1,
     val error: String? = null,
+    /**
+     * 最后一个「有课」的周在 [weeks] 里的下标；整学期都没课时为 -1。
+     *
+     * 课表区域左右滑切周时，往后翻到这一周为止 —— 教务给的周次常常比实际上课多出几周空周，
+     * 滑进去只会看到一页页「没有排课」。下拉里仍能选到那些周，只是手势不往里带。
+     */
+    val lastLessonWeekIndex: Int = -1,
 ) {
+    /** 课表区域能否右滑回到上一周。 */
+    val canSwipeToPreviousWeek: Boolean
+        get() = weeks.isNotEmpty() && weekIndex > 0
+
+    /** 课表区域能否左滑进入下一周：已在（或越过）最后一个有课的周就不行。 */
+    val canSwipeToNextWeek: Boolean
+        get() = weeks.isNotEmpty() && weekIndex < lastLessonWeekIndex
+
+    /**
+     * 周视图内部横轴右界：正常在有课区间内停在最后一个有课的周；
+     * 若从下拉手动选到了尾部空周，则停在当前周（不能继续往后滑，但能往回滑到有课周）。
+     */
+    val maxSwipeWeekIndex: Int
+        get() = if (weeks.isEmpty()) -1 else maxOf(lastLessonWeekIndex, weekIndex).coerceAtLeast(0)
+
     /**
      * 周网格实际展示的列：智能 5/7 列。
      * 周六或周日有课时展开为 7 列；周末均无课时自动收起为 5 列（周一至周五），格子更宽更易读。
@@ -75,6 +99,23 @@ data class ScheduleWeekUi(
     /** 「本周」/「含今天」，都没有时为空串。 */
     val badge: String,
 )
+
+/** 周视图横轴里的一周页面数据。 */
+data class ScheduleWeekPageUi(
+    val no: Int,
+    val monthLabel: String,
+    val days: List<ScheduleDayUi>,
+) {
+    val isEmpty: Boolean get() = days.all { it.isEmpty }
+
+    /** 智能 5/7 列：周末有课时展开为 7 列，周末无课自动收起为 5 列。 */
+    val visibleGridDays: List<ScheduleDayUi>
+        get() {
+            if (days.size <= 5) return days
+            val hasWeekendLessons = days.any { it.weekday >= 6 && it.lessons.isNotEmpty() }
+            return if (hasWeekendLessons) days else days.take(5)
+        }
+}
 
 /** 某一天。 */
 data class ScheduleDayUi(

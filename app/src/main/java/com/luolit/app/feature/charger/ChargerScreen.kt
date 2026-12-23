@@ -43,6 +43,7 @@ import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.model.ChargerArea
 import com.luolit.app.model.ChargerSort
+import com.luolit.app.model.ChargerUiState
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -72,7 +73,7 @@ import ui.feice.mochi.theme.MochiTheme
  * 充电桩页：顶部一排控制项（位置、搜索、排序筛选），下面是当前区域的设备列表。
  *
  * 列表按距离递增；筛选器切到「空闲最多」时按可用插座数倒序，再看距离。
- * 右上角定位按钮请求系统定位权限并读取真实位置，没权限时退回开元校区坐标。
+ * 右下角定位按钮请求系统定位权限并读取真实位置，没权限时退回开元校区坐标。
  */
 @Composable
 fun ChargerScreen(
@@ -82,28 +83,18 @@ fun ChargerScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val refreshing = rememberUpdatedState(state.refreshing)
+    val refreshing = rememberUpdatedState(state.refreshing || state.loading)
     val listState = rememberLazyListState()
     var areaOpen by remember { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
     var priceOpen by remember { mutableStateOf(false) }
 
-    // 只为当前可见的设备请求状态：首次打开/切换区域/搜索/翻页各按需发一轮，缓存命中的 ID 不再请求
-    LaunchedEffect(state.area, state.sort, state.query, state.visibleLimit, state.refreshVersion) {
-        if (state.items.isNotEmpty()) {
-            actions.ensureStatuses(state.items.map { it.id })
+    val visibleIds = state.items.map { it.id }
+    // 兜底补拉当前可见但尚未拿到状态的设备（进入/切校区已一次拉齐当前校区全部设备，缓存命中的不重复请求）
+    LaunchedEffect(visibleIds, state.loaded, state.loading, state.refreshing, state.error) {
+        if (state.loaded && !state.loading && !state.refreshing && state.error == null && visibleIds.isNotEmpty()) {
+            actions.ensureStatuses(visibleIds)
         }
-    }
-
-    // 滑到列表底部附近自动追加下一页（每页 30 台）
-    LaunchedEffect(listState, state.hasMore, state.items.size) {
-        if (!state.hasMore) return@LaunchedEffect
-        snapshotFlow {
-            val info = listState.layoutInfo
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
-        }.first { it }
-        actions.loadMore()
     }
     val areaItems = remember {
         persistentListOf(
@@ -327,7 +318,11 @@ fun ChargerScreen(
                     } else {
                         append("搜索「${state.query.trim()}」  ${state.matchedCount} 台设备")
                     }
-                    state.areaFreePorts?.let { append("  ·  空闲 $it 个插座") }
+                    if (state.refreshing) {
+                        append("  ·  正在刷新…")
+                    } else {
+                        state.areaFreePorts?.let { append("  ·  空闲 $it 个插座") }
+                    }
                 }
                 mochiListSection(
                     key = "charger-list",
@@ -343,6 +338,29 @@ fun ChargerScreen(
                             chevron = true,
                             onClick = { onOpenCharger(item.id) },
                         )
+                    }
+                }
+                if (state.hasMore) {
+                    item(key = "charger-load-more") {
+                        val remaining = (state.matchedCount - state.items.size).coerceAtLeast(0)
+                        val nextBatch = minOf(remaining, ChargerUiState.PAGE_SIZE)
+                        MochiButton(
+                            onClick = actions::loadMore,
+                            enabled = !state.loadingMore,
+                            style = MochiButtonStyle.Tonal,
+                            minHeight = 40.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                if (state.loadingMore) {
+                                    "正在加载…"
+                                } else {
+                                    "加载更多 $nextBatch 台（剩余 $remaining 台）"
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -433,7 +451,7 @@ private fun LocationHint(
                 state.locating -> "正在获取当前位置…"
                 state.usingRealLocation -> "已使用系统当前位置"
                 state.hasLocationPermission -> state.locationHint
-                else -> "未授权定位，已使用开元校区位置 · 点右上角授权"
+                else -> "未授权定位，已使用开元校区位置 · 点右下角授权"
             },
             style = MochiTheme.textStyles.footnote,
             color = scheme.onSurfaceVariant,

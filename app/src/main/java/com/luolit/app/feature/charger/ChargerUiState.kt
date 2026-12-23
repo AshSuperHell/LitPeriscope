@@ -2,6 +2,7 @@ package com.luolit.app.feature.charger
 
 import com.luolit.app.model.ChargerArea
 import com.luolit.app.model.ChargerSort
+import com.luolit.app.model.ChargerUiState
 
 /** 列表行状态色调，页面只按这个选主题色。 */
 enum class ChargerTone {
@@ -43,7 +44,7 @@ data class ChargerListUiState(
     val priceLoading: Boolean = false,
     val matchedCount: Int = 0,
     val hasMore: Boolean = false,
-    val visibleLimit: Int = 30,
+    val visibleLimit: Int = ChargerUiState.PAGE_SIZE,
     val loadingMore: Boolean = false,
     val refreshVersion: Int = 0,
     val error: String? = null,
@@ -84,6 +85,8 @@ interface ChargerActions {
     fun updateQuery(query: String)
     fun selectSort(sort: ChargerSort)
     fun refresh()
+    /** 进页自动刷新：当前校区在冷却期内且缓存完整时不发请求。 */
+    fun refreshIfStale()
     fun locateNow()
     fun onLocationPermissionResult(granted: Boolean)
     fun openDetail(id: Long)

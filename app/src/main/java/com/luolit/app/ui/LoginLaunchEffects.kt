@@ -43,12 +43,12 @@ internal fun LoginLaunchEffects(
         } else {
             null
         }
+        vm.onLoginResult(cookie)
         if (cookie != null) {
-            // 登录页刚落盘了最新凭证，先刷新内存状态再触发数据拉取。
+            // 先让 onLoginResult 写完 eduEverLoggedIn 与 cookie，再刷新内存状态。
             container.eduAuth.reset()
             container.sso.reload()
         }
-        vm.onLoginResult(cookie)
         onLoginFinished()
     }
 

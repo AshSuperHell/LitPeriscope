@@ -107,19 +107,21 @@ fun ExamsScreen(
     modifier: Modifier = Modifier,
     homeworkState: HomeworkUiState = HomeworkUiState(),
     onLoadHomework: (force: Boolean) -> Unit = {},
+    selectedSection: AcademicSection = AcademicSection.Homework,
+    onSelectSection: (AcademicSection) -> Unit = {},
 ) {
     var draft by remember { mutableStateOf(ExamDraft()) }
     var editing by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var weeksOpen by remember { mutableStateOf(false) }
-    var segment by rememberSaveable { mutableStateOf(0) }
+    val segment = selectedSection.index
     var homeworkFilterIndex by rememberSaveable { mutableStateOf(0) }
     val homeworkFilter = HomeworkFilter.entries.getOrElse(homeworkFilterIndex) { HomeworkFilter.Pending }
     var selectedHomework by remember { mutableStateOf<ChaoxingHomework?>(null) }
 
-    LaunchedEffect(segment) {
-        if (segment == 0) onLoadHomework(false)
+    LaunchedEffect(selectedSection) {
+        if (selectedSection == AcademicSection.Homework) onLoadHomework(false)
     }
 
     val weekIndex = remember(state.weeks, draft.date) { weekIndexOf(draft.date, state.weeks) }
@@ -159,7 +161,7 @@ fun ExamsScreen(
     }
 
     when {
-        state.isLoading && segment == 1 -> MochiLargeTitleScaffold(title = "考试", modifier = modifier) {
+        state.isLoading && selectedSection == AcademicSection.Exams -> MochiLargeTitleScaffold(title = "考试", modifier = modifier) {
             Box(
                 modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
                 contentAlignment = Alignment.Center,
@@ -172,7 +174,7 @@ fun ExamsScreen(
             state = state,
             homeworkState = homeworkState,
             segment = segment,
-            onSelectSegment = { segment = it },
+            onSelectSegment = { onSelectSection(AcademicSection.fromIndex(it)) },
             homeworkFilter = homeworkFilter,
             onSelectHomeworkFilter = { homeworkFilterIndex = it.ordinal },
             onLoadHomework = onLoadHomework,

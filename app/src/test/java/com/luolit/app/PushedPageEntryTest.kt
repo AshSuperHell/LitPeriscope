@@ -25,7 +25,7 @@ class PushedPageEntryTest {
     fun `推入页路由都有渲染分支`() {
         assertTrue("找不到 NativeApp.kt", nativeApp.isFile)
         val text = nativeApp.readText()
-        listOf("BathRoute", "CheckinRoute").forEach { route ->
+        listOf("BathRoute", "CheckinRoute", "ChargersRoute").forEach { route ->
             assertTrue(
                 "NativeApp 里注册了 $route，但找不到 `route == $route ->` 的渲染分支",
                 text.contains("route == $route ->"),
@@ -45,6 +45,7 @@ class PushedPageEntryTest {
         val text = nativeApp.readText()
         assertTrue("进澡堂页应触发一次 refresh", text.contains("bathActions.refresh()"))
         assertTrue("进查寝页应触发一次 refresh", text.contains("checkinActions.refresh()"))
+        assertTrue("进充电桩页应触发一次 refresh", text.contains("chargerActions.refreshIfStale()"))
     }
 
     /**

@@ -227,6 +227,52 @@ NativeApp
 `isInSettings()` 判断要写成「等于设置首页 **或** 以 `setting/` 开头」：只判前缀的话，
 停在分组页时会叠出两层设置页。
 
+#### 课表区域的左右滑：周视图连续横轴、日视图离散切换，不切标签
+
+`MochiTabScaffold` 整页左右滑切标签。大标题、顶部控制行（左侧「周/日」分段切换、右侧固定宽度与 `26.dp` 圆角的两行「第 X 周」下拉，
+非本周/非今天在其左侧出现「回到本周」或「回到今天」胶囊，预留槽位避免周次胶囊跳动或缩放）、卡片外的页边距仍然切标签。
+
+- **周视图**：外层课表卡片、左侧月份与时间纵轴、水平分隔线全部静止，只有右侧日期表头与课表列在裁剪视口内沿连续横轴左右滑动（左滑下一周、右滑上一周），
+  实现在 `app/src/main/java/com/luolit/app/feature/schedule/ScheduleWeekSwipe.kt` 与 `ScheduleWeekGrid.kt`。
+- **日视图**：不做 1:1 坐标平移，采用「识别 → 提交」的离散横滑（实现在 `app/src/main/java/com/luolit/app/feature/schedule/ScheduleDaySwipe.kt` 与 `ScheduleWeekGrid.kt`）：
+  - **日卡片（含下方最小 `420.dp` 延伸区）横滑 = 切日**：按可见日步进（工作日总显示，周末有课或为今天才显示，无课周末跳过）；
+    越过周首/周尾跨到相邻周的尾/首可见日。拖动中卡片壳微幅呼吸缩放，内容随拖拽方向做聚焦压缩（`scale` + 偏移 `TransformOrigin` + 柔和变暗），
+    并配 `MochiHaptics`（`IosLike`）越阈值与提交触感；松手后以 `DayCursor(week, day)` 为 `targetState` 做方向性景深聚焦切换
+    （`fade` + `scale(0.96→1)` + 极小 `22.dp/16.dp` 方向位移提示 + `mochiSpring` 高度弹簧过渡），通过 `DaySwipeState.dragAnchor`
+    隔离退出项与新进入项的进度避免 1 帧回弹闪烁（不以 `ScheduleDayUi` 作 key，避免 30 秒时钟重算导致自闪；Lazy item key 固定为 `"day-card"`）。
+  - **日期条气泡**：参考 `MochiTabBar`，使用单个液态融球滑动气泡（`MochiMetaball` 100% 不透明快速路径 + 双弹簧头尾分离 + 果冻形变），
+    拖动下方日卡片时实时朝目标格拉丝延伸（跨周或边界衰减为贴边蓄力），松手零跳变接续滑入；单元格文字与课程指示点按气泡聚焦度 `derivedStateOf` 连续插值墨水过渡。
+  - **日期条横滑 = 切前后一周**，尽量保持星期几（该周对应星期被隐藏时取最近可见日）；切周使用单一连续浮点周轴 `stripAxis`
+    （`Animatable<Float>` + `visibleAxisPageIndices` 裁剪渲染 1～2 周 + 零过冲弹簧 `bounce = 0.0`），任意两周坐标差恒为 `1.0W`，
+    从数学上根除拖拽重影与退出周拉回；未切入的预览周不画气泡，切入生效后弹性落位，退出周保持原选中气泡平稳滑出视口后卸载。
+  - **跨周光标与回声**：日视图一律从 `state.weekPages[cursor.week]` 取数（跨周不闪旧周）；
+    `DayCursorState` 跨周时先登记 `pendingWeeks` 再回调 `onWeekSelected`，由 `syncDayCursor` 复用 `resolveGestureEchoSync` 过滤快滑旧回声；
+    外部换周（下拉 / 周视图横滑 / 回到本周）或离开标签复位时清队列并置空光标，跟随新周默认日（含今天落今天，否则首个可见日）。
+  - 日视图右界与周视图一致，取 `dayMaxWeekOf(lastLessonWeekIndex, cursor.week)`；边界方向同样消费手势只给阻尼，不漏给外层。
+  - 锁轴、翻页判定与回声过滤直接复用 `ScheduleWeekSwipe.kt` 的纯函数；日视图纯函数（含方向判断、气泡拖拽偏移、聚焦度与槽位矩形）由 `ScheduleDaySwipeTest` 锁住。
+
+- **离开课表自动回到本周 / 今天**：`MochiTabScaffold` 会保活已访问标签，`DisposableEffect` 不会在切标签时触发。
+  `ScheduleScreen` 监听由 `NativeApp` 传入的 `isActive`（`effectivePage == NavPage.Schedule`）的
+  `true → false` 边沿，在退出转场延时后（若未开启减少动画）复位 `dayCursorState` 并在非本周时调用 `onBackToThisWeek()`；
+  转场期间立刻切回会自动取消，只判边沿而不判 `!isActive`，避免从概览点某一周跳进来前在后台被误复位。
+  横轴状态 `WeekAxisState.syncToPage` 在 `!isPageActive` 时直接 `snapTo`，保证切回时位置已到位。
+
+- **不抢手势靠提前锁定与 Final 确认**：外层 `MochiTabPageTransition` 在 Main 阶段用无方向过滤的
+  `awaitHorizontalTouchSlopOrCancellation`（`1.0× touchSlop`）并无条件 `consume()`。
+  课表周视图 `weekAxisSwipe` 与日视图 `scheduleStepSwipe` 都用 `awaitFirstDown(requireUnconsumed = false)`，
+  在 `0.75× touchSlop` 处先行锁定并 `consume()`，防止刚切入课表或略斜的拇指横滑被外层抢走；
+  明显偏纵时先让出，再到 `Final` 阶段确认是否被列表/下拉刷新消费，避免不滚动的竖拖歪一下漏给外层。
+  连续快滑时以 `settledTargetPage` 作为同步锚点、用 `CoroutineStart.UNDISPATCHED` 即时跟手，
+  并过滤队列中的旧状态回声，避免快滑两下时被前一次回声拽回。
+  别把检测挪到 `Initial` 阶段，也别在外层套 `pointerInput`。
+- **统一纵轴与边界阻尼**：纵轴按全学期课程统一算，相邻周滑过时严格对齐刻度且卡片高度不跳动；第一周再右滑、
+  最后一个**有课**的周再左滑，只给橡皮筋回弹，不把尾部空周露出来，也不把手势漏给外层切页。
+  往后的边界是 `ScheduleUiState.lastLessonWeekIndex`，教务尾巴上多给的空周滑不进去，下拉里仍能选；
+  若从下拉手动选了尾部空周，`maxSwipeWeekIndex` 会停在该周，保证能往回滑但不能继续往后滑。
+- 周视图静止时只组合 1 周，拖动时最多组合相邻 2 周。
+- 判定（翻不翻、坐标阻尼、可见页下标、轴锁决策、快滑回声过滤、日视图可见日/光标步进/拖动进度）是纯函数，
+  分别由 `ScheduleWeekSwipeTest` 与 `ScheduleDaySwipeTest` 锁住；手感要真机测。
+
 #### 推入页必须自带 `refresh()`
 
 各 Controller 初始是空状态。路由分支里要 `LaunchedEffect(Unit) { refresh() }`，

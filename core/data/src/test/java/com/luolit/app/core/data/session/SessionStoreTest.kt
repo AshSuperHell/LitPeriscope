@@ -82,4 +82,55 @@ class SessionStoreTest {
         store.cardEverBound = false
         assertFalse("同一个实例读回自己刚写的值", store.cardEverBound)
     }
+
+    @Test
+    fun `startEduSession 与 expireEduSession 保持 eduEverLoggedIn 且 clearCookie 清除`() {
+        val store = SessionStore(context)
+        assertFalse(store.eduEverLoggedIn)
+        assertFalse(store.eduExpected)
+
+        store.startEduSession("JSESSIONID=edu-1")
+        assertTrue(store.eduEverLoggedIn)
+        assertTrue(store.eduExpected)
+        assertTrue(
+            "eduEverLoggedIn 写回也统一用 on",
+            prefs.all["eduEverLoggedIn"] is String && prefs.getString("eduEverLoggedIn", null) == "on",
+        )
+
+        store.expireEduSession()
+        assertFalse(store.loggedIn)
+        assertTrue(store.sessionExpired)
+        assertTrue("失效后仍算预期有教务账号", store.eduEverLoggedIn)
+        assertTrue(store.eduExpected)
+
+        store.clearCookie()
+        assertFalse(store.eduEverLoggedIn)
+        assertFalse(store.sessionExpired)
+        assertFalse("主动退出后 eduExpected 必须为 false", store.eduExpected)
+    }
+
+    @Test
+    fun `升级上来的旧 sessionExpired 也算 eduExpected 且 clearAll 清空`() {
+        val store = SessionStore(context)
+        store.sessionExpired = true
+        assertFalse(store.eduEverLoggedIn)
+        assertTrue(store.eduExpected)
+
+        store.eduEverLoggedIn = true
+        store.clearAll()
+        assertFalse(store.eduEverLoggedIn)
+        assertFalse(store.eduExpected)
+    }
+
+    @Test
+    fun `eduEverLoggedIn 兼容数字与布尔值格式`() {
+        prefs.edit().putLong("eduEverLoggedIn", 1L).commit()
+        assertTrue(SessionStore(context).eduEverLoggedIn)
+
+        prefs.edit().putLong("eduEverLoggedIn", 0L).commit()
+        assertFalse(SessionStore(context).eduEverLoggedIn)
+
+        prefs.edit().putBoolean("eduEverLoggedIn", true).commit()
+        assertTrue(SessionStore(context).eduEverLoggedIn)
+    }
 }

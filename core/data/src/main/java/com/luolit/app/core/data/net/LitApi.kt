@@ -215,7 +215,9 @@ class LitApi(
     }
 
     companion object {
-        const val BASE = "https://lljw.lit.edu.cn"
+        const val HOST = "lljw.lit.edu.cn"
+        const val BASE = "https://$HOST"
+        const val SSO_LOGIN = "$BASE/new/ssoLogin"
 
         const val UA =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +

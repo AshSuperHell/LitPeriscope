@@ -104,7 +104,7 @@ internal fun autoLoginSection(
 }
 
 /**
- * 后台保活：只续统一身份子站会话，不发通知，所以放在账户页而不是提醒页。
+ * 后台保活：续期教务与统一身份子站会话，不发通知，所以放在账户页而不是提醒页。
  * 权限缺口仍逐项列出 —— 开关开着但系统不放行，是最难排查的「看起来正常」。
  */
 internal fun keepAliveSection(
@@ -115,7 +115,7 @@ internal fun keepAliveSection(
         add(
             SettingsRowUi.Toggle(
                 key = "keepalive-toggle",
-                title = "统一身份后台保活",
+                title = "后台会话保活",
                 subtitle = "每 15 分钟续一次会话",
                 checked = notify.keepAliveOn,
                 onChange = actions::setKeepAlive,

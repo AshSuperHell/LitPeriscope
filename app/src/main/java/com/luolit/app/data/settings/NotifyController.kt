@@ -190,7 +190,7 @@ class NotifyController(
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         _ui.update { read(probeBusy = it.probeBusy) }
         onChanged()
-        events.toast(if (on) "已开启统一身份后台保活探针（每 15 分钟）" else "已关闭统一身份后台保活探针")
+        events.toast(if (on) "已开启后台保活探针（每 15 分钟）" else "已关闭后台保活探针")
     }
 
     /**

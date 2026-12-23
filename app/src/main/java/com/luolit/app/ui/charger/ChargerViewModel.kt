@@ -42,6 +42,7 @@ class ChargerViewModel(
         override fun updateQuery(query: String) = controller.updateQuery(query)
         override fun selectSort(sort: ChargerSort) = controller.selectSort(sort)
         override fun refresh() = controller.refresh()
+        override fun refreshIfStale() = controller.refreshIfStale()
         override fun locateNow() = controller.locateNow()
         override fun onLocationPermissionResult(granted: Boolean) =
             controller.onLocationPermissionResult(granted)

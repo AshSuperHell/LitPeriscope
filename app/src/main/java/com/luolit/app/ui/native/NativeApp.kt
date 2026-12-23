@@ -24,6 +24,7 @@ import com.luolit.app.feature.charger.ChargerScreen
 import com.luolit.app.feature.checkin.CheckinActions
 import com.luolit.app.feature.checkin.CheckinScreen
 import com.luolit.app.feature.checkin.CheckinUiState
+import com.luolit.app.feature.exams.AcademicSection
 import com.luolit.app.feature.exams.ExamDraft
 import com.luolit.app.feature.exams.ExamsScreen
 import com.luolit.app.feature.exams.ExamsUiState
@@ -176,6 +177,9 @@ fun NativeApp(
     var currentPage by rememberSaveable {
         mutableStateOf(NavPage.fromRoute(state.routeHint) ?: NavPage.Overview)
     }
+    var academicSection by rememberSaveable {
+        mutableStateOf(AcademicSection.fromRoute(state.routeHint) ?: AcademicSection.Homework)
+    }
     // 当前页可能被用户关掉（或外部跳转还没来得及把它打开）：**在组合里**算一个
     // 兜底页，而不是等 `LaunchedEffect` 事后改。否则中间那一帧会拿 -1 当选中下标，
     // 标签栏高亮跳到第一页再跳回来，肉眼可见地闪一下。
@@ -265,6 +269,7 @@ fun NativeApp(
                 // 目标页被用户关掉了：重新打开它。关掉只代表「不想在标签栏看到」，
                 // 不代表「永远不去」，而通知 / 小组件是用户自己点的。
                 if (page !in pages) onShowPage(page)
+                AcademicSection.fromRoute(hint)?.let { academicSection = it }
                 currentPage = page
             }
         }
@@ -352,7 +357,7 @@ fun NativeApp(
             }
 
             route == ChargersRoute -> {
-                LaunchedEffect(Unit) { chargerActions.refresh() }
+                LaunchedEffect(Unit) { chargerActions.refreshIfStale() }
                 ChargerScreen(
                     state = chargerState,
                     actions = chargerActions,
@@ -421,6 +426,7 @@ fun NativeApp(
                             onBackToThisWeek = onScheduleBackToThisWeek,
                             onRefresh = onScheduleRefresh,
                             onOpenSettings = { nav.push(SettingsRoute) },
+                            isActive = effectivePage == NavPage.Schedule,
                         )
 
                         NavPage.Exams -> ExamsScreen(
@@ -432,6 +438,8 @@ fun NativeApp(
                             onDelete = onExamDelete,
                             onLoadHomework = onLoadHomework,
                             onOpenSettings = { nav.push(SettingsRoute) },
+                            selectedSection = academicSection,
+                            onSelectSection = { academicSection = it },
                         )
 
                         NavPage.Grades -> GradesScreen(
