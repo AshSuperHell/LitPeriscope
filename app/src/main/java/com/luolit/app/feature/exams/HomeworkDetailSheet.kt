@@ -2,7 +2,10 @@ package com.luolit.app.feature.exams
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,15 +15,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import com.luolit.app.core.data.chaoxing.ChaoxingHomework
 import com.luolit.app.core.data.chaoxing.ChaoxingService
 import com.luolit.app.core.designsystem.component.LitStatusPill
@@ -51,7 +60,7 @@ internal fun HomeworkDetailSheet(
     onRestore: () -> Unit,
 ) {
     val context = LocalContext.current
-    val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
+    val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
     LaunchedEffect(item.id) { sheetState.show() }
 
     MochiSheet(state = sheetState, onDismiss = onDismiss) {
@@ -116,8 +125,29 @@ internal fun HomeworkDetailSheet(
                 )
             }
             if (item.isPending && !item.isExpired) {
-                var slideValue by remember(item.id) { mutableFloatStateOf(0f) }
+                val slide = remember(item.id) { mutableFloatStateOf(0f) }
+                val dragged = remember(item.id) { mutableStateOf(false) }
+                var releaseTick by remember(item.id) { mutableIntStateOf(0) }
                 var triggered by remember(item.id) { mutableStateOf(false) }
+                val currentIgnored by rememberUpdatedState(ignored)
+                val currentOnIgnore by rememberUpdatedState(onIgnore)
+                val currentOnRestore by rememberUpdatedState(onRestore)
+
+                // 松手才判定：拖动过程中只更新滑块位置，手指抬起后再决定忽略/恢复或回到最左。
+                // 父层用 Initial 旁听事件、不消费，滑块本身仍照常跟手。
+                LaunchedEffect(item.id, releaseTick) {
+                    if (releaseTick == 0) return@LaunchedEffect
+                    // 等一帧让滑块处理完抬手事件（含点按定位），再判定拖拽结果。
+                    withFrameNanos { }
+                    if (triggered) return@LaunchedEffect
+                    if (dragged.value && slide.floatValue >= SLIDE_IGNORE_THRESHOLD) {
+                        triggered = true
+                        if (currentIgnored) currentOnRestore() else currentOnIgnore()
+                    } else {
+                        slide.floatValue = 0f
+                    }
+                }
+
                 MochiListSection {
                     Column(
                         modifier = Modifier
@@ -131,26 +161,48 @@ internal fun HomeworkDetailSheet(
                             style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
                             color = MochiTheme.colorScheme.onSurface,
                         )
-                        MochiIntensitySlider(
-                            value = slideValue,
-                            onValueChange = { next ->
-                                if (!triggered) {
-                                    slideValue = next
-                                    if (next >= 0.985f) {
-                                        triggered = true
-                                        if (ignored) onRestore() else onIgnore()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pointerInput(item.id) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(
+                                            requireUnconsumed = false,
+                                            pass = PointerEventPass.Initial,
+                                        )
+                                        dragged.value = false
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!change.pressed) {
+                                                releaseTick++
+                                                break
+                                            }
+                                            val dx = change.position.x - down.position.x
+                                            val dy = change.position.y - down.position.y
+                                            if (abs(dx) > viewConfiguration.touchSlop && abs(dx) > abs(dy)) {
+                                                dragged.value = true
+                                            }
+                                        }
                                     }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !triggered,
-                            detent = null,
-                        )
+                                },
+                        ) {
+                            MochiIntensitySlider(
+                                value = slide.floatValue,
+                                // 拖到最右端时滑块自身会在高边界轻震一次，这里不再重复触发。
+                                onValueChange = { next ->
+                                    if (!triggered) slide.floatValue = next
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !triggered,
+                                detent = null,
+                            )
+                        }
                         Text(
                             text = if (ignored) {
-                                "拉到最右端恢复到待完成"
+                                "拉到最右端松手恢复到待完成"
                             } else {
-                                "拉到最右端忽略，可在「已忽略」中查看"
+                                "拉到最右端松手忽略，可在「已忽略」中查看"
                             },
                             style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
                             color = MochiTheme.colorScheme.onSurfaceVariant,
@@ -161,6 +213,8 @@ internal fun HomeworkDetailSheet(
         }
     }
 }
+
+private const val SLIDE_IGNORE_THRESHOLD = 0.98f
 
 private fun openChaoxingApp(context: Context): Boolean {
     val appIntent = context.packageManager.getLaunchIntentForPackage(ChaoxingService.APP_PACKAGE)
