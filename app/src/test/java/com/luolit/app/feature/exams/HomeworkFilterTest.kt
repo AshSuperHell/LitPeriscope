@@ -86,6 +86,32 @@ class HomeworkFilterTest {
     }
 
     @Test
+    fun `已完成包含待互评与已互评且按待处理优先排序`() {
+        val items = listOf(
+            ChaoxingHomework("c", "C 已完成", "《软件项目管理及案例分析》", ChaoxingStatus.Finished, ""),
+            ChaoxingHomework("d", "D 已互评", "《软件项目管理及案例分析》", ChaoxingStatus.PeerReviewed, ""),
+            ChaoxingHomework("b", "B 待互评", "《软件项目管理及案例分析》", ChaoxingStatus.PeerPending, ""),
+            ChaoxingHomework("a", "A 待批阅", "《软件项目管理及案例分析》", ChaoxingStatus.Reviewing, ""),
+        )
+        val finished = visibleHomeworksOf(
+            items,
+            listOf("软件项目管理及案例分析"),
+            HomeworkFilter.Finished,
+        )
+        assertEquals(listOf("a", "b", "c", "d"), finished.map { it.id })
+    }
+
+    @Test
+    fun `超星完整课程名可与教务简称匹配`() {
+        val items = listOf(
+            ChaoxingHomework("hadoop", "第一章作业", "《Hadoop大数据技术》", ChaoxingStatus.Finished, ""),
+            ChaoxingHomework("other", "旧课作业", "《创新创业实践》", ChaoxingStatus.Finished, ""),
+        )
+        val filtered = filterCurrentTermHomeworks(items, listOf("大数据技术"))
+        assertEquals(listOf("hadoop"), filtered.map { it.id })
+    }
+
+    @Test
     fun `已忽略作业从待完成移出并在已忽略中按截止排序`() {
         val items = listOf(
             ChaoxingHomework("6h", "六小时后截止", "《Web程序设计》", ChaoxingStatus.Pending, "剩余6小时"),

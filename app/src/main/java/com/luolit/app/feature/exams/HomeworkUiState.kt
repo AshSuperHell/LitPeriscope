@@ -13,7 +13,7 @@ enum class HomeworkFilter(val label: String) {
 
     fun matches(item: ChaoxingHomework): Boolean = when (this) {
         Pending -> item.isActivePending
-        Finished -> item.status == ChaoxingStatus.Reviewing || item.status == ChaoxingStatus.Finished
+        Finished -> item.status.isHandedIn
         Ignored -> false
     }
 }
@@ -51,7 +51,7 @@ internal data class HomeworkCourseGroup(
 /**
  * 按筛选选项与排序规则得出最终展示的作业列表：
  * - 待完成：本学期未提交、未截止（含未设期限）且未被忽略的作业，按截止最早排最上面；
- * - 已完成：合并「待批阅」和「已完成」（待批阅放前面方便关注）；
+ * - 已完成：合并「待批阅 / 待互评 / 已互评 / 已完成」（待批阅、待互评放前面方便关注）；
  * - 已忽略：被用户忽略、仍在本学期且未截止的作业，按截止最早排序。
  */
 internal fun visibleHomeworksOf(
@@ -65,11 +65,18 @@ internal fun visibleHomeworksOf(
     HomeworkFilter.Finished -> ChaoxingService.filterByCurrentTerm(items, termCourses)
         .filter { filter.matches(it) }
         .sortedWith(
-            compareBy<ChaoxingHomework> { if (it.status == ChaoxingStatus.Reviewing) 0 else 1 }
+            compareBy<ChaoxingHomework> { it.status.finishedSortRank() }
                 .thenBy { it.name },
         )
     HomeworkFilter.Ignored -> ChaoxingService.activePendingHomeworks(items, termCourses)
         .filter { it.id in ignoredIds }
+}
+
+/** 待批阅 / 待互评都是等别人处理，排在已完成前面；已互评 / 已完成随后。 */
+private fun ChaoxingStatus.finishedSortRank(): Int = when (this) {
+    ChaoxingStatus.Reviewing -> 0
+    ChaoxingStatus.PeerPending -> 1
+    else -> 2
 }
 
 /**

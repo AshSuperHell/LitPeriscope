@@ -5,18 +5,31 @@ import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 
 @Serializable
 enum class ChaoxingStatus(val label: String) {
     Pending("未提交"),
     Reviewing("待批阅"),
+    PeerPending("待互评"),
+    PeerReviewed("已互评"),
     Finished("已完成"),
     Unknown("其他"),
     ;
+
+    /** 已提交并进入批阅 / 互评 / 完成阶段，归入「已完成」筛选。 */
+    val isHandedIn: Boolean
+        get() = this == Reviewing || this == PeerPending || this == PeerReviewed || this == Finished
 
     companion object {
         fun of(raw: String): ChaoxingStatus =
@@ -34,6 +47,8 @@ data class ChaoxingHomework(
     val remainRaw: String = "",
     /** 单条作业详情页 URL（若 HTML 中提取到）。 */
     val url: String = "",
+    /** 超星课程 id（从详情链接提取），用于把列表页截断的课程名回填成完整名称。 */
+    val courseId: String = "",
 ) {
     val isPending: Boolean get() = status == ChaoxingStatus.Pending
     val hasDeadline: Boolean get() = remainRaw.isNotBlank() && remainRaw.contains("剩余")
@@ -114,6 +129,7 @@ object ChaoxingService {
     const val SSO_ENTRY = "http://lit.fysso.chaoxing.com/sso/lit"
     const val PORTAL_ENTRY = "http://lit1.fanya.chaoxing.com/portal"
     const val WORK_LIST_URL = "https://mooc1-api.chaoxing.com/mooc-ans/work/stu-work"
+    const val COURSE_LIST_URL = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata"
     const val APP_PACKAGE = "com.chaoxing.mobile"
 
     private const val TAG = "Chaoxing"
@@ -122,10 +138,12 @@ object ChaoxingService {
         "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
 
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val LI_BLOCK = Regex("""<li\b([^>]*)>([\s\S]*?)</li>""", RegexOption.IGNORE_CASE)
     private val DATA_URL_ATTR = Regex("""\bdata(?:-url)?\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val HREF_ATTR = Regex("""\bhref\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val ONCLICK_URL = Regex("""https?://[^\s'"\\)]+chaoxing\.com[^\s'"\\)]*""", RegexOption.IGNORE_CASE)
+    private val COURSE_ID_PARAM = Regex("""[?&]courseId=(\d+)""", RegexOption.IGNORE_CASE)
     private val P_TAG = Regex("""<p\b[^>]*>([\s\S]*?)</p>""", RegexOption.IGNORE_CASE)
     private val SPAN_TAG = Regex("""<span\b[^>]*>([\s\S]*?)</span>""", RegexOption.IGNORE_CASE)
     private val HTML_TAG = Regex("""<[^>]+>""")
@@ -171,6 +189,52 @@ object ChaoxingService {
             normalizedRefs.any { ref ->
                 minOf(target.length, ref.length) >= 3 && (target.contains(ref) || ref.contains(target))
             }
+        }
+    }
+
+    /**
+     * 从超星「我的课程」接口解析 courseId -> 完整课程名。
+     *
+     * 作业列表 HTML 里的课程名会被服务端截成 5 个字（如《Hadoop...》），
+     * 截断名无法和教务课表里的「大数据技术」比对，必须回查完整名称。
+     */
+    fun parseCourseNames(payload: String): Map<String, String> {
+        return runCatching {
+            val root = json.parseToJsonElement(payload).jsonObject
+            val channels = root["channelList"]?.jsonArray ?: return emptyMap()
+            val result = LinkedHashMap<String, String>()
+            for (channel in channels) {
+                val content = channel.jsonObject["content"]?.jsonObject ?: continue
+                val data = content["course"]?.jsonObject?.get("data")?.jsonArray ?: continue
+                for (entry in data) {
+                    val obj = entry.jsonObject
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    if (id.isNotEmpty() && name.isNotEmpty()) result.putIfAbsent(id, name)
+                }
+            }
+            result
+        }.getOrElse { e ->
+            AuthLog.record(TAG, "course-names parse failed: ${AuthLog.sanitizeMessage(e.message)}")
+            emptyMap()
+        }
+    }
+
+    /** 用完整课程名替换列表页截断的《...》标签；id 保持不变，已忽略记录仍能对应。 */
+    fun applyCourseNames(
+        items: List<ChaoxingHomework>,
+        namesByCourseId: Map<String, String>,
+    ): List<ChaoxingHomework> = items.map { item ->
+        val fullName = namesByCourseId[item.courseId]?.trim().orEmpty()
+        if (fullName.isEmpty()) {
+            item
+        } else {
+            val label = if (fullName.startsWith("《") && fullName.endsWith("》")) {
+                fullName
+            } else {
+                "《$fullName》"
+            }
+            item.copy(course = label)
         }
     }
 
@@ -222,7 +286,7 @@ object ChaoxingService {
             .header("Cookie", chaoxingCookie)
             .build()
 
-        return LitHttp.blocking(client, listRequest).use { resp ->
+        val items = LitHttp.blocking(client, listRequest).use { resp ->
             val finalUrl = resp.request.url.toString()
             val code = resp.code
             val html = resp.body.string()
@@ -235,23 +299,56 @@ object ChaoxingService {
                 AuthLog.record(TAG, "list http-error code=$code ms=$ms")
                 throw ApiException(false, "学习通返回异常（HTTP $code）")
             }
-            val items = parse(html)
-            if (items.isEmpty() && !html.contains("<ul class=\"nav\">")) {
+            val parsed = parse(html)
+            if (parsed.isEmpty() && !html.contains("<ul class=\"nav\">")) {
                 val snippet = html.replace(WHITESPACE, " ").take(120)
                 AuthLog.record(TAG, "list structure-unknown len=${html.length} ms=$ms head=$snippet")
                 throw ApiException(false, "学习通作业页结构有变化或暂不可用")
             }
-            val withUrl = items.count { it.url.isNotBlank() }
-            val withDeadline = items.count { it.hasDeadline }
+            val withUrl = parsed.count { it.url.isNotBlank() }
+            val withDeadline = parsed.count { it.hasDeadline }
             val firstLiAttrs = LI_BLOCK.findAll(html)
                 .firstOrNull { it.groupValues[2].contains("未提交") || it.groupValues[2].contains("已完成") }
                 ?.groupValues?.get(1)?.trim()?.take(120).orEmpty()
                 .replace(Regex("""=[^ ]+"""), "=***")
             AuthLog.record(
                 TAG,
-                "list ok count=${items.size} withUrl=$withUrl withDl=$withDeadline ms=$ms liAttrs=[$firstLiAttrs]",
+                "list ok count=${parsed.size} withUrl=$withUrl withDl=$withDeadline ms=$ms liAttrs=[$firstLiAttrs]",
             )
-            items
+            parsed
+        }
+        return enrichCourseNames(client, chaoxingCookie, items)
+    }
+
+    private fun enrichCourseNames(
+        client: OkHttpClient,
+        cookieHeader: String?,
+        items: List<ChaoxingHomework>,
+    ): List<ChaoxingHomework> {
+        if (items.isEmpty()) return items
+        val courseNames = runCatching { fetchCourseNames(client, cookieHeader) }
+            .onFailure { AuthLog.record(TAG, "course-names failed: ${AuthLog.sanitizeMessage(it.message)}") }
+            .getOrDefault(emptyMap())
+        val resolved = applyCourseNames(items, courseNames)
+        val mapped = resolved.count { it.courseId in courseNames }
+        AuthLog.record(TAG, "course-names ok mapped=$mapped/${items.size} names=${courseNames.size}")
+        return resolved
+    }
+
+    private fun fetchCourseNames(client: OkHttpClient, cookieHeader: String?): Map<String, String> {
+        val builder = Request.Builder()
+            .url(COURSE_LIST_URL)
+            .header("User-Agent", MOBILE_UA)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Referer", PORTAL_ENTRY)
+        if (cookieHeader != null) builder.header("Cookie", cookieHeader)
+        return LitHttp.blocking(client, builder.build()).use { resp ->
+            if (resp.code !in 200..299) {
+                AuthLog.record(TAG, "course-names http-error code=${resp.code}")
+                emptyMap()
+            } else {
+                parseCourseNames(resp.body.string())
+            }
         }
     }
 
@@ -297,7 +394,7 @@ object ChaoxingService {
             .header("Referer", PORTAL_ENTRY)
             .build()
 
-        return LitHttp.blocking(client, listRequest).use { resp ->
+        val items = LitHttp.blocking(client, listRequest).use { resp ->
             val finalUrl = resp.request.url.toString()
             val code = resp.code
             val html = resp.body.string()
@@ -310,14 +407,15 @@ object ChaoxingService {
                 AuthLog.record(TAG, "list http-error code=$code ms=$ms")
                 throw ApiException(false, "学习通返回异常（HTTP $code）")
             }
-            val items = parse(html)
-            if (items.isEmpty() && !html.contains("<ul class=\"nav\">")) {
+            val parsed = parse(html)
+            if (parsed.isEmpty() && !html.contains("<ul class=\"nav\">")) {
                 AuthLog.record(TAG, "list structure-unknown len=${html.length} ms=$ms")
                 throw ApiException(false, "学习通作业页结构有变化或暂不可用")
             }
-            AuthLog.record(TAG, "list ok count=${items.size} ms=$ms")
-            items
+            AuthLog.record(TAG, "list ok count=${parsed.size} ms=$ms")
+            parsed
         }
+        return enrichCourseNames(client, null, items)
     }
 
     /** 解析 `stu-work` HTML，按剩余时间由近到远排序（无倒计时的排最后）。 */
@@ -347,6 +445,10 @@ object ChaoxingService {
             // 没有状态字样的列表项（例如导航菜单）一律忽略
             if (status == ChaoxingStatus.Unknown) continue
             val detailUrl = extractDetailUrl(openAttrs, block)
+            val courseId = COURSE_ID_PARAM.find(openAttrs)?.groupValues?.get(1)
+                ?: COURSE_ID_PARAM.find(detailUrl)?.groupValues?.get(1)
+                ?: COURSE_ID_PARAM.find(block)?.groupValues?.get(1)
+                ?: ""
             val id = "${name}|${course}|${status.name}"
             result += ChaoxingHomework(
                 id = id,
@@ -355,6 +457,7 @@ object ChaoxingService {
                 status = status,
                 remainRaw = remain,
                 url = detailUrl,
+                courseId = courseId,
             )
         }
         return result.sortedWith(

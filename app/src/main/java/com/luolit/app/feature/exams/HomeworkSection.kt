@@ -70,9 +70,9 @@ internal fun homeworkToneColor(item: ChaoxingHomework): Color {
         item.isPending && item.hasDeadline && item.remainMinutes <= 3 * 24 * 60 ->
             if (scheme.isDark) WarnDark else WarnLight
         item.isPending -> scheme.primary
-        item.status == ChaoxingStatus.Reviewing ->
+        item.status == ChaoxingStatus.Reviewing || item.status == ChaoxingStatus.PeerPending ->
             if (scheme.isDark) WarnDark else WarnLight
-        item.status == ChaoxingStatus.Finished ->
+        item.status == ChaoxingStatus.Finished || item.status == ChaoxingStatus.PeerReviewed ->
             if (scheme.isDark) OkDark else OkLight
         else -> scheme.onSurfaceVariant
     }
@@ -205,11 +205,12 @@ internal fun LazyListScope.homeworkItems(
 
 private fun courseGroupSubtitle(group: HomeworkCourseGroup): String {
     val reviewing = group.items.count { it.status == ChaoxingStatus.Reviewing }
-    return if (reviewing > 0) {
-        "${group.items.size} 项 · $reviewing 项待批阅"
-    } else {
-        "${group.items.size} 项"
-    }
+    val peerPending = group.items.count { it.status == ChaoxingStatus.PeerPending }
+    return buildList {
+        add("${group.items.size} 项")
+        if (reviewing > 0) add("$reviewing 项待批阅")
+        if (peerPending > 0) add("$peerPending 项待互评")
+    }.joinToString(" · ")
 }
 
 /** 折叠指示：展开朝上、收起朝下。 */

@@ -79,7 +79,7 @@ class ChaoxingServiceTest {
                 <span>剩余5小时18分钟</span>
               </li>
               <li>
-                <a href="/mooc-ans/work/doHomeWorkNew?workId=9">
+                <a href="/mooc-ans/work/doHomeWorkNew?workId=9&courseId=9">
                   <p>无期限作业</p>
                   <span>未提交</span>
                   <span>《旧课程》</span>
@@ -99,14 +99,16 @@ class ChaoxingServiceTest {
             "https://mooc1-api.chaoxing.com/mooc-ans/moocWork/stuWork?workId=1&courseId=2",
             list[0].url,
         )
+        assertEquals("2", list[0].courseId)
         assertTrue(list[0].hasDeadline)
         assertFalse(list[0].isPastOrNoDeadline)
 
         val noDeadline = list.first { it.name == "无期限作业" }
         assertEquals(
-            "https://mooc1-api.chaoxing.com/mooc-ans/work/doHomeWorkNew?workId=9",
+            "https://mooc1-api.chaoxing.com/mooc-ans/work/doHomeWorkNew?workId=9&courseId=9",
             noDeadline.url,
         )
+        assertEquals("9", noDeadline.courseId)
         assertTrue(noDeadline.isNoDeadline)
         assertTrue(noDeadline.isActivePending)
         assertEquals("未设期限", noDeadline.pillText)
@@ -115,6 +117,61 @@ class ChaoxingServiceTest {
         assertTrue(expired.isExpired)
         assertFalse(expired.isActivePending)
         assertEquals("已截止", expired.pillText)
+    }
+
+    @Test
+    fun `解析待互评与已互评作业不再静默丢弃`() {
+        val html = """
+            <ul>
+              <li data="https://mooc1-api.chaoxing.com/mooc-ans/android/mtaskmsgspecial?taskrefId=1&amp;courseId=204200025">
+                <p>第10章课后作业</p>
+                <span>待互评</span>
+                <span>《软件项目管理...》</span>
+              </li>
+              <li data="https://mooc1-api.chaoxing.com/mooc-ans/android/mtaskmsgspecial?taskrefId=2&amp;courseId=204200025">
+                <p>第11章课后作业</p>
+                <span>已互评</span>
+                <span>《软件项目管理...》</span>
+              </li>
+            </ul>
+        """.trimIndent()
+        val list = ChaoxingService.parse(html)
+        assertEquals(2, list.size)
+        val pendingPeer = list.first { it.name == "第10章课后作业" }
+        val reviewed = list.first { it.name == "第11章课后作业" }
+        assertEquals(ChaoxingStatus.PeerPending, pendingPeer.status)
+        assertEquals(ChaoxingStatus.PeerReviewed, reviewed.status)
+        assertEquals("待互评", pendingPeer.pillText)
+        assertEquals("已互评", reviewed.pillText)
+        assertTrue(pendingPeer.status.isHandedIn)
+        assertTrue(reviewed.status.isHandedIn)
+        assertEquals("204200025", pendingPeer.courseId)
+    }
+
+    @Test
+    fun `解析我的课程并回填完整课程名而保持作业 id 不变`() {
+        val payload = """
+            {
+              "result": 1,
+              "channelList": [
+                {"content": {"course": {"data": [{"id": 204554061, "name": "Hadoop大数据技术"}]}}},
+                {"content": {"course": {"data": [{"id": 266954919, "name": "Python核心编程"}]}}}
+              ]
+            }
+        """.trimIndent()
+        val names = ChaoxingService.parseCourseNames(payload)
+        assertEquals(mapOf("204554061" to "Hadoop大数据技术", "266954919" to "Python核心编程"), names)
+
+        val items = listOf(
+            ChaoxingHomework("h", "第一章作业", "《Hadoop...》", ChaoxingStatus.Finished, "", "https://chaoxing.com/1", "204554061"),
+            ChaoxingHomework("p", "实验一", "《Python...》", ChaoxingStatus.Pending, "剩余1天", "https://chaoxing.com/2", "266954919"),
+            ChaoxingHomework("x", "旧作业", "《旧课程》", ChaoxingStatus.Finished, "", "https://chaoxing.com/3", "999"),
+        )
+        val resolved = ChaoxingService.applyCourseNames(items, names)
+        assertEquals("《Hadoop大数据技术》", resolved[0].course)
+        assertEquals("《Python核心编程》", resolved[1].course)
+        assertEquals("《旧课程》", resolved[2].course)
+        assertEquals(items[0].id, resolved[0].id)
     }
 
     @Test
