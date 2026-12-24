@@ -60,7 +60,7 @@ internal fun HomeworkDetailSheet(
     onRestore: () -> Unit,
 ) {
     val context = LocalContext.current
-    val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
+    val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
     LaunchedEffect(item.id) { sheetState.show() }
 
     MochiSheet(state = sheetState, onDismiss = onDismiss) {
@@ -83,12 +83,12 @@ internal fun HomeworkDetailSheet(
                 }
             },
         )
-        MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MochiSheetContent(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MochiListSection {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
@@ -152,9 +152,9 @@ internal fun HomeworkDetailSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
                             text = if (ignored) "滑动恢复" else "滑动忽略",
@@ -199,11 +199,7 @@ internal fun HomeworkDetailSheet(
                             )
                         }
                         Text(
-                            text = if (ignored) {
-                                "拉到最右端松手恢复到待完成"
-                            } else {
-                                "拉到最右端松手忽略，可在「已忽略」中查看"
-                            },
+                            text = if (ignored) "右拉恢复" else "右拉忽略",
                             style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
                             color = MochiTheme.colorScheme.onSurfaceVariant,
                         )

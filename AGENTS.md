@@ -143,6 +143,7 @@ Room 的 `WorkDatabase_Impl`、WorkManager 的 `InputMerger`、Glance 整套。
 - 中文文案硬编码在代码里，**不抽 `strings.xml`**（只有一种语言）。
 - `combine` 最多 5 条流，超出打包成 data class。
 - 导航：根页 `MochiTabScaffold`（最多五个标签，页面显隐由 `PageLayout` 管），其余由 `MochiNavHost` 推入。**不要手写 `Box` 叠加 + `BackHandler`**。
+- **界面不写解释性小字。** 按钮/弹层/空态下不要放教程句；必须提示时压到最短（如「右拉忽略」四个字），不做小字说明段落。
 
 ## 这个仓库最常见的坏法是「静默失效」
 
