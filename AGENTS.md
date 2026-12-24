@@ -16,6 +16,16 @@
 
 ---
 
+## 工作纪律（死规则）
+
+- **先理解意图，禁止抠字眼。** 每条指令先判断用户的真实目的和上下文，不准死脑筋按字面执行。
+- **有歧义必须先提问，禁止猜着动手。** 按理解推断出存在歧义时，先向用户确认；没问清之前不执行。
+- **版本号只能由开发者本人定。** `versionName` / `versionCode` 不得自行决定、修改、打 tag 或发版，必须等开发者明确给出。
+- **不可逆操作先确认。** 卸载应用、清数据、改 tag/版本号、发布与推送前，必须说明影响并征得同意。
+- **测试包不得污染真机正式版本。** 禁止用临时抬高 `versionCode` 的方式覆盖真机后留在手机上，导致正式包无法升级。
+
+---
+
 ## 项目
 
 洛阳理工学院教务客户端。Kotlin 能力层（`core/`）+ Jetpack Compose 原生界面（Mochi）+ Glance 桌面小组件。
@@ -72,7 +82,7 @@ LocalDevelopment/
 ### 发版
 
 ```bash
-# 1. 改 gradle.properties 的 versionName / versionCode（code = 主*10000 + 次*100 + 修订）
+# 1. 改 gradle.properties 的 versionName / versionCode（版本号由开发者给定，禁止自行拟定；code = 主*10000 + 次*100 + 修订）
 # 2. 在 .github/release-notes/ 写 vX.Y.Z.md：按「新增功能 / 修复的问题 / 调整的机制」写清用户可见的变化
 # 3. 提交版本号与更新日志，工作区保持干净
 # 4. git tag vX.Y.Z   ← 必须与 versionName 同源，checkVersionTag 会挡
@@ -122,7 +132,7 @@ GITEE_TOKEN="$(cat DevFile/secrets/gitee-token)" \
 - **只有维护者打 tag。** 协作者推分支、开 PR，`v*` tag 由发版人一个人打。
   GitHub 的 Write 权限本身允许推 tag，要限制就在 Settings → Rules → Rulesets
   新建 tag ruleset，目标 `v*`，只允许管理员创建。
-- **版本号归当次发版人。** `luolit.versionName` / `versionCode` 一次提交改完；
+- **版本号归当次发版人，Agent 不得自行决定。** `luolit.versionName` / `versionCode` 一次提交改完；
   两个人同时改必然冲突，也必然有一个 tag 对不上 `checkVersionTag`。
 - **签名密钥不在任何人的本机流转。** 只以 base64 存在 Secrets；协作者本地不需要 `luoli.jks`，
   也不需要知道密码。fork 来的 PR 拿不到 Secrets，这是 GitHub 默认行为，别去关。
