@@ -392,7 +392,6 @@ open class TaskViewModel(
         container.appearance.reload()
         container.refresh.refresh()
         container.notify.reload()
-        container.reloadScheduleViewMode()
         applyStoredLayout()
     }
 

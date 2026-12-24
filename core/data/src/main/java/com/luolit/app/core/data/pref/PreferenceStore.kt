@@ -77,7 +77,6 @@ class PreferenceStore(context: Context) {
             KEY_DYNAMIC_COLOR, KEY_GLASS_EFFECT, KEY_AUTO_EDU_ON, KEY_AUTO_CARD_ON,
             KEY_CLASS_REMINDER_ON, KEY_POWER_LOW_ALERT_ON, KEY_CHECKIN_REMINDER_ON, KEY_KEEP_ALIVE_ON ->
                 value.isString && value.content in setOf("on", "off")
-            KEY_SCHEDULE_VIEW_MODE -> value.isString && value.content in setOf("week", "day")
             else -> value.isString
         }
     }
@@ -161,6 +160,9 @@ class PreferenceStore(context: Context) {
      *
      * 旧设备上残留的键**不主动清理**：没人读就无害，主动 `remove` 反而会让回滚到旧版本的
      * 用户丢设置。老同步包里的这些字段由 `SyncPrefs` 的 `ignoreUnknownKeys` 跳过。
+     *
+     * `scheduleViewMode` 后来重新接回了课表页的「周 / 日」分段切换，但只存本机、
+     * 不进 `SyncablePrefs`：它属于浏览状态而不是跨设备外观偏好，不随 WebDAV 上传或覆盖。
      */
     var dynamicColor: Boolean
         get() = str(KEY_DYNAMIC_COLOR, "on") != "off"
@@ -185,10 +187,14 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_GLASS_EFFECT, "on") != "off"
         set(value) = writeSyncPref(KEY_GLASS_EFFECT, JsonPrimitive(if (value) "on" else "off"))
 
-    /** 课表视图模式：`week` = 整周课表网格，`day` = 单日长条时间轴。由课表页分段切换器直接消费。 */
+    /**
+     * 课表视图模式：`week` = 整周课表网格，`day` = 单日长条时间轴。
+     *
+     * 只存本机，不纳入外观设置，也不上传 / 导入 WebDAV 偏好包；旧包里的同名字段会被忽略。
+     */
     var scheduleViewMode: String
         get() = str(KEY_SCHEDULE_VIEW_MODE, "week")
-        set(value) = writeSyncPref(KEY_SCHEDULE_VIEW_MODE, JsonPrimitive(value))
+        set(value) = prefs.edit { putString(KEY_SCHEDULE_VIEW_MODE, value) }
 
     /* ---- 卡片排布 ----------------------------------------------------- */
 
@@ -593,7 +599,6 @@ class PreferenceStore(context: Context) {
         dynamicColor = str(KEY_DYNAMIC_COLOR),
         themeSeed = themeSeed,
         glassEffect = str(KEY_GLASS_EFFECT),
-        scheduleViewMode = str(KEY_SCHEDULE_VIEW_MODE),
         classReminderOn = str(KEY_CLASS_REMINDER_ON),
         powerLowAlertOn = str(KEY_POWER_LOW_ALERT_ON),
         checkinReminderOn = str(KEY_CHECKIN_REMINDER_ON),
@@ -619,11 +624,6 @@ class PreferenceStore(context: Context) {
             "off" -> "off"
             else -> null
         }
-        val validScheduleMode = when (incoming.scheduleViewMode.trim().lowercase()) {
-            "week" -> "week"
-            "day" -> "day"
-            else -> null
-        }
         prefs.edit(commit = true) {
             if (incoming.themeMode.isNotBlank()) putString(KEY_THEME_MODE, incoming.themeMode)
             if (incoming.overviewOrder.isNotBlank()) putString(KEY_OVERVIEW_ORDER, incoming.overviewOrder)
@@ -640,7 +640,6 @@ class PreferenceStore(context: Context) {
             validToggle(incoming.dynamicColor)?.let { putString(KEY_DYNAMIC_COLOR, it) }
             if (incoming.themeSeed != 0L) putLong(KEY_THEME_SEED, incoming.themeSeed)
             validToggle(incoming.glassEffect)?.let { putString(KEY_GLASS_EFFECT, it) }
-            validScheduleMode?.let { putString(KEY_SCHEDULE_VIEW_MODE, it) }
             validToggle(incoming.classReminderOn)?.let { putString(KEY_CLASS_REMINDER_ON, it) }
             validToggle(incoming.powerLowAlertOn)?.let { putString(KEY_POWER_LOW_ALERT_ON, it) }
             validToggle(incoming.checkinReminderOn)?.let { putString(KEY_CHECKIN_REMINDER_ON, it) }
@@ -716,7 +715,7 @@ class PreferenceStore(context: Context) {
         const val KEY_PREF_RECORDS = "webdavPrefRecordsV2"
         val SyncablePrefs = setOf(
             KEY_THEME_MODE, KEY_OVERVIEW_ORDER, KEY_OVERVIEW_HIDDEN, KEY_NAV_HIDDEN, KEY_NAME_MODE, KEY_NICKNAME,
-            KEY_DYNAMIC_COLOR, KEY_THEME_SEED, KEY_GLASS_EFFECT, KEY_SCHEDULE_VIEW_MODE,
+            KEY_DYNAMIC_COLOR, KEY_THEME_SEED, KEY_GLASS_EFFECT,
             KEY_CLASS_REMINDER_ON, KEY_POWER_LOW_ALERT_ON, KEY_CHECKIN_REMINDER_ON, KEY_KEEP_ALIVE_ON,
             KEY_AUTO_EDU_ON, KEY_AUTO_EDU_MIN, KEY_AUTO_CARD_ON, KEY_AUTO_CARD_MIN,
         )

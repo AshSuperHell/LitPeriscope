@@ -118,8 +118,6 @@ data class SyncPrefs(
     val themeSeed: Long = 0L,
     /** 液态玻璃开关：`on` / `off`；空串 = 旧包没带。 */
     val glassEffect: String = "",
-    /** 课表视图：`week` / `day`；空串或旧版无效值（如 `Grid`）在导入时忽略。 */
-    val scheduleViewMode: String = "",
     /** 提醒与保活开关：`on` / `off`；空串 = 旧包没带。 */
     val classReminderOn: String = "",
     val powerLowAlertOn: String = "",
@@ -142,7 +140,6 @@ data class SyncPrefs(
             nickname,
             dynamicColor,
             glassEffect,
-            scheduleViewMode,
             classReminderOn,
             powerLowAlertOn,
             checkinReminderOn,

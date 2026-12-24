@@ -77,20 +77,14 @@ class AppContainer(val store: Store) {
         }
     }
 
-    /** 课表视图模式（week / day）的唯一流：切视图自动触发防抖上传，WebDAV 导入后原地更新。 */
+    /** 课表视图模式（week / day）的唯一流：只存本机，不纳入外观设置、也不参与 WebDAV 同步。 */
     private val _scheduleViewMode = MutableStateFlow(store.preference.scheduleViewMode)
     val scheduleViewMode: StateFlow<String> = _scheduleViewMode.asStateFlow()
 
     fun setScheduleViewMode(modeKey: String) {
         if (store.preference.scheduleViewMode == modeKey && _scheduleViewMode.value == modeKey) return
         store.preference.scheduleViewMode = modeKey
-        store.preference.prefAt = System.currentTimeMillis()
         _scheduleViewMode.value = modeKey
-        dav.autoSync(setOf(SyncChannel.Prefs))
-    }
-
-    fun reloadScheduleViewMode() {
-        _scheduleViewMode.value = store.preference.scheduleViewMode
     }
 
     private fun systemDarkNow(): Boolean =

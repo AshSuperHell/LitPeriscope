@@ -308,7 +308,7 @@ class DavStoreTest {
 
         val after = Store(context).preference
         assertFalse("液态玻璃关闭应同步过来", after.glassEffect)
-        assertEquals("课表视图应同步为 day", "day", after.scheduleViewMode)
+        assertEquals("课表视图只存本机，不随偏好包同步", "week", after.scheduleViewMode)
         assertTrue(after.classReminderOn)
         assertTrue(after.powerLowAlertOn)
         assertTrue(after.checkinReminderOn)
@@ -328,11 +328,11 @@ class DavStoreTest {
         store.preference.overviewHidden = "Power"
         store.preference.nickname = "小洛"
 
-        store.preference.importPrefs(SyncPrefs(themeMode = "Dark", scheduleViewMode = "Grid"))
+        store.preference.importPrefs(SyncPrefs(themeMode = "Dark"))
 
         val after = Store(context).preference
         assertEquals("Dark", after.themeMode)
-        assertEquals("无效历史值 Grid 必须被忽略", "day", after.scheduleViewMode)
+        assertEquals("课表视图不属于同步偏好，本机选择保持不变", "day", after.scheduleViewMode)
         assertEquals("旧包没带 hasOverviewHidden 不得清空本机隐藏列表", "Power", after.overviewHidden)
         assertEquals("旧包没带 hasNickname 不得清空本机昵称", "小洛", after.nickname)
     }

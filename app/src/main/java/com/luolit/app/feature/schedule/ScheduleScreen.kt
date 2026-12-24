@@ -434,7 +434,7 @@ private fun ScheduleControlRow(
     }
     // 预留宽度按「回到本周」量：日视图的「回到今天」同为 4 字，槽位不变、胶囊不跳
     val reserveLabel = "回到本周"
-    val backTextStyle = emph(MochiTheme.textStyles.subhead, FontWeight.Medium)
+    val backTextStyle = emph(MochiTheme.textStyles.footnote, FontWeight.Medium)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val reservedBackWidthPx = remember(textMeasurer, backTextStyle, density) {
@@ -458,6 +458,9 @@ private fun ScheduleControlRow(
                 },
                 items = modeLabels,
                 behavior = modeBehavior,
+                // 单字标签按内容自适应会窄于高度，选中块看起来像圆片、贴不住外框；
+                // 给足宽度后每段成为与外轨道同向的胶囊，四边留白均匀。
+                modifier = Modifier.width(104.dp),
             )
         },
         weekDropdown = {
@@ -473,7 +476,7 @@ private fun ScheduleControlRow(
                 behavior = dropdownBehavior,
                 menuWidth = WEEK_MENU_WIDTH,
                 buttonMinHeight = CONTROL_HEIGHT,
-                buttonPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 // 与 Mochi 列表卡片同款圆角，避免两行文字被全圆角鼓成椭圆药丸
                 buttonCornerRadius = DROPDOWN_CORNER,
                 buttonContent = {
@@ -873,7 +876,7 @@ private val CONTROL_HEIGHT = 48.dp
 private val CONTROL_ROW_GAP = 8.dp
 
 /** 「回到本周」胶囊左右内边距。 */
-private val BACK_BUTTON_HORIZONTAL_PADDING = 12.dp
+private val BACK_BUTTON_HORIZONTAL_PADDING = 8.dp
 
 /** 周次下拉胶囊宽度上限，保证大屏上不会拉得过长。 */
 private val WEEK_DROPDOWN_MAX_WIDTH = 216.dp
