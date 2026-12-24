@@ -56,7 +56,7 @@ internal data class DayCursor(val week: Int, val day: Int)
  * 光标与跨周回声队列。
  *
  * - 写：手势 / 点日期条（[moveTo]）、外部换周时 [syncDayCursor] 置空、离开标签 / 回到今天时 [reset]；
- * - 读：日期条、日卡片、「回到今天」显隐；
+ * - 读：日期条、日卡片、「今天」显隐；
  * - 清：[reset] 清回声队列；回声被 [syncDayCursor] 消费或外部换周时也清。
  *
  * [cursor] 为 `null` 表示「跟随 `state.weekIndex` 的默认日」，见 [resolveDayCursor]。

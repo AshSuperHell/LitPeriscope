@@ -242,7 +242,7 @@ private fun ScheduleContent(
             stripSwipe = stripSwipe,
             onMoveCursor = { to, from -> dayCursorState.moveTo(to, from, onWeekSelected) },
             showBackButton = showBackButton,
-            backLabel = if (backToToday) "回到今天" else "回到本周",
+            backLabel = if (backToToday) "今天" else "回到本周",
             onWeekSelected = onWeekSelected,
             onWeekPicked = selectWeekExplicitly,
             onViewModeSelected = onViewModeSelected,
@@ -432,12 +432,12 @@ private fun ScheduleControlRow(
     val dropdownBehavior = remember {
         MochiDropdownDefaults.behavior(align = MochiAlign.End)
     }
-    // 预留宽度按「回到本周」量：日视图的「回到今天」同为 4 字，槽位不变、胶囊不跳
-    val reserveLabel = "回到本周"
+    // 预留槽位按当前视图的最长按钮量：日视图「今天」只有两字，把省下的空间让给周次下拉
+    val reserveLabel = if (state.viewMode == ScheduleViewMode.Day) "今天" else "回到本周"
     val backTextStyle = emph(MochiTheme.textStyles.footnote, FontWeight.Medium)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val reservedBackWidthPx = remember(textMeasurer, backTextStyle, density) {
+    val reservedBackWidthPx = remember(textMeasurer, backTextStyle, density, reserveLabel) {
         val textWidth = textMeasurer.measure(reserveLabel, style = backTextStyle).size.width
         with(density) {
             maxOf(
