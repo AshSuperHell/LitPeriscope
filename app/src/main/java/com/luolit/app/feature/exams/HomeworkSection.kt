@@ -213,7 +213,6 @@ private fun courseGroupSubtitle(group: HomeworkCourseGroup): String {
     }.joinToString(" · ")
 }
 
-/** 折叠指示：展开朝上、收起朝下。 */
 @Composable
 private fun HomeworkExpandIcon(open: Boolean) {
     LitIcon(

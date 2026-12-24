@@ -73,16 +73,7 @@ import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.utils.MochiHapticProfile
 import ui.feice.mochi.utils.rememberMochiHaptics
 
-/**
- * 融球拖动金额组合舞台：沿用原充值弹层的清爽配色（浅灰面额芯片 + 主色蓝金额胶囊），
- * 仿照 `mochi-compose` 官方「融球连接」AGSL 着色器实现强磁吸与零掉帧吸附动效。
- *
- * 性能关键点：
- * 1. 所有融球填充色均预合成 100% 不透明实色，走 `MochiMetaball` 快速路径（不建离屏 `saveLayer`）；
- * 2. 面额块未进入吸附区（以及原位 `appear` 弹回）时，胶囊与活动块分别由独立渲染器绘制，
- *    避免联合包围盒撑满整个舞台导致每帧跑上百万像素的 6-SDF 着色器；
- * 3. 金额数字滚轮隔离在独立的 [CapsuleCounterLabel] 内，累加金额时舞台画布与 6 个面额槽零重组。
- */
+//面额块未进入吸附区（以及原位 appear 弹回）时，胶囊与活动块分别由独立渲染器绘制，避免联合包围盒撑满整个舞台导致每帧跑上百万像素的 6-SDF 着色器
 @Composable
 internal fun LitRechargeMetaballStage(
     target: RechargeTarget,
@@ -120,7 +111,7 @@ internal fun LitRechargeMetaballStage(
         onDispose { settleJobRef[0]?.cancel() }
     }
 
-    // 沿用原充值弹窗（MochiChip + 主色按钮）的原始配色，并保证 100% 不透明以走融球快速渲染路径
+    //保持 100% 不透明，走融球快速渲染路径。
     val cardBase = if (cs.isDark) cs.surfaceContainerLow else cs.surfaceContainerLowest
     val tokenFill = remember(cardBase, cs.onSurfaceVariant, cs.isDark) {
         lerp(cardBase, cs.onSurfaceVariant, if (cs.isDark) 0.22f else 0.10f).copy(alpha = 1f)
@@ -156,7 +147,6 @@ internal fun LitRechargeMetaballStage(
             computeRechargeStageGeometry(stageWPx, stageHPx, denominations.size, density)
         }
 
-        // 底层：只画静止面额芯片底板；拖走的槽位完全留白不留印迹
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -177,7 +167,6 @@ internal fun LitRechargeMetaballStage(
                 },
         )
 
-        // 静止面额块文字层（活动槽位仅在 graphicsLayer 隐藏，零重组）
         denominations.forEachIndexed { idx, value ->
             val rect = geometry.tokens.getOrNull(idx) ?: return@forEachIndexed
             RestingTokenLabel(
@@ -193,7 +182,6 @@ internal fun LitRechargeMetaballStage(
             )
         }
 
-        // 中层：手势捕获 + 融球着色器画布（按距离动态切换分离/融合渲染，全程高帧率）
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -205,13 +193,12 @@ internal fun LitRechargeMetaballStage(
                         val hitIndex = geometry.tokens.indexOfFirst { it.contains(down.position) }
                         if (hitIndex < 0) return@awaitEachGesture
 
-                        // 正在播上一枚的弹回/回弹尾声时，允许无缝打断直接抓起下一枚
                         if (activeIndex.intValue != -1) {
                             settleJobRef[0]?.cancel()
                             settleJobRef[0] = null
                         }
 
-                        // 立刻消费按下事件，避免 MochiSheet 外层下滑手势与竖向滚动抢走拖球
+                        //立刻消费按下事件，避免 MochiSheet 外层下滑手势与竖向滚动抢走拖球
                         down.consume()
                         val b0 = geometry.tokens[hitIndex]
                         activeIndex.intValue = hitIndex
@@ -264,7 +251,6 @@ internal fun LitRechargeMetaballStage(
                             dragging.value = false
                             val shouldAbsorb = (isTap || near > SnapThreshold) && !wouldExceed
                             if (shouldAbsorb) {
-                                // 如果拖进了磁吸区，让起点无缝承接磁吸偏移，松手直接顺滑吸进胶囊
                                 if (!isTap && near > 0f) {
                                     val pullOffset = (geometry.capsule.center - b0.translate(finalDrag).center) *
                                         (near * near * MagneticPullFactor)
@@ -273,7 +259,6 @@ internal fun LitRechargeMetaballStage(
                                 absorb.animateTo(1f, AbsorbTween)
                                 haptics.confirm()
                                 currentOnAdd(denomination)
-                                // 触发胶囊果冻吞咽回弹，与数字滚动同步爆发
                                 scope.launch {
                                     capsulePulse.snapTo(1f)
                                     capsulePulse.animateTo(0f, GulpSpring)
@@ -307,7 +292,6 @@ internal fun LitRechargeMetaballStage(
                     val k = absorb.value
                     val pulse = capsulePulse.value
 
-                    // 计算当前活动面额块的位置与吸附状态
                     var activeBlob: MochiBlob? = null
                     var near = 0f
                     var magnetNear = 0f
@@ -317,11 +301,9 @@ internal fun LitRechargeMetaballStage(
                         val dragged = b0.translate(currentDrag())
                         val rawNear = if (dragging.value) proximityFuse(baseA, dragged, fuseRangePx) else 0f
                         magnetNear = rawNear
-                        // 拖动靠近时施加非线性磁吸偏移，手感上有明显的向胶囊探头吸附的拉力
                         val pull = if (dragging.value) rawNear * rawNear * MagneticPullFactor else 0f
                         val pulledCenter = dragged.center + (baseA.center - dragged.center) * pull
                         val center = pulledCenter + (baseA.center - pulledCenter) * k
-                        // 吸入时保持接近胶囊高度的饱满水滴，液桥全程厚实连续
                         val targetSide = baseA.height * 0.92f
                         val bw = (b0.width + (targetSide - b0.width) * k) * appearScale
                         val bh = (b0.height + (targetSide - b0.height) * k) * appearScale
@@ -339,7 +321,6 @@ internal fun LitRechargeMetaballStage(
                         activeBlob = MochiBlob(bRect, corner)
                     }
 
-                    // 目标胶囊在靠近磁吸时微微张大迎接，吞咽瞬间叠加果冻弹跳
                     val swellX = 1f + magnetNear * 0.045f + pulse * 0.075f
                     val swellY = 1f + magnetNear * 0.03f + pulse * 0.045f
                     val aw = baseA.width * swellX
@@ -355,7 +336,6 @@ internal fun LitRechargeMetaballStage(
                     val fuseFactor = if (activeBlob != null && near > 0f) maxOf(near, k) else 0f
                     val fusePx = fuseMaxPx * fuseFactor
 
-                    // 底部胶囊轻量色影（原生 drawRoundRect 零着色器开销）
                     drawRoundRect(
                         color = capsuleShadowColor,
                         topLeft = Offset(aRect.left + 4f, aRect.top + softShadowOffsetY),
@@ -364,8 +344,6 @@ internal fun LitRechargeMetaballStage(
                     )
 
                     if (activeBlob != null && fusePx > 0.5f) {
-                        // 靠近/吸附阶段：用 MochiMetaballShadow.None 将 AGSL 包围盒缩到最紧凑（像素数降 75%），
-                        // 只画紧邻的胶囊 + 液桥 + 面额球，兼顾灵动拉丝与 120fps 帧率
                         val frame = MochiMetaballFrame(
                             a = capsuleBlob,
                             b = activeBlob,
@@ -379,7 +357,7 @@ internal fun LitRechargeMetaballStage(
                             smoothing = 1f,
                         )
                     } else {
-                        // 分离 / 弹回 / 吞咽果冻回弹阶段：纯硬件 drawRoundRect（< 0.2ms），彻底消除 20ms 着色器掉帧
+                        //分离 / 弹回 / 吞咽果冻回弹阶段：纯硬件 drawRoundRect（< 0.2ms），彻底消除 20ms 着色器掉帧
                         drawRoundRect(
                             color = capsuleFill,
                             topLeft = aRect.topLeft,
@@ -406,7 +384,6 @@ internal fun LitRechargeMetaballStage(
                 },
         )
 
-        // 顶层：底部主色金额胶囊文字（隔离重组域 + 跟随果冻吞咽微缩放）
         CapsuleCounterLabel(
             target = target,
             capsule = geometry.capsule,
@@ -417,7 +394,6 @@ internal fun LitRechargeMetaballStage(
             density = density,
         )
 
-        // 顶层：当前活动面额块的浮起文字（压在融球着色器之上，跟随磁吸偏移与吸入缩放）
         ActiveTokenLabel(
             denominations = denominations,
             geometry = geometry,
@@ -587,13 +563,7 @@ private fun CapsuleCounterLabel(
     }
 }
 
-/**
- * 零模糊、零离屏 FBO 的等宽数字滚动器。
- *
- * `MochiCounterText` 内部对每位数字开了 `.mochiBlur(continuous = true)`，在 OpenGL 渲染管线上
- * 吸附变数瞬间会连续生成新半径的 `RenderEffect` 触发 Skia 现场编着色器（实测 250ms 冻帧）。
- * 这里改为纯矢量平移 + 淡入淡出弹簧滚动，观感同样利落且零掉帧。
- */
+//纯矢量平移加淡入淡出，避免着色器掉帧。
 @Composable
 private fun RollingAmountText(
     amount: Int,

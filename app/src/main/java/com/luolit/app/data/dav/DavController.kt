@@ -32,7 +32,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 三个 WebDAV 通道分别逐条合并修改和删除记录。 */
 class DavController(
     private val store: Store,
     private val scope: CoroutineScope,
@@ -42,14 +41,12 @@ class DavController(
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<DavUiState> = _ui.asStateFlow()
 
-    /** 同步写完磁盘：外壳重读快照、偏好、考试。 */
     var onImported: () -> Unit = {}
 
-    /** 自动同步的防抖任务：连续改几项设置合并成一次同步。 */
     private var autoSyncJob: Job? = null
     private val syncLock = Any()
 
-    /** 防抖窗口内累积的待同步通道（多次调用取并集，不能后一次覆盖前一次）。 */
+    //防抖窗口内累积的待同步通道（多次调用取并集，不能后一次覆盖前一次）。
     private val pendingChannels = mutableSetOf<SyncChannel>()
     private val pendingRefresh = mutableSetOf<SyncChannel>()
 
@@ -101,7 +98,7 @@ class DavController(
                     )
                 }
             }
-            // 失败一律要提示：静默失败时用户只看到「点了没反应」
+            //失败一律要提示：静默失败时用户只看到「点了没反应」
             if (outcome is Outcome.Fail) {
                 AuthLog.record("Dav", "操作失败：${outcome.message}")
                 events.emit(AppEvent.SyncToast(outcome.message))
@@ -110,7 +107,6 @@ class DavController(
         }
     }
 
-    /* ---------------- 配置 ---------------- */
 
     fun applyPreset(preset: DavPreset) {
         store.preference.davServer = preset.server
@@ -136,9 +132,7 @@ class DavController(
     fun setPassword(value: String) {
         store.preference.davPassword = value
         val saved = store.preference.davHasPassword
-        // 加密走 Keystore，个别机型会失败，而 SyncSecret 有意把失败降级成空串
-        // （为了不把设置页打崩）。代价是「输了密码但没存上」看起来跟「没输」一模一样，
-        // 所以这里必须把它说出来 —— 否则用户只会觉得「密码保存不了」。
+        //代价是「输了密码但没存上」看起来跟「没输」一模一样
         val failed = value.isNotEmpty() && !saved
         _ui.update {
             it.copy(
@@ -146,7 +140,7 @@ class DavController(
                 tested = null,
                 message = when {
                     failed -> KEYSTORE_FAILED
-                    it.message == KEYSTORE_FAILED -> null   // 换了个能存下的密码，旧报错要收掉
+                    it.message == KEYSTORE_FAILED -> null
                     else -> it.message
                 },
                 messageOk = !failed,
@@ -154,28 +148,13 @@ class DavController(
         }
     }
 
-    /**
-     * 拨「自动同步」。
-     *
-     * 开着时：考试页下拉刷新、保存/删除考试都会自动触发同步。
-     * 关掉后仍可手动点「立即同步」。
-     *
-     * 这个开关本身要落盘，但**不能触发一次同步**：用户只是关掉它，
-     * 立刻传一次会把刚改的开关状态推上去，反而让人以为没生效。
-     */
+    //这个开关本身要落盘，但不能触发一次同步：用户只是关掉它，立刻传一次会把刚改的开关状态推上去，反而让人以为没生效。
     fun setAutoSync(on: Boolean) {
         store.preference.davAutoUpload = on
         _ui.update { it.copy(autoUpload = on) }
     }
 
-    /* ---------------- 网盘数据统计（纯只读） ---------------- */
 
-    /**
-     * 读一遍云端三个文件，列出具体内容。
-     *
-     * **纯只读**：只 GET、只统计、只显示。不写盘、不上传、不改基线 ——
-     * 用户只是想看看云上到底存了什么，点一下不该产生任何副作用。
-     */
     fun inspectRemote() = launch("正在读取") {
         val config = config()
         config.problem()?.let { return@launch fail(it) }
@@ -204,19 +183,15 @@ class DavController(
         ok { it.copy(tested = true, remoteStats = stats) }
     }
 
-    /** 关掉「网盘数据」对话框。 */
     fun dismissRemoteStats() {
         _ui.update { it.copy(remoteStats = null) }
     }
 
-    /* ---------------- 连接测试 ---------------- */
 
     fun test() = launch("正在连接") {
         val config = config()
         config.problem()?.let { return@launch fail(it) }
         val meta = WebDavClient(config).probe()
-        // 连接通了就把 `_ui` 的账号信息补上：`_ui` 是构造时读的快照，
-        // 用户刚填的账号密码只在偏好里，不同步过来的话设置页会一直显示「未配置」。
         val saved = store.preference
         _ui.update {
             it.copy(
@@ -226,8 +201,7 @@ class DavController(
                 directory = saved.davDirectory,
             )
         }
-        // 连接成功 = 配置真的能用了：立刻同步一次。
-        // 不然用户看到「连接成功」却什么都没发生，还得自己去课表页下拉。
+        //不然用户看到「连接成功」却什么都没发生，还得自己去课表页下拉。
         autoSync(SyncChannel.entries.toSet())
         ok {
             it.copy(
@@ -240,7 +214,6 @@ class DavController(
 
     fun sync() = syncNow(SyncChannel.entries.toSet(), requested = true)
 
-    /** 用户主动刷新时即使关闭自动同步，也要尝试拉取云端的新内容。 */
     fun refresh(channels: Set<SyncChannel>) {
         if (configured()) syncNow(channels, requested = true)
     }
@@ -328,7 +301,6 @@ class DavController(
             client.listWriterFiles(channel)
         } catch (e: ApiException) {
             if (e.auth || current?.hasStrongEtag == false) throw e
-            // 有强版本号或还未建文件时，仍可使用受条件保护的同步。
             emptyList()
         }
         val writerMode = current?.hasStrongEtag == false || writerFiles.isNotEmpty()
@@ -378,13 +350,12 @@ class DavController(
             }
             val merged = RecordSync.merge(local, incoming)
             val upload = merged.isNotEmpty() && (merged != incoming || (remote.file == null && !remote.writerMode))
-            // 先验证可读结构，避免将不认识的记录写到本机或云端。
+            //先验证可读结构，避免将不认识的记录写到本机或云端。
             when (channel) {
                 SyncChannel.Exams -> ExamRecords.exams(merged)
                 SyncChannel.Timetable -> TimetableRecords.timetable(merged)
                 SyncChannel.Prefs -> Unit
             }
-            // 先接收已验证的网盘记录。即使之后写入失败，手机也能看到另一台设备上传的考试。
             imported = when (channel) {
                 SyncChannel.Exams -> store.mergeExamRecords(merged)
                 SyncChannel.Prefs -> store.preference.mergePrefRecords(merged)
@@ -411,7 +382,6 @@ class DavController(
                 if (!saved) return@repeat
             }
             val actual = localRecords(channel)
-            // 读取和上传期间发生的本机编辑仍留在磁盘，排入下一轮。
             val pending = RecordSync.merge(merged, actual) != merged
             AuthLog.record("Dav", "records ${channel.key} local=${local.size} remote=${incoming.size} upload=$upload pending=$pending")
             return ChannelResult(imported, pending, if (imported || upload) "${channel.label}已同步" else "")
@@ -421,10 +391,9 @@ class DavController(
 
     companion object {
 
-        /** 自动同步防抖：连续改几项设置合并成一次。 */
         private const val AUTO_SYNC_DEBOUNCE_MS = 1_500L
 
-        /** 密码写盘失败（Keystore 不可用）时的提示。 */
+        //密码写盘失败（Keystore 不可用）时的提示。
         private const val KEYSTORE_FAILED = "密码没能保存：本机密钥库不可用，换台设备或重装后再试"
 
         fun read(store: Store): DavUiState = DavUiState(

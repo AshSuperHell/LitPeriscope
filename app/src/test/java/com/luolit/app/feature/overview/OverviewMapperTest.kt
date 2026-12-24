@@ -23,20 +23,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 概览 mapper 的单元测试。
- *
- * 这一层决定「首页会长什么样」，最值得钉住的是两件事：
- *  1. **哪张卡会出现** —— 八种卡各自的进入条件，条件写错的表现是空壳卡或整块消失；
- *  2. **排布怎么应用** —— 用户的顺序与显隐必须原样生效，没数据的格子要跳过而不是留空。
- *
- * 时间一律从参数传入，所以「正在上课 / 还剩几分钟 / 明天几点」都能断言。
- */
+//排布怎么应用，用户的顺序与显隐必须原样生效，没数据的格子要跳过而不是留空。
 class OverviewMapperTest {
 
-    // -- 夹具 ------------------------------------------------------------- //
 
-    /** 2026-11-06 是周五。固定它，避免测试跟着当天日期漂。 */
+    //固定它，避免测试跟着当天日期漂。
     private val today = LocalDate.of(2026, 11, 6)
 
     private fun lesson(
@@ -63,7 +54,6 @@ class OverviewMapperTest {
 
     private fun minute(hh: Int, mm: Int) = hh * 60 + mm
 
-    /** 一整周：周一到周日都给满，日期从 [monday] 推。 */
     private fun week(
         no: Int = 10,
         monday: String = "2026-11-02",
@@ -100,7 +90,6 @@ class OverviewMapperTest {
         user = User(name = userName),
     )
 
-    /** 只放课程状态卡的默认输入：其它数据源全部「没数据」。 */
     private fun state(
         snapshot: Snapshot? = null,
         layout: OverviewLayout = OverviewLayout.Default,
@@ -137,7 +126,6 @@ class OverviewMapperTest {
         nowMillis = 0L,
     )
 
-    /** 需要控制「现在」以便断言跨天文案的用例用它。 */
     private fun stateAt(nowMillis: Long, card: CardUiState = CardUiState()) = overviewUiStateOf(
         snapshot = snapshot(),
         layout = OverviewLayout.Default,
@@ -174,11 +162,10 @@ class OverviewMapperTest {
         verificationType = "qr",
     )
 
-    // -- 问候语与日期 ------------------------------------------------------ //
 
     @Test
     fun `问候语按钟点分段`() {
-        // 姓名来自快照，没快照时会回落成「同学」，所以这里必须给 snapshot
+        //姓名来自快照，没快照时会回落成「同学」，所以这里必须给 snapshot
         fun greet(at: Int) = state(snapshot = snapshot(), nowMinute = at).greeting
         assertEquals("早上好，张三", greet(minute(5, 0)))
         assertEquals("早上好，张三", greet(minute(8, 59)))
@@ -191,7 +178,6 @@ class OverviewMapperTest {
 
     @Test
     fun `凌晨也归到夜深了`() {
-        // 0..4 点没有单独的问候语，靠 else 兜住
         assertEquals("夜深了，张三", state(snapshot = snapshot(), nowMinute = 0).greeting)
         assertEquals("夜深了，张三", state(snapshot = snapshot(), nowMinute = minute(4, 59)).greeting)
     }
@@ -207,12 +193,10 @@ class OverviewMapperTest {
         assertEquals("早上好，同学", s.greeting)
     }
 
-    // -- 课程状态卡：永远渲染 ---------------------------------------------- //
 
     @Test
     fun `没有快照时不画课程状态卡`() {
-        // 「没读到数据」和「今天没课」必须分开：后者会让人真的不去上课。
-        // 没有快照时整页留空，由页面给「还没有数据」的空态
+        //「没读到数据」和「今天没课」必须分开：后者会让人真的不去上课。
         val s = state(snapshot = null)
         assertTrue(s.cards.isEmpty())
         assertTrue(s.isEmpty)
@@ -245,7 +229,6 @@ class OverviewMapperTest {
         val row = card.nodes.filterIsInstance<TimelineNodeUi.Lesson>().single()
         assertEquals(LessonPhase.Ongoing, row.phase)
         assertEquals("上课中", row.pill)
-        // 上课中那一行标出「现在」，但剩余时间只在标题徽标里说一次
         assertEquals("现在 8:30", row.footer)
     }
 
@@ -277,14 +260,12 @@ class OverviewMapperTest {
             nowMinute = minute(20, 0),
         )
         val card = s.timeline()
-        // tone 1 = 今天上完了，2 = 今天没课，两种都算「此刻空闲」
         assertEquals(1, card.headline.tone)
         assertEquals("下次上课", card.panelTitle)
         assertTrue(card.panelMeta.startsWith("明天 11月7日"))
         val row = card.nodes.filterIsInstance<TimelineNodeUi.Lesson>().single()
         assertEquals("线性代数", row.course)
         assertEquals(LessonPhase.Upcoming, row.phase)
-        // 下次上课的行不挂 pill：此刻没在上课，说「几小时后」没有意义
         assertEquals("", row.pill)
     }
 
@@ -311,7 +292,6 @@ class OverviewMapperTest {
 
     @Test
     fun `明天只有考试时也进时间轴`() {
-        // 手动加的考试曾经只出现在「考试倒计时」卡里，时间轴完全看不到它
         val exam = Exam(
             date = today.plusDays(1).toString(),
             startTime = "09:00",
@@ -346,7 +326,6 @@ class OverviewMapperTest {
         assertFalse("已结束的考试不应再提示今天还有：${after.hint}", after.hint.contains("今天还有"))
         assertEquals("下次上课", after.panelTitle)
 
-        // 考试尚未结束且今天没课时，仍应提示「今天还有 1 场考试」
         val during = state(
             snapshot = snapshot(),
             manualExams = listOf(doneExam),
@@ -365,7 +344,7 @@ class OverviewMapperTest {
             course = "java web",
             place = "待定",
         )
-        // 下午还有课：不能因为 free=false 就把已结束的考试继续算进「今天」
+        //下午还有课：不能因为 free=false 就把已结束的考试继续算进「今天」
         val laterLesson = lesson("14:30", "16:10")
         val card = state(
             snapshot = snapshot(weeks = listOf(week(lessons = listOf(laterLesson)))),
@@ -387,7 +366,6 @@ class OverviewMapperTest {
         assertEquals(-1, s.timeline().colorIndex)
     }
 
-    // -- 各张卡的进入条件 -------------------------------------------------- //
 
     @Test
     fun `校园卡没绑也没余额时不画`() {
@@ -403,7 +381,6 @@ class OverviewMapperTest {
 
     @Test
     fun `校园卡有余额就画即使没绑`() {
-        // 换手机、重装后可能出现「有缓存余额但没有绑定态」
         val s = state(card = CardUiState(bound = false, balance = "120.50"))
         val card = s.cards.filterIsInstance<OverviewCardUi.Balance>().single()
         assertEquals("120.50", card.balance)
@@ -411,8 +388,6 @@ class OverviewMapperTest {
 
     @Test
     fun `校园卡刷新时间始终带日期`() {
-        // 只给「8:30」的话，下午看到没法判断是今天凌晨还是前天的 —— 这行字
-        // 存在的意义正是说明数据有多旧，所以同一天也带日期
         val at = java.time.LocalDateTime.of(2026, 11, 6, 8, 30)
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         val now = java.time.LocalDateTime.of(2026, 11, 6, 19, 5)
@@ -575,7 +550,6 @@ class OverviewMapperTest {
 
     @Test
     fun `澡堂订单跨零点也算得对`() {
-        // 23:40 开始、00:10 结束：结束时刻比开始小，说明过了一天
         val s = state(
             bath = BathUiState(bound = true, activeOrder = activeOrder("23:40", "00:10")),
             nowMinute = minute(23, 50),
@@ -783,7 +757,6 @@ class OverviewMapperTest {
         }
         val s = state(snapshot = snapshot(weeks = weeks, currentWeek = 9))
         val card = s.cards.filterIsInstance<OverviewCardUi.Semester>().single()
-        // total 是全学期周数，currentNo 才是「现在第几周」
         assertEquals(16, card.progress.total)
         assertEquals(9, card.progress.currentNo)
         assertEquals(16, card.loads.size)
@@ -813,13 +786,11 @@ class OverviewMapperTest {
     fun `这一周标出今天`() {
         val s = state(snapshot = snapshot(weeks = listOf(week())))
         val card = s.cards.filterIsInstance<OverviewCardUi.ThisWeek>().single()
-        // today = 11-06 是周五，下标 4
         assertEquals(4, card.days.indexOfFirst { it.isToday })
     }
 
     @Test
     fun `这一周按节次分区而不是按时间`() {
-        // 区间是 1..2 / 3..4 / 5..6 / 7..12，所以第 1、5、9 节分别落在第 0、2、3 行
         val lessons = listOf(
             lesson("08:00", "08:45", startSection = 1, endSection = 1, course = "甲"),
             lesson("13:30", "14:15", startSection = 5, endSection = 5, course = "乙"),
@@ -828,10 +799,10 @@ class OverviewMapperTest {
         val s = state(snapshot = snapshot(weeks = listOf(week(lessons = lessons))))
         val card = s.cards.filterIsInstance<OverviewCardUi.ThisWeek>().single()
         val friday = card.days[4]
-        assertEquals(1, friday.slots[0].count) // 第 1 节
-        assertEquals(0, friday.slots[1].count) // 第 3-4 节空着
-        assertEquals(1, friday.slots[2].count) // 第 5 节
-        assertEquals(1, friday.slots[3].count) // 第 9 节
+        assertEquals(1, friday.slots[0].count)
+        assertEquals(0, friday.slots[1].count)
+        assertEquals(1, friday.slots[2].count)
+        assertEquals(1, friday.slots[3].count)
     }
 
     @Test
@@ -855,7 +826,6 @@ class OverviewMapperTest {
         assertEquals("", card.days[4].slots[0].initial)
     }
 
-    // -- 排布应用 ---------------------------------------------------------- //
 
     @Test
     fun `卡片顺序跟着排布走`() {
@@ -876,7 +846,6 @@ class OverviewMapperTest {
             layout = layout,
             card = CardUiState(bound = true),
         )
-        // 有周次数据 → 学期进度卡也有内容，所以它在排布里的位置（最后）会出现
         assertEquals(
             listOf(
                 OverviewSection.ThisWeek,
@@ -897,7 +866,6 @@ class OverviewMapperTest {
 
     @Test
     fun `排布里没有数据的格子直接跳过不留空位`() {
-        // 默认排布里「校园卡」在「课程状态」之后，但没绑卡时应该紧跟着到「学期进度」
         val s = state(snapshot = snapshot(weeks = listOf(week())), card = CardUiState())
         assertEquals(
             listOf(OverviewSection.Timeline, OverviewSection.Semester, OverviewSection.ThisWeek),
@@ -912,7 +880,6 @@ class OverviewMapperTest {
         assertTrue(s.isEmpty)
     }
 
-    // -- 只读与错误 -------------------------------------------------------- //
 
     @Test
     fun `只读与失效原样透传`() {
@@ -923,9 +890,6 @@ class OverviewMapperTest {
 
     @Test
     fun `刷新错误不会变成常驻横幅`() {
-        // 曾经把 EduUiState.error 当兜底提示挂在列表最上面，结果它一直挂着，
-        // 直到下一次刷新成功。真机上出现过「课表已经是新的、顶上还写刷新失败」。
-        // 现在概览页只认瞬时的 refreshNotice，不认 error：状态里干脆没有这个字段了。
         val s = state(snapshot = snapshot(), refreshMark = RefreshMark.None)
         assertNull("没点刷新时，顶上一句话都不该有", s.refreshNotice)
     }
@@ -943,7 +907,6 @@ class OverviewMapperTest {
         assertFalse(s.isLoading)
     }
 
-    // -- 时间轴细节 -------------------------------------------------------- //
 
     @Test
     fun `时间轴的空闲节点会插在课与课之间`() {
@@ -954,7 +917,6 @@ class OverviewMapperTest {
             nowMinute = minute(12, 0),
         )
         val nodes = s.timeline().nodes
-        // 课上完了但那节课还在时间轴上，所以最先应当是 LessonNode(Done)
         assertTrue(nodes.any { it is TimelineNodeUi.Now })
         val now = nodes.filterIsInstance<TimelineNodeUi.Now>().single()
         assertEquals("12:00", now.clock)
@@ -968,7 +930,6 @@ class OverviewMapperTest {
             snapshot = snapshot(weeks = listOf(week(lessons = listOf(lesson)))),
             nowMinute = minute(8, 30),
         )
-        // 「现在」就是那节课本身，再插一行会把同一件事说两遍
         assertTrue(s.timeline().nodes.none { it is TimelineNodeUi.Now })
     }
 
@@ -986,7 +947,7 @@ class OverviewMapperTest {
 
     @Test
     fun `课程色号只看字符没有随机性`() {
-        // 同一个课名两次调用必须给同一个色号，否则每次重组颜色都会跳
+        //同一个课名两次调用必须给同一个色号，否则每次重组颜色都会跳
         val lesson = lesson("08:00", "09:40")
         val a = state(
             snapshot = snapshot(weeks = listOf(week(lessons = listOf(lesson)))),
@@ -1012,11 +973,9 @@ class OverviewMapperTest {
         )
     }
 
-    // -- 刷新提示 ---------------------------------------------------------- //
 
     @Test
     fun `空闲时没有刷新提示`() {
-        // 首屏进来就是 None，不该有一条横幅挂在最上面
         assertNull(state(snapshot = snapshot()).refreshNotice)
     }
 
@@ -1031,8 +990,6 @@ class OverviewMapperTest {
 
     @Test
     fun `被静默跳过要说清楚`() {
-        // 真机上最常见的一种：校园卡 cookie 过期，刷新被跳过，什么也没请求。
-        // 用户看到余额没变又没有任何说明，只会以为 App 坏了
         val notice = state(
             snapshot = snapshot(),
             refreshMark = RefreshMark.Notice,
@@ -1051,8 +1008,7 @@ class OverviewMapperTest {
 
     @Test
     fun `一半成功不能报失败也不能报已更新`() {
-        // 真机现场：教务刷回来了、统一身份已过期。课表是新的，余额还停在三天前。
-        // 报 Ok 会让用户以为余额也是新的；报「刷新失败」又把他刚刷到的课表说成失败。
+        //报 Ok 会让用户以为余额也是新的；报「刷新失败」又把他刚刷到的课表说成失败。
         val notice = state(
             snapshot = snapshot(),
             refreshMark = RefreshMark.Partial,
@@ -1088,7 +1044,6 @@ class OverviewMapperTest {
 
     @Test
     fun `今天没有课时panelMeta说明没排课`() {
-        // 今天没课，但本周还有别的课 —— 走 free 分支，panelMeta 是下次上课
         val other = lesson("10:00", "11:40", date = "2026-11-09")
         val s = state(
             snapshot = snapshot(weeks = listOf(week(lessons = listOf(other)))),

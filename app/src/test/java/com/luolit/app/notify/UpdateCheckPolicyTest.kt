@@ -4,12 +4,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 自动检查更新的冷却与失败退避规则。
- *
- * - 成功检查后冷却 2 小时，避免回到前台就反复发请求；
- * - 失败（断网/超时/限流）只退避 30 分钟，不锁死一整天。
- */
+//成功检查后冷却 2 小时，避免回到前台就反复发请求
+//失败（断网/超时/限流）只退避 30 分钟，不锁死一整天。
 class UpdateCheckPolicyTest {
 
     private val baseMs = 1_700_000_000_000L

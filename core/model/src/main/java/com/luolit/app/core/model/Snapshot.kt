@@ -3,7 +3,6 @@ package com.luolit.app.core.model
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
 
-/** 课程表里的一节课。 */
 @Serializable
 data class Lesson(
     val date: String,
@@ -16,7 +15,6 @@ data class Lesson(
     val course: String,
     val teacher: String,
     val place: String,
-    /** 教务给出的教学周序号，0 表示未知。 */
     val week: Int = 0,
 ) {
     val startMinute: Int get() = minutesOf(startTime)
@@ -67,7 +65,6 @@ data class Span(
     val end: String = "",
 )
 
-/** 一条考试安排。教务 lx=ks 事件，或者用户手动添加（见 ManualExam）。 */
 @Serializable
 data class Exam(
     val date: String,
@@ -79,11 +76,9 @@ data class Exam(
     val week: String = "",
     val teacher: String = "",
     val term: String = "",
-    /** 手动添加的记录：教务只发布公共课考试，专业课的期末只能自己记。 */
+    //手动添加的记录：教务只发布公共课考试，专业课的期末只能自己记。
     val manual: Boolean = false,
-    /** 手动记录在本地的标识；教务来的考试为空串。 */
     val id: String = "",
-    /** 手动记录的备注（期中 / 期末 / 补考）：同一门课有多场考试时用来区分。 */
     val note: String = "",
 ) {
     val startMinute: Int get() = Lesson.minutesOf(startTime)
@@ -110,7 +105,6 @@ data class User(
     val id: String = "",
 )
 
-/** 一次成功拉取的结果。 */
 @Serializable
 data class Snapshot(
     val data: TimetableData,

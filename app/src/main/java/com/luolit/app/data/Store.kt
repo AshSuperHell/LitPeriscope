@@ -36,32 +36,16 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 
-/**
- * 从服务器取回来的**缓存数据**：课表快照、校园卡余额、电费、浴室、查寝记录。
- *
- * 偏好在 [PreferenceStore]，登录凭据在 [SessionStore]。三者共用同一个 SharedPreferences
- * 文件，所以老用户升级后不需要迁移就能读到原来的值。
- *
- * 快照文件可能有几十 KB，用文件而不是 SharedPreferences，避免在主线程解析大字符串；
- * 具体读写与统计重算由 `:core:data` 的 [FileSnapshotStorage] 负责。
- */
+//三者共用同一个 SharedPreferences 文件，已有值无需迁移。
+//快照文件可能有几十 KB，用文件而不是 SharedPreferences，避免在主线程解析大字符串； 具体读写与统计重算由 :core:data 的 FileSnapshotStorage 负责。
 class Store(private val context: Context) {
 
     private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    /** 用户偏好：主题、字号、页面排布、提醒开关、WebDAV。 */
     val preference = PreferenceStore(context)
 
-    /** 登录凭据：教务/校园卡/查寝/电费的 cookie 与账号信息，cookie 经 Keystore 加密。 */
     val session = SessionStore(context)
 
-    /**
-     * 手动添加的考试单独一个文件。
-     *
-     * 不放进快照：快照每次刷新都被整份覆盖，手动记录混进去必然被冲掉。
-     * 也不放 SharedPreferences：那是一份 XML，几十条记录就够把整个偏好文件撑大，
-     * 而偏好会在构造 ViewModel 时同步读一次。
-     */
     private val examFile = File(context.filesDir, "manual-exams.json")
     private val examRecordFile = File(context.filesDir, "manual-exams-v2.json")
     private val powerHistoryFile = File(context.filesDir, "power-history.json")
@@ -74,10 +58,9 @@ class Store(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val snapshotStorage = FileSnapshotStorage(File(context.filesDir, "snapshot.json"), json)
 
-    /** 给需要 Context 的协作者用（例如 OCR 读 assets）；只取 applicationContext。 */
     val appContext: Context get() = context.applicationContext
 
-    /** 不跟系统备份到另一台设备，确保一个网盘写入文件只有一个拥有者。 */
+    //不跟系统备份到另一台设备，确保一个网盘写入文件只有一个拥有者。
     fun davWriterId(): String = synchronized(davWriterLock) {
         val file = File(context.noBackupFilesDir, "webdav-writer-id")
         val saved = if (file.isFile) file.readText().trim() else ""
@@ -93,7 +76,6 @@ class Store(private val context: Context) {
 
     private fun bool(key: String, def: Boolean = false): Boolean = (prefs.all[key] as? Boolean) ?: def
 
-    /** 小文件原子写入：先写同目录临时文件再 ATOMIC_MOVE 替换，失败记日志而不是静默吞掉。 */
     private fun writeJsonFile(file: File, text: String): Boolean = runCatching {
         val target = file.absoluteFile
         val directory = checkNotNull(target.parentFile)
@@ -107,7 +89,6 @@ class Store(private val context: Context) {
         }
     }.onFailure { AuthLog.record("Store", "${file.name} 写入失败：${it.message}") }.isSuccess
 
-    /* ---- 快照 --------------------------------------------------------- */
 
     var dataAt: Long
         get() = num(KEY_AT, 0L)
@@ -119,12 +100,6 @@ class Store(private val context: Context) {
         if (snapshotSchema < SCHEMA) null else snapshotStorage.read()
     }
 
-    /**
-     * 直接写入一份来自网盘的课表（不经过教务刷新）。
-     *
-     * 只替换课表相关字段，保留本机已有的成绩：成绩不在同步包里，
-     * 拿云端那份整体覆盖会把本机成绩清空。
-     */
     fun writeSyncedTimetable(sync: TimetableSync): Boolean = commitSnapshot { current ->
         mergeTimetable(current, sync)
     }.second
@@ -160,12 +135,7 @@ class Store(private val context: Context) {
         )
     }
 
-    /**
-     * 写入快照，返回内容是否真的变了。
-     *
-     * `dataAt` 表示「最近一次成功读到」，即使内容没变也会更新（下拉刷新时间要准）；
-     * 但 WebDAV 自动上传只该在内容变了时触发一次，否则每次刷新都白传一份。
-     */
+    //dataAt 表示「最近一次成功读到」，即使内容没变也会更新（下拉刷新时间要准）； 但 WebDAV 自动上传只该在内容变了时触发一次，否则每次刷新都白传一份。
     fun writeSnapshot(snapshot: Snapshot): Boolean = commitSnapshot { snapshot }.second
 
     fun updateSnapshot(transform: (Snapshot?) -> Snapshot): Snapshot = commitSnapshot(transform = transform).first
@@ -202,15 +172,8 @@ class Store(private val context: Context) {
         com.luolit.app.widget.ScheduleWidgets.refresh(context)
     }
 
-    /* ---- 手动考试 ----------------------------------------------------- */
 
-    /**
-     * 手动添加的考试。文件坏了就当没有，不影响开屏。
-     *
-     * **逐条解析**：以前整份 list 一次 decode，任何一条脏数据都会让
-     * `getOrDefault(emptyList())` 把整个文件判成空 —— 用户看到的是「手动考试全没了」，
-     * 而文件其实还在。现在坏哪条跳哪条，并在诊断日志里留痕。
-     */
+    //getOrDefault(emptyList()) 把整个文件判成空，用户看到的是「手动考试全没了」，而文件其实还在。
     fun readManualExams(): List<Exam> = runCatching { ExamRecords.exams(readExamRecords()) }
         .onFailure { AuthLog.record("Store", "手动考试读取失败：${it.message}") }.getOrDefault(emptyList())
 
@@ -233,13 +196,6 @@ class Store(private val context: Context) {
                 out += exam.copy(manual = true, id = exam.id.ifBlank { "m${exam.hashCode().toUInt()}" })
             }
         }
-        /*
-         * 读时按内容去重：老版本没有这道去重，盘上可能已经存了两条一模一样的考试
-         * （同课程、同日期、同时间，只差 id）。只靠「保存时去重」修不好存量数据，
-         * 用户会一直看到那两条。
-         *
-         * 这里只去重**内容完全相同**的，不动 id 不同且内容不同的记录。
-         */
         val seen = HashSet<String>()
         val deduped = out.filter { seen.add(SyncMerge.contentKey(it)) }
         if (deduped.size != out.size) {
@@ -248,7 +204,6 @@ class Store(private val context: Context) {
         RecordSync.seed(ExamRecords.values(deduped), examFile.lastModified())
     }
 
-    /** 写入成功才返回 true；失败会让调用方保留旧列表，而不是假装已经存下。 */
     fun writeManualExams(list: List<Exam>): Boolean = editManualExams { list } != null
 
     fun editManualExams(transform: (List<Exam>) -> List<Exam>): List<Exam>? = synchronized(examLock) {
@@ -257,7 +212,6 @@ class Store(private val context: Context) {
                 readExamRecords()
             } catch (error: IOException) {
                 if (examRecordFile.exists()) throw error
-                // 旧文件仍留在原处。用户可从空列表重新添加考试。
                 emptyMap()
             }
             val next = ExamRecords.update(before, transform(ExamRecords.exams(before)), System.currentTimeMillis())
@@ -285,9 +239,7 @@ class Store(private val context: Context) {
         }
     }
 
-    /* ---- 校园卡余额 --------------------------------------------------- */
 
-    /** 校园卡余额的导出（不含 cookie）。 */
     fun exportCard(): SyncCard = SyncCard(
         balance = cardBalance,
         name = cardName,
@@ -297,7 +249,7 @@ class Store(private val context: Context) {
         at = cardAt,
     )
 
-    /** 导入余额：只写显示信息，**不碰 cardCookie**——凭据不跨设备。 */
+    //导入余额：只写显示信息，不碰 cardCookie，凭据不跨设备。
     fun importCard(card: SyncCard) {
         cardBalance = card.balance
         cardName = card.name
@@ -343,7 +295,6 @@ class Store(private val context: Context) {
         get() = num(KEY_CARD_TRADES_DAYS, 0L).toInt()
         set(value) = prefs.edit { putLong(KEY_CARD_TRADES_DAYS, value.toLong()) }
 
-    /** 本机校园卡消费流水缓存（不进入 WebDAV 同步包）。 */
     fun readCardTrades(): List<CardTrade> {
         if (!cardTradesFile.exists()) return emptyList()
         return runCatching { json.decodeFromString(cardTradesCodec, cardTradesFile.readText()) }
@@ -364,7 +315,6 @@ class Store(private val context: Context) {
         }
     }
 
-    /* ---- 澡堂预约（ecard.lit.edu.cn/bathroom） ------------------------- */
 
     var bathDefaultCode: String
         get() = str(KEY_BATH_DEFAULT_CODE)
@@ -398,17 +348,15 @@ class Store(private val context: Context) {
         get() = str(KEY_BATH_ACTIVE_ORDER_NO)
         set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_ORDER_NO, value) }
 
-    /** 服务端已销毁该预约（如刷完淋浴），但本地仍主动保留供继续使用（如吹风机），直到用户手动取消。 */
     var bathLocalRetained: Boolean
         get() = bool(KEY_BATH_LOCAL_RETAINED, false)
         set(value) = prefs.edit { putBoolean(KEY_BATH_LOCAL_RETAINED, value) }
 
-    /** 退订失败/接口异常时由用户本地隐藏的订单标识，避免后续刷新把它重新拉回。 */
+    //退订失败/接口异常时由用户本地隐藏的订单标识，避免后续刷新把它重新拉回。
     var bathDismissedOrderNo: String
         get() = str(KEY_BATH_DISMISSED_ORDER_NO)
         set(value) = prefs.edit { putString(KEY_BATH_DISMISSED_ORDER_NO, value) }
 
-    /** 最近一次已弹出常驻通知的预约标识；用户手动划掉同一条码的通知后，普通刷新不再重复弹回。 */
     var bathNotifiedKey: String
         get() = str(KEY_BATH_NOTIFIED_KEY)
         set(value) = prefs.edit { putString(KEY_BATH_NOTIFIED_KEY, value) }
@@ -442,7 +390,6 @@ class Store(private val context: Context) {
         get() = num(KEY_BATH_ACTIVE_VALVE_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_BATH_ACTIVE_VALVE_AT, value) }
 
-    /** 导出澡堂偏好与当前预约缓存（不含 cookie / waterOpenId）。 */
     fun exportBath(): SyncBath? = SyncBath(
         defaultCode = bathDefaultCode,
         lastCode = bathLastCode,
@@ -455,7 +402,6 @@ class Store(private val context: Context) {
         lastAt = bathLastAt,
     ).takeUnless { it.isEmpty }
 
-    /** 导入澡堂缓存：只写展示与默认浴室偏好，不碰会话凭据。 */
     fun importBath(bath: SyncBath) {
         if (bath.isEmpty) return
         prefs.edit {
@@ -495,7 +441,6 @@ class Store(private val context: Context) {
         }
     }
 
-    /* ---- 寝室电费（智慧用电） ------------------------------------------ */
 
     var powerBuilding: String
         get() = str(KEY_POWER_BUILDING)
@@ -537,7 +482,6 @@ class Store(private val context: Context) {
         get() = num(KEY_POWER_DAILY_SCHEMA, 1L).toInt()
         set(value) = prefs.edit { putInt(KEY_POWER_DAILY_SCHEMA, value) }
 
-    /** 导出寝室电费展示、每日耗电明细、历史采样与房间列表（不含 cookie）。 */
     fun exportPower(): SyncPower? = SyncPower(
         building = powerBuilding,
         room = powerRoom,
@@ -553,7 +497,6 @@ class Store(private val context: Context) {
         devices = readPowerDevices(),
     ).takeUnless { it.isEmpty }
 
-    /** 导入寝室电费缓存：只写展示数字、明细与历史采样，不碰 zhydCookie。 */
     fun importPower(power: SyncPower) {
         if (power.isEmpty) return
         prefs.edit {
@@ -576,7 +519,6 @@ class Store(private val context: Context) {
         }
     }
 
-    /** 清掉电费缓存数字与会话：解绑统一身份 / 完全退出时用。 */
     fun clearPower() {
         runCatching { powerHistoryFile.delete() }
         runCatching { powerDailyFile.delete() }
@@ -655,7 +597,6 @@ class Store(private val context: Context) {
         return updated
     }
 
-    /* ---- 查寝记录 ----------------------------------------------------- */
 
     var checkinLastDate: String
         get() = str(KEY_CHECKIN_LAST_DATE)
@@ -709,7 +650,7 @@ class Store(private val context: Context) {
         get() = bool(KEY_CHECKIN_LAST_CQMD, false)
         set(value) = prefs.edit { putBoolean(KEY_CHECKIN_LAST_CQMD, value) }
 
-    /** 原子落盘查寝状态完整快照，避免冷启动或保活回写只剩一行文案而丢失 inDate/inTime/isCqmd。 */
+    //原子落盘查寝状态完整快照，避免冷启动或保活回写只剩一行文案而丢失 inDate/inTime/isCqmd。
     fun saveCheckinStatus(status: XsfwService.CheckinStatus, at: Long = System.currentTimeMillis()) {
         prefs.edit {
             putString(KEY_CHECKIN_LAST_DATE, status.kqrq)
@@ -728,14 +669,12 @@ class Store(private val context: Context) {
         }
     }
 
-    /** 导出智能查寝最近记录（不含 xsfwCookie）。 */
     fun exportCheckin(): SyncCheckin? = SyncCheckin(
         lastDate = checkinLastDate,
         lastStatus = checkinLastStatus,
         lastAt = checkinLastAt,
     ).takeUnless { it.isEmpty }
 
-    /** 导入查寝状态缓存：只写展示字段，不碰会话凭据。 */
     fun importCheckin(checkin: SyncCheckin) {
         if (checkin.isEmpty) return
         prefs.edit {
@@ -766,9 +705,7 @@ class Store(private val context: Context) {
         }
     }
 
-    /* ---- 清理 --------------------------------------------------------- */
 
-    /** 解绑校园卡：连同缓存下来的余额与流水一起清，界面上不该留一个没人认领的数字。 */
     fun clearCard() {
         clearBath()
         clearCardTrades()
@@ -788,19 +725,12 @@ class Store(private val context: Context) {
         preference.ssoAutoLastOkAt = 0L
     }
 
-    /**
-     * 退出登录：只清账号相关的东西。
-     *
-     * 主题、字号、页面排布属于设备偏好，退出一次登录不该被打回默认。
-     */
     fun clearAll() {
         clearData()
-        // 手动考试属于账号数据：换个人登录不该看见上一个人的专业课考试
         synchronized(examLock) {
             examRecordFile.delete()
             examFile.delete()
         }
-        // 校园卡、电费、查寝都跟着统一身份认证走，一并清掉
         clearCard()
         clearPower()
         clearCheckin()
@@ -808,17 +738,14 @@ class Store(private val context: Context) {
         preference.resetSessionScoped()
     }
 
-    /** 完全退出：连 WebDAV 配置一起清掉。 */
     fun clearDav() = preference.clearDav()
 
     private companion object {
         val snapshotLock = Any()
         val examLock = Any()
         val davWriterLock = Any()
-        /** 与偏好、凭据共用同一个文件，老用户升级后不需要迁移。 */
         const val FILE = "litkb"
 
-        /** 快照结构/派生统计口径的版本，改口径就 +1 让旧缓存失效。 */
         const val SCHEMA = 2
         const val POWER_DAILY_SCHEMA = 2
         const val KEY_AT = "dataAt"

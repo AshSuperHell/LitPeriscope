@@ -2,22 +2,10 @@ package com.luolit.app.feature.checkin
 
 import com.luolit.app.model.CheckinUiState as RawCheckinUiState
 
-/**
- * 查寝页的纯逻辑：把 `data` 层的接口字段翻成「现在能不能签、为什么不能」。
- *
- * **全是纯函数**，所以能在 JVM 单测里跑。这个页面最容易骗人的地方是把
- * 「不能签」笼统说成一句「暂不可签到」——用户看不出是该等时间、该去扫码，
- * 还是本来就什么都不用做（请假 / 非考勤日 / 已正常归宿）。
- * 那六种情况下一步动作完全不同，所以必须逐条分开。
- */
+//那六种情况下一步动作完全不同，所以必须逐条分开。
 object CheckinMapper {
 
-    /**
-     * 「签到方式」由 `cqfs` 决定：1 = 扫码，2（或空）= 定位。
-     *
-     * 空值按定位算：接口没给的时候，定位是更常见的那个，而且真去签时
-     * `CheckinController` 还会再核对一次 `canSign`，不会误签。
-     */
+    //空值按定位算：接口没给的时候，定位是更常见的那个，而且真去签时 CheckinController 还会再核对一次 canSign，不会误签。
     fun modeOf(cqfs: String): SignMode = when (cqfs.trim()) {
         "1" -> SignMode.QrCode
         "", "2" -> SignMode.Location
@@ -47,13 +35,7 @@ object CheckinMapper {
         error = raw.error,
     )
 
-    /**
-     * 状态徽标。
-     *
-     * 顺序不能换，且必须与 `XsfwService.statusBadge()` 一致 —— 那边是接口口径，
-     * 这边是界面兜底（`RawCheckinUiState.statusText` 为空时才走到这里，
-     * 比如冷启动只读磁盘缓存那一帧）。
-     */
+    //顺序不能换，且必须与 XsfwService.statusBadge() 一致，那边是接口口径，这边是界面兜底（RawCheckinUiState.statusText 为空时才走到这里，比如冷启动只读磁盘缓存那一帧）。
     fun statusTextOf(raw: RawCheckinUiState): String = when {
         raw.hasQd -> "已签到"
         raw.isZcgs -> "已正常归宿"
@@ -67,13 +49,6 @@ object CheckinMapper {
         else -> "当前不可签到"
     }
 
-    /**
-     * 一句话说清「为什么是这个状态」。
-     *
-     * 之所以要这么一个函数而不是直接用 `message`：`message` 是**上一次操作的
-     * 回执**（签到成功、距离不够），会一直留着；这一句说的是**当下的客观状态**。
-     * 两者混用会出现「签到成功」下面还写着「未到时段」这种自相矛盾的画面。
-     */
     fun statusDetailOf(raw: RawCheckinUiState): String = when {
         raw.hasQd -> if (raw.qdsj.isNotBlank()) "今天 ${raw.qdsj} 签到成功" else "今天已完成签到"
         raw.isZcgs -> "系统已登记正常归宿，不用再签"
@@ -89,12 +64,6 @@ object CheckinMapper {
         else -> "当前不在可签到状态"
     }
 
-    /**
-     * 签到按钮上的字。
-     *
-     * 六种状态六种说法。都写「签到」的话，用户会以为点了没反应 ——
-     * 实际上有四种情况点了**本来就不该有反应**。
-     */
     fun buttonLabelOf(state: CheckinUiState): String = when {
         state.signing -> "正在签到…"
         state.busy -> "正在读取状态…"
@@ -107,12 +76,7 @@ object CheckinMapper {
         else -> "一键签到"
     }
 
-    /**
-     * 按钮能不能点。
-     *
-     * 「已签到」不能点（点第二遍没意义）；「打开官方页」始终能点（那是兜底入口）；
-     * 定位签到要求绑定 + 时段内 + 在范围内。
-     */
+    //「已签到」不能点（点第二遍没意义）；「打开官方页」始终能点（那是兜底入口）； 定位签到要求绑定 + 时段内 + 在范围内。
     fun buttonEnabledOf(state: CheckinUiState): Boolean = when {
         state.signing || state.busy -> false
         state.signed -> false
@@ -121,16 +85,9 @@ object CheckinMapper {
         else -> state.canSubmit
     }
 
-    /** 按钮到底是「应用内签」还是「打开官方页」。 */
     fun buttonOpensOfficial(state: CheckinUiState): Boolean =
         state.mode == SignMode.QrCode || state.mode == SignMode.Unknown
 
-    /**
-     * 页面底部的说明。
-     *
-     * 只在**用户还能做点什么**的时候写。已经签完了还劝「去签到」是噪音，
-     * 而且会让人怀疑是不是没签上。
-     */
     fun footerOf(state: CheckinUiState): String? = when {
         !state.bound -> "查寝用的是校园卡那份登录，先在设置里绑定统一身份。"
         state.signed -> null

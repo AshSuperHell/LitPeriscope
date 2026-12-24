@@ -21,7 +21,6 @@ class BathServiceTest {
 
     @Test
     fun `校园网改写用水服务时要认成网络问题而不是登录失效`() {
-        // 校园 Wi-Fi 下服务端回的就是这一句；切移动数据立刻恢复，跟 cookie/openid 无关
         assertTrue(BathService.isNetworkGate("""{"message":"请使用微信客户端访问","success":false}"""))
         assertTrue(
             BathService.isNetworkGate(
@@ -149,7 +148,7 @@ class BathServiceTest {
         assertNotNull("跨天仍留在有效订单列表里的码不应被误杀", crossDay.activeOrder)
         assertEquals("661365", crossDay.activeOrder!!.verificationCode)
 
-        // 同时存在跨天旧单与当日有效单时，优先展示当日单；带秒 currTime 也不得误判全天时段过期
+        //同时存在跨天旧单与当日有效单时，优先展示当日单；带秒 currTime 也不得误判全天时段过期
         val bothRaw = """
             {
               "result": "000000",
@@ -187,7 +186,6 @@ class BathServiceTest {
         )
         assertEquals("222222", both.activeOrder?.verificationCode)
 
-        // 明确标记已取消/已使用的记录仍过滤掉
         val revokedRaw = """
             {
               "result": "000000",
@@ -293,13 +291,11 @@ class BathServiceTest {
         BathController.resolveAndPersistActiveOrder(store, initial, allowClearCached = false, revealDismissed = false)
         assertFalse(store.bathLocalRetained)
 
-        // 普通刷新服务端已销毁（刷完淋浴）：本地保留供吹风机继续使用
         val retained = BathController.resolveAndPersistActiveOrder(store, null, allowClearCached = false, revealDismissed = false)
         assertNotNull(retained)
         assertEquals("836412", retained?.verificationCode)
         assertTrue(store.bathLocalRetained)
 
-        // 显式允许清空（手动取消）：立刻清空
         val cleared = BathController.resolveAndPersistActiveOrder(store, null, allowClearCached = true, revealDismissed = false)
         assertEquals(null, cleared)
         assertEquals("", store.bathActiveCode)
@@ -326,19 +322,16 @@ class BathServiceTest {
         )
         store.bathDismissedOrderNo = "ORD-200"
 
-        // 普通刷新：继续隐藏
         val hidden = BathController.resolveAndPersistActiveOrder(store, active, allowClearCached = false, revealDismissed = false)
         assertEquals(null, hidden)
         assertEquals("", store.bathActiveCode)
         assertEquals("ORD-200", store.bathDismissedOrderNo)
 
-        // 再次预约触发 WATER10007：重新显现并清掉隐藏标记
         val revealed = BathController.resolveAndPersistActiveOrder(store, active, allowClearCached = false, revealDismissed = true)
         assertNotNull(revealed)
         assertEquals("112233", revealed?.verificationCode)
         assertEquals("", store.bathDismissedOrderNo)
 
-        // 再次隐藏后若服务端清空：同步清掉隐藏标记
         store.bathActiveCode = ""
         store.bathDismissedOrderNo = "ORD-200"
         BathController.resolveAndPersistActiveOrder(store, null, allowClearCached = false, revealDismissed = false)

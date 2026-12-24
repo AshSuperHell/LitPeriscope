@@ -7,12 +7,7 @@ import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * 考试安排解析的单元测试。
- *
- * 重点：教务没有单独的考试接口，考试是日历接口里 lx=ks 的事件，
- * 与上课(lx=kb)、选课(lx=xk) 混在同一批数据里，必须正确筛出并转成模型。
- */
+//重点：教务没有单独的考试接口，考试是日历接口里 lx=ks 的事件，与上课(lx=kb)、选课(lx=xk) 混在同一批数据里，必须正确筛出并转成模型。
 class ExamLogicTest {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -62,7 +57,6 @@ class ExamLogicTest {
 
     @Test
     fun `学期代码可读化`() {
-        // 与 ExamScreen.termLabelOf 同规则：2026-2027-1 → 2026-2027 学年第一学期
         fun label(code: String): String {
             val parts = code.split("-")
             if (parts.size < 3) return code

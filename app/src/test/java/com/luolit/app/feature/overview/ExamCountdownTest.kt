@@ -7,12 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 概览页考试倒计时的取数规则。
- *
- * 这张卡的价值全在「还剩几天」上，选错一条比不显示更糟：
- * 考完的场次还挂着、今天的考完了不说、或者顺序乱了，都会让人误判。
- */
+//这张卡的价值全在「还剩几天」上，选错一条比不显示更糟：考完的场次还挂着、今天的考完了不说、或者顺序乱了，都会让人误判。
 class ExamCountdownTest {
 
     private val today = LocalDate.of(2026, 11, 10)
@@ -45,7 +40,6 @@ class ExamCountdownTest {
 
     @Test
     fun `今天已经考完的那场不出现`() {
-        // 11:00 结束，此刻 20:00 —— 考完了就该消失，而不是显示「今天」
         val out = upcomingExams(listOf(exam("2026-11-10")), today, now = 20 * 60)
         assertTrue(out.isEmpty())
     }

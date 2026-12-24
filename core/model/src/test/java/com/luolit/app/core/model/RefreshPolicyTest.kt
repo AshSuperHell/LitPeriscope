@@ -4,13 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 「启动时要不要自动刷教务」的判据。
- *
- * 这组守的是一个真实缺陷：老实现只看「缓存超过 5 分钟」，完全不看设置里
- * 那个「自动刷新」开关 —— 用户明明关掉了，每次打开 App 还是悄悄打一遍教务。
- * 开关拨了不生效，比没有开关更糟。
- */
+//开关拨了不生效，比没有开关更糟。
 class RefreshPolicyTest {
 
     @Test
@@ -27,7 +21,7 @@ class RefreshPolicyTest {
 
     @Test
     fun `没有缓存时即使开关关着也要刷`() {
-        // 界面是空的，不刷只能一直显示「加载中」—— 这不是自动刷新，是首次加载
+        //界面是空的，不刷只能一直显示「加载中」，这不是自动刷新，是首次加载
         assertTrue(
             shouldAutoRefreshOnStart(
                 loggedIn = true,
@@ -89,8 +83,7 @@ class RefreshPolicyTest {
 
     @Test
     fun `没有缓存时不看年龄`() {
-        // ageSeconds 为 null 但 hasSnapshot 为 true 是自相矛盾的状态；
-        // 这里守的是「不因此崩溃、按过期处理」
+        //这里守的是「不因此崩溃、按过期处理」
         assertTrue(
             shouldAutoRefreshOnStart(
                 loggedIn = true,

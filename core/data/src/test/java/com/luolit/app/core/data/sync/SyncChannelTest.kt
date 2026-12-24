@@ -9,14 +9,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 分通道同步的核心约定。
- *
- * 这一组守两件事：
- *  - **内容哈希不含打包时刻与设备名** —— 否则内容没改、只是重新打包，就会被误判成
- *    「云端被改过」，该覆盖的时候走了合并，用户刚删掉的考试又被加回来；
- *  - **三类数据各有各的文件与基线** —— 改主题不该让考试的基线失效。
- */
 class SyncChannelTest {
 
     private fun exam(course: String, id: String = "", start: String = "09:00") = Exam(
@@ -104,12 +96,8 @@ class SyncChannelTest {
         assertFalse(TimetableSync().hasLessons)
     }
 
-    /*
-     * 「云端课表是空的」必须能被识别出来。
-     *
-     * 同步里用它决定「要不要拿云端覆盖本机」：另一台设备刚装好、没登录教务时
-     * 会上传一份空课表，如果照着覆盖，本机完整的课表就没了。
-     */
+    //「云端课表是空的」必须能被识别出来。
+    //同步里用它决定「要不要拿云端覆盖本机」：另一台设备刚装好、没登录教务时会上传一份空课表，如果照着覆盖，本机完整的课表就没了。
     @Test
     fun `只有周次没有课节的课表也算空`() {
         val weeksWithoutLessons = listOf(
@@ -150,12 +138,6 @@ class SyncChannelTest {
         assertEquals("", SyncCodec.sha256("   "))
     }
 
-    /*
-     * 「内容没变就不上传」的判据。
-     *
-     * 这两条守的是「切个页面就弹同步提示」那个真机现象：以前每一路都无条件 PUT，
-     * 于是用户什么都没改也会被告知「考试已覆盖云端」。
-     */
     @Test
     fun `重新打包但内容相同 哈希相等 因此可以跳过上传`() {
         val local = ExamSync(at = 100L, from = "A", exams = listOf(exam("数据结构")))
@@ -192,13 +174,6 @@ class SyncChannelTest {
         )
     }
 
-    /*
-     * 一次性覆盖指令（`CoverNext`）。
-     *
-     * 它要解决的场景：用户在 A 删掉一场考试、点「上传本机」，B 下次同步若只看到
-     * 「云端内容变了」会走并集，把删掉的那条并回来 —— 删除传不过去。
-     * 指令让 B 整份覆盖，删除才真的生效。
-     */
     @Test
     fun `覆盖指令必须参与内容哈希`() {
         val plain = ExamSync(exams = listOf(exam("数据结构")))

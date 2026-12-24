@@ -12,9 +12,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * 接收 AlarmManager 定期保活唤醒广播，先链式排定下一次 15 分钟闹钟，再异步执行轻量探活。
- */
 class KeepAliveReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -27,10 +24,10 @@ class KeepAliveReceiver : BroadcastReceiver() {
             return
         }
 
-        // 先排定下一轮，避免探活超时或被中断导致链式调度断裂
+        //先排定下一轮，避免探活超时或被中断导致链式调度断裂
         KeepAliveScheduler.scheduleNext(appContext, store)
 
-        // 持有短时 PARTIAL_WAKE_LOCK，避免 goAsync() 期间系统重新进入深睡冻结协程/WebView 定时器
+        //持有短时 PARTIAL_WAKE_LOCK，避免 goAsync() 期间系统重新进入深睡冻结协程/WebView 定时器
         val wakeLock = runCatching {
             appContext.getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "litkb:KeepAlive")

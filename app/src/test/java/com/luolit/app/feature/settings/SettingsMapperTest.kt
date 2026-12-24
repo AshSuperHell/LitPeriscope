@@ -22,13 +22,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 设置页的分组逻辑。
- *
- * 重点不在「行画得对不对」，而在**说的对不对**：设置页最危险的错是文案掩盖事实
- * （统一身份过期了还写「已登录」、开关开着但系统不让发通知却不说）。这类判断
- * 全在 mapper 里，所以在这里测。
- */
 class SettingsMapperTest {
 
     private val noop: SettingsActions = object : SettingsActions {
@@ -128,8 +121,6 @@ class SettingsMapperTest {
 
     private fun List<SettingsSectionUi>.valuesOf(key: String): String? = when (val row = row(key)) {
         is SettingsRowUi.Info -> row.value
-        // 「统一身份」那一行从纯展示改成了可点的绑定入口（它得能打开 CardLoginActivity），
-        // 但「说的什么」这条契约没变，所以两种行都要能读。
         is SettingsRowUi.Action -> row.value
         else -> null
     }
@@ -148,14 +139,12 @@ class SettingsMapperTest {
         val rows = sections(
             account = SettingsUiState.AccountUi(eduLoggedIn = false, expired = true),
         )
-        // 「未登录」会让人以为自己退出过；「失效」才说得清是对方踢的
         assertEquals("登录已失效", rows.valuesOf("account-edu"))
     }
 
     @Test
     fun `教务账户行自己就是登录入口`() {
-        // 不再单列一行「登录」：账户行可点，点它就去登录页。
-        // 只展示不能点的那一版，用户知道「失效了」却没有任何入口能修好。
+        //只展示不能点的那一版，用户知道「失效了」却没有任何入口能修好。
         var loginRequested = false
         var cardRequested = false
         val actions = object : SettingsActions by noop {
@@ -180,7 +169,6 @@ class SettingsMapperTest {
         assertTrue("点统一身份认证去绑卡页", cardRequested)
     }
 
-    /* ---------------- 自动登录 ---------------- */
 
     @Test
     fun `设置页不再展示两个自动登录前端开关以防误触`() {
@@ -243,7 +231,6 @@ class SettingsMapperTest {
                 exactAlarmAllowed = false,
             ),
         )
-        // 不再用 footer 写长句：缺哪项就给哪一行入口，标题本身就是结论
         assertNull(rows.first { it.key == "notify" }.footer)
         val keys = rows.first { it.key == "notify" }.rows.map { it.key }
         assertTrue(keys.contains("notify-perm-notification"))
@@ -269,7 +256,6 @@ class SettingsMapperTest {
     @Test
     fun `一个提醒都没开时不啰嗦系统权限`() {
         val rows = sections(notify = NotifyUiState(notificationsAllowed = false))
-        // 没开任何提醒时提「通知权限缺失」是噪音：用户根本没打算要提醒
         assertNull(rows.first { it.key == "notify" }.footer)
         val keys = rows.first { it.key == "notify" }.rows.map { it.key }
         assertTrue("同理也不该给「去开权限」的入口：$keys", keys.none { it.startsWith("notify-perm-") })
@@ -309,7 +295,6 @@ class SettingsMapperTest {
         )
         val notify = rows.first { it.key == "notify" }.rows
         val keys = notify.map { it.key }
-        // 精确闹钟是允许的，就不该出现「允许精确闹钟」这一行
         assertTrue("缺通知权限要有出口：$keys", keys.contains("notify-perm-notification"))
         assertTrue("缺精确闹钟要有出口：$keys", keys.contains("notify-perm-alarm"))
         assertFalse("电池优化已经放开了：$keys", keys.contains("notify-perm-battery"))
@@ -364,7 +349,6 @@ class SettingsMapperTest {
 
     @Test
     fun `网盘配置行只给入口，不在行尾塞账号`() {
-        // 账号邮箱塞在行尾会被截成「a21472481@163.…」，还不如只留大字标题
         val rows = sections(dav = DavUiState(server = "", user = "me@example.com", hasPassword = true))
         val row = rows.row("dav-config") as SettingsRowUi.Action
         assertEquals("服务器与账号", row.title)
@@ -373,8 +357,7 @@ class SettingsMapperTest {
 
     @Test
     fun `网盘操作结果必须在组里看得见`() {
-        // `dav.message` 以前只写进状态、界面上没有任何一行渲染 —— 点「从网盘取回」
-        // 什么都不显示，看起来就是没反应。成功与失败分开两种行，图标也不同。
+        //什么都不显示，看起来就是没反应。
         val ok = sections(dav = DavUiState(message = "云端与本机一致，不需要导入", messageOk = true))
         assertEquals(
             "云端与本机一致，不需要导入",
@@ -535,9 +518,7 @@ class SettingsMapperTest {
 
     @Test
     fun `没有消费方的偏好不能出现在设置页`() {
-        // 字号 / 触感 / AMOLED / dock / 课表视图 / 课表天数 / 隐藏空周末都曾在偏好层有读写，
-        // 但渲染层一次也没读过。2026-12-04 连底层偏好一起删了，这里留一条反悔守卫：
-        // 谁把这些 key 加回设置页，必须先给出消费方。
+        //谁把这些 key 加回设置页，必须先给出消费方。
         val allKeys = sections().flatMap { it.rows }.map { it.key }
         listOf(
             "appearance-font", "appearance-haptics", "appearance-amoled",
@@ -555,7 +536,6 @@ class SettingsMapperTest {
 
     @Test
     fun `同步时间跨天带日期`() {
-        // 凌晨看到「3:15」不知道是哪天，是这个项目修过一次的旧问题
         val at = SettingsMapper.at(2026, 12, 1, 3, 15)
         val now = SettingsMapper.at(2026, 12, 4, 10, 0)
         val label = SettingsMapper.syncTimeLabel(at, now)
@@ -589,13 +569,9 @@ class SettingsMapperTest {
         )
     }
 
-    /* ---------------- 自动刷新 ---------------- */
 
     @Test
     fun `自动刷新默认两个都关`() {
-        // 这是「有没有消费方」那条判据的反面：定时刷新有真实代价（后台请求、
-        // 耗电、可能撞教务风控），代价必须由用户知情地选择，所以默认关、
-        // 且必须有一个可见的开关 —— 不能像自动重登那样只看「有没有凭证」。
         val state = RefreshUiState()
         assertFalse(state.eduOn)
         assertFalse(state.cardOn)
@@ -606,7 +582,6 @@ class SettingsMapperTest {
 
     @Test
     fun `没打开的科目不显示间隔选项`() {
-        // 关着却给一个能改的间隔，会让人以为改完就生效了
         val off = sections().flatMap { it.rows }.map { it.key }
         assertFalse(off.contains("refresh-edu-interval"))
         assertFalse(off.contains("refresh-card-interval"))
@@ -620,8 +595,8 @@ class SettingsMapperTest {
 
     @Test
     fun `自动刷新的 footer 要说清它只在应用运行时生效`() {
-        // 最容易误解的一条：用户会拿它当「后台保活」，以为关屏也一直刷。
-        // 打开之后必须显式说清差别，而不是等用户发现数字没变。
+        //最容易误解的一条：用户会拿它当「后台保活」，以为关屏也一直刷。
+        //打开之后必须显式说清差别，而不是等用户发现数字没变。
         val on = sections(refresh = RefreshUiState(eduOn = true))
         val footer = on.first { it.key == "refresh" }.footer
         assertNotNull(footer)
@@ -630,7 +605,6 @@ class SettingsMapperTest {
 
     @Test
     fun `自动刷新的间隔都是可读的中文`() {
-        // 60 分钟写成「60 分钟」也能懂，但列表里一堆分钟数不如「1 小时」
         assertEquals("30 分钟", RefreshUiState.label(30))
         assertEquals("1 小时", RefreshUiState.label(60))
         assertEquals("6 小时", RefreshUiState.label(360))
@@ -647,24 +621,19 @@ class SettingsMapperTest {
         assertNull(row.subtitle)
     }
 
-    /* ---------------- 概览卡片编排 ---------------- */
 
     private fun List<SettingsRowUi>.sortable(key: String) = first { it.key == key } as SettingsRowUi.Sortable
 
     @Test
     fun `概览编排按默认顺序列出全部卡片`() {
-        // 模型、持久化、概览页渲染全都在，缺的一直是写入口 —— 这一页就是它
         val rows = sections().first { it.key == "overview" }.rows
         val order = rows.filterIsInstance<SettingsRowUi.Sortable>().map { it.title }
         assertEquals(OverviewSection.entries.map { it.label }, order)
-        // 全部可见时，「至少留一张」那条规则还没生效，八张都关得掉
         assertTrue(rows.filterIsInstance<SettingsRowUi.Sortable>().all { it.canHide })
     }
 
     @Test
     fun `只剩一张可见时它关不掉，并且要说清为什么`() {
-        // 整页空白会被当成加载失败，而不是「我自己全关了」。所以最后一张要置灰，
-        // 但只置灰不解释会被读成 bug —— 副标题必须写出来。
         val layout = OverviewLayout.Default.copy(
             hidden = OverviewSection.entries.drop(1).toSet(),
         )
@@ -677,7 +646,6 @@ class SettingsMapperTest {
 
     @Test
     fun `隐藏的卡片仍留在列表里且保留原位置`() {
-        // 关掉之后从列表里消失的话，用户想再打开就得翻遍整页找它
         val layout = OverviewLayout.Default.withVisible(OverviewSection.Power, false)
         val rows = sections(overview = layout).first { it.key == "overview" }.rows
         val keys = rows.filterIsInstance<SettingsRowUi.Sortable>().map { it.key }
@@ -692,9 +660,6 @@ class SettingsMapperTest {
 
     @Test
     fun `上下移点的是对应那张卡和方向`() {
-        // 三个写方法曾经零调用（`moveOverviewSection` / `setOverviewSectionVisible` /
-        // `resetOverview`），接错方向是这一页最容易犯的错：上移变成下移不会崩，
-        // 只是「点上去它往下走了」。
         val moved = mutableListOf<Pair<OverviewSection, Boolean>>()
         val toggled = mutableListOf<Pair<OverviewSection, Boolean>>()
         var reset = false
@@ -748,23 +713,18 @@ class SettingsMapperTest {
         assertFalse("最后一张下面没有东西", last.canDown)
     }
 
-    /* ---------------- 退出 ---------------- */
 
     @Test
     fun `没有解绑校园卡这一行，退出统一身份时一起清`() {
-        // 校园卡走的就是统一身份认证，不该再摆一个「解绑校园卡」的另一套说法。
-        // 退统一身份时卡、电费、澡堂、查寝本来就一起清（见 TaskViewModel.logoutSso）。
         val bound = sections(account = SettingsUiState.AccountUi(cardLoggedIn = true))
         assertNull("没有「解绑校园卡」这个说法", bound.row("account-card-unbind"))
         assertEquals("统一身份认证", (bound.row("account-card") as SettingsRowUi.Action).title)
     }
 
-    /* ---------------- 自动重登重试 ---------------- */
 
     @Test
     fun `被动态码挡住时才给重试入口`() {
-        // 熔断是永久的：`canAttempt` 看到 blockedReason 非空就返回 false。
-        // 没有这个按钮，用户只能等下次自己撞上，或者重新存一遍凭证（要求他记得密码）。
+        //没有这个按钮，用户只能等下次自己撞上，或者重新存一遍凭证（要求他记得密码）。
         val blocked = sections(
             account = SettingsUiState.AccountUi(
                 sso = AutoLoginUiState(enabled = true, blockedReason = "被动态码挡住"),
@@ -801,7 +761,6 @@ class SettingsMapperTest {
         assertEquals("重登失败（2.1s）：仍要求动态码", info!!.title)
     }
 
-    /* ---------------- 诊断 ---------------- */
 
     @Test
     fun `没有日志时不给清空入口`() {
@@ -818,7 +777,6 @@ class SettingsMapperTest {
         )
         assertEquals("42 行", (rows.row("diag-view") as SettingsRowUi.Action).value)
         assertNotNull(rows.row("diag-clear"))
-        // 首页入口不再写右侧小字
         assertNull(
             (home(SettingsUiState(diagnostic = DiagnosticUiState(logLines = 42), versionName = "1.1.1"))
                 .first { it.key == "nav-diagnostic" } as SettingsRowUi.Action).value,
@@ -827,7 +785,6 @@ class SettingsMapperTest {
 
     @Test
     fun `诊断只说有没有凭证，不出现学号`() {
-        // 这一页很可能被截图发给别人。日志本身已经脱敏，界面再漏一个学号就前功尽弃。
         val rows = sections(
             diagnostic = DiagnosticUiState(eduCredential = true, ssoCredential = false),
         )
@@ -836,8 +793,6 @@ class SettingsMapperTest {
 
     @Test
     fun `自动重登次数摆在诊断页上`() {
-        // 这一行是为了不用 adb 也能回答「为什么又掉线了」：次数摆出来，
-        // 「今天已经登了 6 次」这种异常一眼可见，而不是等学校把账号锁了才发现。
         val never = sections(diagnostic = DiagnosticUiState(autoLoginToday = 0))
         val neverRow = never.row("diag-auto-login") as SettingsRowUi.Info
         assertEquals("0 / 0 / 0", neverRow.value)
@@ -859,13 +814,10 @@ class SettingsMapperTest {
 
     @Test
     fun `自动重登行不是开关`() {
-        // 上一轮刚把「要不要自动重登」这个开关删掉（判据是「有没有凭证」，
-        // 不是「用户记不记得拨」）。这一行只负责显示，别让它长成开关的样子。
         val rows = sections(diagnostic = DiagnosticUiState(autoLoginToday = 2))
         assertTrue(rows.row("diag-auto-login") is SettingsRowUi.Info)
     }
 
-    /* ---------------- 二级菜单 ---------------- */
 
     private fun home(
         state: SettingsUiState = SettingsUiState(versionName = "1.1.1"),
@@ -874,8 +826,6 @@ class SettingsMapperTest {
     @Test
     fun `首页只列分组入口，退出不在其中`() {
         val keys = home().map { it.key }
-        // 「概览卡片」跟在外观后面、「诊断」垫底：两个都是低频页，
-        // 但一个改的是首页内容、一个是排错用的。
         assertEquals(
             listOf(
                 "nav-account", "nav-appearance", "nav-overview", "nav-pages", "nav-notify",
@@ -883,7 +833,7 @@ class SettingsMapperTest {
             ),
             keys,
         )
-        // 退出是破坏性操作，塞在首页入口列表里容易被误点；它在账户页最底下
+        //退出是破坏性操作，塞在首页入口列表里容易被误点；它在账户页最底下
         assertTrue("退出不该出现在设置首页", keys.none { it.contains("signout") })
     }
 
@@ -922,7 +872,6 @@ class SettingsMapperTest {
     @Test
     fun `每个分组页只出自己那一组`() {
         val state = SettingsUiState(versionName = "1.1.1")
-        // 账户页例外：它还接自动登录组（同一件事的两半）与最底下的退出组
         SettingsPage.entries.filter { it != SettingsPage.Account }.forEach { page ->
             val sections = SettingsMapper.sectionsFor(page, state, NOW, noop)
             assertEquals("${page.label} 页应当只有一组", 1, sections.size)
@@ -932,7 +881,6 @@ class SettingsMapperTest {
 
     @Test
     fun `首页账户入口用三个状态点表示教务、统一身份与网盘`() {
-        // 教务活着、统一身份死了、网盘没配：绿 / 黄 / 黄
         val rows = home(
             SettingsUiState(
                 account = SettingsUiState.AccountUi(eduLoggedIn = true, cardLoggedIn = false),
@@ -961,8 +909,7 @@ class SettingsMapperTest {
 
     @Test
     fun `液态玻璃开关在开和关时说清代价`() {
-        // 开关本身是个 Toggle，但两个副标题必须让人看懂「关掉换到什么」——
-        // 只说「液态玻璃」没人知道关掉会发生什么。
+        //开关本身是个 Toggle，但两个副标题必须让人看懂「关掉换到什么」
         val on = sections(appearance = AppearanceUiState(glass = true))
             .row("appearance-glass") as SettingsRowUi.Toggle
         val off = sections(appearance = AppearanceUiState(glass = false))
@@ -974,8 +921,7 @@ class SettingsMapperTest {
 
     @Test
     fun `玻璃开关和取色是两个独立开关`() {
-        // 两个都是外观组里的 Toggle，改一个不能顺带改另一个 ——
-        // 它们背后是两条不同的偏好，共用一次 update 很容易写成互相覆盖。
+        //两个都是外观组里的 Toggle，改一个不能顺带改另一个
         val rows = sections(appearance = AppearanceUiState(dynamicColor = false, glass = true))
         assertTrue((rows.row("appearance-glass") as SettingsRowUi.Toggle).checked)
         assertTrue(!(rows.row("appearance-dynamic") as SettingsRowUi.Toggle).checked)
@@ -1012,7 +958,6 @@ class SettingsMapperTest {
         assertEquals(SettingsPage.Notify, opened)
     }
 
-    /* ---------------- 页面设置 ---------------- */
 
     @Test
     fun `页面设置列出五页，概览与课表不可关`() {
@@ -1028,11 +973,9 @@ class SettingsMapperTest {
             listOf("pages-overview", "pages-schedule", "pages-exams", "pages-grades", "pages-campus"),
             toggles.map { it.key },
         )
-        // 关不掉的两行：onChange 为 null（开关置灰），副标题直说「固定显示」
         val fixed = toggles.filter { it.onChange == null }
         assertEquals(listOf("pages-overview", "pages-schedule"), fixed.map { it.key })
         fixed.forEach { assertEquals("固定显示", it.subtitle) }
-        // 能关的行不给副标题，行高才整齐
         toggles.filter { it.onChange != null }.forEach { assertNull(it.subtitle) }
         assertNotNull(rows.first { it.key == "pages-reset" })
     }
@@ -1097,8 +1040,6 @@ class SettingsMapperTest {
 
     @Test
     fun `关掉校园生活后设置首页回落出澡堂与查寝`() {
-        // 标签关掉之后，澡堂 / 查寝只剩概览卡那两条**有数据条件**的入口，
-        // 而人恰恰是没订单、没绑定时才最需要进去。没有这条回落就是死路。
         var opened = ""
         val sections = SettingsMapper.homeSections(
             SettingsUiState(
@@ -1120,9 +1061,6 @@ class SettingsMapperTest {
 
     @Test
     fun `统一身份那一行必须点得动`() {
-        // 这一行曾经是纯展示的 Info：界面说得清「未登录」，但没有任何入口能打开
-        // `CardLoginActivity`，于是余额卡永远红着「登录已失效」而用户无处可点。
-        // 只有 Action 才带 onClick —— 换回 Info 这条用例会编译不过。
         var bound = false
         val actions = object : SettingsActions by noop {
             override fun bindCard() {
@@ -1143,8 +1081,6 @@ class SettingsMapperTest {
 
     @Test
     fun `统一身份失效与从没绑过说的不是同一句`() {
-        // 「未绑定」会让人以为自己没操作过；「已失效」才说得清是对方踢的、
-        // 且数字还在盘上。这两种情况的下一步也不同：一个是首次绑定，一个是重绑。
         val fresh = sections(account = SettingsUiState.AccountUi(cardLoggedIn = false))
         assertEquals("未绑定", fresh.valuesOf("account-card"))
 
@@ -1175,7 +1111,7 @@ class SettingsMapperTest {
     }
 
     private companion object {
-        /** 固定时刻，避免用例随「今天」漂移。 */
+        //固定时刻，避免用例随「今天」漂移。
         val NOW: Long = SettingsMapper.at(2026, 12, 4, 19, 0)
     }
 }

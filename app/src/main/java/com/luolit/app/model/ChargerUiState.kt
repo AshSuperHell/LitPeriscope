@@ -1,6 +1,5 @@
 package com.luolit.app.model
 
-/** 顶部位置选择器的三个校内校区。 */
 enum class ChargerArea(val label: String, val stationId: Long?) {
     Kaiyuan("开元校区", 43137806L),
     Wangcheng("王城校区", 29733545L),
@@ -8,12 +7,10 @@ enum class ChargerArea(val label: String, val stationId: Long?) {
     ;
 
     companion object {
-        /** 校园内三个站点。 */
         val campusStationIds: Set<Long> = setOf(43137806L, 29733545L, 43137805L)
     }
 }
 
-/** 设备列表筛选/排序方式。默认按距离递增。 */
 enum class ChargerSort(val label: String) {
     Distance("距离最近"),
     Available("空闲最多"),

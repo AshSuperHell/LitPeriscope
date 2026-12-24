@@ -12,9 +12,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/**
- * 课前 15 分钟通知调度器：每次仅注册最近即将触发的一堂课，触发后再链式排下一堂。
- */
 object ClassReminderScheduler {
 
     private const val REQUEST_CODE = 3101

@@ -37,12 +37,6 @@ private sealed interface AnnouncementLoad {
     data class Failed(val message: String) : AnnouncementLoad
 }
 
-/**
- * 公告：从 GitHub 仓库根目录的 `ANNOUNCEMENT.md` 读取正文。
- *
- * 打开即拉一次，右上角「刷新」重新请求；失败时给出原因与重试入口。
- * Markdown 清洗复用更新说明那套 [parseReleaseNoteBlocks]，两类内容排版一致。
- */
 @Composable
 internal fun AnnouncementSheet(onDismiss: () -> Unit) {
     val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))

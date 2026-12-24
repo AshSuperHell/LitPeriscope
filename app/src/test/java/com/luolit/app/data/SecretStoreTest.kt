@@ -13,12 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * [SecretStore] 凭证存储测试：
- *  - 旧版 `credentials` 键向 [SecretStore.Scope.Sso] 的迁移；
- *  - 损坏密文读取失败时不崩溃并自动清理；
- *  - [SecretStore.forget] / [SecretStore.forgetAll] 清除范围。
- */
+//损坏密文读取失败时不崩溃并自动清理
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SecretStoreTest {

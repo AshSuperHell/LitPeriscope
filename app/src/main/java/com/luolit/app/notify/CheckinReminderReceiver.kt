@@ -17,9 +17,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * 每天 20:35 触发一次：静默核对今晚是否需要查寝签到，需要时发本地通知引导一键定位签到。
- */
 class CheckinReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -31,7 +28,6 @@ class CheckinReminderReceiver : BroadcastReceiver() {
             return
         }
 
-        // 先链式排好明天的 20:35
         CheckinReminderScheduler.scheduleNextDay(appContext, store)
 
         val today = LocalDate.now().toString()
@@ -57,7 +53,7 @@ class CheckinReminderReceiver : BroadcastReceiver() {
                     evaluateAndNotify(appContext, store, today)
                     true
                 }
-                // 超时不能静默吞掉：换票或网络慢时回退到兜底通知，避免考勤日完全漏提醒。
+                //超时不能静默吞掉：换票或网络慢时回退到兜底通知，避免考勤日完全漏提醒。
                 if (finished == null && store.preference.checkinReminderLastDate != today) {
                     AuthLog.record("Checkin", "20:35 timeout fallback notify")
                     store.preference.checkinReminderLastDate = today

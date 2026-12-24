@@ -25,7 +25,6 @@ class HomeworkFilterTest {
         val filtered = filterCurrentTermHomeworks(items, termCourses)
         assertEquals(listOf("1", "2"), filtered.map { it.id })
 
-        // 课表快照为空时退回全部
         assertEquals(items, filterCurrentTermHomeworks(items, emptyList()))
     }
 

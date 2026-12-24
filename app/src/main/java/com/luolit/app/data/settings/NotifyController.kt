@@ -18,17 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * 提醒开关（课前 / 低电费 / 晚间查寝）、统一身份保活探针，以及这些功能赖以生效的系统权限状态。
- *
- * **为什么开个开关要碰这么多系统组件**：安卓上「我开了提醒」和「提醒真的会响」是两件事。
- * 通知权限被拒、应用在电池优化名单里、精确闹钟被限制，任何一条都会让定时任务静默失效。
- * 所以这里每次改完开关都重新读一遍 [BackgroundHealth]，让设置页能立刻显示「还差哪一步」。
- *
- * **探针的越界处**：`runProbe` 可能换回新的统一身份会话，校园卡与电费得重读磁盘。那两块
- * 不归这里管，所以只调 [onProbeFinished]，由容器接上 `card.reload()` / `power.reload()`。
- * 与 `DavController.onImported` 同一套做法：回调是可变的，因为容器先于 ViewModel 创建。
- */
+//通知权限被拒、应用在电池优化名单里、精确闹钟被限制，任何一条都会让定时任务静默失效。
 class NotifyController(
     private val store: Store,
     private val events: AppEvents,
@@ -39,14 +29,11 @@ class NotifyController(
     private val _ui = MutableStateFlow(read())
     val ui: StateFlow<NotifyUiState> = _ui.asStateFlow()
 
-    /** 探针跑完（可能换回了新会话）：外壳去重读校园卡与电费。 */
     var onProbeFinished: () -> Unit = {}
 
-    /** 提醒或保活开关变化后通知外部按开关自动上传 WebDAV。 */
     var onChanged: () -> Unit = {}
 
     private fun read(probeBusy: Boolean = false): NotifyUiState {
-        // 系统查询偶尔会抛（个别 ROM 的 PowerManager 空实现），坏一台机器不该让设置页白屏
         val health = runCatching { BackgroundHealth.check(store.appContext) }
             .getOrDefault(BackgroundHealth.Snapshot())
         return NotifyUiState(
@@ -65,7 +52,6 @@ class NotifyController(
         )
     }
 
-    /** 导入同步包后重读提醒开关并同步全部系统调度器。 */
     fun reload() {
         runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
@@ -73,23 +59,14 @@ class NotifyController(
         _ui.update { read(probeBusy = it.probeBusy) }
     }
 
-    /** 重新对一遍系统权限与定时任务（从系统设置页返回时调）。 */
     fun refreshHealth() {
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         _ui.update { read(probeBusy = it.probeBusy) }
     }
 
-    /* ---------------- 系统设置快捷入口 ---------------- */
 
-    /**
-     * 跳到系统的通知 / 电池优化 / 精确闹钟页。
-     *
-     * 这三条以前只有诊断没有出口：页脚准确写着「还差通知权限」，而跳转的 Intent
-     * 工厂写好了却零调用 —— 用户被诊断出问题，却拿不到修的办法（`docs/DEFECTS.md` D16）。
-     *
-     * 用 Application context 启动必须带 `NEW_TASK`。启动失败（个别 ROM 裁掉了这个
-     * Activity）要用 toast 说出来，**不能静默** —— 静默失败正是这一条缺陷原本的形态。
-     */
+    //用 Application context 启动必须带 NEW_TASK。
+    //启动失败（个别 ROM 裁掉了这个 Activity）要用 toast 说出来，不能静默，静默失败正是这一条缺陷原本的形态。
     private fun startSystem(intent: Intent): Boolean =
         runCatching {
             store.appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -108,12 +85,7 @@ class NotifyController(
     fun openExactAlarmSettings() =
         openSystem(BackgroundHealth.exactAlarmSettingsIntent(store.appContext), "精确闹钟")
 
-    /**
-     * 打开厂商的「后台耗电管理」/ 系统的无限制后台运行入口。
-     *
-     * 国产 ROM 的这道限制读不出来（需要系统签名权限），所以无法判断是否已放行；
-     * 跳转后给一句提示，告诉用户在列表里找到本应用选「允许后台耗电」。
-     */
+    //国产 ROM 的这道限制读不出来（需要系统签名权限），所以无法判断是否已放行； 跳转后给一句提示，告诉用户在列表里找到本应用选「允许后台耗电」。
     fun openBackgroundPowerSettings() {
         val intents = BackgroundHealth.backgroundPowerSettingsIntents(store.appContext)
         for ((index, intent) in intents.withIndex()) {
@@ -193,13 +165,7 @@ class NotifyController(
         events.toast(if (on) "已开启后台保活探针（每 15 分钟）" else "已关闭后台保活探针")
     }
 
-    /**
-     * 手动跑一次探针。
-     *
-     * 跑一次要串三个域（校园卡 / 电费 / 学工），最长 18 秒，所以必须挡重复点击；
-     * 期间用户可能退出登录，因此跑完先比代际，不匹配就整段丢弃 —— 否则会把上一个账号
-     * 的会话结论写进这个账号的状态。
-     */
+    //跑一次要串三个域（校园卡 / 电费 / 学工），最长 18 秒，所以必须挡重复点击； 期间用户可能退出登录，因此跑完先比代际，不匹配就整段丢弃，否则会把上一个账号的会话结论写进这个账号的状态。
     fun runProbeNow() {
         if (_ui.value.probeBusy) return
         val gen = gate.current()
@@ -209,8 +175,8 @@ class NotifyController(
                 KeepAliveProbeJob.runProbe(store.appContext, store, source = "manual")
             }
             if (!gate.isCurrent(gen)) {
-                // 账号已经换了：结论丢弃，但「正在检查…」必须收回来，
-                // 否则 refreshHealth() 会一直保留 probeBusy，按钮再也点不动。
+                //账号已经换了：结论丢弃，但「正在检查…」必须收回来
+                //否则 refreshHealth() 会一直保留 probeBusy，按钮再也点不动。
                 _ui.update { it.copy(probeBusy = false) }
                 return@launch
             }

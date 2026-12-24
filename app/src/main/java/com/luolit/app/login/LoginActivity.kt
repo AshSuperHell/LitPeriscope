@@ -34,22 +34,15 @@ import java.net.URLEncoder
 import java.util.concurrent.Executors
 import org.json.JSONObject
 
-/**
- * 内置登录页。
- *
- * 这里刻意留着原生 WebView + 手写布局，没有搬进 Compose：
- * 教务登录页是一整套第三方表单加验证码，系统 WebView 兼容性最好，
- * 也方便直接读到 HttpOnly 的 JSESSIONID。
- */
+//这里刻意留着原生 WebView + 手写布局，没有搬进 Compose：教务登录页是一整套第三方表单加验证码，系统 WebView 兼容性最好，也方便直接读到 HttpOnly 的 JSESSIONID。
 class LoginActivity : ComponentActivity() {
 
     private var web: WebView? = null
     private var finished = false
     @Volatile private var verifying = false
-    /** 当前主框架是否停在 lit.edu.cn；桥方法只在这时为真才执行。 */
     @Volatile private var trustedSchoolPage = false
 
-    /** 本机已存凭证与本次登录页新输入的待落盘凭证；验证登录通过后再同步写入，避免关闭页面打断或存下错密码。 */
+    //本机已存凭证与本次登录页新输入的待落盘凭证；验证登录通过后再同步写入，避免关闭页面打断或存下错密码。
     @Volatile private var credentials: SecretStore.Credentials? = null
     @Volatile private var ssoCredentials: SecretStore.Credentials? = null
     @Volatile private var pendingEduCreds: SecretStore.Credentials? = null
@@ -134,7 +127,6 @@ class LoginActivity : ComponentActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            // WebSQL 已废弃且这些页面不用它；保留开关只会多一条 lint 警告
             userAgentString = LitApi.UA
         }
         webView.addJavascriptInterface(Bridge(), "LuolitBridge")
@@ -145,16 +137,13 @@ class LoginActivity : ComponentActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                // 新页面重新允许注入一次自动填表
                 lastInjectedUrl = null
-                // 桥只对学校页面开放：跳到站外就立刻失效
                 trustedSchoolPage = SchoolWebHosts.isSchoolUrl(url)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 trustedSchoolPage = SchoolWebHosts.isSchoolUrl(url)
-                // 进到系统里就自动取一次，用户不用手动点「已完成」
                 checkLogin(manual = false)
                 if (!finished && isEduLoggedInUrl(url)) {
                     view.postDelayed({ if (!finished && !verifying) checkLogin(manual = false) }, 750)
@@ -175,7 +164,6 @@ class LoginActivity : ComponentActivity() {
         applyBarAppearance(night)
         webView.loadUrl(LitApi.BASE + "/")
 
-        // 解密凭证可能比页面加载慢，谁先到都等另一个，见 maybeAutoFill
         io.execute {
             val store = SecretStore(applicationContext)
             val loadedEdu = runCatching { store.load(SecretStore.Scope.Edu) }.getOrNull()
@@ -199,19 +187,6 @@ class LoginActivity : ComponentActivity() {
         )
     }
 
-    /*
-     * ------------------------- 自动登录 -------------------------
-     *
-     * 流程：
-     *   onPageFinished → 注入填表脚本（轮询 #L_account/#L_pass，必要时点「密码登录」页签）
-     *   → 脚本回调 requestCaptcha → 原生 GET /yzm?d=... → ONNX 识别
-     *   → 长度必须是 4，否则换图（最多 3 张）
-     *   → 原生注入 XHR POST /new/login（密码 AES-ECB：key = 验证码 ×4，输出 hex）
-     *   → 回调 onLoginResult：code >= 0 就等 Cookie 落盘后 checkLogin；验证码错最多再提 1 次
-     *
-     * 任何一步失败都只是把日志写进 Logcat（TAG=JwAutoLogin），页面仍可手动登录；
-     * 没存过凭证时整段不启动。
-     */
 
     private fun maybeAutoFill() {
         if (finished || !credentialsLoaded) return
@@ -311,7 +286,6 @@ class LoginActivity : ComponentActivity() {
         """.trimIndent()
     }
 
-    /** 取图 + 识别 + 提交。整段跑在 [io] 上，不碰主线程。 */
     private fun fetchAndTry() {
         if (autoDone || finished) return
         val creds = credentials ?: return
@@ -388,7 +362,7 @@ class LoginActivity : ComponentActivity() {
 
         when {
             code >= 0 -> {
-                // Cookie 可能晚一拍才写进 CookieManager，先跳进系统内页再验证 Cookie
+                //Cookie 可能晚一拍才写进 CookieManager，先跳进系统内页再验证 Cookie
                 val view = web
                 view?.postDelayed({
                     if (finished) return@postDelayed
@@ -409,7 +383,6 @@ class LoginActivity : ComponentActivity() {
         if (autoDone) return
         autoDone = true
         Log.w(TAG, "自动登录放弃：$reason")
-        // 页面保持原样、学号密码已经填好：识别失败时提示一句，用户补验证码就能继续
         runOnUiThread { toast("自动登录未完成：$reason") }
     }
 
@@ -486,7 +459,6 @@ class LoginActivity : ComponentActivity() {
             verifyThenFinish(candidates, url, manual)
             return
         }
-        // HttpOnly 之外的补充 Cookie 读 document.cookie 兜底
         view.evaluateJavascript("document.cookie") { value ->
             val js = value?.trim()?.trim('"')?.replace("\\u003d", "=")?.replace("\\u0026", "&")
             val combined = collectCookieCandidates(js)
@@ -520,7 +492,7 @@ class LoginActivity : ComponentActivity() {
         return out.toList()
     }
 
-    /** 必须先通过 `/new/desktop/getCalendar` 验证，多候选 Cookie 逐一试探，必要时探查 WebView 自身请求。 */
+    //必须先通过 /new/desktop/getCalendar 验证，多候选 Cookie 逐一试探，必要时探查 WebView 自身请求。
     private fun verifyThenFinish(candidates: List<String>, pageUrl: String, manual: Boolean) {
         if (finished || verifying) return
         verifying = true
@@ -539,7 +511,7 @@ class LoginActivity : ComponentActivity() {
                 }
             }
             if (okCookie != null) {
-                // 在关闭页面前同步落盘，避免 onDestroy 的 io.shutdownNow() 把加密写入中途掐断。
+                //在关闭页面前同步落盘，避免 onDestroy 的 io.shutdownNow() 把加密写入中途掐断。
                 persistVerifiedCredentials()
             }
             runOnUiThread {
@@ -599,7 +571,6 @@ class LoginActivity : ComponentActivity() {
             if (finished) return@runOnUiThread
             if (isJsonArr && lastVerifiedTryUrl != pendingProbeUrl) {
                 lastVerifiedTryUrl = pendingProbeUrl
-                // WebView 自身已拿到课表数据，说明 CookieManager 刚刚落盘或有路径差异，稍等后再收一次
                 runCatching { CookieManager.getInstance().flush() }
                 web?.postDelayed({ checkLogin(manual = pendingProbeManual) }, 450)
                 return@runOnUiThread
@@ -666,19 +637,16 @@ class LoginActivity : ComponentActivity() {
         const val RESULT_COOKIE = "cookie"
 
         private const val TAG = "JwAutoLogin"
-        /** 验证码错了最多再提一次，别把账号刷锁。 */
         private const val MAX_SUBMITS = 2
-        /** 识别不出来就换图，最多看 3 张。 */
         private const val MAX_REFETCH = 3
 
-        /** 只放行已离开 `login` / `ssoLogin` 页的教务 `/new/` 系统内页。 */
         internal fun isEduLoggedInUrl(url: String?): Boolean {
             if (url.isNullOrBlank() || !url.startsWith(LitApi.BASE)) return false
             val path = runCatching { java.net.URI(url).path }.getOrNull().orEmpty()
             return path.contains("/new/") && !path.contains("login", ignoreCase = true)
         }
 
-        /** 按顺序合并多路径 Cookie，同键值保留首次（更具体路径）的取值。 */
+        //按顺序合并多路径 Cookie，同键值保留首次（更具体路径）的取值。
         internal fun mergeCookiesFirst(vararg headers: String?): String {
             val map = linkedMapOf<String, String>()
             for (header in headers) {
@@ -695,7 +663,7 @@ class LoginActivity : ComponentActivity() {
             return map.entries.joinToString("; ") { "${it.key}=${it.value}" }
         }
 
-        /** 按顺序合并多路径 Cookie，同键值由后传入项覆盖。 */
+        //按顺序合并多路径 Cookie，同键值由后传入项覆盖。
         internal fun mergeCookies(vararg headers: String?): String {
             val map = linkedMapOf<String, String>()
             for (header in headers) {

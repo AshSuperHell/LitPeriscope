@@ -4,20 +4,10 @@ import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 开源许可列表必须与真实依赖对得上。
- *
- * 这份列表是手写的（见 `OpenSourceNotices.kt` 的注释：不引扫描插件）。手写的代价是
- * 会漂移：删了一个库、列表里还留着，或者抄错名字。所以这里做两件事：
- *
- *  1. 列表里每一项都要在 `gradle/libs.versions.toml` 或构建脚本里找得到痕迹；
- *  2. 列表不能为空、不能有重复名字。
- *
- * 反过来（依赖里有、列表里漏了）不强制：传递依赖成百上千，全列出来对用户没有意义。
- */
+//开源许可列表必须与真实依赖对得上。
+//列表不能为空、不能有重复名字。
 class OpenSourceNoticesTest {
 
-    /** 单测的工作目录是模块目录（`app/`），所以根目录是它的上一层。 */
     private val root = File("..").canonicalFile
 
     private fun buildFiles(): String {
@@ -48,8 +38,6 @@ class OpenSourceNoticesTest {
     @Test
     fun `列表里的库都在真实依赖里`() {
         val text = buildFiles().lowercase()
-        // 名字与依赖坐标不是一一对应（Mochi Compose → mochi-compose，JUnit 4 → junit），
-        // 所以按关键词匹配，而不是要求全等。
         val keywords = mapOf(
             "Mochi Compose" to "mochi",
             "Jetpack Compose" to "compose",

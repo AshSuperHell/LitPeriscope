@@ -74,12 +74,6 @@ import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 设置页的公共骨架：标题栏 + 分组列表 + 三个 sheet / 两个确认框。
- *
- * [buildSections] 拿到的是**已经截获了页面意图**的 `actions`：mapper 只会说
- * 「要打开昵称编辑」，页面在这里把它翻成真正的 sheet。
- */
 @Composable
 internal fun SettingsScaffold(
     title: String,
@@ -105,7 +99,6 @@ internal fun SettingsScaffold(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
-        // 不论允许还是拒绝都按用户意图开启提醒开关（非强制），并在设置页同步最新权限状态
         val task = pendingEnableReminder
         pendingEnableReminder = null
         task?.invoke()
@@ -127,8 +120,7 @@ internal fun SettingsScaffold(
         }
     }
 
-    // mapper 拿不到页面自己的状态（它必须是纯函数），所以「打开 sheet」这类意图
-    // 由页面截下来处理，其余原样转发给 ViewModel。
+    //mapper 拿不到页面自己的状态（它必须是纯函数），所以「打开 sheet」这类意图
     val pageActions = remember(actions, enableReminderWithOptionalPermission) {
         PageActions(
             delegate = actions,
@@ -148,9 +140,6 @@ internal fun SettingsScaffold(
 
     val sections = remember(state, nowMillis, pageActions) { buildSections(pageActions) }
 
-    // 用户可能刚从系统设置页回来（开了通知权限、把应用加进白名单）。不重读的话页脚
-    // 还写着「还差通知权限」—— 那是新的谎话，和 D16 原本的问题一样糟。
-    // ON_RESUME 在首次进入时也会触发一次，正好把冷启动后的状态对平。
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { actions.refreshNotifyHealth() }
 
     MochiLazyCompactTitleScaffold(
@@ -161,7 +150,6 @@ internal fun SettingsScaffold(
         sectionsItems(sections)
     }
 
-    /* ---------------- 昵称编辑 ---------------- */
     val editingNick = nicknameEdit
     if (editingNick != null) {
         val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
@@ -197,20 +185,10 @@ internal fun SettingsScaffold(
         }
     }
 
-    /* ---------------- 网盘配置 ---------------- */
     if (davEdit) {
         val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
         LaunchedEffect(davEdit) { sheetState.show() }
-        // 密码框必须是**受控且会累积**的输入：以前这里写死 `value = ""`，
-        // 结果每敲一个字符就被重置回空 —— 界面上连圆点都不出现，落盘的只有最后一个字符。
-        // 「不回显明文」要的是「关掉这张 sheet 后不留在屏幕上」，不是「输入时看不见自己打的字」。
         var davPassDraft by remember { mutableStateOf("") }
-        /*
-         * 关表 = 只是关掉。
-         *
-         * 以前这里会调 `davConfigDone()` 顺手触发一次同步，用户只是进去看了眼账号，
-         * 云端就被动了。同步只该由「自动同步」（刷新 / 改考试）或手动覆盖触发。
-         */
         val closeEditor = { davEdit = false }
         MochiSheet(state = sheetState, onDismiss = closeEditor) {
             MochiSheetHeader(
@@ -267,8 +245,6 @@ internal fun SettingsScaffold(
                         placeholder = "邮箱",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     )
-                    // 密码输入过程中显示圆点，关掉 sheet 后草稿随 composition 一起丢弃，
-                    // 屏幕上不会留下明文；是否已保存只看 placeholder（hasPassword）。
                     MochiListTextFieldRow(
                         value = davPassDraft,
                         onValueChange = {
@@ -284,10 +260,6 @@ internal fun SettingsScaffold(
         }
     }
 
-    /* ---------------- 诊断日志 ---------------- */
-    // 日志可能有几千行，整份塞进列表会把设置页撑爆；这里只给最近 200 行，
-    // 而且是**新的在上** —— 用户打开这一页是为了看「刚才那一下怎么了」。
-    // 想拿完整那份用「复制全部日志」，那个走剪贴板。
     if (diagOpen) {
         val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
         LaunchedEffect(diagOpen) { sheetState.show() }
@@ -321,7 +293,6 @@ internal fun SettingsScaffold(
                         color = MochiTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
-                    // 等宽字体：日志的对齐靠空格，用正文字体会读成一片
                     Text(
                         text = tail.joinToString("\n"),
                         style = TextStyle(
@@ -337,9 +308,6 @@ internal fun SettingsScaffold(
         }
     }
 
-    /* ---------------- 退出确认 ---------------- */
-    // 两个账号分开退，各自确认一次：只退教务不该把统一身份也一起带走。
-    // 都保留本机缓存与 WebDAV 配置，破坏性比「完全退出」小得多。
     MochiConfirmationDialog(
         visible = confirmLogoutEdu,
         onDismissRequest = { confirmLogoutEdu = false },
@@ -407,8 +375,7 @@ internal fun SettingsScaffold(
         ),
     )
 
-    /* ---------------- 保活关闭确认 ---------------- */
-    // 默认开着，关闭等于主动放弃自动续会话；再确认一次，避免误触后以为还保活着
+    //默认开着，关闭等于主动放弃自动续会话；再确认一次，避免误触后以为还保活着
     MochiConfirmationDialog(
         visible = confirmDisableKeepAlive,
         onDismissRequest = { confirmDisableKeepAlive = false },
@@ -431,7 +398,6 @@ internal fun SettingsScaffold(
         ),
     )
 
-    /* ---------------- 网盘数据 ---------------- */
     val remoteStats = state.dav.remoteStats
     MochiConfirmationDialog(
         visible = remoteStats != null,
@@ -447,26 +413,18 @@ internal fun SettingsScaffold(
         ),
     )
 
-    /* ---------------- 开发者 ---------------- */
     if (devsOpen) {
         DevelopersSheet(onDismiss = { devsOpen = false })
     }
 
-    /* ---------------- 开源许可 ---------------- */
     if (licensesOpen) {
         LicensesSheet(onDismiss = { licensesOpen = false })
     }
 
-    /* ---------------- 公告 ---------------- */
     if (announcementOpen) {
         AnnouncementSheet(onDismiss = { announcementOpen = false })
     }
 
-    /*
-     * 「发现新版本」的弹层不在这里：它已经统一搬到 `UpdateDialogHost`（挂在外壳层，
-     * 与 `DavConflictHost` 同级）。这里原来那份是底部 sheet，点「前往下载」只会跳浏览器，
-     * 和新流程（确认 → 应用内下载 → 安装）并存时还会两个弹层一起抢着显示。
-     */
 }
 
 private sealed interface DeveloperLoad {
@@ -478,11 +436,6 @@ private sealed interface DeveloperLoad {
     data class Failed(val message: String) : DeveloperLoad
 }
 
-/**
- * 开发者列表：直接读 GitHub contributors，头像与 login 都从项目数据来。
- *
- * 只有提交邮箱关联了 GitHub 账号的人会出现在这里；Gitee 邮箱的历史作者不会。
- */
 @Composable
 private fun DevelopersSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -621,12 +574,6 @@ private fun GithubAvatar(contributor: GithubContributor, cacheDir: java.io.File?
     }
 }
 
-/**
- * 把「打开页面自己的 sheet / 弹确认框」与「转发到 ViewModel」并在一起。
- *
- * mapper 是纯函数、不持有界面状态，但它需要表达「点这一行打开昵称编辑」。
- * 于是页面实现一个 [SettingsActions]，把这类意图截下来自己处理，其余原样转发。
- */
 private class PageActions(
     private val delegate: SettingsActions,
     private val openNickname: (String) -> Unit,
@@ -654,18 +601,16 @@ private class PageActions(
 
     override fun openAnnouncement() = showAnnouncement()
 
-    // 退出必须确认：直接转给 delegate 会一点就退，用户没机会后悔
+    //退出必须确认：直接转给 delegate 会一点就退，用户没机会后悔
     override fun logoutEdu() = askLogoutEdu()
     override fun logoutSso() = askLogoutSso()
 
     override fun fullLogout() = askFullLogout()
 
-    // 默认开启的保活，关闭前再确认一次；开启直接生效
     override fun setKeepAlive(on: Boolean) {
         if (on) delegate.setKeepAlive(true) else askDisableKeepAlive()
     }
 
-    // 提醒开启时顺手申请一次通知权限（Android 13+），拒绝也不强制阻断开关
     override fun setClassReminder(on: Boolean) {
         if (on) enableReminder { delegate.setClassReminder(true) } else delegate.setClassReminder(false)
     }

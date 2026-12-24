@@ -17,26 +17,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 
-/**
- * 教务自有登录口（`POST /new/login`）的纯接口登录。
- *
- *  - 只要一张 4 位字符验证码（`GET /yzm`），没有滑块、没有企业微信动态码；
- *  - 密码加密是 AES-ECB，key = 验证码重复四次（16 字节），输出小写 hex；
- *  - 登录成功返回 `code >= 0`，会话是 `lljw` 域的 `JSESSIONID`。
- *
- * 流程与网页里那段 jQuery 一一对应：
- *
- * ```
- * GET  /                      拿 JSESSIONID
- * GET  /yzm?d=<ts>            取验证码图 → [CaptchaSolver]
- * POST /new/login             account / pwd(hex) / verifycode
- *   code >= 0                 成功
- *   code == -302              手机端扫码双因素，交给用户手动
- *   其它                      验证码错重试一次；账号密码错立刻停
- * ```
- *
- * 服务端有尝试次数限制（失败会递减），所以识别结果长度不是 4 时不提交，只换图。
- */
 object JwAuth {
 
     private const val BASE = LitApi.BASE
@@ -48,11 +28,6 @@ object JwAuth {
 
     data class Session(val cookie: String)
 
-    /**
-     * 真登录一次。
-     *
-     * @throws ApiException 账号密码错、验证码识别不出来、网络失败。失败不会留下半个会话。
-     */
     suspend fun login(
         account: String,
         password: String,
@@ -114,7 +89,6 @@ object JwAuth {
             if (result == -302) {
                 throw ApiException(false, "需要手机端扫码双因素认证，请手动登录")
             }
-            // 只有验证码错才重提；账号密码错再试也是白扣次数
             if (!message.contains("验证码")) throw ApiException(false, lastError)
             log("验证码不正确，换一张再试")
         }
@@ -127,7 +101,6 @@ object JwAuth {
         return solver?.solve(response.body)?.trim()
     }
 
-    /** 教务登录页的密码加密：key = 验证码 ×4，AES/ECB/PKCS5，输出小写 hex。 */
     fun encryptPassword(password: String, code: String): String {
         val key = (code + code + code + code).toByteArray(Charsets.UTF_8)
         require(key.size == 16) { "验证码不是 4 位" }
@@ -168,12 +141,6 @@ object JwAuth {
         if (referer != null) put("Referer", referer)
     }
 
-    /**
-     * 只打 `lljw` 一个域，按 cookie 名覆盖即可。
-     *
-     * 交给 OkHttp 的 [CookieJar] 之后，`Set-Cookie` 的 Path / 过期时间 / 多值都由它解析，
-     * 不用再自己 `substringBefore(';')`。
-     */
     private class Jar : CookieJar {
         private val store = LinkedHashMap<String, Cookie>()
 

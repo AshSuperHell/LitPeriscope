@@ -16,34 +16,8 @@ import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-/**
- * 设置页：账户、外观、提醒、网盘同步、关于、退出。
- *
- * ## 二级菜单
- *
- * 一级页（[SettingsHomeScreen]）只列五个分组入口，每组右侧带一句现状摘要；
- * 点进去是 [SettingsPageScreen]。原先六组一屏平铺时，二十多行里找「改深浅」
- * 要滚两屏，而设置页最常干的就是这一件事。
- *
- * ## 分工
- *
- * 页面只负责**画**。哪些行该出现、显示什么值、副标题说什么，全在 [SettingsMapper]
- * 里算好 —— 那是纯函数，能在 JVM 单测里跑。设置页最容易出的错不是画错，而是
- * **说错话**：开关开着但系统不让发通知、教务活着而统一身份已过期却只写「已登录」。
- * 这类判断必须可测，所以不能留在 Composable 里。
- *
- * ## 编辑动作（昵称、网盘配置）为什么在 sheet 里
- *
- * 列表行高 52dp，输入框要 60dp 以上。塞进列表会把整组的等高节奏打乱
- * （Mochi 的分组卡片是「一行一行等高」排的）。所以行只显示当前值，点开用 sheet 编辑。
- */
+//设置页最容易出的错不是画错，而是这类判断必须可测，所以不能留在 Composable 里。
 
-/**
- * 设置首页：只列分组入口。
- *
- * 一屏平铺六组、二十多行的话，最常见的两个操作（改深浅、重登）会被淹掉；
- * 分组之后首页只有五行，每组右侧还带一句现状摘要，扫一眼就知道有没有不对的。
- */
 @Composable
 fun SettingsHomeScreen(
     state: SettingsUiState,
@@ -65,13 +39,6 @@ fun SettingsHomeScreen(
     }
 }
 
-/**
- * 一个分组页：账户 / 外观 / 提醒 / 网盘 / 关于。
- *
- * 与首页共用 [SettingsRowView] 与 [SettingsMapper]，只是数据来源换成
- * `SettingsMapper.sectionsFor`。编辑类动作（昵称、网盘配置、退出确认）在两边都要能弹，
- * 所以这些 sheet 的宿主放在 [SettingsScaffold] 这一层，页面本身保持无状态。
- */
 @Composable
 fun SettingsPageScreen(
     page: SettingsPage,
@@ -80,8 +47,7 @@ fun SettingsPageScreen(
     modifier: Modifier = Modifier,
     nowMillis: Long = System.currentTimeMillis(),
 ) {
-    // 诊断页的日志在磁盘上，进来才读一次。`key` 用 page：
-    // 从别的分组页切过来、或者退出再进，都会重读 —— 否则看到的是上次那份。
+    //从别的分组页切过来、或者退出再进，都会重读，否则看到的是上次那份。
     LaunchedEffect(page) {
         if (page == SettingsPage.Diagnostic) actions.refreshDiagnostics()
     }
@@ -96,12 +62,6 @@ fun SettingsPageScreen(
     }
 }
 
-/**
- * 设置页：账户、外观、提醒、网盘同步、关于、退出（一屏平铺版）。
- *
- * 保留给 `@Preview` 和「一次性看全」的场景；真正的一级入口是 [SettingsHomeScreen]
- * 加 [SettingsPageScreen] 的二级结构。
- */
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
@@ -139,10 +99,6 @@ internal data class ReleaseNoteBlock(
     val heading: Boolean = false,
 )
 
-/**
- * 把 Gitee Release 的 Markdown 更新说明清洗成可读的纯文本段落，
- * 去掉 `##`、`**`、`` ` `` 与分割线等原始标记，方便在更新弹窗里直接阅读。
- */
 internal fun parseReleaseNoteBlocks(raw: String?): List<ReleaseNoteBlock> {
     if (raw.isNullOrBlank()) return emptyList()
     val headingRegex = Regex("""^#{1,6}\s+""")
@@ -185,7 +141,6 @@ internal fun parseReleaseNoteBlocks(raw: String?): List<ReleaseNoteBlock> {
 
 
 
-/* ---------------- 预览 ---------------- */
 
 private val previewState = SettingsUiState(
     account = SettingsUiState.AccountUi(

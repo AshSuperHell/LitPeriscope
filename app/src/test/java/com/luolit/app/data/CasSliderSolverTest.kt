@@ -13,9 +13,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 统一身份滑块缺口匹配算法与自动重登熔断/冷却策略测试。
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class CasSliderSolverTest {
@@ -50,7 +47,6 @@ class CasSliderSolverTest {
             }
         }
 
-        // 拼图主体放在 template[12..96, 80..164]，周围留 3px 半透明阴影
         val tplPixels = IntArray(tplW * tplH)
         val inShape = { tx: Int, ty: Int ->
             (tx in 12..96 && ty in 80..164) ||
@@ -64,13 +60,11 @@ class CasSliderSolverTest {
                     inShape(tx - 1, ty) || inShape(tx + 1, ty) ||
                     inShape(tx, ty - 1) || inShape(tx, ty + 1)
                 ) {
-                    // 半透明羽化边缘（alpha=120），应被 >=240 掩膜过滤
                     tplPixels[ty * tplW + tx] = (120 shl 24) or 0x202020
                 }
             }
         }
 
-        // 在 bg 的真实位置挖暗孔，并在干扰位置挖一个相同形状但纹理不同的暗孔
         fun darkenHole(dx: Int) {
             for (ty in 0 until tplH) {
                 for (tx in 0 until tplW) {
@@ -103,8 +97,6 @@ class CasSliderSolverTest {
 
     @Test
     fun `有凭证就能自动重登，不需要开关`() {
-        // 判据只有「本机有没有凭证」。曾经这里还有一个 ssoAutoLoginOn 开关、默认关，
-        // 结果是用户存了密码却一次都不跑 —— 那个洞只有隔天重登时才看得见。
         assertFalse("没凭证时不能试", CasAutoAuth.canAttempt(store))
 
         secretPrefs.edit().putString("credentials.sso", "encrypted-blob").commit()
@@ -113,7 +105,7 @@ class CasSliderSolverTest {
             CasAutoAuth.canAttempt(store, now = 1_000_000L),
         )
 
-        // 即使旧版本曾误触关掉过偏好开关，前端开关移除后仍应按凭证是否存在生效
+        //开关是否生效只看凭证是否存在，不读已移除的前端开关。
         store.preference.ssoAutoLoginOn = false
         assertTrue(
             "旧的开关偏好不应再拦截有凭证的自动重登",
@@ -126,11 +118,9 @@ class CasSliderSolverTest {
         secretPrefs.edit().putString("credentials.sso", "encrypted-blob").commit()
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L))
 
-        // 触发企业微信动态验证码后立刻停止自动尝试
         store.preference.ssoAutoBlockedReason = CasAutoAuth.BLOCKED_DYNAMIC_CODE
         assertFalse(CasAutoAuth.canAttempt(store, now = 1_000_000L))
 
-        // 解绑 / 清除卡片态会清掉熔断标记与当日失败计数
         store.preference.ssoAutoLoginCount = CasAutoAuth.MAX_FAILED_LOGINS_PER_DAY
         store.preference.ssoAutoLastOkAt = 1_000_000L
         store.clearCard()
@@ -139,7 +129,6 @@ class CasSliderSolverTest {
         assertEquals(0L, store.preference.ssoAutoLastOkAt)
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L))
 
-        // 人工恢复（手动重登/重存密码/立即重试）会清掉熔断、冷却与日上限
         store.preference.ssoAutoBlockedReason = CasAutoAuth.BLOCKED_BAD_CREDENTIALS
         store.preference.ssoAutoLastFailAt = 1_000_000L
         store.preference.ssoAutoLoginCount = CasAutoAuth.MAX_FAILED_LOGINS_PER_DAY
@@ -149,20 +138,17 @@ class CasSliderSolverTest {
         assertEquals(0, store.preference.ssoAutoLoginCount)
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L + 1_000L))
 
-        // 普通滑块/网络失败进入 5 分钟冷却期
         store.preference.ssoAutoLastFailAt = 1_000_000L
         assertFalse(CasAutoAuth.canAttempt(store, now = 1_000_000L + 60_000L))
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L + 6 * 60_000L))
 
-        // 前台主动刷新（bypassCooldown = true）只受 12 秒防抖约束，不被 5 分钟后台冷却拦死
         assertFalse(CasAutoAuth.canAttempt(store, now = 1_000_000L + 3_000L, bypassCooldown = true))
         assertTrue(CasAutoAuth.canAttempt(store, now = 1_000_000L + 60_000L, bypassCooldown = true))
-        // 即使 bypassCooldown = true，风控熔断也绝不放行
         store.preference.ssoAutoBlockedReason = CasAutoAuth.BLOCKED_DYNAMIC_CODE
         assertFalse(CasAutoAuth.canAttempt(store, now = 1_000_000L + 60_000L, bypassCooldown = true))
         store.preference.ssoAutoBlockedReason = ""
 
-        // 同一次刷新并发唤醒在 12 秒防抖窗口内不重复撞 CAS
+        //同一次刷新并发唤醒在 12 秒防抖窗口内不重复撞 CAS
         assertTrue(CasAutoAuth.shouldSkipBurst(now = 1_000_000L + 3_000L, lastFailAt = 1_000_000L))
         assertFalse(CasAutoAuth.shouldSkipBurst(now = 1_000_000L + 15_000L, lastFailAt = 1_000_000L))
     }

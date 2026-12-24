@@ -4,7 +4,6 @@ import com.luolit.app.model.ChargerArea
 import com.luolit.app.model.ChargerSort
 import com.luolit.app.model.ChargerUiState
 
-/** 列表行状态色调，页面只按这个选主题色。 */
 enum class ChargerTone {
     Free,
     Full,
@@ -24,7 +23,6 @@ data class ChargerItemUi(
     val totalPorts: Int,
 )
 
-/** 充电桩列表页状态（已经过滤、排序、写好文案）。 */
 data class ChargerListUiState(
     val loaded: Boolean = false,
     val loading: Boolean = false,
@@ -56,7 +54,6 @@ data class ChargerPortItem(
     val label: String,
 )
 
-/** 充电桩详情页状态。 */
 data class ChargerDetailUiState(
     val id: Long = 0L,
     val loading: Boolean = false,
@@ -79,22 +76,18 @@ data class ChargerDetailUiState(
     val error: String? = null,
 )
 
-/** 页面所有意图由这一组动作转发给 Controller。 */
 interface ChargerActions {
     fun selectArea(area: ChargerArea)
     fun updateQuery(query: String)
     fun selectSort(sort: ChargerSort)
     fun refresh()
-    /** 进页自动刷新：当前校区在冷却期内且缓存完整时不发请求。 */
     fun refreshIfStale()
     fun locateNow()
     fun onLocationPermissionResult(granted: Boolean)
     fun openDetail(id: Long)
     fun refreshDetail(id: Long)
 
-    /** 给当前可见的设备补拉实时状态（只请求缓存里还没有的 ID）。 */
     fun ensureStatuses(ids: List<Long>)
 
-    /** 校外地多时按页追加可见设备。 */
     fun loadMore()
 }

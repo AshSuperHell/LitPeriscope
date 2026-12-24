@@ -8,15 +8,6 @@ import java.net.URLEncoder
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * 新开普一卡通「绑定设备 / 远程开阀 / 远程关阀」服务。
- *
- * 协议来自 `ecard.lit.edu.cn` 官方前端脚本：
- * - `/js/water/waterCommon.js`（`getOftenUsetermList`）
- * - `/js/water/waterHomePage.js`（`termcodeOpenValve`、`selectCloseDeviceValve`）
- * - `/js/water/waterUsing.js`（`endUse`）
- * - `/js/water/waterManage.js`（`getBindTermList`、`bindTerm`、`cancelBindTerm`）
- */
 object WaterValveService {
 
     const val API_OFTEN_LIST = "${CardApi.BASE}/bathroom/getOftenUsetermList"
@@ -31,7 +22,6 @@ object WaterValveService {
     const val PAGE_WATER_USING = "${CardApi.BASE}/waterpage/waterUsingPage"
     const val PAGE_WATER_MANAGE = "${CardApi.BASE}/waterpage/waterManagePage"
 
-    /** 与 `CardRechargeService` 同口径，绕开服务端非微信 UA 门禁。 */
     const val UA_WECHAT = "${CardApi.UA} MicroMessenger/8.0.50"
 
     private const val TAG = "WaterValve"
@@ -68,13 +58,11 @@ object WaterValveService {
         val openAppId: String = "",
     )
 
-    /** 6 位纯数字设备号。 */
     fun isValidPoscode(raw: String): Boolean {
         val clean = raw.trim()
         return clean.length == 6 && clean.all(Char::isDigit)
     }
 
-    /** 拉取绑定设备列表：先查常用设备列表，为空时再查绑定列表兜底。 */
     fun fetchBoundDevices(cookie: String, waterOpenId: String): List<BoundDevice> {
         val t0 = System.currentTimeMillis()
         val body = JSONObject().put("openid", waterOpenId)
@@ -131,7 +119,6 @@ object WaterValveService {
         return result
     }
 
-    /** 尽力而为读取使用中页的隐藏域 `#openappid`，失败绝不抛异常阻断主流程。 */
     fun fetchOpenAppId(cookie: String, waterOpenId: String, poscode: String): String {
         if (!CardApi.hasSession(cookie) || waterOpenId.isBlank() || poscode.isBlank()) return ""
         return runCatching {
@@ -218,7 +205,6 @@ object WaterValveService {
         return result
     }
 
-    /** 尽力而为查询未关阀记录，仅记录日志辅助排错。 */
     fun fetchUnclosedRecords(cookie: String, waterOpenId: String): List<UnclosedRecord> {
         return runCatching {
             val body = JSONObject().put("openid", waterOpenId)
@@ -276,13 +262,7 @@ object WaterValveService {
         )
     }
 
-    /**
-     * 解析远程关阀结果。
-     *
-     * 大多数人会直接在机器上关水：此时页面还停留在使用中，再点「远程关阀」服务端通常会回
-     * `WATER10005`（开阀记录不存在）。这种情况必须判成 `ok = true, alreadyClosed = true`，
-     * 把本地开阀态顺手同步清掉，而不是报错把用户卡死在「使用中」。
-     */
+    //这种情况必须判成 ok = true, alreadyClosed = true，把本地开阀态顺手同步清掉，而不是报错把用户卡死在「使用中」。
     fun parseEndUseResult(rawJson: String): ValveResult {
         val root = checkCommonJson(rawJson)
         if (!root.optBoolean("success", false)) {

@@ -14,16 +14,12 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * CAS 静默换票。子站会话约 30 分钟闲置超时，TGC 约 8 小时绝对有效期，故用无界面 WebView 换票。
- * 学校 CAS 校验浏览器指纹，纯 HTTP 换票实测 100% 无效；并发会踩踏 CookieManager，故串行。
- */
+//学校 CAS 校验浏览器指纹，纯 HTTP 换票实测 100% 无效；并发会踩踏 CookieManager，故串行。
 internal object CasSso {
 
     private const val CAS_HOST = "ids.lit.edu.cn"
     private const val WEB_TIMEOUT_MS = 20_000L
     private const val COOKIE_POLL_INTERVAL_MS = 600L
-    /** 容忍 CAS 跳转时的短宽限：TGC 有效通常 1 秒内会跳回子站，超时仍停在 CAS 说明 TGC 已失效。 */
     private const val DEFAULT_CAS_REDIRECT_GRACE_MS = 3_000L
     private val webMutex = Mutex()
     private val cardRenewMutex = Mutex()
@@ -41,7 +37,6 @@ internal object CasSso {
 
     suspend fun <T> withEduRenewLock(block: suspend () -> T): T = eduRenewMutex.withLock { block() }
 
-    /** 读取 WebView 中 `ids.lit.edu.cn/authserver/` 的 CAS Cookie。 */
     fun readIdsCookie(): String = runCatching {
         val cm = CookieManager.getInstance()
         val httpsCookie = cm.getCookie("https://$CAS_HOST/authserver/").orEmpty()
@@ -54,7 +49,6 @@ internal object CasSso {
         }
     }.getOrDefault("")
 
-    /** 判断 CAS Cookie 字符串中是否包含非空的 `TGC` / `SOURCEID_TGC` 凭据。 */
     fun hasTgc(idsCookie: String?): Boolean {
         if (idsCookie.isNullOrBlank()) return false
         return idsCookie.split(';').any { part ->
@@ -75,7 +69,7 @@ internal object CasSso {
         requireTgc: Boolean = true,
         cookiePredicate: (String) -> Boolean = { it.contains("JSESSIONID") },
         postDelayMs: Long = 0L,
-        /** 换票过程中会短暂经过 CAS 页时不要提前判失败（查寝链路会这样）。 */
+        //换票过程中会短暂经过 CAS 页时不要提前判失败（查寝链路会这样）。
         tolerateCasRedirect: Boolean = false,
         casRedirectGraceMs: Long = DEFAULT_CAS_REDIRECT_GRACE_MS,
         urlPredicate: (String?) -> Boolean = { true },
@@ -107,8 +101,6 @@ internal object CasSso {
                     view?.destroy()
                     view = null
                 }
-                // 隐藏 WebView 换到的 TGC / 服务端会话也要落一次盘：手动登录与电费注入
-                // 都显式 flush 过，这里不补的话，进程被杀后 cookie 可能只剩在内存里。
                 if (cookie != null) runCatching { CookieManager.getInstance().flush() }
                 if (cont.isActive) cont.resume(cookie)
             }
@@ -181,8 +173,6 @@ internal object CasSso {
                             if (cookie != null) {
                                 settle(cookie, "session-ok")
                             } else if (postDelayMs > 0L && pendingCookieCheck == null) {
-                                // SPA 路由在 onPageFinished 之后可能还需要数秒完成 XHR 并种下 _WEU，
-                                // 单次检查容易错过并白等 20s 超时；改为有限间隔轮询直到命中或总超时。
                                 val targetUrl = url
                                 val initialDelay = COOKIE_POLL_INTERVAL_MS.coerceAtMost(postDelayMs)
                                 val poll = object : Runnable {
@@ -210,8 +200,7 @@ internal object CasSso {
                                 "pageFinished at CAS url=${AuthLog.sanitizeUrl(url)} ids=$idsKeys",
                             )
                             if (tolerateCasRedirect && casRedirectGraceMs > 0L) {
-                                // CAS 若只是短暂一跳，几秒内会跳回子站；若 TGC 已失效就会一直停在登录页，
-                                // 必须短宽限后立刻结束并释放 webMutex，交给 CasAutoAuth 自动重登，不能死等 20 秒。
+                                //必须短宽限后立刻结束并释放 webMutex，交给 CasAutoAuth 自动重登，不能死等 20 秒。
                                 if (pendingCasFail == null) {
                                     val failTask = Runnable {
                                         pendingCasFail = null

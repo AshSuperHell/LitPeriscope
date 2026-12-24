@@ -6,9 +6,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import com.luolit.app.core.data.campus.ZhydService
 
-/**
- * 智慧用电（寝室电费）页面解析测试。
- */
 class ZhydServiceTest {
 
     @Test

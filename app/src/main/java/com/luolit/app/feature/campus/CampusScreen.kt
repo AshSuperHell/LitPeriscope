@@ -19,7 +19,6 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 
-/** 校园生活入口页，具体操作在各自的详情页。 */
 @Composable
 fun CampusScreen(
     bathState: BathUiState,
@@ -31,9 +30,6 @@ fun CampusScreen(
     modifier: Modifier = Modifier,
     onRefresh: (() -> Unit)? = null,
 ) {
-    // 下拉指示器要跟着**真实请求**结束，而不是调用后立刻收起。
-    // 用 rememberUpdatedState 而不是直接捕 state：refresh 的 lambda 只在首次组合时
-    // 交给骨架，闭包里读到的会是那一刻的旧值。
     val busy = rememberUpdatedState(bathState.busy || checkinState.busy)
     MochiLazyLargeTitleScaffold(
         title = "校园生活",
@@ -43,7 +39,6 @@ fun CampusScreen(
         onRefresh = onRefresh?.let { refresh ->
             {
                 refresh()
-                // 与概览页同一套桥接：先等它真的忙起来，再等它忙完。
                 val started = withTimeoutOrNull(1_500) {
                     snapshotFlow { busy.value }.first { it }
                 }
@@ -94,7 +89,6 @@ private fun LazyListScope.campusItems(
     }
 }
 
-/** 图标是画法，属于页面；mapper 只决定「有哪些行、说什么话」。 */
 private fun iconOf(key: String): String = when (key) {
     "campus-bath" -> LitIcons.Bath
     else -> LitIcons.Checkin

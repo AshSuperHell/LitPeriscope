@@ -18,17 +18,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-/**
- * 课表页的 ViewModel：把教务快照与「现在」合成一条页面状态，把页面意图转回去。
- *
- * 没有业务判断 —— 分组、进行中/已结束、课程配色下标都在 `feature/schedule/ScheduleMapper`，
- * 页面只负责画。
- *
- * **周次选择不放在这里**：和成绩页的学期筛选是两种东西。学期筛选是「这次打开页面选了什么」，
- * 爱存在 ViewModel 里；课表的当前周是 `EduUiState.weekIndex` —— 概览页、下一节课提醒、
- * 桌面小组件读的都是同一个值，各页各存一份马上会出现「课表显示第 8 周、小组件显示第 9 周」。
- * 所以这里只做转发。
- */
 class ScheduleViewModel(
     private val edu: EduController,
     private val dav: com.luolit.app.data.dav.DavController,
@@ -38,13 +27,6 @@ class ScheduleViewModel(
 
     private val viewMode = scheduleViewMode.map { ScheduleViewMode.of(it) }
 
-    /**
-     * 每隔一段推一次的「现在」。
-     *
-     * 页面里唯一随时间变化的是「正在上课 / 已上完」两个布尔值，分界是一节课的起止分钟。
-     * 走 30 秒而不是 1 秒：1 秒的精度对分钟级分界毫无意义，却会让整页每秒重组一次。
-     * 状态相等时 `StateFlow` 会自己吞掉这次发射，所以稳定期间不会有额外重组。
-     */
     private val clock: StateFlow<Long> = flow {
         while (true) {
             emit(System.currentTimeMillis())
@@ -65,7 +47,6 @@ class ScheduleViewModel(
             snapshot = eduState.snapshot,
             weekIndex = eduState.weekIndex,
             viewMode = mode,
-            // 快照还没到才算「加载中」：有缓存时首屏就该立刻有内容
             isLoading = eduState.phase == Phase.Loading && eduState.snapshot == null,
             isRefreshing = eduState.refreshing,
             readOnly = eduState.readOnly,

@@ -25,13 +25,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * WebDAV 配置的存取：密码必须加密落盘，偏好导入不能把「没设置过」写成显式值。
- *
- * 这两件事都是「看起来对、实际出错很久才发现」的那种：
- *  - 密码明文躺在偏好文件里，只有 root 或备份泄露时才暴露，平时没人会注意到；
- *  - 偏好导入时把空串写回去，会把另一台设备上的主题、页面排布悄悄清成默认。
- */
+//WebDAV 配置的存取：密码必须加密落盘，偏好导入不能把「没设置过」写成显式值。
+//这两件事都是「看起来对、实际出错很久才发现」的那种
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DavStoreTest {
@@ -94,7 +89,6 @@ class DavStoreTest {
     @Test
     fun `三个通道各有独立的基线`() {
         val store = Store(context)
-        // 分开记的理由：改主题只该让设置那一路的基线失效，考试的基线要留着
         store.preference.davExamsHash = "exams-hash"
         store.preference.davPrefsHash = "prefs-hash"
         store.preference.davTimetableHash = "table-hash"
@@ -152,9 +146,8 @@ class DavStoreTest {
 
     @Test
     fun `密码落盘的是密文 且能解回原值`() {
-        // Robolectric 的 AndroidKeyStore 没有真实的 KeyProvider，拿不到 AES 密钥。
-        // 这里显式跳过，而不是让「加密不可用」伪装成「加密没做对」——真机上的加密
-        // 由 `@RequiresApi` 之外的实际 Keystore 保证，Robolectric 本来就不模拟它。
+        //这里显式跳过，而不是让「加密不可用」伪装成「加密没做对」，真机上的加密
+        //由 @RequiresApi 之外的实际 Keystore 保证，Robolectric 本来就不模拟它。
         org.junit.Assume.assumeTrue("Robolectric 没有可用的 AndroidKeyStore", SyncSecret.available())
         val store = Store(context)
         store.preference.davPassword = "abcd-efgh-ijkl-mnop"
@@ -220,7 +213,6 @@ class DavStoreTest {
         store.preference.themeMode = "Light"
         store.preference.dynamicColor = true
 
-        // 旧版客户端上传的包可能没有这些字段
         store.preference.importPrefs(SyncPrefs(themeMode = "", dynamicColor = "off"))
 
         val after = Store(context)
@@ -237,12 +229,6 @@ class DavStoreTest {
         assertTrue(store.preference.prefAt > before)
     }
 
-    /**
-     * 老版本的包里带一批后来删掉的偏好字段（字号、dock、触感、导航排布……）。
-     *
-     * 解码器配了 `ignoreUnknownKeys`，所以读到多余字段不会抛异常 ——
-     * 这条测试守住「删字段不会让老包解析失败」，这是删它们而不留空壳字段的前提。
-     */
     @Test
     fun `旧包里的已删偏好字段不会让解析失败`() {
         val legacy = """
@@ -268,7 +254,7 @@ class DavStoreTest {
         assertEquals("10.62", card.balance)
         assertFalse("SyncCard 里根本没有 cookie 字段", card.toString().contains("JSESSIONID"))
 
-        // 导入余额不能把登录态一起带进来（另一台设备上这里本就没有 cookie）
+        //导入余额不能把登录态一起带进来（另一台设备上这里本就没有 cookie）
         prefs.edit().clear().commit()
         Store(context).importCard(card)
         val after = Store(context)
@@ -296,7 +282,6 @@ class DavStoreTest {
         assertTrue("显式保存空隐藏列表要带标记位", exported.hasOverviewHidden)
         assertTrue("显式清空昵称要带标记位", exported.hasNickname)
 
-        // 目标设备原本有隐藏卡片、昵称、液态玻璃开与周视图
         prefs.edit().clear().commit()
         val target = Store(context)
         target.preference.overviewHidden = "Card,Power"

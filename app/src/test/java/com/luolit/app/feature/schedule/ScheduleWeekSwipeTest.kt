@@ -5,12 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 课表区域连续横轴左右滑切周的判定。
- *
- * 手势手感要真机测，但「松手翻不翻、坐标挪多少、边界阻尼上限、当前该渲染哪几周」都是纯函数，
- * 在这里锁住：方向写反、边界漏判或阻尼露出尾部空周都不会崩，只会体验错乱。
- */
+//手势手感要真机测，但「松手翻不翻、坐标挪多少、边界阻尼上限、当前该渲染哪几周」都是纯函数，在这里锁住：方向写反、边界漏判或阻尼露出尾部空周都不会崩，只会体验错乱。
 class ScheduleWeekSwipeTest {
 
     private val width = 1000f
@@ -111,7 +106,6 @@ class ScheduleWeekSwipeTest {
     fun `边界阻尼时不露出负页或尾部空周`() {
         assertEquals(listOf(0), visibleAxisPageIndices(-0.08f, pageCount = 4, maxSwipeIndex = 1))
         assertEquals(listOf(1), visibleAxisPageIndices(1.08f, pageCount = 4, maxSwipeIndex = 1))
-        // 从下拉手动选中尾部空周 3（maxSwipeIndex 随之为 3），仍能显示自己并往回滑到 2
         assertEquals(listOf(3), visibleAxisPageIndices(3f, pageCount = 4, maxSwipeIndex = 3))
         assertEquals(listOf(2, 3), visibleAxisPageIndices(2.6f, pageCount = 4, maxSwipeIndex = 3))
     }
@@ -134,15 +128,10 @@ class ScheduleWeekSwipeTest {
     fun `轴锁在阈值内保持未定 提前锁定横滑 并允许斜滑接管`() {
         val slop = 24f
         assertEquals(AxisLockDecision.Undecided, decideWeekAxisLock(dx = 10f, dy = 4f, touchSlopPx = slop))
-        // 0.75 * 24 = 18，抢在外层 24px 无条件横滑之前先锁定
         assertEquals(AxisLockDecision.Horizontal, decideWeekAxisLock(dx = -18f, dy = 8f, touchSlopPx = slop))
-        // 自然略斜的拇指横滑（|dx|=20, |dy|=25 -> 20*1.6=32 >= 25）
         assertEquals(AxisLockDecision.Horizontal, decideWeekAxisLock(dx = -20f, dy = 25f, touchSlopPx = slop))
-        // 单帧跳变已达 touchSlop，兜底锁定横滑
         assertEquals(AxisLockDecision.Horizontal, decideWeekAxisLock(dx = 24f, dy = 60f, touchSlopPx = slop))
-        // 明显偏纵向时先让出给列表/下拉刷新
         assertEquals(AxisLockDecision.YieldVertical, decideWeekAxisLock(dx = 4f, dy = 28f, touchSlopPx = slop))
-        // 让出未被消费后若横移达到 0.75 * slop，仍锁回课表横滑
         assertEquals(
             AxisLockDecision.Undecided,
             decideWeekAxisLock(dx = 12f, dy = 32f, touchSlopPx = slop, verticalAlreadyYielded = true),
@@ -156,15 +145,11 @@ class ScheduleWeekSwipeTest {
     @Test
     fun `连续快滑时过滤旧目标回声 不影响最新目标和外部跳转`() {
         val pending = ArrayDeque<Int>()
-        // 连续快滑 15 -> 16 -> 17
         pending.addLast(16)
         pending.addLast(17)
-        // 16 是旧的中间回声，应丢弃
         assertTrue(resolveGestureEchoSync(incomingPage = 16, pendingGesturePages = pending))
         assertEquals(listOf(17), pending.toList())
-        // 17 是当前最新目标，不应按旧回声丢弃
         assertFalse(resolveGestureEchoSync(incomingPage = 17, pendingGesturePages = pending))
-        // 外部跳转 14 也不应被过滤
         assertFalse(resolveGestureEchoSync(incomingPage = 14, pendingGesturePages = pending))
     }
 }

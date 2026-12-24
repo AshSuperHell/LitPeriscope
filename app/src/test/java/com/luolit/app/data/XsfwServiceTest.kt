@@ -17,9 +17,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * [XsfwService] 与 [CheckinReminderScheduler] 单元测试。
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class XsfwServiceTest {
@@ -37,7 +34,6 @@ class XsfwServiceTest {
 
     @Test
     fun `WGS84 到 BD09 转换与测距范围判定准确`() {
-        // 洛阳开元校区大致 WGS84 坐标转换到 BD09 后应偏移百米级且在合理区间
         val wgsLng = 112.414
         val wgsLat = 34.611
         val bd = XsfwService.wgs84ToBd09(wgsLng, wgsLat)
@@ -83,14 +79,12 @@ class XsfwServiceTest {
         assertEquals(1, ready.points.size)
         assertEquals("子衿学生公寓", ready.points[0].name)
 
-        // 已签到 / 正常归宿 -> 均不需再签，也不推送夜间提醒
         assertFalse(ready.copy(hasQd = true, qdsj = "12/03 20:40").canSign)
         assertFalse(ready.copy(hasQd = true).needsReminderTonight)
         assertEquals("已签到", ready.copy(hasQd = true).statusBadge())
         assertFalse(ready.copy(isZcgs = true).canSign)
         assertFalse(ready.copy(isZcgs = true).needsReminderTonight)
 
-        // 非考勤日 / 不在名单 / 请假
         assertFalse(ready.copy(inDate = false).canSign)
         assertFalse(ready.copy(inDate = false).needsReminderTonight)
         assertEquals("非考勤日", ready.copy(inDate = false).statusBadge())
@@ -99,13 +93,13 @@ class XsfwServiceTest {
         assertFalse(ready.copy(isQj = true).canSign)
         assertEquals("离校请假", ready.copy(isQj = true).statusBadge())
 
-        // 考勤日但未到时段 -> 不能立刻签，但 20:35 若已入名单仍应提醒
+        //考勤日但未到时段 -> 不能立刻签，但 20:35 若已入名单仍应提醒
         val beforeTime = ready.copy(inTime = false)
         assertFalse(beforeTime.canSign)
         assertTrue(beforeTime.needsReminderTonight)
         assertEquals("未到时段", beforeTime.statusBadge())
 
-        // 扫码签到方式不可走定位接口提交
+        //扫码签到方式不可走定位接口提交
         val scanMode = ready.copy(cqfs = "1")
         assertFalse(scanMode.canSign)
         assertEquals("扫码查寝", scanMode.statusBadge())
@@ -137,12 +131,7 @@ class XsfwServiceTest {
         assertEquals(35, nextAfter.minute)
     }
 
-    /**
-     * 选角色那一步会用 `Set-Cookie` 重发 `/xsfw` 下的 `_WEU`，带角色与数据权限。
-     *
-     * OkHttp 不维护 cookie 罐，这份新值必须手动合并 —— 漏了就一直是 403。
-     * 这里守的是合并逻辑本身：同名覆盖、别的键原样保留、空值视为删除。
-     */
+    //OkHttp 不维护 cookie 罐，这份新值必须手动合并，漏了就一直是 403。
     @Test
     fun `Set-Cookie 合并保留其他键并覆盖同名键`() {
         val cookie = "_WEU=old; JSESSIONID=abc; route=xyz"
@@ -183,7 +172,7 @@ class XsfwServiceTest {
         val todayAt = ZonedDateTime.of(today.atTime(19, 0), zone).toInstant().toEpochMilli()
 
         store.clearCheckin()
-        // 昨天是非考勤日：今天冷启动读缓存不能把昨天的「非考勤日」当成今天展示
+        //昨天是非考勤日：今天冷启动读缓存不能把昨天的「非考勤日」当成今天展示
         store.saveCheckinStatus(
             XsfwService.CheckinStatus(cqfs = "2", inDate = false, inTime = false, kqrq = "2026-12-10", isCqmd = true),
             at = yesterdayAt,
@@ -192,7 +181,7 @@ class XsfwServiceTest {
         assertFalse("昨天的查寝状态不得当成今日已加载", staleUi.loaded)
         assertEquals("", staleUi.statusText)
 
-        // 今天保活探针写入「未到时段」：冷启动还原后 inDate/isCqmd 必须为 true，副标题不能错说成非考勤日
+        //今天保活探针写入「未到时段」：冷启动还原后 inDate/isCqmd 必须为 true，副标题不能错说成非考勤日
         store.saveCheckinStatus(
             XsfwService.CheckinStatus(cqfs = "2", inDate = true, inTime = false, kqrq = "2026-12-11", isCqmd = true),
             at = todayAt,
@@ -206,7 +195,7 @@ class XsfwServiceTest {
         assertEquals("未到时段", mapped.statusText)
         assertTrue("当日未到时段解释不能误报非考勤日：${mapped.statusDetail}", mapped.statusDetail.contains("到点"))
 
-        // 旧版缓存（无 snapshot 标记、仅有今日文案）也应正确反推布尔值
+        //旧版缓存（无 snapshot 标记、仅有今日文案）也应正确反推布尔值
         store.checkinHasSnapshot = false
         val legacyUi = CheckinController.readCachedState(store, today = today, zone = zone)
         assertTrue(legacyUi.loaded)
@@ -244,19 +233,18 @@ class XsfwServiceTest {
         val at2235 = ZonedDateTime.of(LocalDateTime.of(2026, 12, 16, 22, 35), zone).toInstant().toEpochMilli()
         val nextMorning = ZonedDateTime.of(LocalDateTime.of(2026, 12, 17, 8, 0), zone).toInstant().toEpochMilli()
 
-        // 未排闹钟必须重排
+        //未排闹钟必须重排
         assertTrue(CheckinReminderScheduler.isAlarmStale(scheduled = false, nextAt = tonight2035, nowMillis = at2036, zone = zone))
 
-        // 无精确闹钟权限 / Doze 推迟时，20:36 ~ 22:34 绝不能判 stale 覆写成明天
+        //无精确闹钟权限 / Doze 推迟时，20:36 ~ 22:34 绝不能判 stale 覆写成明天
         assertFalse(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = tonight2035, nowMillis = at2036, zone = zone))
         assertFalse(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = tonight2035, nowMillis = at2050, zone = zone))
         assertFalse(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = tonight2035, nowMillis = at2234, zone = zone))
 
-        // 22:35 窗口彻底结束后，若仍未触发则视为断链，安全重排到次日 20:35
         assertTrue(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = tonight2035, nowMillis = at2235, zone = zone))
         assertTrue(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = tonight2035, nowMillis = nextMorning, zone = zone))
 
-        // 老版本升级上来 nextAt == 0 但旧 PendingIntent 仍在：晚间窗口内不误杀，窗口外补排
+        //老版本升级上来 nextAt == 0 但旧 PendingIntent 仍在：晚间窗口内不误杀，窗口外补排
         assertFalse(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = 0L, nowMillis = at2036, zone = zone))
         assertTrue(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = 0L, nowMillis = nextMorning, zone = zone))
         assertTrue(CheckinReminderScheduler.isAlarmStale(scheduled = true, nextAt = 0L, nowMillis = at2235, zone = zone))
@@ -287,7 +275,7 @@ class XsfwServiceTest {
         val nextMorning = ZonedDateTime.of(LocalDateTime.of(2026, 12, 21, 8, 0), zone).toInstant().toEpochMilli()
         val preWindowPending = XsfwService.CheckinStatus(inDate = true, inTime = false, isCqmd = true)
 
-        // 今晚 20:35 已提醒但正式签到还没开始：绝不能因为 !inTime 就把通知撤掉
+        //今晚 20:35 已提醒但正式签到还没开始：绝不能因为 !
         assertFalse(
             CheckinReminderScheduler.shouldCancelNotification(
                 status = preWindowPending,
@@ -296,7 +284,6 @@ class XsfwServiceTest {
                 zone = zone,
             ),
         )
-        // 跨过零点后，昨晚没签的残留通知应当清理掉
         assertTrue(
             CheckinReminderScheduler.shouldCancelNotification(
                 status = preWindowPending,
@@ -305,7 +292,6 @@ class XsfwServiceTest {
                 zone = zone,
             ),
         )
-        // 当晚尚未提醒过时返回 true（无害）
         assertTrue(
             CheckinReminderScheduler.shouldCancelNotification(
                 status = preWindowPending,
@@ -314,7 +300,6 @@ class XsfwServiceTest {
                 zone = zone,
             ),
         )
-        // 已签到 / 正常归宿 / 非考勤日 → 无论何时都应撤回
         assertTrue(
             CheckinReminderScheduler.shouldCancelNotification(
                 status = preWindowPending.copy(hasQd = true),

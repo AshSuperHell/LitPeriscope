@@ -30,24 +30,6 @@ import ui.feice.mochi.basic.MochiProgressBar
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 应用内更新流程：确认 → 下载（连接 / 进度）→ 安装。
- *
- * 为什么不再跳浏览器：GitHub 的 APK 直链在手机浏览器里经常被下成 `.bin`，
- * 用户还得去文件管理器改名；有的浏览器干脆不给「打开」按钮。应用内下载到
- * `cacheDir/updates` 再交给系统安装器，路径唯一、也不需要用户找文件。
- *
- * 弹层挂在外壳层（与 `DavConflictHost` 同级），自动检查更新只发 toast，
- * 手动检查或点「关于」里那一行才走到这里。
- *
- * ## 下载中必须有看得见的东西
- *
- * 之前这一档只有一行「已完成 xx%，请稍候」，弱网时数字几秒不动，用户无法判断
- * 是卡住还是在跑；而且 Mochi 的对话框是「先 onClick、再 onDismissRequest」，
- * 点「下载」后紧跟着的 dismiss 会把状态冲回 Idle，弹层一闪就没 —— 那才是
- * 「点了下载连进度条都没有」的真正原因。现在 dismiss 按状态分开处理（见
- * `UpdateController.dismiss`），并且连接阶段与下载阶段各有明确文案。
- */
 @Composable
 fun UpdateDialogHost(update: UpdateUiState, actions: SettingsActions) {
     when (update) {
@@ -76,7 +58,6 @@ fun UpdateDialogHost(update: UpdateUiState, actions: SettingsActions) {
                     )
                 }
                 Spacer(Modifier.height(16.dp))
-                // 两个按钮采用实心主色 vs 柔和浅底，拉开明确视觉与颜色区分
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -106,12 +87,10 @@ fun UpdateDialogHost(update: UpdateUiState, actions: SettingsActions) {
             }
         }
 
-        // 用 visible 而不是把弹层从组合里摘掉：摘掉就没有收起动画，弹层会硬消失。
-        // showDialog = false（点过「后台下载」）时让它自己播完收起动画。
         is UpdateUiState.Downloading -> MochiDialog(
             visible = update.showDialog,
             onDismissRequest = actions::backgroundUpdateDownload,
-            // 返回键平滑转入后台下载（进度保留在通知栏与「设置 → 关于」），不再硬锁住用户
+            //返回键转入后台下载，进度保留在通知栏与设置里的关于页。
             dismissOnBack = true,
             title = "正在下载 ${update.info.version}",
             actions = persistentListOf(
@@ -149,8 +128,6 @@ fun UpdateDialogHost(update: UpdateUiState, actions: SettingsActions) {
             ),
         )
 
-        // 只有下载失败才弹：检查更新的失败留在设置页那一行的副标题里，
-        // 不该在任何页面突然弹一个框出来。
         is UpdateUiState.Failed -> if (update.info != null) {
             MochiConfirmationDialog(
                 visible = true,
@@ -176,12 +153,7 @@ fun UpdateDialogHost(update: UpdateUiState, actions: SettingsActions) {
     }
 }
 
-/**
- * 连接阶段转圈、拿到长度后换成进度条 + 字节数。
- *
- * 百分比单独一个数字不够：网速慢时它半分钟不动，用户分不清「在下」和「卡死」，
- * 所以把「已下 / 总量」也摆出来 —— 数字一直在涨就是活着。
- */
+//百分比单独一个数字不够：网速慢时它半分钟不动，用户分不清「在下」和「卡死」，所以把「已下 / 总量」也摆出来，数字一直在涨就是活着。
 @Composable
 private fun DownloadProgress(update: UpdateUiState.Downloading) {
     val scheme = MochiTheme.colorScheme
@@ -228,7 +200,6 @@ private fun DownloadProgress(update: UpdateUiState.Downloading) {
     }
 }
 
-/** 13.6 MB 这种写法：安装包都是十几 MB，KB 只在开头几帧出现。 */
 private fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 KB"
     val kb = bytes / 1024.0

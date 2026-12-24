@@ -14,16 +14,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 小组件一屏一天：列表里只有「选中的那一天」的课，点胶囊在今天 / 明天之间切。
- *
- * 这里守五件事：
- * 1. 偏移 0 = 今天、1 = 明天，不混进别的天；
- * 2. 偏移跨周（周日看明天 = 下周一）也要查得到；
- * 3. 没课时给空列表（界面转空态引导），不假装有课；
- * 4. 今日视图按实时状态（进行中 / 下一节 / 已结束）自动将未结束课程置顶；
- * 5. courseTone 与 Web 端同源、DaySummary 正确提取周次与余课。
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class WidgetRowsTest {
@@ -37,7 +27,6 @@ class WidgetRowsTest {
         File(context.filesDir, "snapshot.json").delete()
     }
 
-    /** 直接写快照文件：小组件读的就是它，不必经过 Store。 */
     private fun seed(vararg weeks: List<String>, currentWeek: Int = 0) {
         val body = weeks.mapIndexed { idx, lessons ->
             val no = if (currentWeek > 0) currentWeek + idx else idx + 1
@@ -234,9 +223,6 @@ class WidgetRowsTest {
         assertEquals("周五", WidgetRows.weekLabel(day))
     }
 
-    // -----------------------------------------------------------------------
-    // 今天没课时往前滚：找到下次课程，并说清是哪一天
-    // -----------------------------------------------------------------------
 
     @Test
     fun `今天没课时往后找到第一个有课的日子`() {
@@ -272,7 +258,6 @@ class WidgetRowsTest {
         assertEquals("后天", WidgetRows.relativeLabel(today.plusDays(2)))
         assertEquals("", WidgetRows.relativeLabel(today.minusDays(1)))
 
-        // 同一周内的第四天：本周X；跨到下周四：下周X
         val inFourDays = today.plusDays(4)
         val expectedInFour = if (sameWeek(today, inFourDays)) {
             "本周" + WidgetRows.weekChar(inFourDays)
@@ -281,11 +266,10 @@ class WidgetRowsTest {
         }
         assertEquals(expectedInFour, WidgetRows.relativeLabel(inFourDays))
 
-        // 整七天后一定是「下周」的同一天
         val nextWeekSameDay = today.plusDays(7)
         assertEquals("下周" + WidgetRows.weekChar(nextWeekSameDay), WidgetRows.relativeLabel(nextWeekSameDay))
 
-        // 两周以后不再给相对说法，退回具体日期
+        //两周以后不再给相对说法，退回具体日期
         assertEquals("", WidgetRows.relativeLabel(today.plusDays(15)))
     }
 
@@ -295,7 +279,6 @@ class WidgetRowsTest {
         assertEquals("明天 ${WidgetRows.dateLabel(tomorrow)} ${WidgetRows.weekLabel(tomorrow)}", tomorrowHeadline)
 
         val nextWeek = today.plusDays(7)
-        // 「下周一」本身已经有星期，标题里不该再出现第二个「周一」
         assertEquals("下周${WidgetRows.weekChar(nextWeek)} ${WidgetRows.dateLabel(nextWeek)}", WidgetRows.upcomingHeadline(nextWeek))
     }
 
@@ -308,7 +291,6 @@ class WidgetRowsTest {
         assertEquals("第13周 · 共 1 节", WidgetRows.upcomingSubtitle(summary))
     }
 
-    /** 与实现同源的「同一 ISO 周」判断，只为算出上面那个期望值。 */
     private fun sameWeek(a: LocalDate, b: LocalDate): Boolean =
         a.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)) ==
             b.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))

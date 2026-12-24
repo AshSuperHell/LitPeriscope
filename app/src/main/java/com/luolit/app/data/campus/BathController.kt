@@ -25,20 +25,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * 澡堂用水码（`ecard.lit.edu.cn/bathroom`）：浴室列表、预约、退订、空位查询。
- *
- * 从 `ui/BathController` 搬过来时改了三件事：
- *  - 状态从「整份 `UiState` 的一个字段」变成自己的 `StateFlow<BathUiState>`，
- *    不再需要 `it.copy(bath = it.bath.copy(...))` 这种两层拷贝；
- *  - 成功提示原本写进全局 `UiState.toast`（靠界面消费后清零），改成 [AppEvents] 的
- *    一次性事件；
- *  - 账号代际从 `TaskViewModel` 的私有字段改成容器里的 [SessionGate]。
- *
- * 它**不是**校园卡的一部分，虽然共用同一份会话：校园卡读余额，澡堂读写预约，
- * 失效时都靠 [CardController.fetchOrRenew] 静默续签。所以放在同一个包里、
- * 但状态与续签逻辑各管各的。
- */
 class BathController(
     private val store: Store,
     private val events: AppEvents,
@@ -51,7 +37,6 @@ class BathController(
     val ui: StateFlow<BathUiState> = _ui.asStateFlow()
 
     init {
-        // 冷启动/升级后若本机已有尚未通知过的有效预约码，立即在通知栏补挂一次
         _ui.value.activeOrder?.let { existing ->
             scope.launch(Dispatchers.IO) {
                 syncBathNotification(existing, force = false)
@@ -59,7 +44,6 @@ class BathController(
         }
     }
 
-    /** 导入同步包后从磁盘重读澡堂缓存，同时保留内存里已加载的浴室列表与历史。 */
     fun reload() {
         val disk = read(store)
         _ui.update { cur ->
@@ -79,18 +63,11 @@ class BathController(
         }
     }
 
-    /** 退出登录 / 解绑时把这一块清回初始值。 */
     fun reset() {
         runCatching { AppNotifier.cancelBath(store.appContext) }
         _ui.value = read(store)
     }
 
-    /**
-     * 清掉结果横幅。
-     *
-     * 横幅是状态字段（下单成功、退订失败都写这里），界面点一下就该消失。
-     * 不借 `refresh()` 代劳：那会顺带发一次网络请求 —— 用户只想把一行字收起来。
-     */
     fun dismissMessage() {
         if (_ui.value.message == null) return
         _ui.update { it.copy(message = null, messageErr = false) }
@@ -99,9 +76,7 @@ class BathController(
     fun refresh() {
         val cur = _ui.value
         if (cur.busy || cur.ordering || cur.revoking) return
-        // 没有任何统一身份（校园卡会话、绑过卡的痕迹、Sso 凭证、CAS 的 TGC 都没有）时
-        // 不要发请求：withBathSession 会走 fetchOrRenew，最终只会拿到一个 auth 失败，
-        // 却把页面说成「登录已失效」。
+        //没有统一身份时不要发请求，withBathSession 会走 fetchOrRenew 拿回 auth 失败。
         if (!store.hasCampusIdentity()) {
             _ui.update { it.copy(bound = false, error = null) }
             return
@@ -132,15 +107,9 @@ class BathController(
             } catch (e: Exception) {
                 if (gen != gate.current()) return@launch
                 val auth = (e as? ApiException)?.auth == true
-                // 澡堂自己的会话失效，不代表一卡通（ecard JSESSIONID）失效。
-                // 以前这里顺手把 cardCookie 清了，结果概览刷新一拉澡堂，
-                // 设置页的统一身份就变红 —— 下次刷新又绿，完全是误报。
                 AuthLog.record("BathMgr", "refresh failed auth=$auth msg=${e.message}")
                 _ui.update {
                     it.copy(
-                        // 失败只代表「这次没拿到」，不代表「没绑定」：
-                        // 只要本机还有统一身份（会话/凭证/TGC 任一），就保留 bound，
-                        // 让页面显示真实原因，而不是把用户赶去重新绑定。
                         bound = store.hasCampusIdentity(),
                         busy = false,
                         error = e.message ?: "读取浴室预约信息失败",
@@ -152,7 +121,6 @@ class BathController(
         }
     }
 
-    /** 独立拉取绑定设备列表与未关阀日志；失败绝不影响浴室预约主列表。 */
     private suspend fun refreshBoundDevicesSilently(gen: Int) {
         val result = runCatching {
             withBathSession { cookie, openId ->
@@ -175,14 +143,7 @@ class BathController(
         }
     }
 
-    /* ---------------- 绑定设备远程开阀 / 关阀 ---------------- */
 
-    /**
-     * 开启指定 6 位设备号水阀。
-     *
-     * 刻意不因本地已有 `activeValve` 而拦截：大多数人会直接在机器上关水，
-     * 页面状态可能滞后，拦住用户会导致下次洗澡没法直接再开阀。
-     */
     fun openValve(poscodeInput: String) {
         val code = poscodeInput.trim()
         if (!WaterValveService.isValidPoscode(code)) {
@@ -255,12 +216,7 @@ class BathController(
         }
     }
 
-    /**
-     * 远程关闭当前开阀设备。
-     *
-     * `WATER10005`（开阀记录不存在）视为「已在机器端关水」并直接同步清掉本地态；
-     * 其它失败保留 `activeValve`，并在提示里指引用户点「已在机器上关水」避免卡死。
-     */
+    //WATER10005（开阀记录不存在）视为「已在机器端关水」并直接同步清掉本地态； 其它失败保留 activeValve，并在提示里指引用户点「已在机器上关水」避免卡死。
     fun closeValve() {
         val cur = _ui.value
         val active = cur.activeValve ?: return
@@ -322,7 +278,6 @@ class BathController(
         }
     }
 
-    /** 纯本地清除开阀状态（零网络请求）：用户在机器上手动关水后用它一键复位。 */
     fun dismissActiveValve() {
         if (_ui.value.activeValve == null) return
         scope.launch(Dispatchers.IO) { clearActiveValveCache(store) }
@@ -418,17 +373,10 @@ class BathController(
         }
     }
 
-    /**
-     * 请外壳打开官方澡堂页。
-     *
-     * 澡堂接口偶尔会返回 `Noauthentication: true`，而同一份 ecard 会话读余额是正常的：
-     * 这种时候只能让用户在官方页里亲自操作一次。打开时会共享 CookieManager，
-     * 已有统一身份会话可直接进；页面里做的操作回来后再刷新一次即可同步。
-     */
+    //澡堂接口偶尔会返回 Noauthentication: true，而同一份 ecard 会话读余额是正常的：这种时候只能让用户在官方页里亲自操作一次。
     fun requestOpenWeb() {
         val openId = store.cardWaterOpenId
-        // 用水服务首页：就是 ecard 首页「用水服务」那个入口（id=16）。
-        // 不能直接用 bathroomOrderPage，那个页面在非微信环境会返回 404「请使用微信客户端访问」。
+        //不能直接用 bathroomOrderPage，那个页面在非微信环境会返回 404「请使用微信客户端访问」。
         val base = "${CardApi.BASE}/waterpage/waterHomePage"
         val url = if (openId.isBlank()) {
             "$base?id=16"
@@ -534,8 +482,7 @@ class BathController(
                 }
                 if (gen != gate.current()) return@launch
                 if (!res.ok) {
-                    // 服务端明确提示「已有用水码」时顺手拉一次最新列表，把已有订单拉回界面，
-                    // 避免用户既看不到码又无法退订。
+                    //WATER10007 视为机器端已关水并清本地态，避免用户既看不到码又无法退订。
                     if (res.code == "WATER10007") {
                         val hadDismissed = withContext(Dispatchers.IO) {
                             store.bathDismissedOrderNo.isNotBlank()
@@ -578,8 +525,6 @@ class BathController(
                     BathService.fetchOverview(cookie, openId)
                 }
                 if (gen != gate.current()) return@launch
-                // 刚下单成功时服务端列表偶尔存在短暂同步延迟：若紧接着那次拉取没带回 activeOrder，
-                // 用 orderBathroom 刚返回的 verificationCode 兜底保留，不把刚约到的码抹掉。
                 val overview = if (fetched.activeOrder == null && res.verificationCode.isNotBlank()) {
                     val roomName = room?.name
                         ?: fetched.bathrooms.firstOrNull { it.code == code }?.name
@@ -614,7 +559,6 @@ class BathController(
                 )
             } catch (e: Exception) {
                 if (gen != gate.current()) return@launch
-                // 同上：澡堂失败不动一卡通凭据
                 _ui.update {
                     it.copy(
                         bound = store.hasCampusIdentity(),
@@ -631,7 +575,7 @@ class BathController(
         launchRevoke(orderNoInput)
     }
 
-    /** 供通知栏广播接收器等待智能取消完成，避免进程被过早回收。 */
+    //供通知栏广播接收器等待智能取消完成，避免进程被过早回收。
     suspend fun revokeAndAwait(orderNoInput: String) {
         launchRevoke(orderNoInput)?.join()
     }
@@ -648,7 +592,6 @@ class BathController(
         }
         return scope.launch {
             val localRetained = withContext(Dispatchers.IO) { store.bathLocalRetained }
-            // 1. 已确认学校端销毁（仅本地留着供吹风机等继续使用）或缺少订单号：不调学校接口，直接本地清除
             if (localRetained || orderNo.isBlank()) {
                 withContext(Dispatchers.IO) {
                     clearActiveOrderCache()
@@ -663,7 +606,6 @@ class BathController(
                 return@launch
             }
 
-            // 2. 先核对学校端是否仍挂着这单：若已销毁就不调退订接口；接口异常则直接兜底本地隐藏
             val latest = runCatching {
                 withBathSession { cookie, openId ->
                     BathService.fetchOverview(cookie, openId)
@@ -699,7 +641,6 @@ class BathController(
                 return@launch
             }
 
-            // 3. 学校端仍有效（例如未刷水选错了浴室）：走真实退订接口；失败或异常时兜底本地清除并隐藏
             val revokeRes = runCatching {
                 withBathSession { cookie, openId ->
                     BathService.revokeOrder(cookie, openId, orderNo)
@@ -777,12 +718,6 @@ class BathController(
         events.toast(toast)
     }
 
-    /**
-     * 把一次 [BathService.BathOverview] 落到状态与磁盘上。
-     *
-     * 选中项的三段兜底（当前选中 → 落盘默认 → 当前订单所在 → 空）是刻意的：
-     * 刷新后浴室列表可能少了某一间，直接沿用旧 code 会让界面选中一个不存在的项。
-     */
     private suspend fun applyOverview(
         overview: BathService.BathOverview,
         gen: Int,
@@ -873,20 +808,14 @@ class BathController(
                 if (it.selectedCode == code && it.selectedSlot == slot) {
                     it.copy(terminalsBusy = false, freeTerminals = count ?: it.freeTerminals)
                 } else {
-                    // 回包时用户已经切走了：只把转圈停掉，别把旧浴室的空位数写到新选中项上
                     it.copy(terminalsBusy = false)
                 }
             }
         }
     }
 
-    /**
-     * 拿到一份「能查澡堂」的会话：cookie + 澡堂专属 openId。
-     *
-     * openId 只有校园卡的换票接口会返回，所以哪怕 cookie 看起来还在，只要 openId 是空的
-     * 也得走一次 [CardController.fetchOrRenew]。请求中途被判失效时再续一次——续签本身
-     * 带锁，重复调用不会开出第二个 WebView。
-     */
+    //openId 只有校园卡的换票接口会返回，所以哪怕 cookie 看起来还在，只要 openId 是空的也得走一次 CardController.fetchOrRenew。
+    //请求中途被判失效时再续一次，续签本身带锁，重复调用不会开出第二个 WebView。
     private suspend fun <T> withBathSession(block: (cookie: String, openId: String) -> T): T {
         var cookie = withContext(Dispatchers.IO) { store.session.cardCookie }
         var openId = withContext(Dispatchers.IO) { store.cardWaterOpenId }
@@ -944,7 +873,7 @@ class BathController(
 
     companion object {
 
-        /** 本地开阀态超过 30 分钟视为已结束并自动清理，避免在机器端关水后长期滞留。 */
+        //本地开阀态超过 30 分钟视为已结束并自动清理，避免在机器端关水后长期滞留。
         const val WATER_ACTIVE_EXPIRE_MS = 30 * 60_000L
 
         internal fun isValveExpired(active: WaterValveService.ActiveValve, nowMillis: Long): Boolean =
@@ -977,14 +906,8 @@ class BathController(
         internal fun orderKeyOf(orderNo: String, verificationCode: String): String =
             orderNo.trim().ifBlank { verificationCode.trim() }
 
-        /**
-         * 合并服务端返回与本地缓存的预约单，并落盘。
-         *
-         *  - 服务端有单：若与用户因退订异常而本地隐藏的订单一致（且非 `revealDismissed`），继续隐藏；
-         *    否则覆盖写入并清除本地保留/隐藏标记。
-         *  - 服务端无单：仅在 `allowClearCached`（已确认取消）或本地本就无缓存时清空；
-         *    普通刷新保留本地缓存并标记 `bathLocalRetained = true`，防止刷完淋浴后预约码消失导致无法刷吹风机。
-         */
+        //服务端有单：若与用户因退订异常而本地隐藏的订单一致（且非 revealDismissed），继续隐藏； 否则覆盖写入并清除本地保留/隐藏标记。
+        //服务端无单：仅在 allowClearCached（已确认取消）或本地本就无缓存时清空； 普通刷新保留本地缓存并标记 bathLocalRetained = true，防止刷完淋浴后预约码消失导致无法刷吹风机。
         internal fun resolveAndPersistActiveOrder(
             store: Store,
             serverActive: BathService.ActiveOrder?,
@@ -1046,12 +969,7 @@ class BathController(
             )
         }
 
-        /**
-         * 从磁盘读一份界面状态。
-         *
-         * 只要磁盘上还有未清理的有效用水码缓存就保留展示（包含服务端刷完自动销毁后本地主动保留的码，
-         * 直到用户手动取消或预约新码），避免冷启动、网盘同步重载或刷新把还在用的预约码悄悄清掉。
-         */
+        //只要磁盘上还有未清理的有效用水码缓存就保留展示（包含服务端刷完自动销毁后本地主动保留的码，直到用户手动取消或预约新码），避免冷启动、网盘同步重载或刷新把还在用的预约码悄悄清掉。
         fun read(store: Store): BathUiState {
             val cachedDevices = store.bathBoundDevices.map { WaterValveService.BoundDevice(it) }
             return BathUiState(

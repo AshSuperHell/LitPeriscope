@@ -63,15 +63,6 @@ import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 用水服务页：设备绑定/开阀、浴室预约（用水码与选时段）、官方澡堂页入口。
- *
- * 页面只负责画。哪些时段能选、还剩几分钟、哪句提示说得对，全在 [BathMapper] ——
- * 纯函数，能在 JVM 单测里跑。这个页面最容易骗人的地方是**用水码过期了还摆着**，
- * 用户拿着一个刷不开的码去澡堂，比页面什么都不显示更糟。
- *
- * 用水码单独占一块大字号：这是全 App 少数「要对着机器念出来」的数字。
- */
 @Composable
 fun BathScreen(
     state: BathUiState,
@@ -83,7 +74,6 @@ fun BathScreen(
     var confirmCloseValve by remember { mutableStateOf(false) }
     var confirmUnbindCode by remember { mutableStateOf<String?>(null) }
     var showManageDevices by remember { mutableStateOf(false) }
-    // 浴室列表、预约记录默认收起：这两块一展开就是十几行，压得上面的用水码看不见
     var roomsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     val refreshing = rememberUpdatedState(state.busy)
@@ -94,7 +84,6 @@ fun BathScreen(
         navigationIcon = { MochiBackButton() },
         onRefresh = {
             actions.refresh()
-            // 让下拉指示器等真实请求结束，而不是调用后立刻收起（与概览页同一套桥接）
             val started = withTimeoutOrNull(1_500) {
                 snapshotFlow { refreshing.value }.first { it }
             }
@@ -236,7 +225,6 @@ private fun LazyListScope.bathItems(
     onAskCloseValve: () -> Unit,
     onOpenManageDevices: () -> Unit,
 ) {
-    // 结果横幅放在最上面：下单成功后要能一眼看到用水码变化
     val message = state.message
     if (message != null) {
         item(key = "bath-message") {
@@ -274,8 +262,6 @@ private fun LazyListScope.bathItems(
             MochiListSection {
                 MochiListRow(
                     title = err,
-                    // 校园网把用水服务改写成「请使用微信客户端访问」，原地重试一百次也一样，
-                    // 得换网络才有用（实测切移动数据立刻恢复）
                     subtitle = if (err.contains("校园网")) "切换移动数据后再下拉刷新" else "下拉可以重试",
                     leading = { LitIcon(LitIcons.Warning) },
                 )
@@ -283,7 +269,6 @@ private fun LazyListScope.bathItems(
         }
     }
 
-    // ---- 第 1 块：绑定设备 ----
     item(key = "bath-devices") {
         val activeValve = state.activeValve
         MochiListSection(
@@ -354,7 +339,6 @@ private fun LazyListScope.bathItems(
         }
     }
 
-    // ---- 第 2 块：浴室预约 ----
     item(key = "bath-booking") {
         val active = state.active
         MochiListSection(
@@ -490,7 +474,6 @@ private fun LazyListScope.bathItems(
         }
     }
 
-    // ---- 第 3 块：官方澡堂页面 ----
     item(key = "bath-official") {
         MochiListSection {
             MochiListRow(
@@ -503,12 +486,6 @@ private fun LazyListScope.bathItems(
     }
 }
 
-/**
- * 用水码卡。
- *
- * 码单独占一行、字距拉开：这是要对着澡堂机器念的数字，字形挤在一起容易念错一位。
- * 下面的浴室、时段、日期排成一行小字，够确认「这是哪一场」。
- */
 @Composable
 private fun CodeCard(order: ActiveOrderUi) {
     val scheme = MochiTheme.colorScheme
@@ -551,7 +528,6 @@ private fun CodeCard(order: ActiveOrderUi) {
     }
 }
 
-/** 折叠指示：展开朝上、收起朝下 —— 和列表右侧的 chevron 区分开，不表示跳转。 */
 @Composable
 private fun ExpandIcon(open: Boolean) {
     LitIcon(
@@ -562,7 +538,6 @@ private fun ExpandIcon(open: Boolean) {
     )
 }
 
-/** 绑定设备管理与临时 6 位设备号开阀弹层。 */
 @Composable
 private fun ManageWaterDevicesSheet(
     state: BathUiState,
@@ -674,7 +649,6 @@ private fun ManageWaterDevicesSheet(
     }
 }
 
-/* ---------------- 预览 ---------------- */
 
 private val previewBath = BathUiState(
     bound = true,

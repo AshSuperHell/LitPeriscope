@@ -63,7 +63,6 @@ class GithubContributorsTest {
         assertEquals(2, first.items.size)
         assertEquals(1, calls)
 
-        // 1 小时内再次读取：命中内存缓存，不打网络
         val second = GithubContributors.load(cacheDir = dir, nowProvider = { t0 + 3_600_000L }) {
             calls++
             error("should not fetch")
@@ -72,7 +71,6 @@ class GithubContributorsTest {
         assertNull(second.staleReason)
         assertEquals(1, calls)
 
-        // 模拟杀进程重启（清空内存缓存）：从磁盘缓存恢复，依然不打网络
         GithubContributors.resetMemoryCacheForTest()
         val third = GithubContributors.load(cacheDir = dir, nowProvider = { t0 + 2 * 3_600_000L }) {
             calls++
@@ -90,7 +88,6 @@ class GithubContributorsTest {
         val t0 = 1_700_000_000_000L
         GithubContributors.load(cacheDir = dir, nowProvider = { t0 }) { sampleJson }
 
-        // 超过 6 小时且清空内存，联网失败时回退磁盘旧缓存
         GithubContributors.resetMemoryCacheForTest()
         var attempts = 0
         val stale = GithubContributors.load(
@@ -105,7 +102,6 @@ class GithubContributorsTest {
         assertEquals(2, stale.items.size)
         assertEquals("网络抖动应自动重试 1 次（共 2 次尝试）", 2, attempts)
 
-        // 强刷失败也回退旧缓存
         val forced = GithubContributors.load(
             force = true,
             cacheDir = dir,

@@ -15,12 +15,6 @@ import ui.feice.mochi.basic.rememberMochiSheetState
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 
-/**
- * 开源许可：这个 App 站在谁的肩膀上。
- *
- * 列表是手写的（见 [OPEN_SOURCE_LIBRARIES]），不是构建期扫出来的 —— 用户点进来是想知道
- * 「你们用了谁的代码」，读到的应该是人话，而不是一份 dependency 报告。
- */
 @Composable
 internal fun LicensesSheet(onDismiss: () -> Unit) {
     val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))

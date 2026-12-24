@@ -13,9 +13,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * 课前 15 分钟提醒调度算法测试。
- */
 class ClassReminderSchedulerTest {
 
     private val zone = ZoneId.of("Asia/Shanghai")
@@ -56,7 +53,6 @@ class ClassReminderSchedulerTest {
         val l2 = Lesson("2026-11-30", 1, "10:00", "11:40", 3, 4, 2, "大学物理", "李老师", "教二 105", 14)
         val snap = snapshotWith(l1, l2)
 
-        // 07:45 触发窗口已到，且 l1 已通知过 -> 排到 09:45（10:00 的大学物理）
         val now = LocalDateTime.of(2026, 11, 30, 7, 45).atZone(zone).toInstant().toEpochMilli()
         val next = ClassReminderScheduler.findNextReminder(
             snap,

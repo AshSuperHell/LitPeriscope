@@ -48,19 +48,16 @@ class ChaoxingServiceTest {
 
         val list = ChaoxingService.parse(html)
         assertEquals(5, list.size)
-        // 最紧急的 5 小时排第一
         assertEquals("实验四：动态规划", list[0].name)
         assertEquals(ChaoxingStatus.Pending, list[0].status)
         assertEquals("《算法设计》", list[0].course)
         assertTrue(list[0].isUrgent)
         assertEquals("剩 5 小时", list[0].pillText)
 
-        // 3 天 2 小时排第二
         assertEquals("实验二：SQL & 索引优化", list[1].name)
         assertFalse(list[1].isUrgent)
         assertEquals("剩 3 天", list[1].pillText)
 
-        // 无截止时间的按标题排在最后，但仍属于可继续完成的待完成作业
         assertTrue(list.drop(2).all { it.remainMinutes == Int.MAX_VALUE })
         val note = list.first { it.name == "读书笔记" }
         assertTrue(note.isNoDeadline)

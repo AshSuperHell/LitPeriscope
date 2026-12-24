@@ -6,12 +6,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 课程色板的约定。
- *
- * 这份色板被**两个进程**共用（App 界面、桌面小组件），所以「两边算出同一个颜色」
- * 是这里最该守住的事 —— 单看某一边的代码是看不出问题的。
- */
 class CoursePaletteTest {
 
     @Test
@@ -40,12 +34,8 @@ class CoursePaletteTest {
         }
     }
 
-    /**
-     * 负下标不能越界。
-     *
-     * Kotlin 的 `%` 遇负数仍返回负数，当列表下标用会直接 `IndexOutOfBoundsException` ——
-     * 而小组件崩溃在桌面上是没有 toast、没有报错弹窗的，只会静默变成「无法加载小组件」。
-     */
+    //负下标不能越界。
+    //Kotlin 的 % 遇负数仍返回负数，当列表下标用会直接 IndexOutOfBoundsException，而小组件崩溃在桌面上是没有 toast、没有报错弹窗的，只会静默变成「无法加载小组件」。
     @Test
     fun `tint 接受负数下标`() {
         assertEquals(CoursePalette.light.last(), CoursePalette.tint(-1, dark = false))
@@ -77,8 +67,7 @@ class CoursePaletteTest {
 
     @Test
     fun `所有颜色都不透明`() {
-        // 色板本身必须是实色：透明度由使用方决定（课表页会给已下课的课降 alpha），
-        // 色板自己带一层 alpha 的话两边叠起来就没法控制了。
+        //色板本身必须是实色：透明度由使用方决定（课表页会给已下课的课降 alpha）
         for (color in CoursePalette.light + CoursePalette.dark) {
             assertEquals("色板里出现了半透明色", 1f, color.alpha, 0f)
         }

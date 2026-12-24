@@ -50,7 +50,6 @@ import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-/* ---------------- 第 3 页：连接你的账号 ---------------- */
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -87,7 +86,6 @@ internal fun AccountsPage(
 
     Spacer(Modifier.height(20.dp))
 
-    // 1. 教务系统
     AccountConnectCard(
         icon = LitIcons.School,
         iconBg = scheme.primaryContainer.copy(alpha = 0.45f),
@@ -103,7 +101,6 @@ internal fun AccountsPage(
 
     Spacer(Modifier.height(12.dp))
 
-    // 2. 学校统一认证
     AccountConnectCard(
         icon = LitIcons.Card,
         iconBg = TealAccent.copy(alpha = 0.18f),
@@ -119,7 +116,6 @@ internal fun AccountsPage(
 
     Spacer(Modifier.height(12.dp))
 
-    // 3. 坚果云备份
     val cloudShape = RoundedCornerShape(22.dp)
     Column(
         modifier = Modifier
@@ -309,7 +305,6 @@ private fun DoneStatusBadge(label: String) {
     }
 }
 
-/* ---------------- 坚果云连接弹层（复用既有 WebDAV 流程） ---------------- */
 
 @Composable
 internal fun OnboardingDavSheet(

@@ -1,27 +1,14 @@
 package com.luolit.app.feature.settings
 
-/**
- * 关于页「开源许可」列表里的一个库。
- *
- * **手工维护，不引入扫描插件**：这份列表是给用户看的「谢谢谁」，
- * 不是法务台账 —— 插一个 `licensee` 之类的 Gradle 插件会多出一个只在发版时才跑的任务，
- * 而库的增减本来就跟着 `gradle/libs.versions.toml` 走，改一处顺手改这里即可。
- * `OpenSourceNoticesTest` 守一条：这里写到的库都必须真的在依赖里，防止抄错或残留。
- */
+//OpenSourceNoticesTest 守一条：这里写到的库都必须真的在依赖里，防止抄错或残留。
 data class OpenSourceLibrary(
     val name: String,
     val author: String,
     val license: String,
-    /** 一句话说明它在这个 App 里干什么。 */
     val role: String,
     val url: String,
 )
 
-/**
- * 本项目实际用到的开源库。
- *
- * 顺序大致按「用户能感知到的层」排：界面 → 数据 → 系统能力 → 工具。
- */
 val OPEN_SOURCE_LIBRARIES: List<OpenSourceLibrary> = listOf(
     OpenSourceLibrary(
         name = "Mochi Compose",

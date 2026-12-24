@@ -1,6 +1,5 @@
 package com.luolit.app.feature.grades
 
-/** 成绩页的不可变 UI 状态；不持有 data 层类型。 */
 data class GradesUiState(
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -14,7 +13,6 @@ data class GradesUiState(
     val error: String? = null,
 )
 
-/** 学业概况只留门数与绩点：学分与加权均分对「我这学期学得怎样」没有额外信息。 */
 data class GradeStatsUi(
     val courses: Int,
     val gpa: String,

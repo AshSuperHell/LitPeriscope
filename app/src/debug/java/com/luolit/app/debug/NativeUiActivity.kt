@@ -22,15 +22,6 @@ import com.luolit.app.model.Phase
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.settings.AppearanceViewModel
 
-/**
- * 原生界面迁移期的真机预览入口，只在 debug 包中存在。
- *
- * 不复制数据、不造假状态：直接复用 MainActivity 的 Store 与 TaskViewModel，
- * 因此这里看到的成绩与正式 Web 界面来自同一份数据。
- *
- * 启动：
- *   adb shell am start -n com.luolit.lite/com.luolit.app.debug.NativeUiActivity
- */
 class NativeUiActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +69,6 @@ class NativeUiActivity : ComponentActivity() {
                     onTermSelected = gradesVm::onTermSelected,
                     onRefresh = gradesVm::refresh,
                     onLogin = gradesVm::requestLogin,
-                    // 这个调试界面只单独渲染一页，没有导航栈可推，设置入口给个空实现
                     onOpenSettings = {},
                 )
             }

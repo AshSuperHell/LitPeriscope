@@ -10,18 +10,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * [SessionStore] 里那批「开关」的磁盘格式兼容。
- *
- * 守的是一个**真机上抓到的回归**：`cardEverBound` 历来存 `"on"/"off"`，拆 Store 时被
- * 误改成 `putLong(1L/0L)`，读的一端却还在用 `num()`。结果老用户的 `"on"` 读成 `false`，
- * 于是 `EduController.refresh` 里 `cardExpected` 恒为假 —— 校园卡登录早已失效，
- * 下拉刷新时却连判都不判，界面照样打对号「已更新」。
- *
- * 两个方向都要守：
- *  - 老数据（`"on"`）不能读丢；
- *  - 被那次 bug 写成数字的机器（`1`）也不能读丢。只改回读 `"on"` 会把它们反过来判死。
- */
+//cardEverBound 必须存 on/off 字符串，不能改成数字，否则旧数据会读成 false。
+//老数据（"on"）不能读丢
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SessionStoreTest {
@@ -75,7 +65,6 @@ class SessionStoreTest {
 
     @Test
     fun `重置后同一个实例读到的是新值`() {
-        // SessionStore 有内存缓存，但 cardEverBound 走的是 prefs.all 直读，不该被缓存粘住。
         val store = SessionStore(context)
         store.cardEverBound = true
         assertTrue(store.cardEverBound)

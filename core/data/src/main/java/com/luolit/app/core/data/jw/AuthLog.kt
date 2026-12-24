@@ -8,14 +8,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * 统一身份认证（CAS / 校园卡 / 寝室电费）诊断日志。
- *
- * 隐私边界：
- *  - **绝不记录** Cookie 明文值、密码、学号、姓名、卡号、ticket 原文；
- *  - 只记录 Cookie 键名（如 `JSESSIONID,TGC`）、域名与路径、HTTP 状态码、重定向目标域与耗时；
- *  - 写入应用私有目录 `files/auth-diag.log` 并限制在 [MAX_BYTES] 以内，超限自动截断保留最新一半。
- */
+//只记录 Cookie 键名（如 JSESSIONID,TGC）、域名与路径、HTTP 状态码、重定向目标域与耗时
 object AuthLog {
 
     private const val TAG = "AuthDiag"
@@ -74,7 +67,7 @@ object AuthLog {
         }
     }
 
-    /** 只提取 Cookie 键名（不记值），空串返回 "none"。 */
+    //只提取 Cookie 键名（不记值），空串返回 "none"。
     fun cookieKeys(cookie: String?): String {
         if (cookie.isNullOrBlank()) return "none"
         val keys = cookie.split(';')
@@ -87,7 +80,6 @@ object AuthLog {
         return if (keys.isEmpty()) "none" else keys.joinToString(",")
     }
 
-    /** 脱敏 URL：仅保留 host + path，并标记是否携带 ticket/service 参数（不记录值）。 */
     fun sanitizeUrl(url: String?): String {
         if (url.isNullOrBlank()) return "empty"
         return runCatching {
@@ -105,7 +97,7 @@ object AuthLog {
         }.getOrElse { "invalid-url" }
     }
 
-    /** 脱敏错误消息里的学号/账号（如 `您的帐号[B24041316]已在别处登录`）。 */
+    //脱敏错误消息里的学号/账号（如您的帐号B24041316已在别处登录）。
     fun sanitizeMessage(message: String?): String {
         if (message.isNullOrBlank()) return ""
         return message
@@ -118,7 +110,7 @@ object AuthLog {
         if (file.length() <= MAX_BYTES) return
         val bytes = file.readBytes()
         val start = (bytes.size - TRIM_KEEP_BYTES).coerceAtLeast(0)
-        // 对齐到下一个换行符，避免截断在半行或 UTF-8 多字节中间
+        //对齐到下一个换行符，避免截断在半行或 UTF-8 多字节中间
         var lineStart = start
         while (lineStart < bytes.size && bytes[lineStart] != '\n'.code.toByte()) {
             lineStart++

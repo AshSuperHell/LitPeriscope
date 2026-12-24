@@ -47,10 +47,6 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 作业轻量详情弹层：展示完整作业名、所属课程、状态与截止倒计时；
- * 右上角「打开学习通」直接拉起超星学习通 App（只读，不做代交）。
- */
 @Composable
 internal fun HomeworkDetailSheet(
     item: ChaoxingHomework,
@@ -133,11 +129,9 @@ internal fun HomeworkDetailSheet(
                 val currentOnIgnore by rememberUpdatedState(onIgnore)
                 val currentOnRestore by rememberUpdatedState(onRestore)
 
-                // 松手才判定：拖动过程中只更新滑块位置，手指抬起后再决定忽略/恢复或回到最左。
-                // 父层用 Initial 旁听事件、不消费，滑块本身仍照常跟手。
+                //松手才判定：拖动中只更新位置，抬手后按阈值忽略或恢复，否则回零。
                 LaunchedEffect(item.id, releaseTick) {
                     if (releaseTick == 0) return@LaunchedEffect
-                    // 等一帧让滑块处理完抬手事件（含点按定位），再判定拖拽结果。
                     withFrameNanos { }
                     if (triggered) return@LaunchedEffect
                     if (dragged.value && slide.floatValue >= SLIDE_IGNORE_THRESHOLD) {
@@ -161,6 +155,7 @@ internal fun HomeworkDetailSheet(
                             style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
                             color = MochiTheme.colorScheme.onSurface,
                         )
+                        //父层只在 Initial 旁听、不消费，滑块本身仍正常跟手。
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -189,7 +184,6 @@ internal fun HomeworkDetailSheet(
                         ) {
                             MochiIntensitySlider(
                                 value = slide.floatValue,
-                                // 拖到最右端时滑块自身会在高边界轻震一次，这里不再重复触发。
                                 onValueChange = { next ->
                                     if (!triggered) slide.floatValue = next
                                 },

@@ -9,9 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * 「校园生活」两个入口：都只占一行，状态收进行尾值，避免带副标题时右侧箭头与标题错位。
- */
+//「校园生活」两个入口：都只占一行，状态收进行尾值，避免带副标题时右侧箭头与标题错位。
 class CampusMapperTest {
 
     private fun rows(bath: BathUiState = BathUiState(), checkin: CheckinUiState = CheckinUiState()) =

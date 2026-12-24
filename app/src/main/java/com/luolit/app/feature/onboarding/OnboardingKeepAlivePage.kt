@@ -31,7 +31,6 @@ import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
 
-/* ---------------- 第 4 页：后台保活 ---------------- */
 
 @Composable
 internal fun KeepAlivePage(
@@ -67,7 +66,6 @@ internal fun KeepAlivePage(
 
     Spacer(Modifier.height(20.dp))
 
-    // 1. 总开关
     val toggleShape = RoundedCornerShape(22.dp)
     Column(
         modifier = Modifier
@@ -111,7 +109,6 @@ internal fun KeepAlivePage(
 
     Spacer(Modifier.height(12.dp))
 
-    // 2. 电池优化白名单
     AccountConnectCard(
         icon = LitIcons.Power,
         iconBg = TealAccent.copy(alpha = 0.18f),
@@ -127,7 +124,7 @@ internal fun KeepAlivePage(
 
     Spacer(Modifier.height(12.dp))
 
-    // 3. 厂商后台限制：OriginOS 等在「后台耗电管理」中再管一道
+    //厂商后台限制：OriginOS 等在「后台耗电管理」中再管一道
     AccountConnectCard(
         icon = LitIcons.Shield,
         iconBg = scheme.secondaryContainer.copy(alpha = 0.55f),
@@ -143,7 +140,6 @@ internal fun KeepAlivePage(
 
     Spacer(Modifier.height(12.dp))
 
-    // 4. 精确闹钟
     AccountConnectCard(
         icon = LitIcons.Clock,
         iconBg = scheme.primaryContainer.copy(alpha = 0.48f),
@@ -159,7 +155,6 @@ internal fun KeepAlivePage(
 
     Spacer(Modifier.height(12.dp))
 
-    // 5. 可选：通知权限（非强制，建议开启以便接收晚间查寝 / 课前 / 电费提醒）
     AccountConnectCard(
         icon = LitIcons.Bell,
         iconBg = TealAccent.copy(alpha = 0.14f),
@@ -175,7 +170,6 @@ internal fun KeepAlivePage(
 
     Spacer(Modifier.height(12.dp))
 
-    // 6. 可选：晚间查寝提醒（默认关闭，用户自愿开启）
     Column(
         modifier = Modifier
             .fillMaxWidth()

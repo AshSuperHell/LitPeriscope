@@ -4,22 +4,10 @@ import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 文档硬约束：文档里的相对链接与源码路径必须真实存在。
- *
- * 为什么用测试守：文档漂移是**静默**的。引用一个已删除的测试或搬走的文件，
- * Markdown 预览不报错、编译也不报错，只有下次有人照着文档找过去才发现是空的。
- * 这与仓库里「代码齐全、入口没有」的静默失效是同一类问题。
- *
- * 这里只检查**可机械判定**的部分：
- * - Markdown 相对链接能落到真实文件；
- * - 反引号里的 `app/…`、`core/…`、`docs/…` 等完整路径存在。
- *
- * 行号、函数名、语义是否过期不做检查（那需要 review）。
- */
+//文档硬约束：文档里的相对链接与源码路径必须真实存在。
+//这与仓库里「代码齐全、入口没有」的静默失效是同一类问题。
 class DocLinkTest {
 
-    /** 测试的工作目录是 `app/`。 */
     private val repoRoot = File("..")
 
     private val docs = buildList {

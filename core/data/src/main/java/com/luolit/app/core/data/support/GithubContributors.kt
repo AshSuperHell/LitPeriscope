@@ -21,35 +21,21 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-/** GitHub contributors 列表里的一项。 */
 data class GithubContributor(
     val login: String,
     val avatarUrl: String,
     val contributions: Int,
 )
 
-/**
- * 一次加载开发者名单的结果。
- *
- * - [fromCache]：本次返回是否来自本地缓存（内存或磁盘）。
- * - [staleReason]：当需要联网刷新但失败、只能回退展示旧缓存时携带原因；
- *   为 `null` 表示刚从远端拿到最新数据，或仍处于有效缓存期内。
- */
+//staleReason：当需要联网刷新但失败、只能回退展示旧缓存时携带原因； 为 null 表示刚从远端拿到最新数据，或仍处于有效缓存期内。
 data class GithubContributorsResult(
     val items: List<GithubContributor>,
     val fromCache: Boolean = false,
     val staleReason: String? = null,
 )
 
-/**
- * 从 GitHub 项目直接读取贡献者（头像 + login + 提交数）。
- *
- * 注意：只有**提交邮箱关联了 GitHub 账号**的人才会出现在这里。
- * 历史提交里的旧邮箱（如 Rhys 早期的 Gitee / QQ 邮箱）已直接改写为 GitHub noreply 邮箱。
- *
- * 6 小时内存 + 磁盘缓存：贡献者名单变化极低频，而校园网共用出口 IP 访问 GitHub
- * 匿名 API 只有 60 次/小时额度且偶发网络抖动；超期刷新失败时回退展示上次缓存。
- */
+//注意：只有提交邮箱关联了 GitHub 账号的人才会出现在这里。
+//6 小时内存 + 磁盘缓存：贡献者名单变化极低频，而校园网共用出口 IP 访问 GitHub 匿名 API 只有 60 次/小时额度且偶发网络抖动；超期刷新失败时回退展示上次缓存。
 object GithubContributors {
 
     private const val API =
@@ -63,7 +49,7 @@ object GithubContributors {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val cacheLock = Any()
 
-    // 比全局客户端更短的超时：GitHub 偶发阻断时不要让用户干等 45 秒。
+    //比全局客户端更短的超时：GitHub 偶发阻断时不要让用户干等 45 秒。
     private val githubClient by lazy {
         LitHttp.newClient {
             connectTimeout(8, TimeUnit.SECONDS)
@@ -133,9 +119,7 @@ object GithubContributors {
         }
     }
 
-    /**
-     * 通过带超时的 [LitHttp] 加载头像并缓存到 [cacheDir]，避免裸 `URL.openStream()` 长期挂起。
-     */
+    //通过带超时的 LitHttp 加载头像并缓存到 cacheDir，避免裸 URL.openStream() 长期挂起。
     suspend fun fetchAvatarBytes(
         url: String,
         cacheDir: File? = null,
@@ -151,7 +135,6 @@ object GithubContributors {
                 try {
                     return@withContext file.readBytes()
                 } catch (_: Exception) {
-                    // 缓存损坏时忽略并重新拉取
                 }
             }
         }
@@ -170,13 +153,11 @@ object GithubContributors {
                         file.parentFile?.mkdirs()
                         file.writeBytes(bytes)
                     } catch (_: Exception) {
-                        // 落盘失败不影响本次展示
                     }
                 }
                 bytes
             }
         } catch (_: Exception) {
-            // 联网失败但磁盘还有过期头像时继续兜底显示
             if (file != null && file.isFile && file.length() > 0L) {
                 try {
                     file.readBytes()
@@ -264,7 +245,6 @@ object GithubContributors {
             }
             cacheFile.writeText(json.encodeToString(payload))
         } catch (_: Exception) {
-            // 磁盘写入失败时仍保留内存缓存
         }
     }
 

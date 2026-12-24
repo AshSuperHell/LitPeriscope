@@ -2,7 +2,6 @@ package com.luolit.app.core.model
 
 import java.time.LocalDate
 
-/** 教务学期代码的解析、归一化、标签与日期推算。 */
 object TermCode {
     fun digits(value: String): String = value.filter { it in '0'..'9' }
 
@@ -27,7 +26,6 @@ object TermCode {
         return null
     }
 
-    /** 归一化为 YYYY-YYYY-S1/S2；无法识别时原样返回。 */
     fun key(code: String): String {
         val text = code.trim()
         val p = parts(text) ?: return text
@@ -39,17 +37,9 @@ object TermCode {
         return "${p.startYear}-${p.startYear + 1} 学年${if (p.half == 1) "第一" else "第二"}学期"
     }
 
-    /**
-     * 筛选胶囊上的极简标签，如 `26–27 秋`；无法识别则原样返回归一化后的键。
-     *
-     * 顶部筛选条一行要放下 4~6 个学期，`2026-2027 学年第一学期` 这种全称会把整行撑爆；
-     * 缩成「学年 + 秋/春」既够辨认，又不会挤。考试页与成绩页共用这一份，
-     * 否则同一个学期在两个页面是两种写法。
-     */
+    //考试页与成绩页共用这一份，否则同一个学期在两个页面是两种写法。
     fun chipLabel(code: String): String {
         val key = key(code)
-        // parts() 只认原始写法（`2026-2027-1` / `202601`），归一化后的键带 `S` 前缀，
-        // 所以这里按归一化格式再解一次
         val match = Regex("(\\d{4})-(\\d{4})-S([12])").matchEntire(key) ?: return key
         val (start, _, half) = match.destructured
         val short = start.toInt() % 100

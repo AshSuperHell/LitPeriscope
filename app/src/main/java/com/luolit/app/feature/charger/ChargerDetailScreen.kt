@@ -48,7 +48,6 @@ import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
-/** 充电桩详情：设备编号、站点位置、每个插座的序号与实时状态。 */
 @Composable
 fun ChargerDetailScreen(
     state: ChargerDetailUiState,
@@ -198,18 +197,13 @@ fun ChargerDetailScreen(
     }
 }
 
-/**
- * 拉起地图导航：优先系统 geo 协议，找不到地图应用时退回高德网页导航。
- * 坐标来自接口/目录，与距离计算共用同一坐标系（GCJ-02）。
- */
 private fun openNavigation(context: Context, state: ChargerDetailUiState): Boolean {
     val lat = state.lat ?: return false
     val lng = state.lng ?: return false
     val label = state.stationName.ifBlank { state.name }.ifBlank { "充电站" }
     val point = "$lat,$lng"
-    // geo 的 q 名称直接传中文：部分地图 App 不会对括号里的名称做 URL 解码，预先编码会显示成 %E6...
     val geo = Uri.parse("geo:$point?q=$point($label)")
-    // 网页兜底只传坐标，名称交给高德按坐标反查 POI，避免二次编码/乱码
+    //网页兜底只传坐标，名称交给高德按坐标反查 POI，避免二次编码/乱码
     val web = Uri.parse(
         "https://uri.amap.com/navigation?to=$lng,$lat&mode=car&coordinate=gaode&callnative=1",
     )

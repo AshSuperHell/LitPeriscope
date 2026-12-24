@@ -4,17 +4,7 @@ import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 架构约束：`feature` 是**可独立测试的功能切片**，不允许反向依赖 `app.data`。
- *
- * 为什么这条值得用测试守住：`app.data` 里的东西（`Store`、`CasAutoAuth`、`DeviceLocation`）
- * 都绑着 Android 平台能力，一旦某个 `feature` 顺手 import 了它，这个页面就再也不能在
- * 纯 JVM 单测里跑 —— 而它本来是最该被单测覆盖的那一层。这个约束靠人盯代码是守不住的，
- * 靠一条扫源码的测试才守得住。
- *
- * 允许的依赖：`core:model`（纯数据）、`core:data`（网络与解析）、`core:designsystem`（UI 组件）。
- * 需要存储或平台能力时，由 `ui` 层的 ViewModel 注入一个端口进来。
- */
+//app.data 绑定 Android 平台能力，feature 一旦 import 就失去纯 JVM 单测；需要能力时由 ui ViewModel 注入端口。
 class FeatureBoundaryTest {
 
     @Test

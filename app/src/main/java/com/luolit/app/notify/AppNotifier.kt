@@ -13,9 +13,6 @@ import androidx.core.content.ContextCompat
 import com.luolit.app.MainActivity
 import com.luolit.app.R
 
-/**
- * 本地通知发送与渠道管理（课前 15 分钟提醒、寝室低电费提醒、晚间查寝与澡堂预约码）。
- */
 object AppNotifier {
 
     const val CHANNEL_CLASS = "class_reminder"
@@ -127,10 +124,6 @@ object AppNotifier {
         nm.notify(POWER_NOTIFICATION_ID, notification)
     }
 
-    /**
-     * 在通知栏展示澡堂预约码（`ongoing = true`，Android 14+ 解锁后仍可手动划掉），
-     * 并附带「取消预约」按钮。返回是否实际发出了通知。
-     */
     fun showBath(
         context: Context,
         code: String,
@@ -184,9 +177,6 @@ object AppNotifier {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            // 查寝没有独立页面，查寝卡在概览首页上 —— 点通知落到概览，
-            // 那里能直接看到签到状态。写 "checkin" 的话新界面没有这个目的地，
-            // 会被静默丢掉，用户点了通知什么也不会发生。
             .setContentIntent(openAppIntent(context, "overview", 1003))
             .build()
         nm.notify(CHECKIN_NOTIFICATION_ID, notification)
@@ -198,7 +188,6 @@ object AppNotifier {
         }
     }
 
-    /** 后台下载更新进度通知（静默渠道，附带「取消下载」按钮）。返回是否成功发出。 */
     fun showUpdateProgress(
         context: Context,
         version: String,
@@ -225,7 +214,6 @@ object AppNotifier {
         return true
     }
 
-    /** 后台下载完成通知，点击直接唤回应用内安装确认弹层。 */
     fun showUpdateDownloaded(context: Context, version: String) {
         if (!canPostNotifications(context)) return
         ensureChannels(context)

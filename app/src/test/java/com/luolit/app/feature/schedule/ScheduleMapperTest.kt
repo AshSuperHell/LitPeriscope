@@ -12,13 +12,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 课表页的取数与分组规则。
- *
- * 这页最会出错的地方全在「哪节课该出现在哪一天、哪个状态」：
- * 周次越界会崩、跨午休的判断会把下午算成上午、把别的日子算成「正在上课」，
- * 课程色不稳定会让人以为换了课。
- */
 class ScheduleMapperTest {
 
     private val monday = LocalDate.of(2026, 9, 7)
@@ -47,7 +40,6 @@ class ScheduleMapperTest {
         place = place,
     )
 
-    /** 一整周（周一到周日）的骨架，[lessons] 决定哪天有课。 */
     private fun week(no: Int, lessons: List<Lesson>, offsetWeeks: Int = 0): Week {
         val base = monday.plusWeeks(offsetWeeks.toLong())
         return Week(
@@ -146,7 +138,6 @@ class ScheduleMapperTest {
 
     @Test
     fun `本周按教学周序号判定而不是下标`() {
-        // 学期中途拉的数据：第一周的 no 是 8，下标 0 不是「本周」
         val snap = snapshot(
             weeks = listOf(week(8, emptyList()), week(9, emptyList()), week(10, emptyList())),
             currentWeek = 9,
@@ -160,7 +151,6 @@ class ScheduleMapperTest {
 
     @Test
     fun `不在本周的周次靠含今天来标注`() {
-        // 教务的 currentWeek 落后了，但日期上「今天」就在这一周里
         val snap = snapshot(
             weeks = listOf(week(1, emptyList()), week(2, emptyList(), offsetWeeks = 1)),
             currentWeek = 2,
@@ -196,7 +186,6 @@ class ScheduleMapperTest {
 
     @Test
     fun `别的日子不会因为时间过了就标成已上完`() {
-        // 今天是周一，周三那节课在过去的时间点上；不能显示成「已上完」
         val snap = snapshot(weeks = listOf(week(2, listOf(lesson(2)))))
         val other = stateOf(snap, nowMinute = 23 * 60).days[2].lessons.single()
         assertFalse(other.ongoing)
@@ -241,7 +230,6 @@ class ScheduleMapperTest {
 
     @Test
     fun `色号永远非负`() {
-        // 负数下标取模在 Kotlin 里还是负数，配色会直接 Crash
         listOf("", "a", "编译原理", "🙂", "x".repeat(200)).forEach { course ->
             assertTrue("「$course」的色号是负数", courseColorIndex(course) >= 0)
         }
@@ -371,7 +359,6 @@ class ScheduleMapperTest {
 
     @Test
     fun `左右滑切周往后最多到最后一个有课的周`() {
-        // 第 1、2 周有课，第 3、4 周是教务多给的空周
         val snap = snapshot(
             weeks = listOf(
                 week(1, listOf(lesson(0))),
@@ -396,7 +383,7 @@ class ScheduleMapperTest {
         assertTrue(last.canSwipeToPreviousWeek)
         assertFalse("最后一个有课的周不能再滑进空周", last.canSwipeToNextWeek)
 
-        // 从下拉选到了后面的空周：能滑回去，不能继续往后
+        //从下拉选到了后面的空周：能滑回去，不能继续往后
         val beyond = stateOf(snap, weekIndex = 3)
         assertEquals(3, beyond.maxSwipeWeekIndex)
         assertTrue(beyond.canSwipeToPreviousWeek)

@@ -5,14 +5,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * 公告：从 GitHub 仓库根目录读取 `ANNOUNCEMENT.md` 原文。
- *
- * 走 `api.github.com` 的 contents 接口而不是 `raw.githubusercontent.com`：
- * 国内网络对 raw 域名经常直接连接重置，而 API 域名已被更新检查与贡献者名单
- * 验证可用；请求头 `Accept: application/vnd.github.raw` 直接返回文件正文。
- * 不进 GitHub API token；空文件返回空串，由界面展示「暂无公告」。
- */
 object AnnouncementService {
 
     private const val OWNER = "AshSuperHell"
@@ -22,7 +14,6 @@ object AnnouncementService {
     const val API_URL =
         "https://api.github.com/repos/$OWNER/$REPO/contents/$FILE"
 
-    // 与贡献者名单一样用短超时：GitHub 偶发阻断时不让用户干等 45 秒。
     private val client by lazy {
         LitHttp.newClient {
             connectTimeout(8, TimeUnit.SECONDS)
@@ -32,7 +23,6 @@ object AnnouncementService {
         }
     }
 
-    /** 读取公告正文。网络/HTTP 失败抛异常，由调用方转成界面提示。 */
     suspend fun fetch(): String = fetch(fetcher = { fetchRaw() })
 
     internal suspend fun fetch(fetcher: suspend () -> String): String = withContext(Dispatchers.IO) {

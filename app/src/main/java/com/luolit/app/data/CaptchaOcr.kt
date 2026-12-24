@@ -15,18 +15,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 
-/**
- * 教务登录页的 4 位字符验证码识别。
- *
- * 模型是 ddddocr 默认模型的精简版（只保留 62 个字符 + blank，5MB），
- * 预处理和解码都按 ddddocr 的口径来：
- *
- *   等比缩放到高 64 → 灰度 → /255 → [1,1,64,W]
- *   → 逐帧 argmax → 去连续重复 → 去 blank（索引 0）
- *
- * 这份模型是 int8 量化的（图里有 ConvInteger），必须用完整版 onnxruntime-android。
- * 单张约 8~20ms；识别失败返回 null，调用方换图或退回手动。
- */
+//ddddocr 精简 int8 模型，预处理按缩放到高 64、灰度、逐帧 argmax，再合并重复与 blank；必须用完整版 onnxruntime-android。
 object CaptchaOcr {
 
     private const val MODEL = "captcha_ocr.onnx"
@@ -45,7 +34,6 @@ object CaptchaOcr {
         val shape = longArrayOf(1, 1, HEIGHT.toLong(), input.width.toLong())
         val name = session.inputNames.iterator().next()
 
-        // ORT 的 Java 接口按 direct buffer 读取，堆上的 FloatBuffer 在部分版本会直接抛
         val direct = ByteBuffer.allocateDirect(input.values.size * 4)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()

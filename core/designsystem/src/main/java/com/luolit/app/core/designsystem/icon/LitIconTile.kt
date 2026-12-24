@@ -13,14 +13,6 @@ import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 列表行首的图标块：「设置」App 那种彩色方块，28×28、连续圆角，图标是实心版。
- *
- * 尺寸和圆角取 Mochi 列表行首的槽位（[MochiListDefaults.LeadingSize] / [MochiListDefaults.LeadingCorner]），
- * 所以配 [ui.feice.mochi.list.MochiListLeadingStyle.Tile] 用，位置和文字对齐由列表自己算。
- *
- * 同一个分组用同一个 [container] 色调；没有语义色调的普通行用默认的中性色。
- */
 @Composable
 fun LitIconTile(
     name: String,

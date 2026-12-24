@@ -9,12 +9,6 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/**
- * 寝室电费历史采样与耗尽时间估算。
- *
- * 智慧用电网页当前只抓得到实时剩余电量；通过本地每次刷新累计 `(at, kwh)` 采样，
- * 过滤掉充值/补贴导致的电量跳升段后计算日均耗电量，粗略估算预计可用天数与用完日期。
- */
 @Serializable
 data class PowerSample(
     val at: Long,
@@ -44,12 +38,6 @@ object PowerForecast {
     private const val MAX_PRICE_PER_KWH = 2.0
     private val DATE_FMT = DateTimeFormatter.ofPattern("MM-dd")
 
-    /**
-     * 追加一条有效采样。
-     *
-     *  - 换了寝室房间时自动清空旧房间记录，免得把上一间的消耗混进来；
-     *  - 30 分钟内的重复刷新若电量几乎没变则就地更新时间，控制本机存储体积在 [MAX_SAMPLES] 内。
-     */
     fun appendSample(existing: List<PowerSample>, sample: PowerSample): List<PowerSample> {
         if (!sample.kwh.isFinite() || sample.kwh < 0.0 || sample.at <= 0L) return existing
         val sameRoom = if (sample.room.isBlank()) {
@@ -69,9 +57,6 @@ object PowerForecast {
         return sameRoom.takeLast(MAX_SAMPLES)
     }
 
-    /**
-     * 优先根据服务端 `/zhyd/ydmx/index` 每日耗电明细估算；若无明细则回退到本地累计采样。
-     */
     fun estimateBest(
         dailyRecords: List<ZhydService.DailyUsage>,
         samples: List<PowerSample>,
@@ -85,7 +70,6 @@ object PowerForecast {
         return estimate(samples, currentKwh, nowAt, zone)
     }
 
-    /** 取近 14 天真实日用电均值估算日均耗电与预计用完日期。 */
     fun estimateFromDaily(
         dailyRecords: List<ZhydService.DailyUsage>,
         currentKwh: Double?,
@@ -134,7 +118,6 @@ object PowerForecast {
         )
     }
 
-    /** 根据历史下降段估算日均消耗与预计用完日期。 */
     fun estimate(
         samples: List<PowerSample>,
         currentKwh: Double?,
@@ -160,7 +143,6 @@ object PowerForecast {
             val curr = window[i]
             val dt = curr.at - prev.at
             if (dt <= 0L) continue
-            // 电量显著回升说明期间发生了充值或发补助，这一段不计入消耗速度
             if (curr.kwh > prev.kwh + RECHARGE_EPS) continue
             totalSpanMs += dt
             totalConsumed += max(0.0, prev.kwh - curr.kwh)
@@ -207,12 +189,6 @@ object PowerForecast {
         )
     }
 
-    /**
-     * 充值金额对应的预计可用时间。
-     *
-     * 电价优先用当前「剩余金额 / 剩余电量」推算，异常时回退学校电价；
-     * 日均为空/为 0、当前电量缺失或充值金额为 0 时返回 null，不硬编日期。
-     */
     fun estimateAfterRecharge(
         currentKwh: Double?,
         currentMoney: Double?,
@@ -247,12 +223,7 @@ object PowerForecast {
         )
     }
 
-    /**
-     * 判断是否需要重新拉取 `/zhyd/ydmx/index` 每日用电明细。
-     *
-     * 学校电表每天凌晨 00:00~00:10 结算前一日用量，日内其它时间明细不会变化；
-     * 因此当天拉到今日记录后即走本地缓存，避免每次刷新额外阻塞 2~3 秒。
-     */
+    //学校电表每天凌晨 00:00~00:10 结算前一日用量，日内其它时间明细不会变化； 因此当天拉到今日记录后即走本地缓存，避免每次刷新额外阻塞 2~3 秒。
     fun shouldFetchDaily(
         cached: List<ZhydService.DailyUsage>,
         cachedRoom: String,
@@ -272,7 +243,6 @@ object PowerForecast {
         if (cachedTime.toLocalDate() != nowTime.toLocalDate()) return true
         val elapsedMs = nowAt - cachedAt
         if (elapsedMs < MIN_DEDUPE_MS) return false
-        // 若今天凌晨 00:30 前（电表尚未结算时）拉过一次，00:15 之后允许补拉一次
         if (cachedTime.toLocalTime() < LocalTime.of(0, 30) && nowTime.toLocalTime() >= LocalTime.of(0, 15)) {
             return true
         }

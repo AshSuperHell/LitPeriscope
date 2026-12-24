@@ -18,11 +18,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
-/**
- * 成绩页的数据实现：本地读取 Store，刷新只调用成绩接口。
- *
- * 当前 Store 仍是 app 的兼容门面，快照模型与文件存储已迁入核心模块；对外只暴露 core:data 端口。
- */
 class StoreGradesRepository(
     private val store: Store,
     private val onSnapshotChanged: () -> Unit = {},
@@ -71,7 +66,7 @@ class StoreGradesRepository(
         try {
             val rows = LitApi(cookie).grades()
             val grades = DataService.buildGrades(rows)
-            // 用户可能在请求期间切换账号；旧请求结果不能覆盖新账号。
+            //用户可能在请求期间切换账号；旧请求结果不能覆盖新账号。
             if (store.session.cookie != cookie) {
                 reloadFromStore()
                 return

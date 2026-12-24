@@ -12,28 +12,11 @@ import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
-/**
- * 小组件的数据整形层：把 `snapshot.json` 变成一屏能直接渲染的行。
- *
- * 读盘走 [FileSnapshotStorage]，拿到的就是 `core:model` 的 [TimetableData]；
- * 「哪天有课」沿用 [com.luolit.app.core.model.Week.lessonsOn] 这条规则，
- * 不再在原始 JSON 上另写一遍（以前两份实现，字段一改就漏一处）。
- *
- * 这一层刻意不碰 Glance：全部是纯函数 + 一个读盘入口，所以能在 JVM 上直接单测
- * （见 `WidgetRowsTest`），改文案和排序规则不需要起模拟器。
- *
- * 相比旧版只列课名/时间/地点，这一版补齐：
- * 1. 每节课的实时状态（进行中 / 待上 / 已结束），并在今日视图下把未结束课程置顶；
- * 2. 与 Web 端 format.js 完全同源的 courseTone 6 色哈希，保持 App 与桌面课程颜色一致；
- * 3. 周次与当日剩余节数统计（[DaySummary]），支撑头部上下文与空态明日预告。
- */
 object WidgetRows {
 
-    /** 0 = 今天，1 = 明天。 */
     const val TODAY = 0
     const val TOMORROW = 1
 
-    /** 今天没课时往后找下次课程，最多看两周：再远的课桌面上也没意义。 */
     const val SCAN_DAYS = 15
 
     enum class LessonState {
@@ -65,11 +48,7 @@ object WidgetRows {
     private val CAMPUS_SUFFIXES = listOf("校区本部", "校区", "教学区", "本部")
     private val WEEK_CHARS = "一二三四五六日"
 
-    // -----------------------------------------------------------------------
-    // 文案
-    // -----------------------------------------------------------------------
 
-    /** 头部第一行：今天的「12/4 周五」，其他日子带相对说法（明天 / 后天 / 下周一）。 */
     fun headline(day: LocalDate): String =
         if (LocalDate.now() == day) {
             "${dateLabel(day)}  ${weekLabel(day)}"
@@ -77,7 +56,6 @@ object WidgetRows {
             upcomingHeadline(day)
         }
 
-    /** 头部第二行：今天的剩余/总课量。 */
     fun subtitleLabel(summary: DaySummary): String {
         val prefix = if (summary.weekNo > 0) "第${summary.weekNo}周 · " else ""
         return when {
@@ -89,7 +67,6 @@ object WidgetRows {
         }
     }
 
-    /** 半宽列用的精简版。 */
     fun dualSubtitleLabel(summary: DaySummary): String {
         val prefix = if (summary.weekNo > 0) "第${summary.weekNo}周 · " else ""
         return when {
@@ -101,12 +78,10 @@ object WidgetRows {
         }
     }
 
-    /** 两周内一节课都没有时的文案。 */
     fun emptyLabel(): String = "接下来两周都没有课"
 
     fun emptySubLabel(): String = "课表同步后会自动出现"
 
-    /** 去掉地点里的校区前缀（如「开元校区 XD415」→「XD415」）；仅校区无教室时保留原串。 */
     fun stripCampus(place: String?): String {
         if (place == null) return ""
         val trimmed = place.trim()
@@ -133,7 +108,6 @@ object WidgetRows {
         else -> "${row.place} · ${row.sectionLabel}"
     }
 
-    /** 今天 / 明天 / 后天 / 本周三 / 下周一；两周以外返回空串。 */
     fun relativeLabel(day: LocalDate): String {
         val today = LocalDate.now()
         val diff = ChronoUnit.DAYS.between(today, day)
@@ -148,11 +122,6 @@ object WidgetRows {
         }
     }
 
-    /**
-     * 前滚到别的日子时的标题：相对日 + 日期（+ 星期）。
-     *
-     * 「下周一」本身已经带星期，再拼一个「周一」就重复了，所以按情况省掉。
-     */
     fun upcomingHeadline(day: LocalDate): String {
         val rel = relativeLabel(day)
         val date = dateLabel(day)
@@ -163,40 +132,25 @@ object WidgetRows {
         }
     }
 
-    /** 前滚时的副标题：第 N 周 · 共 M 节（星期已经在标题里）。 */
     fun upcomingSubtitle(summary: DaySummary): String {
         val prefix = if (summary.weekNo > 0) "第${summary.weekNo}周 · " else ""
         return prefix + "共 ${summary.totalCount} 节"
     }
 
-    /** 「周五」里的那个字。 */
     fun weekChar(day: LocalDate): String = WEEK_CHARS[day.dayOfWeek.value - 1].toString()
 
-    /** 11/13 */
     fun dateLabel(day: LocalDate): String = "${day.monthValue}/${day.dayOfMonth}"
 
-    /** 周五 */
     fun weekLabel(day: LocalDate): String = "周" + WEEK_CHARS[day.dayOfWeek.value - 1]
 
-    /**
-     * 课程色号，1..6。
-     *
-     * 算法在 [CourseColor] —— 课表页用的是同一份。以前这里和课表页各写一遍
-     * （这里是 `%6+1`、课表页是 `%1000` 再对色板取模），结果同一门课在桌面和
-     * App 里颜色不同。现在统一从 [CourseColor.slotOf] 来，只补一个 1 起的下标。
-     */
     fun courseTone(name: String?): Int {
         if (name.isNullOrEmpty()) return 1
         return CourseColor.slotOf(name) + 1
     }
 
-    // -----------------------------------------------------------------------
-    // 查询
-    // -----------------------------------------------------------------------
 
     fun build(context: Context, offset: Int): List<Row> = build(context, offset, LocalTime.now())
 
-    /** 指定时刻构建列表，方便单测固定时间验证进行中/已结束/置顶排序。 */
     fun build(context: Context, offset: Int, now: LocalTime?): List<Row> =
         buildRowsFromLessons(lessonsOn(context, dayAt(offset)), offset == TODAY, now)
 
@@ -228,21 +182,17 @@ object WidgetRows {
     fun hasLesson(context: Context, offset: Int): Boolean =
         lessonsOn(context, dayAt(offset)).isNotEmpty()
 
-    // -----------------------------------------------------------------------
-    // 任意偏移：今天没课时要往后滚到「下次课程」，所以查询不能再夹在 0/1 两天里
-    // -----------------------------------------------------------------------
+    //任意偏移：今天没课时要往后滚到「下次课程」，所以查询不能再夹在 0/1 两天里
 
-    /** 一次读盘，后面所有查询都基于它；否则一次渲染要解析四五遍快照。 */
+    //一次读盘，后面所有查询都基于它；否则一次渲染要解析四五遍快照。
     fun load(context: Context): TimetableData? = runCatching {
         FileSnapshotStorage(File(context.filesDir, "snapshot.json")).read()?.data
     }.getOrNull()
 
-    /** 偏移 → 日期，**不夹取**。 */
     fun dayAt(offset: Int): LocalDate = LocalDate.now().plusDays(maxOf(0, offset).toLong())
 
     fun rowsAt(data: TimetableData?, offset: Int): List<Row> = rowsAt(data, offset, LocalTime.now())
 
-    /** 指定偏移的课程行；只有 offset 0 才做进行中 / 已结束判定。 */
     fun rowsAt(data: TimetableData?, offset: Int, now: LocalTime?): List<Row> =
         buildRowsFromLessons(lessonsFromData(data, dayAt(offset)), offset == TODAY, now)
 
@@ -268,11 +218,7 @@ object WidgetRows {
         )
     }
 
-    /**
-     * 从 [fromOffset]（含）往后所有有课的日子，按时间升序，最多 [limit] 个。
-     *
-     * 只认快照里真的存在的课程：教务放假、课表为空时不能凭空编一个日子出来。
-     */
+    //只认快照里真的存在的课程：教务放假、课表为空时不能凭空编一个日子出来。
     fun upcomingLessonOffsets(data: TimetableData?, fromOffset: Int, limit: Int): List<Int> {
         if (data == null) return emptyList()
         val out = ArrayList<Int>()
@@ -284,9 +230,6 @@ object WidgetRows {
         return out
     }
 
-    // -----------------------------------------------------------------------
-    // 内部
-    // -----------------------------------------------------------------------
 
     private fun sameWeek(a: LocalDate, b: LocalDate): Boolean =
         a.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) ==
@@ -382,10 +325,6 @@ object WidgetRows {
     private fun lessonsOn(context: Context, day: LocalDate): List<Lesson> =
         lessonsFromData(load(context), day)
 
-    /**
-     * 某天的全部课程，按开始时间排序。
-     * 遍历所有周而不是只查当前周：周五/周日晚上看「明天」可能已经落在下一周。
-     */
     private fun lessonsFromData(data: TimetableData?, day: LocalDate): List<Lesson> {
         if (data == null) return emptyList()
         val target = day.toString()

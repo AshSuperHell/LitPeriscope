@@ -42,17 +42,7 @@ import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 智能查寝页：今日状态、当前位置距离、一键签到。
- *
- * 页面只负责画。**能不能签、为什么不能签、按钮该写什么字**全在 [CheckinMapper] ——
- * 纯函数，能在 JVM 单测里跑。这里最容易骗人的地方是把「不能签」笼统说成
- * 「暂不可签到」：用户看不出是该等时段、该去现场扫码，还是本来就什么都不用做。
- *
- * 「一键签到」与「打开官方页」是同一个按钮位的**两种行为**，不是并排两个按钮：
- * 定位签到写「一键签到」，扫码签到写「打开官方查寝页扫码」。分开摆两个的话，
- * 扫码学校的用户会一直点那个永远失败的那个。
- */
+//不能签的原因要逐条说清：等时段、去现场扫码、本来就不用签。
 @Composable
 fun CheckinScreen(
     state: CheckinUiState,
@@ -64,7 +54,7 @@ fun CheckinScreen(
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
-        // 授权则立即定位，拒绝也交由 Controller 给出明确提示，避免静默无反应
+        //授权则立即定位，拒绝也交由 Controller 给出明确提示，避免静默无反应
         actions.locateNow()
     }
     val onLocateClick: () -> Unit = {
@@ -86,7 +76,6 @@ fun CheckinScreen(
         navigationIcon = { MochiBackButton() },
         onRefresh = {
             actions.refresh()
-            // 让下拉指示器等真实请求结束，而不是调用后立刻收起（与概览页同一套桥接）
             val started = withTimeoutOrNull(1_500) {
                 snapshotFlow { busy.value }.first { it }
             }
@@ -120,7 +109,6 @@ private fun LazyListScope.checkinItems(
 ) {
     val message = state.message
 
-    // 没绑定：查寝用的是校园卡那份会话，摆按钮也点不动
     if (!state.bound) {
         if (message != null) {
             item(key = "checkin-message") {
@@ -144,7 +132,6 @@ private fun LazyListScope.checkinItems(
         return
     }
 
-    // ---- 第 1 块：今日状态（操作回执 / 错误 / 状态合并在一张卡） ----
     item(key = "checkin-status") {
         MochiListSection(header = "今日状态") {
             if (message != null) {
@@ -166,7 +153,6 @@ private fun LazyListScope.checkinItems(
         }
     }
 
-    // ---- 第 2 块：签到位置 + 签到按钮 ----
     item(key = "checkin-location") {
         MochiListSection(header = "签到位置", footer = CheckinMapper.footerOf(state)) {
             if (state.distanceMeters != null) {
@@ -190,7 +176,7 @@ private fun LazyListScope.checkinItems(
                     },
                 )
             }
-            // 未定位时也必须暴露定位入口：否则主按钮写着「先获取当前位置」却因未定位保持禁用，页面死锁
+            //未定位时也必须暴露定位入口：否则主按钮写着「先获取当前位置」却因未定位保持禁用，页面死锁
             if (state.distanceMeters != null || (state.mode == SignMode.Location && !state.signed)) {
                 MochiListButton(
                     text = when {
@@ -206,7 +192,6 @@ private fun LazyListScope.checkinItems(
         }
     }
 
-    // ---- 第 3 块：打开官方查寝页 ----
     if (!CheckinMapper.buttonOpensOfficial(state)) {
         item(key = "checkin-official") {
             MochiListSection {
@@ -221,12 +206,6 @@ private fun LazyListScope.checkinItems(
     }
 }
 
-/**
- * 今日状态那一行。
- *
- * 图标只有三态：已签（实心勾）、现在能签（空心圈）、其它（灰色空心圈）。
- * 「其它」底下还有六种不同原因，那些写在副标题里 —— 硬挤成六个图标反而认不出来。
- */
 @Composable
 private fun StatusRow(state: CheckinUiState) {
     val scheme = MochiTheme.colorScheme
@@ -266,7 +245,6 @@ private fun StatusRow(state: CheckinUiState) {
     }
 }
 
-/** 「距此 12 米，允许 100 米内 · 定位精度 8 米」。 */
 private fun locationSubtitle(state: CheckinUiState): String? {
     val dist = state.distanceMeters ?: return null
     val allow = state.allowMeters
@@ -283,12 +261,6 @@ private fun locationSubtitle(state: CheckinUiState): String? {
     return parts.joinToString(" · ")
 }
 
-/**
- * 主按钮。
- *
- * 只用 [MochiListSection] 包一层的原因：同一块区域里它已经有卡片的留白与圆角，
- * 再叠 [MochiButton] 自己的外边距会缩进两截。
- */
 @Composable
 private fun ActionButton(state: CheckinUiState, actions: CheckinActions) {
     val opensOfficial = CheckinMapper.buttonOpensOfficial(state)
@@ -323,7 +295,6 @@ private fun ActionButton(state: CheckinUiState, actions: CheckinActions) {
     }
 }
 
-/* ---------------- 预览 ---------------- */
 
 private object PreviewCheckinActions : CheckinActions {
     override fun sign() = Unit

@@ -4,19 +4,7 @@ import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 架构约束：**做了页面就等于欠一个入口**。
- *
- * `CheckinWebActivity` 在 manifest 里待了很久却没有任何 `startActivity`，
- * `CampusCoordinator.onCookie()` 也无人调用 —— 统一身份永远绑不上，表面上只是
- * 「余额卡一直显示旧的」。同一类问题还会以另一种形式出现：页面写好了、
- * 路由也注册了，但**没有一处能点进**，于是它等于不存在。
- *
- * 这条测试钉住两条链路：
- *  1. 每个推入页路由常量，都在 `NativeApp` 的 `MochiNavHost` 里有一个渲染分支；
- *  2. 澡堂与查寝除了概览卡（有数据条件）之外，还要有一个**不依赖数据**的入口
- *     —— 平时是「校园生活」标签页，标签被关掉时回落成设置里的一组。
- */
+//澡堂与查寝除了概览卡（有数据条件）之外，还要有一个不依赖数据的入口，平时是「校园生活」标签页，标签被关掉时回落成设置里的一组。
 class PushedPageEntryTest {
 
     private val nativeApp = File("src/main/java/com/luolit/app/ui/native/NativeApp.kt")
@@ -33,13 +21,6 @@ class PushedPageEntryTest {
         }
     }
 
-    /**
-     * 进页面时要主动刷一次。
-     *
-     * `BathController` 的初始状态只有磁盘上的默认浴室码，`bathrooms` 是空的；
-     * `CheckinController` 的初始状态 `loaded = false`。不刷的话两页永远停在
-     * 「还没读到…」，而用户看到的是空白——像是坏了。
-     */
     @Test
     fun `进页面会主动刷新`() {
         val text = nativeApp.readText()
@@ -48,18 +29,7 @@ class PushedPageEntryTest {
         assertTrue("进充电桩页应触发一次 refresh", text.contains("chargerActions.refreshIfStale()"))
     }
 
-    /**
-     * 澡堂 / 查寝必须有**不依赖数据**的入口。
-     *
-     * 概览卡的两个条件都是「有数据才出现」：
-     *  - 澡堂卡要 `activeOrder != null`（可用户恰恰是没订单时才来约）；
-     *  - 查寝卡要 `bound && loaded`（冷启动直接进设置的用户没有这张卡）。
-     *
-     * 现在两个页面升成了底部标签页（`NavPage.Campus`），那是常驻入口。
-     * 但标签页可以被用户关掉（设置 → 页面设置），那时设置首页必须回落出
-     * 「校园生活」这一组 —— 否则就是「页面做好了、入口却找不到」的老毛病。
-     * 这条测试钉住回落组的两行 key 与 `NativeApp` 的接线。
-     */
+    //澡堂 / 查寝必须有不依赖数据的入口。
     @Test
     fun `校园生活页有澡堂与查寝入口`() {
         val campus = File("src/main/java/com/luolit/app/feature/campus/CampusScreen.kt")
@@ -76,7 +46,6 @@ class PushedPageEntryTest {
         assertTrue("缺少查寝入口行", rows.contains("\"campus-checkin\""))
     }
 
-    /** 关掉标签页之后的回落入口：设置首页的「校园生活」组。 */
     @Test
     fun `校园生活标签关掉后设置里有回落入口`() {
         val mapper = File("src/main/java/com/luolit/app/feature/settings/SettingsMapper.kt")
@@ -90,7 +59,7 @@ class PushedPageEntryTest {
         )
     }
 
-    /** 「校园生活」必须真的在标签栏里 —— 页面写好了但标签里没有，等于不存在。 */
+    //「校园生活」必须真的在标签栏里，页面写好了但标签里没有，等于不存在。
     @Test
     fun `校园生活是标签页`() {
         val navPage = File("src/main/java/com/luolit/app/model/NavPage.kt")

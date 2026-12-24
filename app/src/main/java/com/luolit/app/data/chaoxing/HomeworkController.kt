@@ -25,12 +25,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/**
- * 超星学习通作业控制器：懒加载、5 分钟本地缓存、跨天自动重拉、代际守卫。
- *
- * 与教务快照和校园卡独立，首次切到「作业」分段时才触发 SSO，
- * 不拖慢应用冷启动和首页下拉刷新。
- */
 class HomeworkController(
     private val store: Store,
     private val gate: SessionGate,
@@ -62,7 +56,6 @@ class HomeworkController(
     private val _ui = MutableStateFlow(HomeworkUiState())
     val ui: StateFlow<HomeworkUiState> = _ui.asStateFlow()
 
-    /** 按需加载作业列表；[force] 为 true 时跳过 5 分钟新鲜期直接重拉。 */
     fun loadIfDue(force: Boolean = false) {
         if (loadJob?.isActive == true) return
         val gen = gate.current()
@@ -141,8 +134,7 @@ class HomeworkController(
                 _ui.update {
                     it.copy(
                         busy = false,
-                        // 只有在确实没有 TGC 且未自动登回时才显示「未登录」空态；
-                        // 否则把真实报错与重试按钮显示出来，不吞错误。
+                        //保留真实报错给重试按钮，不吞错误。
                         hasSso = stillHasTgc || !e.auth,
                         error = e.message ?: "读取学习通作业失败",
                     )
@@ -160,7 +152,6 @@ class HomeworkController(
     }
 
     private suspend fun fetchWithWebSso(): List<ChaoxingHomework> {
-        // 1. 先复用 WebView CookieManager 里可能已有的超星登录态，省掉一次隐藏 WebView
         val existingCookie = readChaoxingCookie()
         if (ChaoxingService.hasAuthCookie(existingCookie)) {
             val first = runCatching {
@@ -173,7 +164,7 @@ class HomeworkController(
             }
         }
 
-        // 2. 学校 CAS 校验浏览器指纹，纯 OkHttp 换票 100% 失败，必须走隐藏 WebView 静默换票
+        //学校 CAS 校验浏览器指纹，纯 OkHttp 换票 100% 失败，必须走隐藏 WebView 静默换票
         val hasTgc = CasSso.hasTgc(CasSso.readIdsCookie())
         var webCookie = if (hasTgc) {
             obtainChaoxingCookie()
@@ -181,7 +172,6 @@ class HomeworkController(
             null
         }
         if (webCookie.isNullOrBlank() && !hasTgc) {
-            // 3. 确实没有 TGC 时才尝试一次自动重登，再换一次票
             val renewed = CasAutoAuth.tryAutoLoginIfEnabled(store.appContext, store, bypassCooldown = true)
             if (renewed !is CasAutoAuth.Result.Success) {
                 throw ApiException(true, "统一身份认证已失效，请前往设置重新登录")
@@ -211,13 +201,11 @@ class HomeworkController(
         CookieManager.getInstance().getCookie(ChaoxingService.WORK_LIST_URL).orEmpty()
     }.getOrDefault("")
 
-    /** 忽略一项待完成作业；只改本机显示口径，不改超星数据。 */
     fun ignore(id: String) {
         if (id.isBlank()) return
         updateIgnored { it + id }
     }
 
-    /** 把已忽略作业恢复到待完成列表。 */
     fun restore(id: String) {
         if (id.isBlank()) return
         updateIgnored { it - id }
@@ -235,7 +223,6 @@ class HomeworkController(
         }
     }
 
-    /** 退出统一身份认证 / 完全退出时清空内存与本机缓存。 */
     fun reset() {
         loadJob?.cancel()
         cacheLoaded = false

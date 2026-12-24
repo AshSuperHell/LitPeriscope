@@ -11,11 +11,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 快照读回后必须重算统计，不能直接信 `stat` 字段。
- *
- * 旧快照里的 stat 可能缺字段或使用旧口径，items 才是事实。
- */
+//快照读回后必须重算统计，不能直接信 stat 字段。
 class SnapshotRecalculatorTest {
 
     private fun item(course: String, credit: Double, score: Double?, gp: Double?, name: String = course) =
@@ -25,7 +21,7 @@ class SnapshotRecalculatorTest {
         val data = TimetableData(
             grades = Grades(
                 terms = listOf(GradeTerm("2025-2026-2", "2025-2026-2", items, GradeStat())),
-                stat = GradeStat(), // 故意留空：模拟旧快照没填
+                stat = GradeStat(),
             ),
         )
         return Snapshot(data)

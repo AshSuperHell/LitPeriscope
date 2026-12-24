@@ -45,16 +45,7 @@ import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.utils.MochiHapticProfile
 import ui.feice.mochi.utils.rememberMochiHaptics
 
-/**
- * 充值弹层：校园卡与电费共用一份。
- *
- * ## 交互设计
- *
- * - 上方提供 `1 / 5 / 10 / 20 / 50 / 100` 六枚面额块，拖近或轻点即可经 Mochi 融球动效吸入底部金额胶囊累加；
- * - 刚打开弹窗从 `0` 元起手，附带「撤销 / 清零」快捷操作，避免上次金额残留导致手滑多充；
- * - 校园卡遵循农行通道 `10–500` 元整数限制，电费支持任意正整数金额组合；
- * - 金额仍只存放在弹层本地 `remember`，不进全局状态流。
- */
+//刚打开弹窗从 0 元起手，附带「撤销 / 清零」快捷操作，避免上次金额残留导致手滑多充
 @Composable
 fun LitRechargeSheet(
     state: RechargeUiState,
@@ -88,9 +79,6 @@ fun LitRechargeSheet(
         else -> scheme.onSurfaceVariant
     }
 
-    // Large 档弹层表面本身是 100% 不透明纯色，但 MochiSheet 默认仍会在底下对全屏跑一份
-    // 4-pass AGSL 液态玻璃模糊（完全被纯色盖住看不见，却每帧白吃 6–10ms GPU/Issue）。
-    // 这里对充值弹层关闭底层无效玻璃，让融球着色器独占整帧预算、稳跑 120fps。
     MochiMaterialsScope(NoSheetGlassMaterials) {
         MochiSheet(state = sheetState, onDismiss = onDismiss) {
         MochiSheetHeader(

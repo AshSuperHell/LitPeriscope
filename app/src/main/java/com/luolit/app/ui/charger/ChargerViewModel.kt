@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-/** 充电桩列表 / 详情共用一个 ViewModel，页面不做业务判断。 */
 class ChargerViewModel(
     private val controller: ChargerController,
 ) : ViewModel() {

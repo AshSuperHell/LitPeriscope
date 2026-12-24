@@ -9,19 +9,12 @@ import com.luolit.app.model.NameMode
 import com.luolit.app.model.ThemeMode
 import kotlinx.coroutines.flow.StateFlow
 
-/**
- * 外观与称呼的 ViewModel。
- *
- * 和别的页不同，它不只服务设置页：`MainActivity` 也要读 [ui] 里的 `dark` / `dynamicColor`
- * 去决定主题。所以它在主界面就一直活着。
- */
 class AppearanceViewModel(
     private val controller: AppearanceController,
 ) : ViewModel() {
 
     val ui: StateFlow<AppearanceUiState> = controller.ui
 
-    /** 系统深浅变了（含首次进入时的当前值）。 */
     fun onSystemDark(dark: Boolean) = controller.onSystemDark(dark)
 
     fun setThemeMode(mode: ThemeMode) = controller.setThemeMode(mode)

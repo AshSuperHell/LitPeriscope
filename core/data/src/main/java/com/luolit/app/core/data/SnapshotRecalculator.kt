@@ -7,21 +7,12 @@ import com.luolit.app.core.model.Grades
 import com.luolit.app.core.model.GradeStats
 import com.luolit.app.core.model.Snapshot
 
-/**
- * 快照读回后的统计重算。
- *
- * 旧快照里的 `stat` 可能缺字段或使用旧口径，但 `items` 是事实。
- * 读回后按当前口径重算，缓存升级和统计规则变更都不需要用户清缓存。
- */
 object SnapshotRecalculator {
 
-    /** 用 items 重新算一份 [GradeStat]；口径由 [GradeStats] 统一提供。 */
     fun statOf(items: List<GradeItem>): GradeStat = GradeStats.statOf(items)
 
-    /** 重建一个 [GradeTerm]，让 stat 与 items 一致。 */
     fun termOf(term: GradeTerm): GradeTerm = term.copy(stat = statOf(term.items))
 
-    /** 重建整个 [Snapshot]。 */
     fun snapshotOf(snapshot: Snapshot): Snapshot {
         val data = snapshot.data
         val terms = data.grades.terms.map { termOf(it) }

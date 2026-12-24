@@ -33,8 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** 15 分钟周期探针，兼作闹钟链的第二路：链断了也照常探活并重建链。 */
-// 项目没有 WorkManager，job id 范围检查在这里是误报。
+//项目没有 WorkManager，job id 范围检查在这里是误报。
 @SuppressLint("SpecifyJobSchedulerIdRange")
 class KeepAliveProbeJob : JobService() {
 
@@ -53,7 +52,7 @@ class KeepAliveProbeJob : JobService() {
         val stale = KeepAliveScheduler.isAlarmStale(appContext, store, now)
         val sinceLastMin = if (store.preference.keepAliveLastAt > 0L) (now - store.preference.keepAliveLastAt) / 60_000 else -1L
         val overdueMin = if (store.preference.keepAliveNextAt > 0L) (now - store.preference.keepAliveNextAt) / 60_000 else -1L
-        // 周期任务本身就是第二路探针：只有另一路 5 分钟内刚跑过才跳过，否则一定补探。
+        //周期任务本身就是第二路探针：只有另一路 5 分钟内刚跑过才跳过，否则一定补探。
         if (sinceLastMin in 0..4) {
             if (stale) KeepAliveScheduler.scheduleNext(appContext, store)
             return false
@@ -117,10 +116,8 @@ class KeepAliveProbeJob : JobService() {
                 zhydState = probePower(appContext, store, autoTimeoutMs)
                 xsfwState = probeXsfw(appContext, store, autoTimeoutMs)
             }
-            // 教务放在最后：前面三路如果已顺手刷出了新的 CAS TGC，这里直接复用，不再重复解滑块。
             val eduState = probeEdu(appContext, store, autoTimeoutMs)
 
-            // 晚间查寝窗口内若探针也没能拿到最新查寝状态，且 20:35 闹钟未触发过，补发一次兜底提醒
             val afterProbeAt = System.currentTimeMillis()
             if (xsfwState !in setOf("ok", "renewed", "auto-relogin") &&
                 store.hasCampusIdentity() &&
@@ -143,7 +140,7 @@ class KeepAliveProbeJob : JobService() {
             val now = System.currentTimeMillis()
             val ms = now - t0
             val gapMin = if (prevAt > 0L) (now - prevAt) / 60_000 else -1L
-            // 在全部探活完成之后再读取一次 CAS Cookie，避免子站刚撞回登录页清掉 TGC 时仍按旧值记成 tgc=true
+            //在全部探活完成之后再读取一次 CAS Cookie，避免子站刚撞回登录页清掉 TGC 时仍按旧值记成 tgc=true
             val idsCookie = CasSso.readIdsCookie()
             val hasTgc = CasSso.hasTgc(idsCookie)
             val batteryIgnored = runCatching {
@@ -437,11 +434,9 @@ class KeepAliveProbeJob : JobService() {
                         "bad-creds"
                     }
                     is CasAutoAuth.Result.Failed -> {
-                        // 偶发超时或滑块暂未通过不等同于凭证作废：保留现有记录，留给前台或下一轮重试
                         "auto-failed"
                     }
                     is CasAutoAuth.Result.Skipped -> when {
-                        // 额度/冷却只是「这轮先不登」，不是会话真死了；保留 cookie 给下一轮。
                         res.transient -> "deferred"
                         existing.isNotBlank() || latest.isNotBlank() -> {
                             withContext(Dispatchers.IO) { store.session.cardCookie = "" }
@@ -541,8 +536,6 @@ class KeepAliveProbeJob : JobService() {
                 return "skip"
             }
             if (XsfwService.hasSession(existing)) {
-                // 用带 cookie 的版本：读状态前要先选角色，那一步会换掉 /xsfw 下的 _WEU，
-                // 存旧值会让下次探针又从头绑一遍
                 val res = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(existing) } }
                 val pair = res.getOrNull()
                 if (pair != null) {
@@ -638,7 +631,6 @@ class KeepAliveProbeJob : JobService() {
                 ) {
                     AppNotifier.cancelCheckin(context)
                 }
-                // 20:35 闹钟被系统推迟或丢弃时，由保活探针在晚间查寝窗口内补发一次提醒
                 if (CheckinReminderScheduler.shouldCatchUpReminder(
                         nowMillis = now,
                         reminderOn = store.preference.checkinReminderOn,

@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** 成绩页独立状态源：查询、学期选择、刷新与登录请求均不进入全局 UiState。 */
 class GradesViewModel(
     private val repository: GradesRepository,
 ) : ViewModel() {

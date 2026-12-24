@@ -37,7 +37,6 @@ import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-/* ---------------- 第 1 页：欢迎页 ---------------- */
 
 @Composable
 internal fun WelcomePage() {
@@ -92,7 +91,6 @@ internal fun WelcomePage() {
 
     Spacer(Modifier.height(28.dp))
 
-    // 示例课表卡片舞台（纯视觉示例，遵循设计稿比例与留白）
     val heroShape = RoundedCornerShape(28.dp)
     Box(
         modifier = Modifier

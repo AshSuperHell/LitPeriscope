@@ -11,16 +11,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 
-/**
- * 版本比较与更新检查逻辑的单元测试。
- *
- * 重点覆盖这两类真实踩过的坑：
- *  1. Gitee releases 列表顺序不可靠 —— 旧版排在新版前面，不能只取第一条
- *  2. tag 带 `v` 前缀、本地版本不带，首段会变成 "v0" vs "0"
- */
 class UpdateCheckerTest {
 
-    // -- 版本比较 ---------------------------------------------------------- //
 
     @Test
     fun `v0_6 比 v0_5 新`() {
@@ -29,7 +21,6 @@ class UpdateCheckerTest {
 
     @Test
     fun `带 v 前缀与不带的版本能正确比较`() {
-        // Gitee tag 常带 v，BuildConfig 不带
         assertEquals(0, compareVersions("v0.6-20261106", "0.6-20261106"))
         assertTrue(compareVersions("v0.6-20261106", "0.5-20261106") > 0)
         assertTrue(compareVersions("v0.7-20261106", "v0.6-20261106") > 0)
@@ -37,7 +28,6 @@ class UpdateCheckerTest {
 
     @Test
     fun `旧版本不会误判为新版本`() {
-        // 真实场景：Gitee 列表里 0.1 排在 v0.6 前面
         assertTrue("0.1 必须被判为更旧", compareVersions("0.1-20261105", "0.6-20261106") < 0)
         assertTrue("v0.1 也必须被判为更旧", compareVersions("v0.1-20261105", "0.6-20261106") < 0)
     }
@@ -50,7 +40,7 @@ class UpdateCheckerTest {
 
     @Test
     fun `点分版本号按数值逐段比较`() {
-        assertTrue(compareVersions("1.10.0", "1.9.0") > 0)   // 字符串比会错，数值比才对
+        assertTrue(compareVersions("1.10.0", "1.9.0") > 0)
         assertTrue(compareVersions("1.2.3", "1.2.10") < 0)
         assertTrue(compareVersions("2.0", "1.9.9") > 0)
     }
@@ -67,7 +57,6 @@ class UpdateCheckerTest {
         assertTrue(compareVersions("0.6-20261105", "0.6-20261106") < 0)
     }
 
-    // -- 语义化三段式（v1.1.1 起的版本规范） -------------------------------- //
 
     @Test
     fun `三段式按 大-次-修订 逐段比较`() {
@@ -79,25 +68,17 @@ class UpdateCheckerTest {
 
     @Test
     fun `tag 带 v 与包内不带 v 视为同一版本`() {
-        // 发布时 tag 写 v1.1.1，BuildConfig 里是 1.1.1；不剥前缀就会永远提示更新
         assertEquals(0, compareVersions("v1.1.1", "1.1.1"))
         assertTrue(compareVersions("v1.1.2", "1.1.1") > 0)
     }
 
     @Test
     fun `老用户带着日期版本升级上来要能判定新版更新`() {
-        // 1.0-20261107 是历史 tag；新版 1.1.1 必须被判为更新，否则老包永远收不到提示
         assertTrue(compareVersions("1.1.1", "1.0-20261107") > 0)
         assertTrue(compareVersions("v1.1.1", "1.2-20261110") < 0)
     }
 
-    // -- 选最新 release：直接测真实解析逻辑 --------------------------------- //
 
-    /**
-     * 之前的测试是自己复刻了一份「选最新」的逻辑，等于测了个副本，
-     * 于线上 tag 与包内 versionName 不一致时没人发现。这里改成直接喂 JSON
-     * 给 [UpdateChecker.parseReleases]。
-     */
     private fun release(
         tag: String,
         createdAt: String,
@@ -118,7 +99,6 @@ class UpdateCheckerTest {
 
     @Test
     fun `按发行时间选最新而不是数组顺序`() {
-        // Gitee 实测顺序：旧版在前
         val info = pick(
             release("0.1-20261105", "2026-11-06T00:03:32+08:00", prerelease = true),
             release("0.8-20261106", "2026-11-06T18:44:34+08:00"),
@@ -129,7 +109,7 @@ class UpdateCheckerTest {
 
     @Test
     fun `预发布不会推荐给正式用户`() {
-        // 0.1 的 created_at 若意外比正式版还新，也不能推给用户
+        //1 的 created_at 若意外比正式版还新，也不能推给用户
         val info = pick(
             release("1.0-20261107", "2026-11-07T16:00:27+08:00"),
             release("1.1-beta", "2026-11-09T10:00:00+08:00", prerelease = true),
@@ -161,15 +141,12 @@ class UpdateCheckerTest {
 
     @Test
     fun `tag 与包内版本差一天会误报更新`() {
-        // v1.0 线上真实情况：release tag 是 1.0-20261107，包内 versionName 是 1.0-20261106，
-        // 于是已装 1.0 的用户永远被告知有新版本，下载的还是同一个包。
-        // 这条断言就是 checkVersionTag 存在的理由：发布时 tag 必须等于 versionName。
+        //这条断言就是 checkVersionTag 存在的理由：发布时 tag 必须等于 versionName。
         assertTrue(compareVersions("1.0-20261107", "1.0-20261106") > 0)
     }
 
     @Test
     fun `本地 1_1 面对线上最新 1_0 不提示更新`() {
-        // 线上 v1.0 的真实快照：tag 1.0-20261107，资源里的 APK 名却写着 20261106
         val info = pick(
             release("0.1-20261105", "2026-11-06T00:03:32+08:00", prerelease = true),
             release("0.8-20261106", "2026-11-06T18:44:34+08:00"),
@@ -183,12 +160,9 @@ class UpdateCheckerTest {
         )
     }
 
-    // -- 选最新 release：按 tag 版本号最大 ---------------------------------- //
 
     @Test
     fun `按 tag 版本号最大选最新 与发行时间和数组顺序无关`() {
-        // v1.2.0 虽然发行时间更早、还排在数组中间，但它就是最新版；
-        // 之前「按 created_at 选」会选中时间更晚的 v1.1.1
         val info = pick(
             release("v1.0.0", "2026-11-01T10:00:00+08:00"),
             release("v1.2.0", "2026-11-08T10:00:00+08:00"),
@@ -199,7 +173,6 @@ class UpdateCheckerTest {
 
     @Test
     fun `tag 版本号按数值比较而不是字符串`() {
-        // 字符串比 "v1.9.0" > "v1.10.0"，会把用户领回旧包
         val info = pick(
             release("v1.9.0", "2026-11-12T10:00:00+08:00"),
             release("v1.10.0", "2026-11-10T10:00:00+08:00"),
@@ -213,7 +186,6 @@ class UpdateCheckerTest {
         assertEquals("1.2.3", UpdateChecker.strictTagVersion("v1.2.3"))
         assertEquals("1.2.3", UpdateChecker.strictTagVersion("V1.2.3"))
         assertEquals("1.2.3", UpdateChecker.strictTagVersion(" v1.2.3 "))
-        // 非三段式一律不参赛
         assertNull(UpdateChecker.strictTagVersion("1.0-20261107"))
         assertNull(UpdateChecker.strictTagVersion("luo-lit-v0.6-20261106"))
         assertNull(UpdateChecker.strictTagVersion("v1.2"))
@@ -228,8 +200,6 @@ class UpdateCheckerTest {
 
     @Test
     fun `历史遗留的非三段式 tag 不参与最大版本竞争`() {
-        // 1.2-20261110 是废弃写法（版本+日期），它比 v1.1.0 的号大，
-        // 但不能拿它当「最新版」：版本高低只认三段式
         val info = pick(
             release("v1.1.0", "2026-11-12T00:42:13+08:00"),
             release("1.2-20261110", "2026-11-10T10:00:00+08:00"),
@@ -248,7 +218,6 @@ class UpdateCheckerTest {
 
     @Test
     fun `预发布的高版本不会顶掉正式版`() {
-        // 线上真实情况：v1.2.0 是 preview（prerelease=true），正式用户仍应看到 v1.1.0
         val info = pick(
             release("v1.1.0", "2026-11-12T00:42:13+08:00", apk = "app-release.apk"),
             release("v1.2.0", "2026-11-13T17:00:13+08:00", prerelease = true, apk = "app-debug.apk"),
@@ -277,7 +246,6 @@ class UpdateCheckerTest {
         assertEquals("https://gitee.com/x/releases/download/v1.3.0/new.apk", info?.apkUrl)
     }
 
-    // -- 双源合并：Gitee 优先，GitHub 核对与回退 -------------------------- //
 
     private fun updateInfo(
         version: String,
@@ -414,7 +382,6 @@ class UpdateCheckerTest {
         }
     }
 
-    // -- 镜像候选与轻量重定向探测 ------------------------------------------- //
 
     @Test
     fun `github 下载链接镜像优先并由直连兜底`() {

@@ -20,12 +20,6 @@ import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/**
- * 校园卡个人消费/充值流水接口（`http://ecard.lit.edu.cn/selftrade/queryCardSelfTradeList`）。
- *
- * 与余额、澡堂复用同一套一校通会话（`cardCookie` 中的 `JSESSIONID` + 首页提取的 `openid`）。
- * 全程只读查询，不修改任何校园卡数据。
- */
 object CardTradeService {
 
     const val API_LIST = "${CardApi.BASE}/selftrade/queryCardSelfTradeList"
@@ -40,13 +34,9 @@ object CardTradeService {
     private val JSON_MEDIA = "application/json; charset=UTF-8".toMediaType()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /**
-     * 判断响应内容是否命中校园网出口的「请使用微信客户端访问」门禁。
-     * 该限制与会话 cookie / openid 无关，不能归类为鉴权失效。
-     */
+    //该限制与会话 cookie / openid 无关，不能归类为鉴权失效。
     fun isNetworkGate(body: String): Boolean = body.contains("请使用微信客户端访问")
 
-    /** 判断 3xx 重定向 Location 是否携带校园网门禁提示（含 URL 编码）。 */
     fun isNetworkGateLocation(location: String?): Boolean {
         if (location.isNullOrBlank()) return false
         if (isNetworkGate(location)) return true
@@ -71,12 +61,6 @@ object CardTradeService {
         put("tradeType", tradeType)
     }
 
-    /**
-     * 拉取指定日期区间的校园卡流水。
-     *
-     * 会话过期（3xx 跳转 CAS / 响应含 CAS 主机 / 非 JSON / 资源受限）时抛出 `ApiException(auth = true)`，
-     * 供上层 [com.luolit.app.data.campus.CardController] 走静默续签并自动重试。
-     */
     fun fetch(
         cookie: String,
         openId: String,
@@ -95,7 +79,6 @@ object CardTradeService {
             url = url,
             method = "POST",
             headers = mapOf(
-                // 一校通部分接口在校园网下会拦截非微信 UA 并提示「请使用微信客户端访问」。
                 "User-Agent" to CardApi.UA_WECHAT,
                 "Cookie" to cookie,
                 "Accept" to "application/json, text/javascript, */*; q=0.01",
@@ -138,7 +121,6 @@ object CardTradeService {
         }
     }
 
-    /** 解析流水响应 JSON；按交易时间倒序返回。 */
     fun parse(rawJson: String): List<CardTrade> {
         if (rawJson.isBlank()) throw ApiException(false, "流水接口返回空内容")
         if (isNetworkGate(rawJson)) {
@@ -148,7 +130,6 @@ object CardTradeService {
             throw ApiException(true, AUTH_ERROR)
         }
         val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
-            // 会话过期时一校通有时直接吐出 HTML 登录页
             ?: throw ApiException(true, AUTH_ERROR)
         val message = root.stringField("message")
         if (isNetworkGate(message)) {

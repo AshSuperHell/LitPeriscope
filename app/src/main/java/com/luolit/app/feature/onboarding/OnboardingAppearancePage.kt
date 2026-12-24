@@ -50,14 +50,6 @@ import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.effect.glass.rememberMochiBarBackdrop
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 首次引导第 4 页：外观预览。
- *
- * 严格按原生实现两点核心体验：
- * 1. 深浅模式、主题色、跟随壁纸直接写入 `AppearanceController`，实时刷新当前引导整页的 `LitTheme`；
- * 2. 「液态玻璃」卡片内直接渲染项目原生的 [MochiTabBar]（仅含概览、课表、考试、成绩四项），
- *    复用真实 [MochiTheme.materials.bar] 与 [rememberMochiBarBackdrop] 背景采样，自带按压、拖动和松手吸附。
- */
 @Composable
 internal fun OnboardingAppearancePage(
     appearance: AppearanceUiState,
@@ -89,7 +81,6 @@ internal fun OnboardingAppearancePage(
 
         Spacer(Modifier.height(18.dp))
 
-        // 深浅模式三选一：每张缩略图用原生 LitTheme 渲染，切色或切壁纸时缩略图同步跟着变
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -139,7 +130,6 @@ internal fun OnboardingAppearancePage(
 
         Spacer(Modifier.height(18.dp))
 
-        // 主题色标题 + 跟随壁纸开关
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -168,7 +158,6 @@ internal fun OnboardingAppearancePage(
 
         Spacer(Modifier.height(10.dp))
 
-        // 6 枚主题色色板（点击任一色块会自动关闭跟随壁纸并立即换色）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -192,7 +181,6 @@ internal fun OnboardingAppearancePage(
 
         Spacer(Modifier.height(16.dp))
 
-        // 液态玻璃开关 + 原生 MochiTabBar 交互体验卡片
         LiquidGlassPreviewCard(
             glassOn = appearance.glass,
             onGlassChange = actions::setGlass,
@@ -408,8 +396,6 @@ private fun LiquidGlassPreviewCard(
             previewTabItem("成绩", LitIcons.Grades),
         )
     }
-    // 复用项目现有玻璃材质与背景采样：底栏背后录一份柔和主题底色供 AGSL 玻璃折射取样，
-    // 拨动上方开关时 LitTheme 立刻更新 MochiTheme.materials.bar，当场在玻璃与实色之间切换。
     val previewBackdrop = rememberMochiBarBackdrop(scheme.surfaceContainer)
 
     Column(
@@ -458,7 +444,6 @@ private fun LiquidGlassPreviewCard(
                 .clip(RoundedCornerShape(20.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            // 仅作为底栏玻璃的真实背景采样源，不含任何额外列表或跳转内容
             Box(
                 modifier = Modifier
                     .matchParentSize()

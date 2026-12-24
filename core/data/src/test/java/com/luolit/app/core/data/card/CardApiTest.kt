@@ -7,13 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.luolit.app.core.data.card.CardApi
 
-/**
- * 校园卡首页解析。
- *
- * 样本来自真机抓到的一校通首页（2026-11 那次），只截了与余额相关的片段：
- * 隐藏域 `#cardbal` 是给页面 JS 自己刷新用的钩子，可见文字是给人看的，
- * 两条都测 —— 学校换模板时先坏的一定是可见文字那条。
- */
 class CardApiTest {
 
     private val homeHtml = """
@@ -59,7 +52,7 @@ class CardApiTest {
 
     @Test
     fun `页面没有余额就不是首页`() {
-        // 登录页 / 错误页都会走到这里：不能当成「余额 0 元」
+        //登录页 / 错误页都会走到这里：不能当成「余额 0 元」
         assertNull(CardApi.parse("""<title>统一身份认证</title>"""))
         assertNull(CardApi.parse(""))
     }
@@ -74,7 +67,7 @@ class CardApiTest {
 
     @Test
     fun `停留在CAS登录页不算登录成功`() {
-        // CAS 的 service 参数里就带着 homesso，只看「URL 含 homesso」会误判成已登录
+        //CAS 的 service 参数里就带着 homesso，只看「URL 含 homesso」会误判成已登录
         val cas = "http://ids.lit.edu.cn/authserver/login" +
             "?service=http%3A%2F%2Fecard.lit.edu.cn%2Fhomesso%2FopenHomePage"
         assertFalse(CardApi.isLoggedInUrl(cas))

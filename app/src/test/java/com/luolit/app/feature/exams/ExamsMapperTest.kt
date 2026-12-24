@@ -9,13 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 考试页的取数与分组规则。
- *
- * 这页最容易出错的地方不是画，而是「哪条考试该出现在哪儿」：同一场考试手动记了一条、
- * 教务又发布了一条，只能留一条；学期代码两种写法并存，不能分成两组；
- * 倒计时算错一天比不显示更糟。
- */
+//这页最容易出错的地方不是画，而是「哪条考试该出现在哪儿」：同一场考试手动记了一条、 教务又发布了一条，只能留一条；学期代码两种写法并存，不能分成两组； 倒计时算错一天比不显示更糟。
 class ExamsMapperTest {
 
     private val today = LocalDate.of(2026, 12, 4)
@@ -254,7 +248,6 @@ class ExamsMapperTest {
 
     @Test
     fun `表单里的当前学期排在最前，不会滚出屏幕`() {
-        // 真机上踩过：额外学期追加到末尾，默认选中的当前学期排到了屏幕外
         val state = stateOf(
             fetched = listOf(
                 fetched("2026-07-06", "大学英语", term = "202502"),
@@ -264,14 +257,14 @@ class ExamsMapperTest {
         val choices = termChoicesOf(state.termOptions, state.currentTerm, selected = "")
         assertEquals("2026-2027-S1", choices.first().key)
         assertEquals("当前学期必须在第一位", "26–27 秋", choices.first().title)
-        // 已有的学期都得留着，不能被当前学期挤掉
+        //已有的学期都得留着，不能被当前学期挤掉
         assertTrue(choices.any { it.key == "2025-2026-S2" })
         assertTrue(choices.any { it.key == "2025-2026-S1" })
     }
 
     @Test
     fun `正在编辑的旧学期也会出现在胶囊里`() {
-        // 编辑一条早已没有考试的学期记录时，那个学期不能从选项里消失
+        //编辑一条早已没有考试的学期记录时，那个学期不能从选项里消失
         val state = stateOf(fetched = listOf(fetched("2026-07-06", "大学英语", term = "202502")))
         val choices = termChoicesOf(state.termOptions, state.currentTerm, selected = "2024-2025-S1")
         assertTrue(choices.any { it.key == "2024-2025-S1" && it.count == 0 })

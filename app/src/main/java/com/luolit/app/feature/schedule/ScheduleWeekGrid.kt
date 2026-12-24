@@ -82,19 +82,11 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.theme.MochiTheme
 
-/** 选中的课程详情载荷（课程 + 所在日期）。 */
 internal data class SelectedLesson(
     val lesson: ScheduleLessonUi,
     val day: ScheduleDayUi,
 )
 
-/**
- * 整周课表网格卡片（智能 5/7 列，内部横轴连续滑切周）：
- * - 外层卡片框、左侧月份与时间刻度纵轴、水平分隔线全部保持静止；
- * - 右侧星期日期表头与课表列共用同一个 [axisState] 在裁剪视口内同步左右滑动；
- * - 纵轴按全学期课程统一计算，滑动时相邻两周严格对齐时间刻度且卡片高度不跳动；
- * - 课程块按课程稳定配色渲染，正在上课带高亮描边与实心点，点击弹出详情 [MochiSheet]。
- */
 @Composable
 internal fun ScheduleWeekGridCard(
     pages: List<ScheduleWeekPageUi>,
@@ -164,7 +156,6 @@ internal fun ScheduleWeekGridCard(
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 10.dp),
         ) {
-            // 表头：左侧固定月份 + 右侧横轴滑动的星期与日期
             Row(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -210,13 +201,11 @@ internal fun ScheduleWeekGridCard(
             )
             Spacer(Modifier.height(6.dp))
 
-            // 时间轴主体：左侧固定刻度 + 右侧横轴滑动的课表列
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(bodyHeightDp.dp),
             ) {
-                // 左侧时间刻度列
                 Box(
                     modifier = Modifier
                         .width(TIME_COL_WIDTH)
@@ -535,15 +524,6 @@ private fun GridLessonBlock(
     }
 }
 
-/**
- * 「日」视图顶部的一周日期条：只画可见日（周末无课跳过），点哪天下方就切到哪天。
- *
- * - 选中态参考 `MochiTabBar`：单个液态融球气泡（双弹簧头尾分离 + 果冻形变），
- *   拖动下方日卡片时实时朝目标格拉丝延伸，松手零跳变接续滑入；
- * - 切周使用单一连续浮点周轴 `stripAxis`（与周视图 [WeekAxisTrack] 同款数学不变式）：
- *   任意相邻两周间距恒为 `1.0W`，由 [visibleAxisPageIndices] 裁剪渲染 1～2 周，零重叠、零拉回、零露空周；
- * - 未切入的预览周不画气泡；切入生效后气泡弹性落位；退出周保持原选中气泡平稳滑出视口后卸载。
- */
 @Composable
 internal fun ScheduleDayStripCard(
     pages: List<ScheduleWeekPageUi>,
@@ -700,7 +680,7 @@ private fun DayStripWeekRow(
         }
     }
 
-    // 100% 不透明填充走 MochiMetaball 快速路径，避免在液态玻璃 backdrop 下建离屏 saveLayer
+    //100% 不透明填充走 MochiMetaball 快速路径，避免在液态玻璃 backdrop 下建离屏 saveLayer
     val primaryOpaque = scheme.primary.copy(alpha = 1f)
     val slotCount = visible.size
 
@@ -855,9 +835,6 @@ private val BUBBLE_POP_SPEC = mochiSpring<Float>(durationMillis = 360, bounce = 
 private val BUBBLE_HEAD_SPEC = mochiSpring<Float>(durationMillis = 340, bounce = 0.22)
 private val BUBBLE_TAIL_SPEC = mochiSpring<Float>(durationMillis = 460, bounce = 0.08)
 
-/**
- * 课程详情底部弹层（Mochi 原生 [MochiSheet]）：周视图与日视图点击任意课程块共用。
- */
 @Composable
 internal fun ScheduleLessonDetailSheet(
     selected: SelectedLesson,
@@ -950,7 +927,7 @@ internal fun ScheduleLessonDetailSheet(
     }
 }
 
-/** 按比例摆放课程块：topFraction 决定纵坐标，heightFraction 决定槽高，避免卡片互相压盖。 */
+//按比例摆放课程块：topFraction 决定纵坐标，heightFraction 决定槽高，避免卡片互相压盖。
 private fun Modifier.placeFraction(topFraction: Float, heightFraction: Float): Modifier =
     this.layout { measurable, constraints ->
         val width = constraints.maxWidth
@@ -971,7 +948,6 @@ private fun Modifier.placeFraction(topFraction: Float, heightFraction: Float): M
         }
     }
 
-/** 按纵向比例放置单条分隔线或时间刻度，不改变其自身尺寸。 */
 private fun Modifier.alignTopFraction(fraction: Float): Modifier =
     this.layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)

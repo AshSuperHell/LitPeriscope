@@ -32,15 +32,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * 智能查寝（`xsfw.sec.lit.edu.cn`）：状态读取、真实定位、提交签到。
- *
- * 从 `ui/CheckinManager` 搬过来时改了三件事：
- *  - 状态从「整份 `UiState` 的一个字段」变成自己的 `StateFlow<CheckinUiState>`，
- *    不再需要 `it.copy(checkin = it.checkin.copy(...))` 这种两层拷贝；
- *  - 「打开官方查寝页」原本是 `UiState` 里的计数器 + 界面清零，改成一次性事件；
- *  - 账号代际从 `TaskViewModel` 的私有字段改成容器里的 [SessionGate]。
- */
 class CheckinController(
     private val store: Store,
     private val events: AppEvents,
@@ -56,7 +47,6 @@ class CheckinController(
 
     private fun initialUi(): CheckinUiState = readCachedState(store)
 
-    /** 导入同步包或后台探针落盘后，从磁盘重读查寝缓存（保留当前定位距离）。 */
     fun reload() {
         val disk = readCachedState(store)
         _ui.update { cur ->
@@ -74,31 +64,21 @@ class CheckinController(
         }
     }
 
-    /** 退出登录 / 完全退出时把这一块清回初始值。 */
     fun reset() {
         AppNotifier.cancelCheckin(store.appContext)
         cachedPoints = emptyList()
         _ui.value = initialUi()
     }
 
-    /**
-     * 清掉上一次操作的回执。
-     *
-     * `message` 是状态字段（签到成功、距离不够都写这里），会一直留着 ——
-     * 界面点了就该消失。不借 `refreshStatus()` 代劳：那会顺带读一次接口，
-     * 而用户只是想把一行字收起来。
-     */
     fun dismissMessage() {
         if (_ui.value.message == null) return
         _ui.update { it.copy(message = null, messageErr = false) }
     }
 
-    /** 请外壳打开官方查寝页（签到失败时的兜底入口）。 */
     fun requestOpenWeb() {
         events.emit(AppEvent.OpenWeb(XsfwService.SERVICE_URL, tag = "checkin"))
     }
 
-    /** 网页登录回来：可能拿到了新会话，顺手同步一次保活与状态。 */
     fun onWebFinished(updated: Boolean) {
         if (updated) runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         refreshStatus(withLocation = DeviceLocation.hasPermission(store.appContext))
@@ -107,8 +87,7 @@ class CheckinController(
     fun refreshStatus(withLocation: Boolean = false) {
         val cur = _ui.value
         if (cur.busy || cur.signing) return
-        // 没有任何统一身份时不要发请求：fetchOrRenewStatus 最终只会拿到一个 auth 失败，
-        // 却把页面说成「登录已失效」。
+        //没有任何统一身份时不要发请求：fetchOrRenewStatus 最终只会拿到一个 auth 失败
         if (!store.hasCampusIdentity()) {
             _ui.update { it.copy(bound = false, error = null) }
             return
@@ -116,8 +95,7 @@ class CheckinController(
         val gen = gate.current()
         val today = LocalDate.now()
         _ui.update { state ->
-            // 进程跨过零点后，内存里还留着昨天的「非考勤日 / 已签到」；
-            // 刷新开始前先清掉跨天旧态，避免这次刷新失败时界面继续拿着昨天状态误导用户。
+            //刷新开始前先清掉跨天旧态，避免这次刷新失败时界面继续拿着昨天状态误导用户。
             val staleDay = state.loaded && !isTodayCache(state.kqrq, state.at, today)
             if (staleDay) {
                 state.copy(
@@ -167,8 +145,6 @@ class CheckinController(
                 if (auth) withContext(Dispatchers.IO) { store.session.xsfwCookie = "" }
                 _ui.update {
                     it.copy(
-                        // 失败只代表「这次没拿到」，不代表「没绑定」：
-                        // 只要本机还有统一身份，就保留 bound，让页面显示真实原因。
                         bound = store.hasCampusIdentity(),
                         busy = false,
                         error = e.message ?: "读取查寝状态失败",
@@ -243,7 +219,6 @@ class CheckinController(
                     return@launch
                 }
 
-                // 提交前强制取一次真实定位：缓存的坐标可能已经是十分钟前的
                 val fix = DeviceLocation.locate(store.appContext)
                 if (!gate.isCurrent(gen)) return@launch
                 if (fix == null) {
@@ -274,7 +249,6 @@ class CheckinController(
                     XsfwService.submitSignWithCookie(cookie, fix.lngBd09, fix.latBd09, address)
                 }
                 if (!gate.isCurrent(gen)) return@launch
-                // 签到这一步也可能刷新 _WEU，存下来供后面的验证复用
                 withContext(Dispatchers.IO) { store.session.xsfwCookie = signCookie }
                 val ok = signed.first
                 val msg = signed.second
@@ -335,20 +309,9 @@ class CheckinController(
         }
     }
 
-    /**
-     * 拿一份可用的查寝会话，读不到就静默续签一次。
-     *
-     * 顺序：本机 cookie → WebView 里的 cookie → 统一身份（TGC）换票 → 自动登录换票。
-     * 只有「明确是 auth 失败」才继续往下走，网络错误直接抛给调用方 ——
-     * 否则一次断网就会触发一轮自动登录，白白消耗验证码。
-     */
-    /**
-     * 拿到「可用」的会话 cookie 与当前状态。
-     *
-     * 返回值里的 cookie **可能和存盘的、和 WebView 里的都不一样**：`XsfwService`
-     * 读状态前要先选角色，那一步会让服务器重发 `/xsfw` 下的 `_WEU`。拿这份新的
-     * 往下用（签到、验证）才不会每步都从头绑一遍；存盘时也必须存它。
-     */
+    //顺序：本机 cookie，WebView 里的 cookie，统一身份（TGC）换票，自动登录换票。
+    //只有「明确是 auth 失败」才继续往下走，网络错误直接抛给调用方，否则一次断网就会触发一轮自动登录，白白消耗验证码。
+    //拿这份新的往下用（签到、验证）才不会每步都从头绑一遍；存盘时也必须存它。
     private suspend fun fetchOrRenewStatus(): Pair<String, XsfwService.CheckinStatus> {
         val saved = withContext(Dispatchers.IO) { store.session.xsfwCookie }
         val webCookie = runCatching {
@@ -366,7 +329,6 @@ class CheckinController(
             if ((err as? ApiException)?.auth != true) {
                 throw err ?: ApiException(false, "读取查寝状态失败")
             }
-            // 存盘 cookie 过期但 WebView 里已有刚刷新过的新会话时先直接试一次，免开隐藏 WebView
             if (initial == saved && XsfwService.hasSession(webCookie) && webCookie != saved) {
                 val webRes = runCatching { withContext(Dispatchers.IO) { XsfwService.fetchStatusWithCookie(webCookie) } }
                 webRes.getOrNull()?.let { return it }
@@ -496,13 +458,7 @@ class CheckinController(
             return parsedKqrq == today
         }
 
-        /**
-         * 从磁盘读取当日查寝缓存。
-         *
-         * 查寝是按自然日判定的：昨天缓存的「非考勤日」「已签到」绝不能在今天冷启动时直接当成今天画出来；
-         * 当日缓存则完整还原 `inDate / inTime / isCqmd / isZcgs` 等布尔字段（旧版只有文案时按文案反推），
-         * 避免界面标题写「未到时段」、副标题却落到「今天不是考勤日」。
-         */
+        //查寝按自然日判定：昨天缓存不能当今天用；旧版仅有文案时按文案反推 inDate、inTime、isCqmd、isZcgs，避免标题与副标题打架。
         internal fun readCachedState(
             store: Store,
             today: LocalDate = LocalDate.now(),
@@ -546,7 +502,7 @@ class CheckinController(
                     at = at,
                 )
             }
-            // 兼容旧版缓存或仅导入文案的场景：根据当日状态文案还原对应布尔标记
+            //兼容旧版缓存或仅导入文案的场景：根据当日状态文案还原对应布尔标记
             val hasQd = status.contains("已签到")
             val isZcgs = status.contains("正常归宿")
             val isWg = status.contains("晚归")

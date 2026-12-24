@@ -6,9 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.luolit.app.core.data.jw.AuthLog
 
-/**
- * [AuthLog] 脱敏与日志读写测试。
- */
 class AuthLogTest {
 
     @Test

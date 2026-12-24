@@ -26,10 +26,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.luolit.app.core.data.chaoxing.ChaoxingService
 
-/**
- * 超星学习通作业详情内置网页：复用 WebView `CookieManager` 里已免登好的超星会话，
- * 点击某条作业即可直达对应详情页，避免冷启动学习通 App 后只落在首页。
- */
+//超星学习通作业详情内置网页：复用 WebView CookieManager 里已免登好的超星会话，点击某条作业即可直达对应详情页，避免冷启动学习通 App 后只落在首页。
 class HomeworkWebActivity : ComponentActivity() {
 
     private var web: WebView? = null

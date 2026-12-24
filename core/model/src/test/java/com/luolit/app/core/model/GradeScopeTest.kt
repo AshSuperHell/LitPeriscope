@@ -5,15 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 成绩页「当前显示范围」的逻辑测试。
- *
- * 页面只有一排胶囊：最左「全部」，其余是各学期，外加一个搜索框。这几条规则容易写错
- * 又不容易一眼看出来，所以单独立测：
- *  - 空串必须等价于「全部」，不能变成「一个学期都没选中」；
- *  - 存下来的学期被新数据淘汰后不能显示空白页；
- *  - 统计口径要跟着显示范围走，别出现四宫格写累计、下面写单学期。
- */
+//空串必须等价于「全部」，不能变成「一个学期都没选中」
+//存下来的学期被新数据淘汰后不能显示空白页
 class GradeScopeTest {
 
     private fun term(name: String, vararg courses: String): GradeTerm {
@@ -28,7 +21,6 @@ class GradeScopeTest {
 
     private val keys = listOf("2025-2026-S2", "2025-2026-S1")
 
-    // --- 生效学期 ---------------------------------------------------------
 
     @Test
     fun `选中的学期存在时原样生效`() {
@@ -42,7 +34,6 @@ class GradeScopeTest {
 
     @Test
     fun `存下的学期已不存在时回到全部而不是最近学期`() {
-        // 换账号、教务撤了学期：默认视图应是全貌，不该悄悄缩成某一个学期
         assertEquals("", activeGradeTerm(keys, "2020-2021-S1"))
     }
 
@@ -51,7 +42,6 @@ class GradeScopeTest {
         assertEquals("", activeGradeTerm(emptyList(), "2025-2026-S1"))
     }
 
-    // --- 过滤 -------------------------------------------------------------
 
     @Test
     fun `全部学期返回所有学期`() {
@@ -68,7 +58,7 @@ class GradeScopeTest {
 
     @Test
     fun `成绩接口的写法与归一后的键能对上`() {
-        // 成绩接口给的是 2025-2026-2 这种写法，比较前必须归一化
+        //成绩接口给的是 2025-2026-2 这种写法，比较前必须归一化
         val shown = visibleGradeTerms(terms, activeTerm = "2025-2026-S2", query = "")
         assertEquals("2025-2026-2", shown.single().name)
     }
@@ -93,7 +83,6 @@ class GradeScopeTest {
         assertTrue(shown.isEmpty())
     }
 
-    // --- 统计口径 ---------------------------------------------------------
 
     private val overall = GradeStat(courses = 99, credit = 108.5, excellent = 42)
 
@@ -109,7 +98,6 @@ class GradeScopeTest {
 
     @Test
     fun `选了学期就用该学期口径`() {
-        // 曾经这里仍显示累计的 108.5 学分 / 53 门，和下面「13 门 · 28 学分」自相矛盾
         val stat = statOf(activeTerm = "2025-2026-S1")
         assertEquals(1, stat?.courses)
         assertEquals(2.0, stat!!.credit, 0.001)
@@ -122,7 +110,7 @@ class GradeScopeTest {
 
     @Test
     fun `搜索时统计只算命中课程`() {
-        // 副标题写「按当前显示范围统计」，就不能列表 1 门、上面写 99 门
+        //副标题写「按当前显示范围统计」，就不能列表 1 门、上面写 99 门
         val stat = statOf(query = "英语")
         assertEquals(1, stat?.courses)
         assertEquals(2.0, stat!!.credit, 0.001)
@@ -134,7 +122,6 @@ class GradeScopeTest {
         assertNull(statOf(query = "不存在的课"))
     }
 
-    // --- 显示名 -----------------------------------------------------------
 
     @Test
     fun `通识选修的 m x 前缀只在显示时去掉`() {
@@ -144,7 +131,7 @@ class GradeScopeTest {
 
     @Test
     fun `以字母开头的正常课名不受影响`() {
-        // 前缀判定要求紧跟非 ASCII 字符，Math / Java 这类课不能被截掉首字母
+        //前缀判定要求紧跟非 ASCII 字符，Math / Java 这类课不能被截掉首字母
         assertEquals("Math Analysis", GradeStats.displayCourse("Math Analysis"))
         assertEquals("Java程序设计", GradeStats.displayCourse("Java程序设计"))
         assertEquals("m", GradeStats.displayCourse("m"))

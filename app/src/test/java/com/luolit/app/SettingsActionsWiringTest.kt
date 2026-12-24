@@ -4,33 +4,14 @@ import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 架构约束：**接口上有的意图，界面上必须有地方能触发**。
- *
- * `davConfirmImport` 是最贵的一次教训：`SettingsActions` 里声明了、`SettingsViewModel`
- * 实现了、预览里还有一个 `= Unit` 的空实现，三件套齐全 —— 唯独**没有一个调用点**。
- * 于是「从网盘取回」永远停在「已准备好导入」，数据不落盘，用户以为取回了
- * （`docs/DEFECTS.md` D15）。
- *
- * 为什么扫源码而不是靠人看：`= Unit` 的预览空实现会让 IDE 的「find usages」看起来是
- * 「有引用」，而真实的点击入口仍然是零。只有把「界面文件里出现过这个名字」当成判据，
- * 才能区分「实现了」和「接上了」。
- *
- * 判据范围是 `feature/settings/` 下除接口定义文件之外的全部源码 —— 页面自己接
- * （`actions::xxx` / `actions.xxx()`）或者 mapper 接（`onClick = actions::xxx`）都算。
- *
- * **必须先把 `PreviewActions` 整块剥掉**：那是个 `object PreviewActions : SettingsActions`，
- * 里面每个方法都是 `= Unit`。留着它，任何「零调用」的方法都会因为预览空实现而看起来
- * 「有引用」—— 第一次写这条测试时它就是这么被自己骗过去的。
- */
+//架构约束：接口上有的意图，界面上必须有地方能触发。
+//接口方法必须有真实调用点；预览空实现会让 find usages 误判有引用。
 class SettingsActionsWiringTest {
 
     private val dir = File("src/main/java/com/luolit/app/feature/settings")
 
-    /** 接口声明所在文件：方法名在这里出现是定义，不算接线。 */
     private val declarationFile = "SettingsUiState.kt"
 
-    /** 把预览用的空实现整块删掉（从 `object PreviewActions` 到配对的右括号）。 */
     private fun stripPreview(text: String): String {
         val start = text.indexOf("object PreviewActions")
         if (start < 0) return text
@@ -59,7 +40,6 @@ class SettingsActionsWiringTest {
 
         val declared = sources[declarationFile]
             ?.let { text ->
-                // 只取 SettingsActions 这个接口体里的 fun 名
                 val start = text.indexOf("interface SettingsActions")
                 if (start < 0) return@let null
                 val end = text.indexOf("\n}", start).let { if (it < 0) text.length else it }

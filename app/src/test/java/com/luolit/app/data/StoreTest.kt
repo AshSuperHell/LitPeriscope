@@ -17,16 +17,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 偏好的容错读取。
- *
- * 这一组用例守的是一个真实会崩的路径：`Store` 在 `TaskViewModel` 构造里同步读偏好，
- * 只要有一项在磁盘上的类型和读取时声明的类型对不上，`getInt` / `getString` 就抛
- * ClassCastException —— 启动即崩、进不去设置页自救。真机上就是被手写迁移的偏好
- * （`<string name="snapSchema">2</string>`）打崩过一次。
- *
- * 期望行为：类型不符当「没设置过」处理，回落缺省值。
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class StoreTest {
@@ -42,7 +32,7 @@ class StoreTest {
             .commit()
 
         val store = Store(context)
-        // 走 readSnapshot 而不是直接读私有字段：这就是崩溃现场那条调用链
+        //走 readSnapshot 而不是直接读私有字段：这就是崩溃现场那条调用链
         assertNull(store.readSnapshot())
         assertEquals(0L, store.dataAt)
     }
@@ -56,16 +46,10 @@ class StoreTest {
         assertEquals("", store.preference.overviewOrder)
         assertEquals(0L, store.dataAt)
         assertTrue(!store.session.loggedIn)
-        // 动态取色是默认体验：没设置过（升级上来的老用户）应当是开，而不是悄悄关掉
         assertTrue(store.preference.dynamicColor)
     }
 
-    /**
-     * 设备偏好：关掉能存住、退出登录不受影响。
-     *
-     * 它是设备偏好而不是账号偏好——退出登录只该清账号数据，把「不要震动」重新打开
-     * 属于误伤；这条也顺带守住 `clearAll` 里那句「只清账号相关」的约定。
-     */
+    //它是设备偏好而不是账号偏好，退出登录只该清账号数据，把「不要震动」重新打开属于误伤；这条也顺带守住 clearAll 里那句「只清账号相关」的约定。
     @Test
     fun `动态取色默认开且关掉后退登仍保留`() {
         prefs.edit().clear().commit()
@@ -79,12 +63,6 @@ class StoreTest {
         assertTrue(!Store(context).preference.dynamicColor)
     }
 
-    /**
-     * 概览卡片排布属于设备偏好：存名字、退出登录不清。
-     *
-     * 存名字而不是下标，是为了删区块 / 调枚举顺序之后老数据不会错位到别的卡上；
-     * 这里只守住「原样存取 + 退登保留」两条，解析容错在 OverviewLayoutTest 里。
-     */
     @Test
     fun `概览排布原样存取且退登后仍保留`() {
         prefs.edit().clear().commit()
@@ -131,12 +109,7 @@ class StoreTest {
         }
     }
 
-    /**
-     * 手动添加的考试必须独立于快照存活。
-     *
-     * 快照每次刷新都被整份覆盖，退出登录也会清；手敲的考次混在快照里就会被冲掉。
-     * 这里守两件事：刷新保留、退出才清。
-     */
+    //手动添加的考试必须独立于快照存活。
     @Test
     fun `手动考试存文件后能读回且刷新不清除`() {
         prefs.edit().clear().commit()
@@ -162,11 +135,10 @@ class StoreTest {
         assertEquals("数据结构", read.single().course)
         assertTrue("读回时必须仍标记为手动", read.single().manual)
 
-        // 刷新流程会清快照缓存，手敲的记录不能在这一步被带走
+        //刷新流程会清快照缓存，手敲的记录不能在这一步被带走
         store.clearData()
         assertEquals(1, Store(context).readManualExams().size)
 
-        // 退出登录才清账号数据
         store.clearAll()
         assertTrue(Store(context).readManualExams().isEmpty())
     }
@@ -179,12 +151,7 @@ class StoreTest {
         file.delete()
     }
 
-    /**
-     * 校园卡和教务是两套登录态，必须各存各的。
-     *
-     * 混用同一把 key 的后果很具体：教务 401 清 cookie 时会把校园卡登录态一起抹掉，
-     * 反过来解绑校园卡也会把课表弄成「未登录」。
-     */
+    //校园卡和教务是两套登录态，必须各存各的。
     @Test
     fun `校园卡凭证与教务cookie分开存`() {
         prefs.edit().clear().commit()
@@ -198,14 +165,12 @@ class StoreTest {
         store.cardValid = "2028-07-31"
         store.cardAt = 1794313598108L
 
-        // 教务失效只清教务
         store.session.clearCookie()
         val afterJw = Store(context)
         assertEquals(0, afterJw.session.cookie.length)
         assertTrue(afterJw.session.cardBound)
         assertEquals("10.62", afterJw.cardBalance)
 
-        // 解绑校园卡只清校园卡，不碰教务登录态
         afterJw.session.cookie = "JSESSIONID=JW"
         afterJw.clearCard()
         val afterCard = Store(context)

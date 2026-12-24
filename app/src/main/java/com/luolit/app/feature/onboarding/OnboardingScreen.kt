@@ -66,14 +66,6 @@ import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-/**
- * 首次使用引导五页主流程：
- * 1. 欢迎页（校徽图标 + 欢迎使用洛理Lite + 示例课表）
- * 2. 账号与隐私（三组说明）
- * 3. 连接你的账号（教务、学校统一认证与坚果云均可跳过，之后在设置里补登/连接）
- * 4. 后台保活（开关 + 电池优化白名单、后台耗电管理与精确闹钟快捷跳转，建议但不强制）
- * 5. 外观预览（原生 LitTheme 整页换色 + 原生 MochiTabBar 玻璃底栏体验）
- */
 @Composable
 fun OnboardingScreen(
     state: OnboardingUiState,
@@ -84,7 +76,7 @@ fun OnboardingScreen(
     val scheme = MochiTheme.colorScheme
     val context = LocalContext.current
     var davSheetOpen by remember { mutableStateOf(false) }
-    // 连接账号页单次只允许打开一个外部登录/网盘流程，防止连点弹出多个页面
+    //连接账号页单次只允许打开一个外部登录/网盘流程，防止连点弹出多个页面
     var pendingAccountFlow by remember { mutableStateOf<AccountFlow?>(null) }
     var askedNotificationPermission by remember { mutableStateOf(false) }
     var pendingEnableCheckinReminder by remember { mutableStateOf(false) }
@@ -152,7 +144,6 @@ fun OnboardingScreen(
             .fillMaxSize()
             .background(scheme.background)
             .drawBehind {
-                // 还原设计稿右上角柔和主题光晕，随当前主题与色板实时变化
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -273,7 +264,6 @@ fun OnboardingScreen(
 
 internal enum class AccountFlow { Edu, Sso, Cloud }
 
-/* ---------------- 公共基础件：返回按钮 / 图标块 / 底部步骤栏 ---------------- */
 
 @Composable
 internal fun OnboardingBackButton(onClick: () -> Unit) {

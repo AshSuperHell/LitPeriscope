@@ -4,14 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 学期代码规范化的单元测试。
- *
- * 教务里有两种学期代码混用：
- *  - 日历/考试：纯数字 YYYYH，如 202601 = 2026-2027 学年第一学期
- *  - 成绩：YYYY-YYYY-H，如 2025-2026-2
- * 需要统一成可比较、可显示的规范形式，且不能漏掉任一来源的学期。
- */
+//成绩：YYYY-YYYY-H，如 2025-2026-2 需要统一成可比较、可显示的规范形式，且不能漏掉任一来源的学期。
 class TermLogicTest {
 
     @Test
@@ -38,18 +31,15 @@ class TermLogicTest {
         val exams = listOf("202401", "202501", "202502", "202601")
         val grades = listOf("2025-2026-2", "2025-2026-1", "2024-2025-2", "2024-2025-1")
         val merged = mergeTerms(exams, grades)
-        // 归一后共 5 个不同学期：2026-2027-S1 / 2025-2026-S2,S1 / 2024-2025-S2,S1
         assertEquals(5, merged.size)
-        // 倒序：最新在前
         assertEquals("2026-2027-S1", termDisplay(merged.first()))
         assertEquals("2024-2025-S1", termDisplay(merged.last()))
-        // 成绩里独有的 2024-2025-S2 不能被漏掉
+        //成绩里独有的 2024-2025-S2 不能被漏掉
         assertTrue("成绩独有的学期必须保留", merged.contains("2024-2025-S2"))
     }
 
     @Test
     fun `排序按学年与学期数值而不是字符串`() {
-        // 字符串排序会把 202601 排在 202502 前面是巧合，但 2025-2026-2 会插乱
         val terms = listOf("2024-2025-1", "202601", "202502", "202401", "2025-2026-1")
         val merged = mergeTerms(terms, emptyList())
         assertEquals(
@@ -60,7 +50,6 @@ class TermLogicTest {
 
     @Test
     fun `当前学期即使没有考试也不能漏`() {
-        // 202601 是当前学期但还没发布考试，不在 exams 里
         val exams = listOf("202401", "202501", "202502")
         val grades = listOf("2025-2026-2", "2025-2026-1", "2024-2025-2", "2024-2025-1")
         val current = "202601"

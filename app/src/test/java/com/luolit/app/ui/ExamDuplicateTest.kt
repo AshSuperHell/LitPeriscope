@@ -13,14 +13,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 同一场考试的重复记录。
- *
- * 真机上出现过两条一模一样的 XXX（同课程、同日期、同时间），只因为 id 不同
- * 就被当成两场并排显示。这里守两件事：
- *  - 存量数据（盘上已经存了重复）读出来要合并；
- *  - 新保存时按内容去重。
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ExamDuplicateTest {
@@ -47,7 +39,6 @@ class ExamDuplicateTest {
 
     @Test
     fun `盘上已有的完全重复记录 读出来要合并成一条`() {
-        // 模拟老版本写下的两条：内容一样，id 不同
         store.writeManualExams(listOf(exam("XXX", "m1"), exam("XXX", "m2")))
 
         val read = store.readManualExams()
@@ -68,7 +59,6 @@ class ExamDuplicateTest {
         val container = AppContainer(store)
         TaskViewModel(container)
 
-        // 界面上再录一条完全一样的（id 是新生成的）
         container.exams.save(exam("XXX", "m9"))
 
         assertEquals("不该变成两条", 1, store.readManualExams().size)

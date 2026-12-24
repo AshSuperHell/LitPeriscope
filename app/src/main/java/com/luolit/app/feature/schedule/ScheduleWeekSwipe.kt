@@ -44,23 +44,6 @@ import kotlinx.coroutines.launch
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.anim.mochiSpring
 
-/**
- * 周视图课表内部的「连续横轴」左右滑切周：外层卡片、左侧时间纵轴和分隔线保持静止，
- * 只有右侧的日期表头与课表列在裁剪视口内按连续周坐标滑动。
- *
- * **手势范围只有课表卡片内部**。大标题、控制行、卡片外页边距和日视图都不接管，
- * 那里仍归 `MochiTabScaffold` 的左右滑切标签页。
- *
- * 为什么不会和切标签页抢：外层 `MochiTabPageTransition` 在 Main 阶段用无方向过滤的
- * `awaitHorizontalTouchSlopOrCancellation`（1.0× touchSlop）并无条件 `consume()`。
- * 这里用 `awaitFirstDown(requireUnconsumed = false)` 紧盯手势，在 `0.75× touchSlop` 且未明显偏纵向时
- * 先行 `consume()` 锁定横轴，斜着偏横的快速拇指滑动也不会被外层抢走；
- * 真正偏纵向时先让出 Main 阶段，再到 Final 阶段确认是否被列表/下拉刷新消费：已被消费就退出，
- * 未被消费（列表已到顶且不滚动）则继续监听，避免竖拖中途歪一下漏给外层切页。
- *
- * 到了边界（第 0 周 / 最后一个有课的周）也照样消费、只给橡皮筋阻尼回弹，**不把手势漏给外层**，
- * 同时也不把尾部空周露出来。
- */
 internal fun Modifier.weekAxisSwipe(
     state: WeekAxisState,
     currentPage: Int,
@@ -76,7 +59,6 @@ internal fun Modifier.weekAxisSwipe(
     val latestOnWeekSelected by rememberUpdatedState(onWeekSelected)
     val flingVelocityPx = with(LocalDensity.current) { FLING_VELOCITY.toPx() }
     val latestFlingVelocity by rememberUpdatedState(flingVelocityPx)
-    // 系统「减少动画」开着时不播滑动过渡，直接落位
     val reduceMotion = mochiReduceMotion()
     SideEffect {
         state.reduceMotion = reduceMotion
@@ -89,7 +71,6 @@ internal fun Modifier.weekAxisSwipe(
 
     this
         .semantics {
-            // 读屏用户没法左右滑，给两个自定义动作兜底
             customActions = buildList {
                 if (canPrevious) add(CustomAccessibilityAction("上一周") { onWeekSelected(currentPage - 1); true })
                 if (canNext) add(CustomAccessibilityAction("下一周") { onWeekSelected(currentPage + 1); true })
@@ -218,12 +199,6 @@ internal fun Modifier.weekAxisSwipe(
         }
 }
 
-/**
- * 裁剪后的横轴视口：根据 [WeekAxisState.position] 只组合并平移可见的 1～2 周。
- *
- * 表头和主体各自挂一条轨道，共用同一个 [axisState] 与 [viewportWidthPx]，
- * 拖动时星期日期头与下方课表列像素级同步滑动，静止时只组合 1 周。
- */
 @Composable
 internal fun WeekAxisTrack(
     axisState: WeekAxisState,
@@ -269,21 +244,13 @@ internal fun WeekAxisTrack(
     }
 }
 
-/** 在 [ScheduleContent] 里持有横轴状态，切视图/重组期间保持连续位置。 */
 @Composable
 internal fun rememberWeekAxisState(initialPage: Int): WeekAxisState {
     val scope = rememberCoroutineScope()
     return remember(scope) { WeekAxisState(initialPage = initialPage, scope = scope) }
 }
 
-/**
- * 周视图连续横轴的坐标状态与动画控制器。
- *
- * - 写：手势（[beginDrag] / [dragTo] / [endDrag]）与外部切周（[syncToPage]）；
- * - 读：[WeekAxisTrack] 的 `graphicsLayer` 与表头月份标签的 `derivedStateOf`；
- * - 清：[isDragging] 在 [endDrag] 立即复位；[settledTargetPage] 保证手势提交后
- *   `LaunchedEffect` 不会打断刚启动的弹簧收尾动画，实现 0 帧闪烁。
- */
+//清：isDragging 在 endDrag 立即复位；settledTargetPage 保证手势提交后 LaunchedEffect 不会打断刚启动的弹簧收尾动画，实现 0 帧闪烁。
 @Stable
 internal class WeekAxisState(
     initialPage: Int,
@@ -291,13 +258,11 @@ internal class WeekAxisState(
 ) {
     val position = Animatable(initialPage.toFloat())
 
-    /** 横轴视口宽度（px），由主体轨道的 `onSizeChanged` 写入。 */
     var viewportWidthPx = 0f
 
-    /** 跟随 Mochi 的「减少动画」，由 [weekAxisSwipe] 在每次组合后写入。 */
     var reduceMotion = false
 
-    /** 当前课表标签是否可见；不可见时外部切周直接吸附到位，不在后台白跑动画。 */
+    //当前课表标签是否可见；不可见时外部切周直接吸附到位，不在后台白跑动画。
     var isPageActive = true
 
     var isDragging = false
@@ -349,7 +314,7 @@ internal class WeekAxisState(
             } else {
                 0f
             }
-            // 只有速度朝向目标时才继承初速度，避免边界回弹时反向过冲
+            //只有速度朝向目标时才继承初速度，避免边界回弹时反向过冲
             val initialVelocity = if ((targetPage - position.value) * rawVelocity > 0f) rawVelocity else 0f
             position.animateTo(
                 targetValue = targetPage.toFloat(),
@@ -397,7 +362,7 @@ internal class WeekAxisState(
             if (abs(distance) <= 1.5f) {
                 position.animateTo(target.toFloat(), SETTLE_SPEC)
             } else {
-                // 跨多周跳转时从目标近侧切入，避免一口气组合中间所有周，同时保留横轴方向感
+                //跨多周跳转时从目标近侧切入，避免一口气组合中间所有周，同时保留横轴方向感
                 val dir = sign(distance)
                 position.snapTo(target - dir * JUMP_APPROACH_FRACTION)
                 position.animateTo(target.toFloat(), SETTLE_SPEC)
@@ -411,19 +376,13 @@ internal data class WeekDragStart(
     val startPosition: Float,
 )
 
-/** 手势方向锁定决策。 */
 internal enum class AxisLockDecision {
     Undecided,
     Horizontal,
     YieldVertical,
 }
 
-/**
- * 2D 轴锁判定：在 `0.75× touchSlop` 处先抢占横滑，防止外层 `MochiTabPageTransition`
- * 无条件消费；明显偏纵时先让出，交由 Final 阶段判断是否被列表/下拉刷新接管。
- *
- * 周视图连续横轴与日视图离散横滑共用。
- */
+//2D 轴锁判定：在 0.75× touchSlop 处先抢占横滑，防止外层 MochiTabPageTransition 无条件消费；明显偏纵时先让出，交由 Final 阶段判断是否被列表/下拉刷新接管。
 internal fun decideWeekAxisLock(
     dx: Float,
     dy: Float,
@@ -440,7 +399,6 @@ internal fun decideWeekAxisLock(
     if (absX >= horizontalSlop && absX * VERTICAL_LOCK_RATIO >= absY) {
         return AxisLockDecision.Horizontal
     }
-    // 兜底：横向位移已到系统 touchSlop，抢在外层无条件 consume 前先锁定课表横滑
     if (absX >= touchSlopPx) {
         return AxisLockDecision.Horizontal
     }
@@ -450,12 +408,7 @@ internal fun decideWeekAxisLock(
     return AxisLockDecision.Undecided
 }
 
-/**
- * 过滤连续快滑时的旧状态回声：若队列里仍有更新的手势目标且当前回声正是队首旧目标，
- * 则丢弃这次中间回声，避免把刚滑出的下一周拽回去。
- *
- * 周视图连续横轴与日视图跨周光标共用。
- */
+//过滤连续快滑时的旧状态回声：若队列里仍有更新的手势目标且当前回声正是队首旧目标，则丢弃这次中间回声，避免把刚滑出的下一周拽回去。
 internal fun resolveGestureEchoSync(
     incomingPage: Int,
     pendingGesturePages: ArrayDeque<Int>,
@@ -467,9 +420,6 @@ internal fun resolveGestureEchoSync(
     return false
 }
 
-/**
- * 拖动时的连续周坐标：区间内 1:1 跟手，单次最多偏移 1 周，越过 [minPage]..[maxPage] 只给阻尼位移。
- */
 internal fun weekAxisDragPosition(
     startPosition: Float,
     dragPx: Float,
@@ -491,12 +441,6 @@ internal fun weekAxisDragPosition(
 private fun rubberBandOver(over: Float): Float =
     RUBBER_FRACTION * (1f - 1f / (over / RUBBER_FRACTION + 1f))
 
-/**
- * 当前横轴坐标下需要组合渲染的周下标（1～2 个）。
- *
- * 拖动上界取 [maxSwipeIndex] 而非 `pageCount - 1`：停在最后一个有课的周继续往左拉阻尼时，
- * 右侧尾部空周绝不会露出一角。
- */
 internal fun visibleAxisPageIndices(
     position: Float,
     pageCount: Int,
@@ -515,12 +459,6 @@ internal fun visibleAxisPageIndices(
     return result.ifEmpty { listOf(position.roundToInt().coerceIn(0, lastValid)) }
 }
 
-/**
- * 松手后翻到哪：1 = 下一周，-1 = 上一周，0 = 回弹。
- *
- * 拖过 [COMMIT_FRACTION] 宽，或顺着拖动方向快速一甩，就翻；往回甩算反悔；方向不允许时一律回弹。
- * 周视图连续横轴与日视图离散横滑共用。
- */
 internal fun weekSwipeTargetOf(
     dragPx: Float,
     velocityPx: Float,
@@ -531,11 +469,9 @@ internal fun weekSwipeTargetOf(
 ): Int {
     if (widthPx <= 0f || dragPx == 0f) return 0
     val fastEnough = abs(velocityPx) >= flingVelocityPx
-    // 往回甩：用户反悔了
     if (fastEnough && sign(velocityPx) != sign(dragPx)) return 0
     val farEnough = abs(dragPx) >= widthPx * COMMIT_FRACTION
     if (!farEnough && !fastEnough) return 0
-    // 手指往左 = 下一周
     return if (dragPx < 0f) {
         if (canNext) 1 else 0
     } else {
@@ -543,12 +479,8 @@ internal fun weekSwipeTargetOf(
     }
 }
 
-/**
- * 离开课表标签页（可见 → 不可见边沿）且当前不在本周时，自动复位回本周。
- *
- * 必须判 `wasShown && !isShown`：从概览页点某一周跳进课表时课表原本就在后台（`false -> false`），
- * 若只判 `!isShown` 会把刚选好的目标周次误刷回本周。
- */
+//离开课表标签页且当前不在本周时自动复位回本周。
+//必须判 wasShown 且进入不可见，避免未显示时误复位。
 internal fun shouldResetWeekOnLeave(
     wasShown: Boolean,
     isShown: Boolean,
@@ -556,26 +488,18 @@ internal fun shouldResetWeekOnLeave(
     hasWeeks: Boolean,
 ): Boolean = wasShown && !isShown && hasWeeks && !isCurrentWeek
 
-/** 拖过多少宽度松手就翻周。 */
 internal const val COMMIT_FRACTION = 0.2f
 
-/** 横向提前锁定阈值（相对系统 touchSlop），抢在外层无条件横滑之前接管。 */
 internal const val HORIZONTAL_SLOP_FACTOR = 0.75f
 
-/** 判定为明显偏纵所需的纵横比阈值。 */
 internal const val VERTICAL_LOCK_RATIO = 1.6f
 
-/** 边界方向上阻尼位移的上限（占宽度）。 */
 internal const val RUBBER_FRACTION = 0.12f
 
-/** 顺手一甩就翻周的速度阈值。 */
 private val FLING_VELOCITY = 400.dp
 
-/** 跨多周跳转时的近侧切入距离（占宽度）。 */
 private const val JUMP_APPROACH_FRACTION = 0.6f
 
-/** 甩动收尾动画的最大初速度（页/秒）。 */
 private const val MAX_FLING_PAGES_PER_SEC = 6f
 
-/** 回弹与吸附：用 Mochi 的弹簧口径，和其它组件的动效手感一致。 */
 private val SETTLE_SPEC = mochiSpring<Float>(durationMillis = 320, bounce = 0.0)

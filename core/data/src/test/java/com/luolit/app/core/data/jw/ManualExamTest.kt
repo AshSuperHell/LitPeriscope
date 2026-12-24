@@ -9,16 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.luolit.app.core.data.jw.ManualExam
 
-/**
- * 手动添加考试的纯逻辑。
- *
- * 这一组守的是「用户手敲的数据必须能存下去」：教务只有公共课考试，
- * 专业课考次全靠这里录入，校验太松会存进一条打不开的脏数据，
- * 太严又会在格式上反复卡人。
- */
+//这一组守的是「用户手敲的数据必须能存下去」：教务只有公共课考试，专业课考次全靠这里录入，校验太松会存进一条打不开的脏数据，太严又会在格式上反复卡人。
 class ManualExamTest {
 
-    // -- 校验 -------------------------------------------------------------- //
 
     @Test
     fun `完整填写时可以保存`() {
@@ -46,7 +39,6 @@ class ManualExamTest {
     @Test
     fun `结束时间必须晚于开始时间`() {
         assertNotNull(ManualExam.validate("课", "2026-01-08", "11:00", "09:00"))
-        // 相等也不行：一场零分钟的考试没有意义
         assertNotNull(ManualExam.validate("课", "2026-01-08", "09:00", "09:00"))
     }
 
@@ -57,7 +49,6 @@ class ManualExamTest {
         assertNull(ManualExam.validate("课", "2026-01-08", "", "11:00"))
     }
 
-    // -- 时间归一 ---------------------------------------------------------- //
 
     @Test
     fun `常见时间写法都能归一`() {
@@ -79,7 +70,6 @@ class ManualExamTest {
         assertNull(ManualExam.normalizeTime("09:00:00"))
     }
 
-    // -- 草稿 → 存储模型 ---------------------------------------------------- //
 
     @Test
     fun `保存时把随手输入的时间收成标准写法`() {
@@ -115,7 +105,6 @@ class ManualExamTest {
 
     @Test
     fun `学期代码两种写法都归一后再存`() {
-        // 教务里 `202601` 与 `2026-2027-1` 是同一个学期，存成两种写法会分到两组去
         assertEquals(
             "2026-2027-S1",
             ManualExam.toExam("课", "2026-11-20", "09:00", "11:00", term = "202601").term,
@@ -126,7 +115,6 @@ class ManualExamTest {
         )
     }
 
-    // -- 与教务考次合并 ----------------------------------------------------- //
 
     private fun fetched(course: String, date: String, start: String, place: String = "XA101") = Exam(
         date = date,
@@ -169,8 +157,7 @@ class ManualExamTest {
 
     @Test
     fun `同一门课的两场手写考试都要留下`() {
-        // 教务只发一条；用户自己记的期中与补考是同一天同一时刻（补考名单常这样排），
-        // 这是两条独立记录，不能被对方吞掉
+        //这是两条独立记录，不能被对方吞掉
         val school = fetched("高等数学", "2026-01-05", "09:00")
         val mid = ManualExam.toExam("高等数学", "2026-02-20", "09:00", "11:00", note = "补考")
         val retake = ManualExam.toExam("高等数学", "2026-02-20", "09:00", "11:00", note = "重修")

@@ -32,7 +32,6 @@ class PowerForecastTest {
     @Test
     fun `过滤充值跳升段并按实际耗电天均估算`() {
         val t0 = 1_764_000_000_000L
-        // 第0→1天：50 → 47 (-3度)；充值跳回 100；第2→4天：100 → 94 (-6度，共3天消耗9度 = 日均3.0度)
         val samples = listOf(
             PowerSample(t0, 50.0, room = "A101"),
             PowerSample(t0 + dayMs, 47.0, room = "A101"),
@@ -57,7 +56,6 @@ class PowerForecastTest {
             nowAt = t0,
             zone = zone,
         )
-        // 电价 0.56 元/度：充值后 50 + 50/0.56 = 139.29 度，按 2.5 度/天约 56 天
         assertNotNull(est)
         assertEquals(56, est!!.daysLeft)
         assertTrue(est.summary.contains("预计用到"))
@@ -110,7 +108,6 @@ class PowerForecastTest {
                 zone = zone,
             ),
         )
-        // 换房间时立即重拉
         assertTrue(
             PowerForecast.shouldFetchDaily(
                 cached = daily,

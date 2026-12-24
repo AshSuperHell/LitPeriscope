@@ -20,9 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/**
- * 低电费告警判定与冷却重置测试，以及后台保活 AlarmManager 调度与并发锁测试。
- */
+//低电费告警判定与冷却重置测试，以及后台保活 AlarmManager 调度与并发锁测试。
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PowerAlertAndKeepAliveTest {
@@ -45,7 +43,6 @@ class PowerAlertAndKeepAliveTest {
         val t0 = 1_764_000_000_000L
         assertTrue(PowerAlertChecker.shouldNotify(8.5, enabled = true, lastAlertAt = 0L, nowAt = t0))
         assertFalse(PowerAlertChecker.shouldNotify(8.5, enabled = false, lastAlertAt = 0L, nowAt = t0))
-        // 1 小时后仍在 12 小时冷却期内
         assertFalse(
             PowerAlertChecker.shouldNotify(
                 kwh = 8.0,
@@ -54,7 +51,6 @@ class PowerAlertAndKeepAliveTest {
                 nowAt = t0 + 3_600_000L,
             ),
         )
-        // 12 小时后再次允许提醒
         assertTrue(
             PowerAlertChecker.shouldNotify(
                 kwh = 7.2,
@@ -64,7 +60,6 @@ class PowerAlertAndKeepAliveTest {
             ),
         )
 
-        // 充值回到 50 度后重置冷却时间戳
         store.preference.powerLowAlertOn = true
         store.preference.powerLowAlertAt = t0
         PowerAlertChecker.evaluateAndNotify(context, store, "50.00", "子衿楼-122", t0 + 1000L)
@@ -88,17 +83,14 @@ class PowerAlertAndKeepAliveTest {
         assertEquals(1, shadowAm.scheduledAlarms.size)
         assertFalse(KeepAliveScheduler.isAlarmStale(context, store))
 
-        // 未到期前重复 sync 不重置下一次触发时间
         KeepAliveScheduler.sync(context, store)
         assertEquals(firstTrigger, store.preference.keepAliveNextAt)
 
-        // 模拟闹钟计划已过期超过宽限期：isAlarmStale 返回 true 且 sync 会立即重排
         store.preference.keepAliveNextAt = System.currentTimeMillis() - 120_000L
         assertTrue(KeepAliveScheduler.isAlarmStale(context, store))
         KeepAliveScheduler.sync(context, store)
         assertTrue(store.preference.keepAliveNextAt > System.currentTimeMillis())
 
-        // scheduleNext 强制排下一轮
         KeepAliveScheduler.scheduleNext(context, store)
         assertTrue(store.preference.keepAliveNextAt >= firstTrigger)
 

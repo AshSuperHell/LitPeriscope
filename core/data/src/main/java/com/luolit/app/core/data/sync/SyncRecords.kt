@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-/** 空值是显式删除。缺少键表示这台设备没见过这条记录。 */
 @Serializable
 data class SyncRecord(val changedAt: Long, val value: JsonElement? = null)
 
@@ -92,7 +91,6 @@ object ExamRecords {
     fun update(before: SyncRecords, exams: List<Exam>, now: Long): SyncRecords {
         val desired = values(exams)
         val unchangedContent = exams.mapTo(hashSetOf(), SyncMerge::contentKey)
-        // 别的设备重复录入产生的别名被隐藏。删除或修改这场考试时，也删除已知别名。
         val aliases = RecordSync.values(before).filter { (key, value) ->
             key !in desired && SyncMerge.contentKey(decode(value)) in unchangedContent
         }
@@ -128,7 +126,6 @@ object TimetableRecords {
         }
     }
 
-    /** 教务只证明查询区间里的课程变动，范围外的记录及其他学期的数据继续保留。 */
     fun refresh(before: SyncRecords, table: TimetableSync, now: Long): SyncRecords {
         val values = values(table)
         if (values.isEmpty()) return before

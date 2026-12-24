@@ -2,7 +2,6 @@ package com.luolit.app.core.model
 
 import kotlinx.serialization.Serializable
 
-/** 一门课程的成绩。scoreText 用于等级制等非百分制成绩。 */
 @Serializable
 data class GradeItem(
     val course: String,
@@ -12,7 +11,6 @@ data class GradeItem(
     val gp: Double? = null,
 )
 
-/** 一个范围（全部学期或单个学期）的成绩统计。 */
 @Serializable
 data class GradeStat(
     val courses: Int = 0,

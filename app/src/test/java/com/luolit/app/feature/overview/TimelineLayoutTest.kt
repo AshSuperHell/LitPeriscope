@@ -4,13 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 时间轴的比例映射。
- *
- * 最容易错的不是「课与课之间谁高谁低」，而是**当前时间不在课程范围内**：
- * 凌晨打开概览时，今天第一节课在 16:30，`now` 早于轴的起点；
- * 如果把它塞进最后一段，会画到课程轴底部，和「下一节 · 15 小时 23 分后」直接矛盾。
- */
 class TimelineLayoutTest {
 
     private val spans = listOf(16 * 60 + 30 to 18 * 60 + 10)

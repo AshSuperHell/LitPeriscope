@@ -5,9 +5,6 @@ import android.content.Context
 import android.content.Intent
 import com.luolit.app.data.Store
 
-/**
- * 接收课前 15 分钟闹钟并发送通知，同时排定下一节课的提醒。
- */
 class ClassReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {

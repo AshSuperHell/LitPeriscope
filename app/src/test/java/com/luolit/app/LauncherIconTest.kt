@@ -6,13 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 图标切换只能靠 manifest 里的 `activity-alias`。
- *
- * 代码里的 [LauncherIcon.alias] 和 manifest 是两处手写的字符串：对不上时
- * `setComponentEnabledSetting` 会抛 `NameNotFoundException`，而且只在用户点下选项时炸。
- * 这条测试就是钉住这两处别走散。
- */
+//图标切换只能靠 manifest 里的 activity-alias。
 class LauncherIconTest {
 
     private val manifest = File("src/main/AndroidManifest.xml")

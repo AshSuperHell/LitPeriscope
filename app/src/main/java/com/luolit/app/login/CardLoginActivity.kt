@@ -31,32 +31,16 @@ import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
 import java.util.concurrent.Executors
 
-/**
- * 校园卡绑定页：只做一件事 —— 让用户登录一次，然后把 cookie 交回去。
- *
- * 为什么还是 WebView，而不是像课表那样直接发请求：
- * 一校通走学校统一身份认证（[CardApi.CAS_HOST]），登录页带**验证码和设备指纹**，
- * 没有纯接口的登录办法。
- *
- * 但余额不在这里读。实测只要拿到 `ecard` 域的 JSESSIONID，直接 GET 首页就是带余额的
- * 完整 HTML，所以解析交给 [com.luolit.app.core.data.card.CardService]——刷新不用再开这个页面，
- * 解析规则也能单测。这里只负责「登录」这一件难事。
- *
- * 和 [LoginActivity] 的差别只有 URL 白名单和域名；取消/已完成、返回键、
- * HttpOnly cookie 兜底一律照抄，免得两套登录行为不一致。
- */
 class CardLoginActivity : ComponentActivity() {
 
     private var web: WebView? = null
     private var finished = false
 
-    /** 自动取 cookie 只试一次；失败后不打扰，用户可点「已完成」再来一次。 */
     private var autoTried = false
 
-    /** 正在后台验 cookie，避免连点两次「已完成」发两个请求。 */
+    //正在后台验 cookie，避免连点两次「已完成」发两个请求。
     private var verifying = false
 
-    /** 当前主框架是否停在 lit.edu.cn；跨域导航后桥方法不再执行。 */
     @Volatile private var trustedSchoolPage = false
 
     @Volatile private var ssoCredentials: SecretStore.Credentials? = null
@@ -132,7 +116,7 @@ class CardLoginActivity : ComponentActivity() {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
 
-        // 说清楚「停在哪里算登录成功」，否则用户不知道什么时候可以退出
+        //说清楚「停在哪里算登录成功」，否则用户不知道什么时候可以退出
         root.addView(
             TextView(this).apply {
                 text = "用学号登录学校统一身份认证。进到「校园虚拟卡服务平台」看到余额后会自动返回"
@@ -150,8 +134,7 @@ class CardLoginActivity : ComponentActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            // WebSQL 已废弃且这些页面不用它；保留开关只会多一条 lint 警告
-            // 不套用教务的 UA：一校通是移动端 H5，用系统 WebView 默认 UA 才拿得到移动版
+            //不套用教务的 UA：一校通是移动端 H5，用系统 WebView 默认 UA 才拿得到移动版
         }
         webView.addJavascriptInterface(CasBridge(), "LuolitCardBridge")
         CookieManager.getInstance().apply {
@@ -175,7 +158,6 @@ class CardLoginActivity : ComponentActivity() {
                 }
                 if (finished || autoTried) return
                 autoTried = true
-                // 落地后页面还会跑一段前端脚本，稍等一下再取，免得拿到登录跳转中途的 cookie
                 view.postDelayed({ grab(manual = false) }, 500)
             }
 
@@ -213,16 +195,8 @@ class CardLoginActivity : ComponentActivity() {
         )
     }
 
-    /**
-     * 取 `ecard` 域的 cookie，并**当场验证一次**。
-     *
-     * 先问 [CookieManager]，拿不到再退回 `document.cookie`：JSESSIONID 是 HttpOnly 的，
-     * 个别 WebView 版本不会把它给 `getCookie`。
-     *
-     * 拿到之后必须真去请求一次首页：「有 cookie」不等于「cookie 能用」——CAS 刚回跳的那一瞬间
-     * 可能还没种上、或者种的是半截会话。不验证就返回，用户会在概览上看到一个永远读不出数的
-     * 卡片，还不知道该怪谁。验证失败就留在这个页面，让他重试或取消。
-     */
+    //先问 CookieManager，拿不到再退回 document.cookie：JSESSIONID 是 HttpOnly 的，个别 WebView 版本不会把它给 getCookie。
+    //拿到之后必须真去请求一次首页：「有 cookie」不等于「cookie 能用」，CAS 刚回跳的那一瞬间可能还没种上、或者种的是半截会话。
     private fun grab(manual: Boolean) {
         if (finished) return
         val view = web ?: return
@@ -258,7 +232,6 @@ class CardLoginActivity : ComponentActivity() {
         }
     }
 
-    /** 拿 cookie 去要一次余额；能读到才算绑定成功。 */
     private fun verifyThenFinish(cookie: String, manual: Boolean) {
         if (verifying) return
         verifying = true
@@ -272,14 +245,12 @@ class CardLoginActivity : ComponentActivity() {
                 e.message ?: "网络请求失败"
             }
             if (failure == null) {
-                // 校验余额通过后再同步落盘，既不存错密码，也不怕页面关闭掐断写入。
                 persistVerifiedSsoCredentials()
             }
             runOnUiThread {
                 verifying = false
                 when {
                     failure == null -> finishWith(cookie)
-                    // 自动那一次失败不打扰用户（可能只是慢）；手动点的要明确说一声
                     manual -> toast(failure)
                     else -> autoTried = false
                 }

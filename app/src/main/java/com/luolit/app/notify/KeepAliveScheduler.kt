@@ -10,10 +10,6 @@ import android.content.Intent
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.data.Store
 
-/**
- * `JobScheduler.setPeriodic` 在国产 ROM 息屏下可能被合并延迟，故用 AlarmManager 每 15 分钟
- * 链式唤醒；同时保留一条 15 分钟周期 Job 作为独立第二路，链断了也能继续探。
- */
 object KeepAliveScheduler {
 
     const val REQUEST_CODE = 4102

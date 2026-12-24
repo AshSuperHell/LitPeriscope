@@ -6,12 +6,6 @@ import com.luolit.app.core.data.net.LitHttp
 import java.net.URLDecoder
 import java.net.URLEncoder
 
-/**
- * 校园卡账户状态查询（`ecard.lit.edu.cn/losscard/openCardReportLoss` 只读页面）。
- *
- * 页面无密码/验证码/加密，字段均为服务端只读渲染；解析出 `accstatusStr`
- * （「正常」/「挂失」）即可。只读查询，不包含挂失/解挂提交。
- */
 object CardStatusService {
 
     const val PAGE_STATUS = "${CardApi.BASE}/losscard/openCardReportLoss"

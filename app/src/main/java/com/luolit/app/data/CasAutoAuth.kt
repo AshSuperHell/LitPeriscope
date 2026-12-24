@@ -27,36 +27,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
-/**
- * 统一身份认证（CAS）掉线自动过滑块重登。
- *
- * 设计边界：
- *  - 触发条件是**本机存有 [SecretStore.Scope.Sso] 凭证**。没有开关 ——
- *    存密码这个动作本身就是同意（见 [canAttempt]）；
- *  - 用无界面 WebView 填入账号密码并解算 TianAiCaptcha 滑块；
- *  - 一旦检测到页面进入企业微信动态验证码或账号密码错误，立即停手并写入
- *    [Store.ssoAutoBlockedReason]，后续探活和刷新不再反复提交请求去轰炸风控。
- *
- * ## 为什么还要节流
- *
- * 熔断只管「明确的坏消息」（动态码、密码错）。但还有一种更隐蔽的消耗：
- * **登录成功、会话却没粘住** —— 学校那边刚发完票就把它踢了，于是每 15 分钟的探针
- * 各登一次，一天 96 次，每次都真解一遍滑块。这条路上没有任何「坏消息」可以触发熔断，
- * 所以靠 [MIN_OK_GAP_MS]（两次成功之间至少隔 20 分钟）和 [MAX_FAILED_LOGINS_PER_DAY]
- * （每天最多 8 次）兜底。两者都**不写 blockedReason** —— 那是「等用户处理」，
- * 这两个只是「先别试了」，第二天自己恢复。
- *
- * ## 动态码为什么不弹窗让人填
- *
- * 这个对象**大量从后台被调用**：`KeepAliveProbeJob`（每 15 分钟）、
- * `CheckinReminderReceiver`（晚间）、`PowerController` 的定时刷新 —— 全都跑在没有
- * Activity 的上下文里。Android 12+ 禁止后台启动 Activity（`BAL` 限制），所以那条路
- * 上根本没有「弹窗」这个能力；就算能，动态码来自企业微信、两分钟失效，半夜弹出的框
- * 到用户早上看见时码早废了。
- *
- * 所以这里只做两件事：**能自己过就过，要人就在前台之前停手并记下原因**。
- * 「让用户填码」是前台的活，由界面在用户正看着屏幕时提供。
- */
+//一旦检测到页面进入企业微信动态验证码或账号密码错误，立即停手并写入 Store.ssoAutoBlockedReason，后续探活和刷新不再反复提交请求去轰炸风控。
+//Android 12+ 禁止后台启动 Activity（BAL 限制），所以那条路上根本没有「弹窗」这个能力；就算能，动态码来自企业微信、两分钟失效，半夜弹出的框到用户早上看见时码早废了。
 internal object CasAutoAuth {
 
     const val BLOCKED_DYNAMIC_CODE = "dynamic_code"
@@ -66,27 +38,13 @@ internal object CasAutoAuth {
     private const val FAIL_COOLDOWN_MS = 5 * 60_000L
     private const val BURST_DEDUP_MS = 12_000L
 
-    /**
-     * 两次**成功**自动重登之间的最小间隔。
-     *
-     * 冷却（[FAIL_COOLDOWN_MS]）只管失败，而「登录成功但会话没粘住」是另一回事：
-     * 学校那边可能刚发完票就把它踢了，于是每 15 分钟的探针各登一次，一天 96 次，
-     * 每次都真解一遍滑块 —— 这才是最可能撞风控的形状。20 分钟足够让正常场景
-     * （TGC 能活几小时）一次都不受影响。
-     */
     internal const val MIN_OK_GAP_MS = 20 * 60_000L
 
-    /**
-     * 每天**失败**的自动重登次数上限。成功不占额度：
-     * 「登录成功但会话没粘住」会反复重登，按次计数几小时就烧光，之后一整天判失效。
-     */
     internal const val MAX_FAILED_LOGINS_PER_DAY = 8
 
-    /** 距上次成功不足 [MIN_OK_GAP_MS] 就算太近。时钟回拨（差值为负）不算。 */
     internal fun withinOkGap(now: Long, lastOkAt: Long): Boolean =
         lastOkAt > 0L && now - lastOkAt in 0 until MIN_OK_GAP_MS
 
-    /** 今天的失败额度用完了没有。换天（[countDay] != [today]）自然恢复。 */
     internal fun dailyCapReached(countDay: String, count: Int, today: String): Boolean =
         countDay == today && count >= MAX_FAILED_LOGINS_PER_DAY
 
@@ -102,12 +60,6 @@ internal object CasAutoAuth {
         data class Skipped(val reason: String, val transient: Boolean = false) : Result
     }
 
-    /**
-     * 现在能不能试着自动重登。
-     *
-     * **判据是「本机有凭证」且「没被熔断 / 没在冷却期」。**
-     * 登录成功即自动落盘凭证，退出或解绑会清除凭证；不再受旧的前端开关位阻挡。
-     */
     fun canAttempt(
         store: Store,
         now: Long = System.currentTimeMillis(),
@@ -124,11 +76,7 @@ internal object CasAutoAuth {
     internal fun shouldSkipBurst(now: Long, lastFailAt: Long): Boolean =
         lastFailAt > 0L && now - lastFailAt in 0 until BURST_DEDUP_MS
 
-    /**
-     * 拿到 [autoMutex] 后，只有「等锁期间确实有别的协程完成了重新登录或换出了新会话」
-     * 才允许复用现有会话。绝不能因为 WebView 里还残留着服务端已失效的旧 TGC 和旧
-     * JSESSIONID 就直接返回旧 cookie，否则会跳过滑块自动重登并陷入 302 死循环。
-     */
+    //绝不能因为 WebView 里还残留着服务端已失效的旧 TGC 和旧 JSESSIONID 就直接返回旧 cookie，否则会跳过滑块自动重登并陷入 302 死循环。
     internal fun shouldReuseSessionAfterLock(
         okAtBeforeLock: Long,
         currentOkAt: Long,
@@ -139,10 +87,7 @@ internal object CasAutoAuth {
         return CardApi.hasSession(currentCardCookie) && currentCardCookie != cardCookieBeforeLock
     }
 
-    /**
-     * 用户手动重登、重存密码、主动点重试或解绑后，清除熔断、冷却与当日失败计数。
-     * 不清 `ssoAutoLoginCount` 会导致撞满 8 次上限后，改完密码或手动登录当天仍被锁死。
-     */
+    //不清 ssoAutoLoginCount 会导致撞满 8 次上限后，改完密码或手动登录当天仍被锁死。
     fun clearAutoBlockState(store: Store, clearOkGap: Boolean = false) {
         store.preference.ssoAutoBlockedReason = ""
         store.preference.ssoAutoLastFailAt = 0L
@@ -150,20 +95,14 @@ internal object CasAutoAuth {
         if (clearOkGap) store.preference.ssoAutoLastOkAt = 0L
     }
 
-    /**
-     * `CasAutoAuth.login()` 落地到 `CardApi.HOME` 时是否算一次真正的登录成功：
-     *  - 若确实提交过 CAS 表单（`submitted == true`），视为通过认证；
-     *  - 若未提交表单就落地，必须至少持有 `TGC`（有效 SSO 跳转），绝不能把残留的旧 ecard
-     *    JSESSIONID 直接 200 返回当成成功，否则会跳过 CAS、刷不出新 TGC 且锁死 20 分钟间隔。
-     */
+    //若未提交表单就落地，必须至少持有 TGC（有效 SSO 跳转），绝不能把残留的旧 ecard JSESSIONID 直接 200 返回当成成功，否则会跳过 CAS、刷不出新 TGC 且锁死 20 分钟间隔。
     internal fun isVerifiedAutoLoginLanding(submitted: Boolean, hasTgc: Boolean): Boolean =
         submitted || hasTgc
 
     private fun expireEcardSessionCookie() {
         runCatching {
             val cm = CookieManager.getInstance()
-            // 只过期 ecard 域的 JSESSIONID，绝不动 ids.lit.edu.cn 的 browserFingerprint，
-            // 既保住免动态码指纹，又确保进 login() 必定经过 CAS 刷新 TGC。
+            //既保住免动态码指纹，又确保进 login() 必定经过 CAS 刷新 TGC。
             for (path in listOf("/", "/homesso", "/homesso/")) {
                 cm.setCookie(CardApi.BASE, "JSESSIONID=; Max-Age=0; Path=$path")
                 cm.setCookie(CardApi.HOME, "JSESSIONID=; Max-Age=0; Path=$path")
@@ -240,10 +179,6 @@ internal object CasAutoAuth {
                 }
             }
 
-            /*
-             * 失败额度对所有人（包括「立即重试」）生效，那是对学校风控的承诺；
-             * 「距上次成功太近」只挡自动路径，用户明确要求重试时放行。
-             */
             val today = LocalDate.now().toString()
             if (dailyCapReached(store.preference.ssoAutoLoginDay, store.preference.ssoAutoLoginCount, today)) {
                 AuthLog.record(
@@ -262,7 +197,6 @@ internal object CasAutoAuth {
             }
 
             val creds = store.session.secrets.load(SecretStore.Scope.Sso) ?: return@withLock Result.Skipped("no-creds")
-            // 额度只统计失败：成功却「会话没粘住」时会在几小时内烧光，之后整天判失效。
             AuthLog.record(
                 "CasAuto",
                 "start timeoutMs=$timeoutMs force=$force failuresToday=${currentFailures(store, today)}",
@@ -344,7 +278,6 @@ internal object CasAutoAuth {
                     view?.destroy()
                     view = null
                 }
-                // 自动登录拿到的 TGC / ecard 会话同样要落盘，理由见 CasSso.obtainSessionWeb
                 if (result is Result.Success) runCatching { CookieManager.getInstance().flush() }
                 if (cont.isActive) cont.resume(result)
             }
@@ -358,7 +291,7 @@ internal object CasAutoAuth {
                 view = web
                 web.settings.javaScriptEnabled = true
                 web.settings.domStorageEnabled = true
-                // 离屏 WebView 必须赋予有效尺寸并 layout，否则 CSS 百分比宽度、getBoundingClientRect 和滑块轨道宽度会塌陷
+                //离屏 WebView 必须赋予有效尺寸并 layout，否则 CSS 百分比宽度、getBoundingClientRect 和滑块轨道宽度会塌陷
                 val wSpec = View.MeasureSpec.makeMeasureSpec(WEB_VIEWPORT_W, View.MeasureSpec.EXACTLY)
                 val hSpec = View.MeasureSpec.makeMeasureSpec(WEB_VIEWPORT_H, View.MeasureSpec.EXACTLY)
                 web.measure(wSpec, hSpec)
@@ -431,7 +364,7 @@ internal object CasAutoAuth {
                         if (settled) return
                         if (CardApi.isLoggedInUrl(url)) {
                             AuthLog.record("CasAuto", "pageFinished ecard url=${AuthLog.sanitizeUrl(url)}")
-                            // 离屏 WebView 未挂载到 Window，View.postDelayed 会滞留不执行，必须走主线程 Handler
+                            //离屏 WebView 未挂载到 Window，View.postDelayed 会滞留不执行，必须走主线程 Handler
                             cookieCheck?.let { main.removeCallbacks(it) }
                             val check = Runnable {
                                 if (settled) return@Runnable

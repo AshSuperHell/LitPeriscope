@@ -33,19 +33,12 @@ import com.luolit.app.data.Store
 import java.net.URI
 import java.util.concurrent.Executors
 
-/**
- * 官方智能查寝页面直达 WebView：
- *  - 共享 `CookieManager`（已有 TGC / 查寝会话可直达，过期时复用本地保存的统一身份账号密码自动填表）；
- *  - 对 `xsfw.sec.lit.edu.cn` 自动放行 `onGeolocationPermissionsShowPrompt`，避免「不在签到范围内」因弹窗未点引起；
- *  - 落地 `xsfw.sec.lit.edu.cn` 且拿到 `JSESSIONID + _WEU` 后立即同步落盘到 [SessionStore.xsfwCookie]。
- */
+//对 xsfw.sec.lit.edu.cn 自动放行 onGeolocationPermissionsShowPrompt，避免「不在签到范围内」因弹窗未点引起
 class CheckinWebActivity : ComponentActivity() {
 
-    /** true = 查寝官方页（默认）；false = 复用容器的其它官方页（如澡堂）。 */
     private var checkinMode = true
     private var web: WebView? = null
     private var updatedCookie = false
-    /** 当前主框架是否停在 lit.edu.cn；跨域导航后桥方法不再执行。 */
     @Volatile private var trustedSchoolPage = false
     @Volatile private var ssoCredentials: SecretStore.Credentials? = null
     @Volatile private var pendingSsoCreds: SecretStore.Credentials? = null
@@ -151,10 +144,7 @@ class CheckinWebActivity : ComponentActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            // WebSQL 已废弃且这些页面不用它；保留开关只会多一条 lint 警告
             setGeolocationEnabled(true)
-            // 用水 / 澡堂这套页面在普通浏览器 UA 下会 404「请使用微信客户端访问」，
-            // 这里补上微信标识，让官方页按微信内置浏览器渲染。
             if (!checkinMode) {
                 userAgentString = userAgentString + " MicroMessenger/8.0.50.2701(0x2800323F) " +
                     "NetType/WIFI Language/zh_CN"
@@ -251,7 +241,6 @@ class CheckinWebActivity : ComponentActivity() {
     }
 
     private fun finishWithResult() {
-        // 只有查寝模式才把 xsfw 会话写回；澡堂等页面用的是同一份 ecard 会话，不需要落盘
         if (checkinMode) {
             val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
             if (XsfwService.hasSession(cookie)) {
@@ -307,7 +296,7 @@ class CheckinWebActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        // 用 shutdown() 而非 shutdownNow()，确保离开 CAS 页触发的加密落盘执行完毕。
+        //用 shutdown() 而非 shutdownNow()，确保离开 CAS 页触发的加密落盘执行完毕。
         io.shutdown()
         web?.destroy()
         web = null
@@ -315,13 +304,10 @@ class CheckinWebActivity : ComponentActivity() {
     }
 
     companion object {
-        /** 要打开的官方页地址；不传则打开查寝页。 */
         const val EXTRA_URL = "official_url"
 
-        /** 顶栏标题；不传则显示「智能查寝」。 */
         const val EXTRA_TITLE = "official_title"
 
-        /** true（默认）= 查寝模式：申请定位、把 xsfw 会话落盘；false = 普通官方页。 */
         const val EXTRA_CHECKIN_MODE = "official_checkin_mode"
     }
 }

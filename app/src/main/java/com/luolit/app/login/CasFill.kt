@@ -3,15 +3,7 @@ package com.luolit.app.login
 import com.luolit.app.core.data.security.SecretStore
 import org.json.JSONObject
 
-/**
- * 统一身份 CAS 登录页的「自动填表 + 记住账号」脚本。
- *
- * 教务登录、校园卡绑定、查寝三个页面注入的是同一段逻辑，只有保存回调的
- * JS 接口名不同（`LuolitBridge` / `LuolitCardBridge` / `LuolitCheckinBridge`），
- * 所以把脚本抽在这里，回调用 [saveCall] 传进去。
- *
- * `saveCall` 是完整的 JS 表达式，约定使用 `u` / `p` 两个变量（输入框的当前值）。
- */
+//教务登录、校园卡绑定、查寝三个页面注入的是同一段逻辑，只有保存回调的 JS 接口名不同（LuolitBridge / LuolitCardBridge / LuolitCheckinBridge），所以把脚本抽在这里，回调用 saveCall 传进去。
 internal fun casFillScript(
     creds: SecretStore.Credentials?,
     saveCall: String,

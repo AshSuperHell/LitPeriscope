@@ -10,7 +10,6 @@ import com.luolit.app.core.model.gradeStatFor
 import com.luolit.app.core.model.visibleGradeTerms
 import java.util.Locale
 
-/** Repository 状态 + 页面选择 → 成绩页 UI 状态；不依赖 TaskViewModel / UiState。 */
 fun GradesRepositoryState.toGradesUiState(
     query: String,
     selectedTerm: String,
@@ -43,7 +42,6 @@ fun GradesRepositoryState.toGradesUiState(
             val term = grades.terms.firstOrNull { TermCode.key(it.name) == key }
             GradeTermOptionUi(
                 key = key,
-                // 胶囊与考试页同一份极简标签；分组标题仍用全称
                 title = TermCode.chipLabel(key),
                 courseCount = term?.items?.size ?: 0,
             )

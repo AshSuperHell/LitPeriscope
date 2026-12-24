@@ -12,23 +12,7 @@ import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
 
-/**
- * 寝室电费（智慧用电，`zhyd.sec.lit.edu.cn`）。
- *
- * 这个站点没有独立账号：它挂在统一身份认证后面，登录链路和一校通同一条 CAS ——
- * 用 WebView 登录过一次一校通之后，`ids.lit.edu.cn` 域下的会话仍然有效，
- * 拿它去访问电费首页就会自动换到一张 `?ticket=` 并种下电费域的 JSESSIONID。
- *
- * ```
- * GET  /zhyd/                            没有电费会话 → 302 到 ids 登录页
- * GET  ids/authserver/login?service=...  带 CAS 会话 → 302 回 /zhyd/?ticket=...
- * GET  /zhyd/?ticket=...                 种下 JSESSIONID
- * GET  /zhyd/sydl/index                  服务端渲染的电量页（不是 AJAX）
- * ```
- *
- * 所以这里只做电费页面拉取与解析（[fetch]、[fetchDailyHistory]）；CAS 静默换票由 [ZhydWebSession] 走无界面 WebView 完成。
- * 解析规则来自真实页面：标签后面紧跟一枚 `mui-badge` 徽标。
- */
+//电费页是服务端渲染页面，不是 AJAX；这里只做拉取与解析，CAS 换票由 ZhydWebSession 走无界面 WebView。
 object ZhydService {
 
     const val BASE = "http://zhyd.sec.lit.edu.cn"
@@ -38,15 +22,12 @@ object ZhydService {
     const val ZZGD = "$BASE/zhyd/zzgd/index"
     const val ZZGD_PAY = "$BASE/zhyd/zzgd/pay"
 
-    /** 电费域名（cookie 按它分组）。 */
     const val HOST = "zhyd.sec.lit.edu.cn"
 
-    /** CAS 主机：页面里出现它说明会话已经失效、被弹回登录页了。 */
     const val CAS_HOST = "ids.lit.edu.cn"
 
     private const val UA = CardApi.UA
 
-    /** 一张电费卡上的实时数字。全部保留字符串：页面本来就是两位小数，不该过 Double 再格式化。 */
     data class PowerInfo(
         val building: String = "",
         val room: String = "",
@@ -120,7 +101,6 @@ object ZhydService {
         return devices.values.toList()
     }
 
-    /** 所有合法金额都能直接按数字字符判断正值，无需转成浮点数。 */
     fun validateRechargeAmount(raw: String): String? {
         val amount = raw.trim()
         return when {
@@ -131,7 +111,6 @@ object ZhydService {
         }
     }
 
-    /** 规范化已通过 [validateRechargeAmount] 校验的金额。 */
     fun normalizeRechargeAmount(raw: String): String {
         val parts = raw.trim().split('.', limit = 2)
         val whole = parts[0].trimStart('0').ifEmpty { "0" }
@@ -160,16 +139,10 @@ object ZhydService {
         return devices
     }
 
-    /**
-     * 绑定楼栋 … 剩余补助金额，后面紧跟 `<span class="mui-badge …">值</span>`。
-     *
-     * 「剩余补助金额」放在「剩余补助」前面：回溯也能匹配，但长的写在前更直观。
-     */
     private val BADGE = Regex(
         """(绑定楼栋|绑定房间|剩余电量|剩余金额|剩余补助金额|剩余补助)\s*<span[^>]*>([^<]*)</span>""",
     )
 
-    /** 一条每日用电明细（来自 `/zhyd/ydmx/index`）。[date] 统一为 `yyyy-MM-dd`。 */
     @Serializable
     data class DailyUsage(
         val date: String,
@@ -184,7 +157,6 @@ object ZhydService {
 
     private val MENU_HREF = Regex("""href\s*=\s*["']([^"'#]+)["']""", RegexOption.IGNORE_CASE)
 
-    /** 带已有会话读一次电量页。会话失效时抛 `auth = true`。 */
     fun fetch(cookie: String): PowerInfo {
         val t0 = System.currentTimeMillis()
         val response = request(SYDL, cookie)
@@ -201,7 +173,6 @@ object ZhydService {
             throw ApiException(false, "电费服务返回 HTTP ${response.code}")
         }
         val html = String(response.body, Charsets.UTF_8)
-        // 服务端偶尔不 302、而是把登录页直接吐出来
         if (html.contains(CAS_HOST)) {
             AuthLog.record("ZhydService", "fetch cas-in-body code=${response.code} ms=$ms keys=${AuthLog.cookieKeys(cookie)}")
             throw ApiException(true, "电费登录已失效")
@@ -222,7 +193,6 @@ object ZhydService {
         return info
     }
 
-    /** 拉取 `/zhyd/ydmx/index` 每日用电明细，按日期倒序去重。失败或过期返回空列表，不打断主电量展示。 */
     fun fetchDailyHistory(cookie: String): List<DailyUsage> {
         if (cookie.isBlank()) return emptyList()
         val t0 = System.currentTimeMillis()
@@ -242,7 +212,6 @@ object ZhydService {
         return records
     }
 
-    /** 从 `/zhyd/ydmx/index` 页面解析每日耗电量列表（如 `2026/11/26 0:01:37` 实际结算 `2026-11-25` 用电量 + `<span class="mui-badge...">4.22</span>`）。 */
     fun parseDailyHistory(html: String): List<DailyUsage> {
         if (html.isBlank()) return emptyList()
         val byDate = linkedMapOf<String, Double>()
@@ -260,7 +229,6 @@ object ZhydService {
             .take(60)
     }
 
-    /** 智慧用电在次日凌晨 00:00~00:10 结算前一日总用电量，因此记录日期统一减一天。 */
     private fun normalizeDate(raw: String): String? {
         val parts = raw.split('/', '-')
         if (parts.size != 3) return null
@@ -270,7 +238,6 @@ object ZhydService {
         return runCatching { LocalDate.of(y, m, d).minusDays(1).format(DATE_OUT_FMT) }.getOrNull()
     }
 
-    /** 从「剩余用电」页面里抠出楼栋 / 房间 / 电量 / 金额；抠不到电量返回 null。 */
     fun parse(html: String): PowerInfo? {
         val fields = BADGE.findAll(html).associate { match ->
             match.groupValues[1] to match.groupValues[2].trim()

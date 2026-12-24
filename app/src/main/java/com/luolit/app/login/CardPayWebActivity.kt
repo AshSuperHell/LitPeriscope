@@ -106,7 +106,7 @@ class CardPayWebActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     private fun addPage(): WebView {
         val page = WebView(this).apply paymentPage@{
-            // 农行等支付 H5 页默认假定浅色底，不主动写 body 背景；深色模式下沿用白底避免黑字黑标看不清
+            //农行等支付 H5 页默认假定浅色底，不主动写 body 背景；深色模式下沿用白底避免黑字黑标看不清
             setBackgroundColor(Color.WHITE)
             settings.apply {
                 javaScriptEnabled = true

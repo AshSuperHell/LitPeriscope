@@ -22,9 +22,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Android 原生真实设备定位与逆地理编码（不使用任何模拟/固定假坐标）。
- */
 internal object DeviceLocation {
 
     private const val MAX_CACHE_AGE_MS = 2 * 60_000L

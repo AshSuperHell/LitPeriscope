@@ -20,9 +20,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 首次使用引导进度、旧版升级跳过、断电续接与登出免疫验证。
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class OnboardingControllerTest {
@@ -42,7 +39,6 @@ class OnboardingControllerTest {
     @Test
     fun `全新安装先初始化外观控制器后仍从欢迎页开始引导`() {
         val store = Store(context)
-        // MainActivity 启动会先访问 appearance 决定状态栏图标明暗
         AppearanceController(store, systemDark = false)
 
         val controller = OnboardingController(store)
@@ -55,14 +51,12 @@ class OnboardingControllerTest {
     fun `中途退出重进从上一步继续 即使中途已经登了学校账号也不会误判跳过`() {
         val store = Store(context)
         val first = OnboardingController(store)
-        first.next() // -> 1 (隐私)
-        first.next() // -> 2 (连接账号)
+        first.next()
+        first.next()
         first.skipCloud()
-        // 模拟用户在第 3 页登完教务账号后把 App 划掉
         store.session.cookie = "JSESSIONID=EDU_NEW"
         store.writeSnapshot(Snapshot(TimetableData(term = Term("202601", "2026春"))))
 
-        // 模拟冷启动重建控制器
         val resumed = OnboardingController(Store(context))
         assertFalse("未点开始使用不能标完成", resumed.ui.value.completed)
         assertEquals("应停在第 3 页连接账号继续", 2, resumed.ui.value.step)
@@ -75,16 +69,15 @@ class OnboardingControllerTest {
         val container = AppContainer(store)
         val vm = TaskViewModel(container)
 
-        container.onboarding.next() // -> 1 (隐私)
-        container.onboarding.next() // -> 2 (账号)
-        container.onboarding.next() // -> 3 (后台保活)
+        container.onboarding.next()
+        container.onboarding.next()
+        container.onboarding.next()
         assertEquals(3, container.onboarding.ui.value.step)
-        container.onboarding.next() // -> 4 (外观)
+        container.onboarding.next()
         assertEquals(4, container.onboarding.ui.value.step)
         container.onboarding.complete()
         assertTrue(container.onboarding.ui.value.completed)
 
-        // 模拟账号过期、分账号退出、完全退出
         store.session.sessionExpired = true
         vm.logoutEdu()
         vm.logoutSso()
@@ -97,7 +90,6 @@ class OnboardingControllerTest {
     @Test
     fun `旧版本已有使用记录覆盖升级后直接进首页`() {
         val store = Store(context)
-        // 模拟老版本升级：没有 onboardingState 键，但有历史快照或会话或网盘或偏好修改记录
         store.writeSnapshot(Snapshot(TimetableData(term = Term("202601", "2026春"))))
 
         val upgraded = OnboardingController(store)

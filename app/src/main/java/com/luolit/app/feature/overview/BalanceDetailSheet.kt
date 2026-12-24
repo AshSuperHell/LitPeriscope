@@ -72,11 +72,7 @@ private val TRADE_RANGE_OPTIONS = listOf(
     90 to "近90天",
 )
 
-/**
- * 单次最多渲染的流水条数：
- * `MochiSheetContent` 是非虚拟化滚动容器，近 30/90 天若一次渲染几百条 `MochiListRow` 会严重掉帧；
- * 分页展开既保留顶部全量汇总，也保证打开与滑动始终流畅。
- */
+//单次最多渲染的流水条数：MochiSheetContent 是非虚拟化滚动容器，近 30/90 天若一次渲染几百条 MochiListRow 会严重掉帧； 分页展开既保留顶部全量汇总，也保证打开与滑动始终流畅。
 private const val TRADES_PAGE_SIZE = 30
 
 private data class TradeDateGroup(
@@ -85,10 +81,6 @@ private data class TradeDateGroup(
     val items: List<CardTrade>,
 )
 
-/**
- * 校园卡详情弹层：默认半屏展示余额、持卡人、卡号与充值；
- * 上拉至全屏（或点击底部轻提示）后才按需展开并加载消费流水。
- */
 @Composable
 internal fun BalanceDetailSheet(
     card: OverviewCardUi.Balance,
@@ -108,7 +100,6 @@ internal fun BalanceDetailSheet(
         if (!card.failed) onLoadCardStatus(false)
     }
 
-    // 初始在半屏态不显示、也不请求流水；上拉到超过半屏阈值或点击底部提示后才展开并懒加载
     var tradesExpanded by remember { mutableStateOf(false) }
     var selectedDays by remember { mutableIntStateOf(7) }
     var filter by remember { mutableStateOf(TradeFilter.All) }
@@ -131,7 +122,6 @@ internal fun BalanceDetailSheet(
             title = "校园卡",
             modifier = Modifier.onGloballyPositioned { coords ->
                 val topY = coords.positionInWindow().y
-                // 半屏升起过程中 topY 停在 ~45%-55% 屏高，只有上拉进入 Large 档才会小于 28% 屏高
                 if (!tradesExpanded && topY > 0f && topY < expandTopThresholdPx) {
                     tradesExpanded = true
                 }
@@ -297,7 +287,6 @@ private fun CardTradesSection(
     val totalIncome = remember(inRange) {
         inRange.filter { it.amount > 0.0 }.sumOf { it.amount }
     }
-    // 每天标题上的支出金额按该日完整记录计算；实际渲染按 visibleLimit 分页切片
     val dayExpenseMap = remember(filtered) {
         filtered.groupBy { it.dateKey }
             .mapValues { (_, list) -> list.filter { it.amount < 0.0 }.sumOf { abs(it.amount) } }
@@ -346,7 +335,6 @@ private fun CardTradesSection(
             modifier = Modifier.padding(horizontal = 20.dp),
         )
 
-        // 一排三个控件：时间范围、收支类型、刷新
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -418,7 +406,6 @@ private fun CardTradesSection(
             }
         }
 
-        // 汇总卡片
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -446,7 +433,6 @@ private fun CardTradesSection(
             )
         }
 
-        // 错误提示（若有缓存仍保留展示，仅在顶部轻提示）
         card.tradesError?.takeIf { it.isNotBlank() }?.let { err ->
             MochiListSection {
                 Row(
@@ -475,7 +461,6 @@ private fun CardTradesSection(
             }
         }
 
-        // 列表主体
         when {
             card.tradesBusy && filtered.isEmpty() -> {
                 Box(

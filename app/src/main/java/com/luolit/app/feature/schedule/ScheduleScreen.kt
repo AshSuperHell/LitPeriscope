@@ -84,13 +84,6 @@ import ui.feice.mochi.navigation.MochiLargeTitleScaffold
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 原生课表页：支持「周（智能 5/7 列课表网格）」与「日（顶部日期条 + 单日长条时间轴）」一键切换。
- *
- * 顶部控制行左侧放 Mochi 原生分段选择器（周 / 日），右侧保留周次下拉；
- * 两种视图的课程块点击后均弹出同一套 Mochi 底部课程详情弹层。
- * 数据与判定都在 [scheduleUiStateOf]，这里只负责画与转发意图。
- */
 @Composable
 fun ScheduleScreen(
     state: ScheduleUiState,
@@ -102,14 +95,11 @@ fun ScheduleScreen(
     modifier: Modifier = Modifier,
     isActive: Boolean = true,
 ) {
-    // 离开课表标签页（切到其他标签且退出转场结束）后自动回到本周；只监听 true → false 边沿，
-    // 且在转场期间若立刻切回会自动取消，避免从概览点某一周跳进来时被误复位。
     var wasActive by remember { mutableStateOf(isActive) }
     val latestIsCurrentWeek by rememberUpdatedState(state.isCurrentWeek)
     val latestHasWeeks by rememberUpdatedState(state.weeks.isNotEmpty())
     val latestOnBackToThisWeek by rememberUpdatedState(onBackToThisWeek)
     val reduceMotion = mochiReduceMotion()
-    // 日视图光标提到这里：加载态切换时不丢，离开标签时也能一起复位到今天
     val dayCursorState = remember { DayCursorState() }
     LaunchedEffect(isActive) {
         val leftPage = wasActive && !isActive
@@ -122,7 +112,6 @@ fun ScheduleScreen(
         wasActive = isActive
         if (leftPage) {
             if (!reduceMotion) delay(LEAVE_RESET_DELAY_MS)
-            // 光标置空 = 跟随当前周默认日（含今天就落今天）
             dayCursorState.reset()
             if (resetWeek && !latestIsCurrentWeek && latestHasWeeks) {
                 latestOnBackToThisWeek()
@@ -170,7 +159,6 @@ private fun ScheduleContent(
     var selectedLesson by remember { mutableStateOf<SelectedLesson?>(null) }
     val weekAxisState = rememberWeekAxisState(state.weekIndex)
 
-    // 日视图看哪一天：外部换周时置空跟随新周默认日；日视图自己跨周留下的回声由 syncDayCursor 过滤
     LaunchedEffect(state.weekIndex) {
         dayCursorState.cursor = syncDayCursor(
             cursor = dayCursorState.cursor,
@@ -185,7 +173,6 @@ private fun ScheduleContent(
     val isDayMode = state.viewMode == ScheduleViewMode.Day
     val backToToday = isDayMode && todayCursor != null
     val showBackButton = if (backToToday) dayCursor != todayCursor else !state.isCurrentWeek
-    // 下拉选周 / 回到本周都是用户显式换周：先清光标与回声，让新周落默认日
     val selectWeekExplicitly: (Int) -> Unit = { index ->
         dayCursorState.reset()
         onWeekSelected(index)
@@ -199,11 +186,9 @@ private fun ScheduleContent(
         title = "课表",
         subtitle = scheduleSubtitleOf(state),
         modifier = modifier,
-        // 刷新交给下拉；右上角空出来的位置给设置，各一级页面都一样。
         actions = { LitSettingsButton(onClick = onOpenSettings) },
         onRefresh = {
             onRefresh()
-            // 让下拉指示器跟着真实请求结束，而不是调用后立刻收起
             val started = withTimeoutOrNull(1_500) {
                 snapshotFlow { refreshing.value }.first { it }
             }
@@ -215,7 +200,6 @@ private fun ScheduleContent(
         },
     ) {
         if (state.weeks.isEmpty()) {
-            // 没有课表：不是「这一周没课」，是整份数据都没到，文案要分开
             item(key = "no-timetable") {
                 MochiEmptyState(
                     title = "还没有课表",
@@ -301,7 +285,6 @@ private fun LazyListScope.scheduleItems(
         }
     }
 
-    // 顶部控制行：左侧周/日切换（MochiSegmentedControl），右侧周次下拉选择（MochiDropdown）
     item(key = "week-picker") {
         ScheduleControlRow(
             state = state,
@@ -349,7 +332,6 @@ private fun LazyListScope.scheduleItems(
             val nextDay = dayCursorStep(cursor, 1, pages, maxWeek)
             val prevWeek = weekCursorStep(cursor, -1, pages, maxWeek)
             val nextWeek = weekCursorStep(cursor, 1, pages, maxWeek)
-            // 日期条横滑 = 切前后一周（保持星期几）
             item(key = "day-strip") {
                 ScheduleDayStripCard(
                     pages = pages,
@@ -371,9 +353,8 @@ private fun LazyListScope.scheduleItems(
                     ) { delta -> (if (delta > 0) nextWeek else prevWeek)?.let { onMoveCursor(it, cursor) } },
                 )
             }
-            // key 必须固定：带日期的话换一天就是换一个 item，切换动画不会播
+            //key 必须固定：带日期的话换一天就是换一个 item，切换动画不会播
             item(key = "day-card") {
-                // 手势挂在比卡片更高的 Box 上：空日卡片很矮，不延伸的话大半屏横滑仍会切标签
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -399,10 +380,7 @@ private fun LazyListScope.scheduleItems(
     }
 }
 
-/**
- * 顶部控制行：左侧「周 / 日」分段切换器，中间按需出现「回到本周」胶囊，右侧保留醒目的两行周次下拉，
- * 避免切离本周时多出一行顶动下方课表卡片。
- */
+//顶部控制行：左侧「周 / 日」分段切换器，中间按需出现「回到本周」胶囊，右侧保留醒目的两行周次下拉，避免切离本周时多出一行顶动下方课表卡片。
 @Composable
 private fun ScheduleControlRow(
     state: ScheduleUiState,
@@ -432,7 +410,6 @@ private fun ScheduleControlRow(
     val dropdownBehavior = remember {
         MochiDropdownDefaults.behavior(align = MochiAlign.End)
     }
-    // 预留槽位按当前视图的最长按钮量：日视图「今天」只有两字，把省下的空间让给周次下拉
     val reserveLabel = if (state.viewMode == ScheduleViewMode.Day) "今天" else "回到本周"
     val backTextStyle = emph(MochiTheme.textStyles.footnote, FontWeight.Medium)
     val textMeasurer = rememberTextMeasurer()
@@ -458,8 +435,7 @@ private fun ScheduleControlRow(
                 },
                 items = modeLabels,
                 behavior = modeBehavior,
-                // 单字标签按内容自适应会窄于高度，选中块看起来像圆片、贴不住外框；
-                // 给足宽度后每段成为与外轨道同向的胶囊，四边留白均匀。
+                //单字标签按内容自适应会窄于高度，选中块看起来像圆片、贴不住外框
                 modifier = Modifier.width(104.dp),
             )
         },
@@ -477,7 +453,6 @@ private fun ScheduleControlRow(
                 menuWidth = WEEK_MENU_WIDTH,
                 buttonMinHeight = CONTROL_HEIGHT,
                 buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                // 与 Mochi 列表卡片同款圆角，避免两行文字被全圆角鼓成椭圆药丸
                 buttonCornerRadius = DROPDOWN_CORNER,
                 buttonContent = {
                     Column(Modifier.weight(1f)) {
@@ -528,10 +503,7 @@ private fun ScheduleControlRow(
     )
 }
 
-/**
- * 固定「第 X 周」下拉胶囊的宽度与右对齐位置：无论当前是否在本周，都预留左侧「回到本周」的槽位，
- * 避免切离本周时胶囊突然变窄或左右跳动。
- */
+//固定「第 X 周」下拉胶囊的宽度与右对齐位置：无论当前是否在本周，都预留左侧「回到本周」的槽位，避免切离本周时胶囊突然变窄或左右跳动。
 @Composable
 private fun ScheduleControlBarLayout(
     showBackButton: Boolean,
@@ -590,12 +562,6 @@ private fun ScheduleControlBarLayout(
     }
 }
 
-/**
- * 一天一张卡：不做 1:1 坐标平移，拖动时卡片壳微幅呼吸缩放，内容随拖拽方向做聚焦压缩与偏移锚点；
- * 松手按 [dayCursorDirection] 做方向性景深聚焦切换与高度弹簧过渡。
- *
- * `targetState` 用光标而不是 [ScheduleDayUi]：VM 每 30 秒按时钟重算，天数据会变，用它做 key 会自己闪。
- */
 @Composable
 private fun DayCard(
     cursor: DayCursor,
@@ -656,7 +622,6 @@ private fun DayCard(
     }
 }
 
-/** 日卡片内容：日期头 + 长条时间轴。 */
 @Composable
 private fun DayCardContent(
     day: ScheduleDayUi,
@@ -727,7 +692,6 @@ private fun DayCardContent(
     }
 }
 
-/** 一节课：左侧时间列 + 竖条 + 右侧课程块。 */
 @Composable
 private fun LessonRow(
     lesson: ScheduleLessonUi,
@@ -826,7 +790,6 @@ private fun LessonBlock(
     }
 }
 
-/** 周次 / 今天标签：与概览、考试页共用同一颗胶囊。 */
 @Composable
 private fun WeekBadge(text: String, highlighted: Boolean) {
     val scheme = MochiTheme.colorScheme
@@ -837,7 +800,6 @@ private fun WeekBadge(text: String, highlighted: Boolean) {
     }
 }
 
-/** 上午 / 下午分界：一条细线中间夹一个「下午」。 */
 @Composable
 private fun SectionRule(label: String) {
     val scheme = MochiTheme.colorScheme
@@ -856,41 +818,34 @@ private fun SectionRule(label: String) {
     }
 }
 
-/** 日卡片手势区最小高度：空日卡片很矮，往下延伸一段让横滑稳定命中切日。 */
 private val DAY_SWIPE_MIN_HEIGHT = 420.dp
 
-/** 日卡片景深聚焦切换的极小方向位移提示（不做整页坐标平移）。 */
 private val DAY_CARD_SHIFT_IN = 22.dp
 private val DAY_CARD_SHIFT_OUT = 16.dp
 private val DAY_CARD_SCALE_ENTER_SPEC = mochiSpring<Float>(durationMillis = 360, bounce = 0.14)
 private val DAY_CARD_SLIDE_ENTER_SPEC = mochiSpring<androidx.compose.ui.unit.IntOffset>(durationMillis = 360, bounce = 0.10)
 private val DAY_CARD_SIZE_SPEC = mochiSpring<androidx.compose.ui.unit.IntSize>(durationMillis = 360, bounce = 0.06)
 
-/** 第几节起算下午。 */
 private const val AFTERNOON_START_SECTION = 5
 
-/** 顶部控制行三个控件统一高度。 */
 private val CONTROL_HEIGHT = 48.dp
 
-/** 顶部控制行控件间距。 */
 private val CONTROL_ROW_GAP = 8.dp
 
-/** 「回到本周」胶囊左右内边距。 */
 private val BACK_BUTTON_HORIZONTAL_PADDING = 8.dp
 
-/** 周次下拉胶囊宽度上限，保证大屏上不会拉得过长。 */
+//周次下拉胶囊宽度上限，保证大屏上不会拉得过长。
 private val WEEK_DROPDOWN_MAX_WIDTH = 216.dp
 
-/** 两行周次下拉按钮圆角：与 MochiListCard 的 `sectionCorner`（26dp）保持一致。 */
 private val DROPDOWN_CORNER = 26.dp
 
-/** 周次下拉第一行最小高度，保证有无「本周」胶囊时行高一致、不顶动下方卡片。 */
+//周次下拉第一行最小高度，保证有无「本周」胶囊时行高一致、不顶动下方卡片。
 private val WEEK_TITLE_ROW_MIN_HEIGHT = 22.dp
 
-/** 周次下拉菜单展开宽度，确保完整展示「第 X 周 · N 节 · M 门 · 本周」。 */
+//周次下拉菜单展开宽度，确保完整展示「第 X 周 · N 节 · M 门 · 本周」。
 private val WEEK_MENU_WIDTH = 228.dp
 
-/** 切离课表标签页后延迟复位回本周，等退出转场完成再切，避免动画中途闪回。 */
+//切离课表标签页后延迟复位回本周，等退出转场完成再切，避免动画中途闪回。
 private const val LEAVE_RESET_DELAY_MS = 380L
 
 @Composable
@@ -899,7 +854,6 @@ private fun courseColor(index: Int, ongoing: Boolean): Color {
     return if (ongoing) tint else tint.copy(alpha = 0.45f)
 }
 
-/** 副标题：周次与节数，让人一眼知道当前在看哪一周。 */
 fun scheduleSubtitleOf(state: ScheduleUiState): String = when {
     state.weeks.isEmpty() -> state.termLabel.ifBlank { "还没有课表数据" }
     state.lessonCount == 0 -> "第 ${state.weeks[state.weekIndex].no} 周 · 没有课"

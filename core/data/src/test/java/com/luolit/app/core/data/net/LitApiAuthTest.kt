@@ -14,9 +14,6 @@ import kotlin.concurrent.thread
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitApi
 
-/**
- * [LitApi] 登录态失效熔断测试：遇到 -401 立刻中止批量循环，不再连发请求风暴。
- */
 class LitApiAuthTest {
 
     @Test

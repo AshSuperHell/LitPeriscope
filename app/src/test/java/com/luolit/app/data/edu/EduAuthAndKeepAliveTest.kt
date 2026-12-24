@@ -29,11 +29,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 覆盖两个根因修复：
- *  1. 走 CAS 登录教务（仅有 `Scope.Sso` / TGC、`eduExpected == true`）时的自动重登与主动退出防护；
- *  2. 后台保活探针 `KeepAliveProbeJob.probeEdu` 与摘要格式化。
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -238,7 +233,6 @@ class EduAuthAndKeepAliveTest {
         assertEquals(0, casCalls)
         assertEquals("JSESSIONID=jw-ok", store.session.cookie)
 
-        // JwAuth 失败后回退到 CAS
         store.session.expireEduSession()
         val probeState = KeepAliveProbeJob.probeEdu(
             context = context,
@@ -263,13 +257,11 @@ class EduAuthAndKeepAliveTest {
 
     @Test
     fun `probeEdu 覆盖 ok net-err renewed auto-relogin need-2fa deferred 与升级老用户已过期场景`() = runTest {
-        // ok
         store.session.startEduSession("JSESSIONID=live")
         assertEquals("ok", KeepAliveProbeJob.probeEdu(context, store, verifyCookie = { }))
         assertTrue(store.session.eduEverLoggedIn)
         assertFalse(store.session.sessionExpired)
 
-        // net-err 保留现有 cookie
         assertEquals(
             "net-err",
             KeepAliveProbeJob.probeEdu(
@@ -280,7 +272,6 @@ class EduAuthAndKeepAliveTest {
         )
         assertEquals("JSESSIONID=live", store.session.cookie)
 
-        // renewed (TGC 有效)
         seedSsoSecret()
         assertEquals(
             "renewed",
@@ -294,7 +285,6 @@ class EduAuthAndKeepAliveTest {
         )
         assertEquals("JSESSIONID=fresh-tgc", store.session.cookie)
 
-        // auto-relogin (TGC 失效走 CasAutoAuth)
         assertEquals(
             "auto-relogin",
             KeepAliveProbeJob.probeEdu(
@@ -308,7 +298,6 @@ class EduAuthAndKeepAliveTest {
         )
         assertEquals("JSESSIONID=fresh-auto", store.session.cookie)
 
-        // deferred 保留现有 cookie
         assertEquals(
             "deferred",
             KeepAliveProbeJob.probeEdu(
@@ -321,7 +310,6 @@ class EduAuthAndKeepAliveTest {
         )
         assertEquals("JSESSIONID=fresh-auto", store.session.cookie)
 
-        // need-2fa 将教务标为失效
         assertEquals(
             "need-2fa",
             KeepAliveProbeJob.probeEdu(
@@ -335,7 +323,6 @@ class EduAuthAndKeepAliveTest {
         assertTrue(store.session.cookie.isBlank())
         assertTrue(store.session.sessionExpired)
 
-        // 升级老用户：cookie 已空、sessionExpired=true、仅有 Scope.Sso，也能通过保活救回
         assertEquals(
             "renewed",
             KeepAliveProbeJob.probeEdu(

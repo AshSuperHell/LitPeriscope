@@ -45,11 +45,6 @@ import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.MochiMaterialsScope
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 原生成绩页：无状态、可预览、只依赖 [GradesUiState]。
- *
- * 搜索、学期筛选和统计口径由 ViewModel 与 mapper 完成；这里只负责渲染与回调。
- */
 @Composable
 fun GradesScreen(
     state: GradesUiState,
@@ -117,11 +112,8 @@ private fun GradesContent(
         title = "成绩",
         subtitle = "按当前显示范围统计",
         modifier = modifier,
-        // 刷新交给下拉；右上角空出来的位置给设置，各一级页面都一样。
         actions = { LitSettingsButton(onClick = onOpenSettings) },
         searchBar = {
-            // 搜索栏在正文纯色底上，如果继承 controlGlass 会白白实例化两块 4-pass AGSL 玻璃
-            // （搜索框本体 + 隐藏的取消圆钮），列表每滚一帧都要重跑整套离屏管线。这里局部切纯色。
             val materials = MochiTheme.materials
             val plainBar = remember(materials) { materials.copy(bar = null, control = null) }
             MochiMaterialsScope(plainBar) {
@@ -134,7 +126,6 @@ private fun GradesContent(
         },
         onRefresh = {
             onRefresh()
-            // 让 Mochi 的下拉刷新指示器跟随真实请求结束，而不是在调用后立刻收起。
             val started = withTimeoutOrNull(1_500) {
                 snapshotFlow { refreshing.value }.first { it }
             }
@@ -212,8 +203,6 @@ private fun LazyListScope.gradesItems(
 
     if (state.termOptions.isNotEmpty()) {
         item(key = "terms") {
-            // 不用横向 MochiChipGroup：它自带 mochiScrollFadeMask（CompositingStrategy.Offscreen + DstOut），
-            // 嵌套在液态玻璃的双层 backdrop 录制里会触发频繁的离屏 FBO 同步上传。改用普通横向 Row 排原版 MochiChip。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,8 +244,7 @@ private fun LazyListScope.gradesItems(
         }
     }
 
-    // 用逐行懒加载的 mochiListSection 替代整学期巨型 MochiListSection：
-    // 每行按需组合、中间行是纯矩形（零 G2 大圆角遮罩上传），在液态玻璃 backdrop 下滚动不再掉帧。
+    //每行按需组合、中间行是纯矩形（零 G2 大圆角遮罩上传），在液态玻璃 backdrop 下滚动不再掉帧。
     state.terms.forEach { term ->
         mochiListSection(
             key = "term-${term.key}",
@@ -278,10 +266,6 @@ private fun LazyListScope.gradesItems(
     }
 }
 
-/**
- * 学业概况：绩点唱主角（大数字 + 主题色，和概览余额卡同一套语言），门数在右做配角。
- * 学分与加权均分不再显示 —— 它们和绩点说的是同一件事，摆四个数字反而找不到重点。
- */
 @Composable
 private fun GradeStatsSection(stats: GradeStatsUi) {
     val scheme = MochiTheme.colorScheme

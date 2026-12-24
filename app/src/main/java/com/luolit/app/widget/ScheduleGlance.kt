@@ -47,26 +47,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * 桌面课表小组件。
- *
- * 以前是 `AppWidgetProvider` + `RemoteViews` + 一个 `RemoteViewsService`，五个 Java 文件、
- * 七个 XML 布局，还带着一串 HyperOS 专属 hack（400ms 补推、`ListView` 用 `wrap_content`
- * 让点击冒泡、`notifyAppWidgetViewDataChanged`）。Glance 用 Compose 写，这些都不需要了。
- *
- * **没有切换按钮**：小组件只回答一个问题「接下来要上什么课」。
- * 今天有课就是今天，今天没课就自动滚到下一次，标题里写明「明天 / 后天 / 下周一」。
- *
- * 拆成**两个小组件**，由用户在桌面上自己挑：
- *
- * | 组件 | 内容 |
- * |---|---|
- * | 课表 · 双列（[ScheduleGlanceWidget]） | 窄了显示一列，宽了并排两列 |
- * | 课表 · 单列（[ScheduleSingleGlanceWidget]） | 尺寸固定，永远一列 |
- *
- * 以前还有一个「110dp 以下只显示日期和节数」的紧凑档：缩到最小就只剩一个日期，
- * 一门课都看不到，等于没用 —— 已删掉，小尺寸也照样列课。
- */
 class ScheduleGlanceWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Responsive(setOf(MediumSize, WideSize))
@@ -76,8 +56,6 @@ class ScheduleGlanceWidget : GlanceAppWidget() {
         val colors = loadColors(context)
 
         provideContent {
-            // 一行「渲染过」是排查「卡片空白」的关键：有这行说明接收器跑了、内容是空的；
-            // 没有这行说明广播根本没进来（多半是应用被系统停用了）。两种修法完全不同。
             AuthLog.record("Widget", "渲染双列 $id 今天${model.today.rows.size}行")
             if (LocalSize.current.width < WideSize.width) {
                 SingleColumnCard(model, colors)
@@ -88,16 +66,8 @@ class ScheduleGlanceWidget : GlanceAppWidget() {
     }
 }
 
-/**
- * 单列小组件：和双列完全是两个入口，尺寸固定，永远只列一列课。
- *
- * 单独拆一个 provider 而不是继续靠「拉宽变两列」，是因为选择器里得能一眼挑出
- * 「单列 / 双列」；拉宽才变的那种，用户根本不知道有这个形态。
- */
 class ScheduleSingleGlanceWidget : GlanceAppWidget() {
 
-    // 允许拖大拖小，但**任何尺寸都只排一列课**：尺寸只决定露出几行，
-    // 不会像双列那份一样在宽的时候变成两栏。
     override val sizeMode = SizeMode.Responsive(setOf(SingleSmallSize, SingleMediumSize, SingleTallSize))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -111,14 +81,8 @@ class ScheduleSingleGlanceWidget : GlanceAppWidget() {
     }
 }
 
-/**
- * 读快照是文件 IO，放到后台线程；一次渲染要查今天和后面两天，所以只解析一遍 JSON。
- *
- * **这里任何一步抛异常都不能让它冒出去**：Glance 捕获之后只会把卡片留在
- * `initialLayout`（一个转圈占位），而那块占位在桌面上看起来就是「一直刷新、
- * 永远转不完」。以前 `WidgetRows.load` / `WidgetColors.of` 都没兜底，
- * 一旦某一步在后台进程里失败，用户看到的就是一块空白卡片，没有任何线索。
- */
+//读快照是文件 IO，放到后台线程；一次渲染要查今天和后面两天，所以只解析一遍 JSON。
+//initialLayout（一个转圈占位），而那块占位在桌面上看起来就是「一直刷新、 永远转不完」。
 private suspend fun loadModel(context: Context): WidgetModel = withContext(Dispatchers.IO) {
     runCatching {
         val data = WidgetRows.load(context)
@@ -129,19 +93,16 @@ private suspend fun loadModel(context: Context): WidgetModel = withContext(Dispa
         .getOrElse { emptyModel() }
 }
 
-/** 配色同样是一次 IO（读偏好），和快照一起放到后台。 */
 private suspend fun loadColors(context: Context): WidgetColors = withContext(Dispatchers.IO) {
     runCatching { WidgetColors.of(context) }
         .onFailure { recordFailure("取配色", it) }
         .getOrElse { WidgetColors.fallback() }
 }
 
-/** 渲染失败要留痕：诊断页能查到，比「桌面上是一块空白」强得多。 */
 private fun recordFailure(what: String, error: Throwable) {
     AuthLog.record("Widget", "${what}失败：${error::class.java.simpleName}: ${error.message}")
 }
 
-/** 读不到数据时的空模型：画成「无课」，而不是让整张卡片停在加载占位上。 */
 private fun emptyModel(): WidgetModel {
     val today = viewOf(null, WidgetRows.TODAY)
     return WidgetModel(today, emptyList())
@@ -155,30 +116,20 @@ class ScheduleSingleWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = ScheduleSingleGlanceWidget()
 }
 
-// ---------------------------------------------------------------------------
-// 数据
-// ---------------------------------------------------------------------------
 
-/** 某一天要画的东西：哪一天、有哪些课、当天统计。 */
 private data class DayView(
     val offset: Int,
     val rows: List<WidgetRows.Row>,
     val summary: WidgetRows.DaySummary,
 )
 
-/**
- * 一屏所需的数据。
- *
- * [primary] 是「接下来」那一天：今天有课就是今天，否则往后第一个有课的日子；
- * 两周内都没课时退回今天（界面转空态，不编造日子）。
- */
+//primary 是「接下来」那一天：今天有课就是今天，否则往后第一个有课的日子； 两周内都没课时退回今天（界面转空态，不编造日子）。
 private data class WidgetModel(
     val today: DayView,
     val next: List<DayView>,
 ) {
     val primary: DayView = if (today.rows.isNotEmpty()) today else next.firstOrNull() ?: today
 
-    /** 双栏右栏：primary 之后的下一段有课的日子。 */
     val secondary: DayView? = next.firstOrNull { it.offset > primary.offset }
 }
 
@@ -188,15 +139,12 @@ private fun viewOf(data: TimetableData?, offset: Int) =
 private val MediumSize = DpSize(180.dp, 180.dp)
 private val WideSize = DpSize(280.dp, 180.dp)
 
-// 单列的三档只影响露出多少行课，布局本身不变
 private val SingleSmallSize = DpSize(110.dp, 110.dp)
 private val SingleMediumSize = DpSize(110.dp, 180.dp)
 private val SingleTallSize = DpSize(110.dp, 260.dp)
 
-/** 往后看几天：双栏最多用到「今天 + 下一次」，两个就够。 */
 private const val LOOKAHEAD = 2
 
-/** 点卡片任意位置：打开 App 并落到课表页。 */
 private fun openScheduleAction(context: Context) = actionStartActivity(
     Intent(context, MainActivity::class.java).apply {
         putExtra(MainActivity.EXTRA_ROUTE, "schedule")
@@ -204,9 +152,6 @@ private fun openScheduleAction(context: Context) = actionStartActivity(
     },
 )
 
-// ---------------------------------------------------------------------------
-// 三种尺寸
-// ---------------------------------------------------------------------------
 
 @Composable
 private fun SingleColumnCard(model: WidgetModel, colors: WidgetColors) {
@@ -312,9 +257,6 @@ private fun NoMoreColumn(colors: WidgetColors, modifier: GlanceModifier) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 零件
-// ---------------------------------------------------------------------------
 
 @Composable
 private fun LessonList(rows: List<WidgetRows.Row>, colors: WidgetColors, compact: Boolean = false) {
@@ -329,13 +271,12 @@ private fun LessonList(rows: List<WidgetRows.Row>, colors: WidgetColors, compact
 private fun LessonRow(row: WidgetRows.Row, colors: WidgetColors, compact: Boolean) {
     val ongoing = row.state == WidgetRows.LessonState.ONGOING
     val ended = row.state == WidgetRows.LessonState.ENDED
-    // 间距必须由外层节点提供：Glance 的 padding 与 background 作用在同一节点上，
-    // 写在同一个 Row 里的话背景会把 padding 区域一起涂掉，两行就贴死了。
+    //间距必须由外层节点提供：Glance 的 padding 与 background 作用在同一节点上
     Column(
         modifier = GlanceModifier
             .fillMaxWidth()
             .padding(vertical = if (compact) 3.dp else 4.dp)
-            // 课程行也必须可点：桌面上的直觉是「点哪儿都进 App」
+            //课程行也必须可点：桌面上的直觉是「点哪儿都进 App」
             .clickable(openScheduleAction(LocalContext.current)),
     ) {
         Row(
@@ -352,7 +293,6 @@ private fun LessonRow(row: WidgetRows.Row, colors: WidgetColors, compact: Boolea
                 .padding(horizontal = 8.dp, vertical = if (compact) 5.dp else 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 左侧色条：Glance 没有 border，用一个窄 Box 代替
             Box(
                 modifier = GlanceModifier
                     .width(3.dp)
@@ -418,24 +358,7 @@ private fun EmptyHint(colors: WidgetColors) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 颜色
-// ---------------------------------------------------------------------------
-//
-// 全部来自 [WidgetColors]，也就是 Mochi 的配色方案。这里**一个色值都不定义** ——
-// 以前那两份 `colors_widget.xml` 已经删掉了：它跟系统深浅走、跟 App 主题无关，
-// 系统深色 + App 浅色时桌面和 App 会像两个应用。
 
-/**
- * 给业务侧用的刷新入口。
- *
- * Glance 的 `updateAll` 是 suspend，而调用点（写快照、清数据、冷启动）都是同步函数，
- * 这里用一个独立作用域把它丢到后台，调用方不需要感知协程。
- *
- * **失败要留痕。** 原来整个调用包在 `runCatching` 里，异常被吞掉 —— 桌面上表现为
- * 一块永远转圈的空白卡片，而日志里一个字都没有。现在两种情况都记一行：
- * 没有实例（多半是刚重装过、卡片被系统摘了）和调用失败。
- */
 object ScheduleWidgets {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -444,8 +367,6 @@ object ScheduleWidgets {
         val app = context.applicationContext
         scope.launch {
             runCatching {
-                // 两个小组件是两个 provider，得各刷各的：只刷双列那份的话，
-                // 用户放的是单列卡片就永远不更新
                 val widgets = listOf(ScheduleGlanceWidget(), ScheduleSingleGlanceWidget())
                 val manager = GlanceAppWidgetManager(app)
                 val ids = widgets.flatMap { manager.getGlanceIds(it::class.java) }

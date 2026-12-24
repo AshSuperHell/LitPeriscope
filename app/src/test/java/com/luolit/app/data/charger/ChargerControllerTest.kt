@@ -148,20 +148,17 @@ class ChargerControllerTest {
             nowMs = { now },
         )
 
-        // 0s：首次进入发 1 次状态 + 1 次计费
         controller.refreshIfStale()
         advanceUntilIdle()
         assertEquals(1, statusCalls)
         assertEquals(1, priceCalls)
 
-        // 30s：冷却期内不发请求
         now += 30_000L
         controller.refreshIfStale()
         advanceUntilIdle()
         assertEquals(1, statusCalls)
         assertEquals(1, priceCalls)
 
-        // 60s：超过冷却期自动刷新状态，但计费规则继续复用会话缓存
         now += 30_000L
         controller.refreshIfStale()
         advanceUntilIdle()
@@ -236,23 +233,19 @@ class ChargerControllerTest {
         assertEquals(listOf((101L..112L).toList()), requestedIds)
         assertEquals(1, priceCalls)
 
-        // 切到王城：拉王城全部 + 王城计费规则（不重复发开元计费）
         controller.selectArea(ChargerArea.Wangcheng)
         advanceUntilIdle()
         assertEquals(listOf((101L..112L).toList(), listOf(201L)), requestedIds)
         assertEquals(2, priceCalls)
         assertTrue(controller.ui.value.devices.first { it.id == 201L }.statusLoaded)
-        // 开元原有缓存仍保留
         assertTrue(controller.ui.value.devices.first { it.id == 101L }.statusLoaded)
 
-        // 冷却期内切回开元：不发任何新请求
         now += 20_000L
         controller.selectArea(ChargerArea.Kaiyuan)
         advanceUntilIdle()
         assertEquals(2, requestedIds.size)
         assertEquals(2, priceCalls)
 
-        // 超过 60s 再切回王城：重拉王城状态，但王城计费规则仍命中缓存
         now += 45_000L
         controller.selectArea(ChargerArea.Wangcheng)
         advanceUntilIdle()

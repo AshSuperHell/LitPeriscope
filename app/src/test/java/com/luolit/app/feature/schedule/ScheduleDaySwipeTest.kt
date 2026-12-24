@@ -6,9 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 日视图横滑切日 / 日期条切周的判定。手感要真机测，这里锁住「翻到哪、跳不跳周末、边界、回声」。
- */
+//手感要真机测，这里锁住「翻到哪、跳不跳周末、边界、回声」。
 class ScheduleDaySwipeTest {
 
     private val lesson = ScheduleLessonUi(
@@ -16,7 +14,6 @@ class ScheduleDaySwipeTest {
         sectionLabel = "01-02 节", startSection = 1, ongoing = false, done = false, colorIndex = 0,
     )
 
-    /** 一周 7 天；[withLessons] 里的星期有课，[today] 是今天。 */
     private fun week(withLessons: Set<Int> = setOf(1, 2, 3, 4, 5), today: Int? = null) =
         ScheduleWeekPageUi(
             no = 1,
@@ -164,7 +161,6 @@ class ScheduleDaySwipeTest {
         assertEquals(Rect.Zero, daySlotRect(0f, 5, 0f, 60f, 4f))
         assertEquals(Rect.Zero, daySlotRect(0f, 5, 500f, 0f, 4f))
 
-        // 5 列，宽 516，间距 4 -> cellW = (516 - 16) / 5 = 100
         val first5 = daySlotRect(0f, 5, 516f, 60f, 4f)
         val last5 = daySlotRect(4f, 5, 516f, 60f, 4f)
         assertEquals(0f, first5.left, 1e-4f)
@@ -172,17 +168,14 @@ class ScheduleDaySwipeTest {
         assertEquals(416f, last5.left, 1e-4f)
         assertEquals(516f, last5.right, 1e-4f)
 
-        // 6 列，宽 620，间距 4 -> cellW = (620 - 20) / 6 = 100
         val sixth = daySlotRect(5f, 6, 620f, 60f, 4f)
         assertEquals(520f, sixth.left, 1e-4f)
         assertEquals(620f, sixth.right, 1e-4f)
 
-        // 7 列，宽 724，间距 4 -> cellW = (724 - 24) / 7 = 100
         val seventh = daySlotRect(6f, 7, 724f, 60f, 4f)
         assertEquals(624f, seventh.left, 1e-4f)
         assertEquals(724f, seventh.right, 1e-4f)
 
-        // 缩放围绕中心对称
         val scaled = daySlotRect(2f, 5, 516f, 60f, 4f, scaleX = 1.2f, scaleY = 0.8f)
         val base = daySlotRect(2f, 5, 516f, 60f, 4f)
         assertEquals(base.center.x, scaled.center.x, 1e-4f)
@@ -201,11 +194,10 @@ class ScheduleDaySwipeTest {
         assertEquals(2f - 0.5f * STRIP_DRAG_WIDTH_FRACTION, prevAxis, 1e-4f)
         assertEquals(listOf(1, 2), visibleAxisPageIndices(prevAxis, pageCount = 6, maxSwipeIndex = 4))
 
-        // 相邻两周在轴上的坐标差恒为 1（换算像素即 1.0W，不可能重叠）
+        //相邻两周在轴上的坐标差恒为 1（换算像素即 1.0W，不可能重叠）
         assertEquals(1f, (3 - nextAxis) - (2 - nextAxis), 1e-4f)
         assertEquals(1f, (2 - prevAxis) - (1 - prevAxis), 1e-4f)
 
-        // 边界方向阻尼不露出第 0 周之前或 maxSwipeIndex 之后的空周
         val leftEdge = stripAxisTargetPosition(week = 0, progress = -0.2f)
         assertEquals(listOf(0), visibleAxisPageIndices(leftEdge, pageCount = 6, maxSwipeIndex = 4))
         val rightEdge = stripAxisTargetPosition(week = 4, progress = 0.2f)

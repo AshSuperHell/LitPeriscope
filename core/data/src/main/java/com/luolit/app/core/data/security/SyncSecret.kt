@@ -9,19 +9,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * WebDAV 应用密码的落盘加密。
- *
- * 应用密码与登录 cookie 都不能明文躺在 SharedPreferences 里。这里用 Android Keystore 里一把**不可导出**的
- * AES-256 密钥做 AES/GCM 加密，密文（IV 拼接）再交给 [Store] 存偏好文件。
- *
- * 三条约束：
- *  - 密钥在 [ALIAS] 下，`setUserAuthenticationRequired(false)`：同步是后台动作，
- *    不能每次都要指纹；
- *  - 每次加密都生成新 IV（GCM 复用 IV 会直接毁掉保密性），IV 长度固定 [IV_BYTES]；
- *  - **解密失败一律当「没有密码」**。换机恢复、卸载重装、Keystore 被系统重置都会让
- *    老密文永远解不开；这时候抛异常会把设置页也打崩，正确做法是让用户重填一次。
- */
+//应用密码与登录 cookie 都不能明文躺在 SharedPreferences 里。
+//这里用 Android Keystore 里一把不可导出的 AES-256 密钥做 AES/GCM 加密，密文（IV 拼接）再交给 Store 存偏好文件。
 object SyncSecret {
 
     private const val KEYSTORE = "AndroidKeyStore"
@@ -30,7 +19,6 @@ object SyncSecret {
     private const val TAG_BITS = 128
     private const val IV_BYTES = 12
 
-    /** 加密成 Base64(IV + 密文)；失败返回空串（等同于「没存密码」）。 */
     fun encrypt(plain: String): String {
         if (plain.isEmpty()) return ""
         return runCatching {
@@ -41,7 +29,6 @@ object SyncSecret {
         }.getOrDefault("")
     }
 
-    /** 解密；密文损坏、密钥丢失、Base64 不是本工具产出的，都返回空串。 */
     fun decrypt(stored: String): String {
         if (stored.isEmpty()) return ""
         return runCatching {
@@ -55,16 +42,8 @@ object SyncSecret {
         }.getOrDefault("")
     }
 
-    /**
-     * 这台设备上能不能真的加密。
-     *
-     * 个别机型 / 定制 ROM 的 Keystore 会抛 `KeyStoreException`（比如系统被 root 后
-     * 密钥库状态不一致）。测试里不单独探一次：加密失败时 [encrypt] 返回空串，
-     * 界面会显示「未配置」，用户重填一次就知道失败——比启动时崩掉好。
-     */
     fun available(): Boolean = runCatching { secretKey() }.isSuccess
 
-    /** 已有的密钥就复用：每次重新生成都会让上一份密文作废。 */
     private fun secretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         (keyStore.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }

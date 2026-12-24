@@ -21,15 +21,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * 检查更新：优先拉取 Gitee 镜像 Releases，自动核对并回退 GitHub Releases，与本机版本比。
- *
- * 查到新版本后**在应用内下载**（确认弹层 → 连接 / 进度 → 系统安装器），不再把用户
- * 甩给浏览器：浏览器下载完还要用户自己去找文件，很多机型上直接下成 `.bin`。
- * 安装仍交给系统（`ACTION_VIEW` + FileProvider），不申请静默安装。
- *
- * 状态自己一条流：查更新跟账号、跟教务、跟网盘都无关，失败也不该影响任何一块。
- */
 class UpdateController(
     private val scope: CoroutineScope,
     private val events: AppEvents,
@@ -42,39 +33,32 @@ class UpdateController(
     private val _autoCheck = MutableStateFlow(store.preference.autoUpdateCheck)
     val autoCheck: StateFlow<Boolean> = _autoCheck.asStateFlow()
 
-    /** 当前检查任务：避免自动检查未改 UI 为 Checking 时连续 onResume 并发请求。 */
+    //当前检查任务：避免自动检查未改 UI 为 Checking 时连续 onResume 并发请求。
     private var checkJob: Job? = null
 
-    /** 当前下载任务。取消 / 重试都要先停掉它，否则两个协程会同时往一个文件里写。 */
+    //取消 / 重试都要先停掉它，否则两个协程会同时往一个文件里写。
     private var downloadJob: Job? = null
 
-    /** 每次开始/取消都递增，旧协程的回调与收尾据此失效，避免取消后又被写回旧状态。 */
+    //每次开始/取消都递增，旧协程的回调与收尾据此失效，避免取消后又被写回旧状态。
     @Volatile
     private var downloadAttempt = 0
 
-    /** 当前尚未完成的临时文件；取消时立即删除，避免留下半截文件。 */
+    //当前尚未完成的临时文件；取消时立即删除，避免留下半截文件。
     @Volatile
     private var downloadTemp: File? = null
 
-    /** 通知栏进度节流状态：避免每次 write buffer 都刷一次系统通知。 */
+    //通知栏进度节流状态：避免每次 write buffer 都刷一次系统通知。
     @Volatile
     private var lastNotifyAtMs: Long = 0L
 
     @Volatile
     private var lastNotifyPercent: Int? = null
 
-    /** 设置页拨「自动检查更新」：落盘即可，真正触发在每次打开应用时。 */
     fun setAutoCheck(on: Boolean) {
         store.preference.autoUpdateCheck = on
         _autoCheck.value = on
     }
 
-    /**
-     * 回到前台时调用：按「成功冷却 2 小时 / 失败退避 30 分钟」决定要不要悄悄检查一次。
-     *
-     * 探测流程先经国内镜像（失效则直连兜底）拉 `releases.atom` 轻量探版本号（不吃 API 配额），
-     * 确认有新版本才拉 API（同样镜像优先 → 直连兜底）拿正式版更新说明与 APK 直链并**直接弹窗提醒**。
-     */
     fun checkAutoIfDue(currentVersion: String) {
         if (!store.preference.autoUpdateCheck) return
         val nowMs = System.currentTimeMillis()
@@ -84,18 +68,12 @@ class UpdateController(
         runCheck(currentVersion, auto = true)
     }
 
-    /**
-     * 手动检查（永远重新请求远端，不被旧的 `Available` 结果锁死，修复 U8）。
-     *
-     * [currentVersion] 由调用方给：版本号来自 `PackageManager`，属于界面层的「关于」信息，
-     * 不在这里再查一次包管理器。
-     */
+    //手动检查永远重新请求远端，不能被旧的 Available 状态锁死。
     fun check(currentVersion: String) {
         runCheck(currentVersion, auto = false)
     }
 
     private fun runCheck(currentVersion: String, auto: Boolean) {
-        // 正在下载/确认/已下载时不打断用户当前操作
         val current = _ui.value
         if (current is UpdateUiState.Downloading) return
         if (current == UpdateUiState.Checking) return
@@ -125,7 +103,6 @@ class UpdateController(
                     store.preference.updateLastFailAt = 0L
                     val info = result.info
                     if (auto) {
-                        // 自动检查查到新版本直接弹窗提醒；同一版本只自动弹一次
                         if (store.preference.updateNotifiedVersion != info.version) {
                             store.preference.updateNotifiedVersion = info.version
                             _ui.value = UpdateUiState.Confirm(info)
@@ -158,13 +135,8 @@ class UpdateController(
         }
     }
 
-    /**
-     * 自动检查（严格按 **Gitee 国内直连 → 镜像 → GitHub 直连兜底**）：
-     * 1. 先查 Gitee 直连（不消耗 GitHub API 配额）；若已是新版直接返回；
-     * 2. 否则用 `releases.atom`（镜像优先 → GitHub 直连兜底）轻量探 GitHub 最新 tag，
-     *    确认比本机新再拉 API（镜像优先 → GitHub 直连兜底）拿正式版说明与 APK 直链；
-     * 3. 避免「Gitee 同步延迟」漏更新，也避免把预发布包误推给正式用户。
-     */
+    //否则用 releases.atom（镜像优先，GitHub 直连兜底）轻量探 GitHub 最新 tag，确认比本机新再拉 API（镜像优先，GitHub 直连兜底）拿正式版说明与 APK 直链
+    //避免「Gitee 同步延迟」漏更新，也避免把预发布包误推给正式用户。
     private suspend fun fetchLatestAuto(currentVersion: String): UpdateInfo? {
         val giteeResult = runCatching { UpdateChecker.latestFromGitee() }
         val gitee = giteeResult.getOrNull()
@@ -182,10 +154,6 @@ class UpdateController(
         return UpdateChecker.latestFromGithub()
     }
 
-    /**
-     * 手动检查：严格按 **Gitee 国内直连 → 镜像 → GitHub 直连兜底**；
-     * 若主链路全部失败，再用 `releases.atom`（镜像 → 直连）与 `/releases/latest` 兜底。
-     */
     private suspend fun fetchLatestManual(currentVersion: String): UpdateInfo? {
         var apiError: Exception? = null
         val apiInfo = try {
@@ -210,24 +178,16 @@ class UpdateController(
         data class Error(val message: String) : UpdateCheckOutcome
     }
 
-    /**
-     * 点「检查更新」那一行（或查到新版本后再点）。
-     *
-     * 有 APK 直链时打开**应用内确认弹层**，由用户确认后下载；没有直链才回退到
-     * GitHub Releases 页面（那里至少能手动下）。
-     */
     fun openDownload() {
         when (val state = _ui.value) {
             is UpdateUiState.Available -> openConfirm(state.info)
-            // 弹层被收起后再点这一行：把弹层重新打开，而不是从头再查一遍
             is UpdateUiState.Downloaded -> _ui.update { current ->
                 if (current is UpdateUiState.Downloaded) current.copy(showDialog = true) else current
             }
-            // 后台下载中再点这一行：把进度弹层叫回来（用 update 防止和进度回调互相覆盖）
+            //后台下载中再点这一行：把进度弹层叫回来（用 update 防止和进度回调互相覆盖）
             is UpdateUiState.Downloading -> _ui.update { current ->
                 if (current is UpdateUiState.Downloading) current.copy(showDialog = true) else current
             }
-            // 下载失败后弹层被收起：重新给确认，用户还能再试一次
             is UpdateUiState.Failed -> state.info?.let(::openConfirm)
             else -> Unit
         }
@@ -242,7 +202,6 @@ class UpdateController(
         _ui.value = UpdateUiState.Confirm(info)
     }
 
-    /** 确认弹层里点「下载」：开始应用内下载，连接与进度都写回状态。 */
     fun startDownload() {
         val info = when (val state = _ui.value) {
             is UpdateUiState.Confirm -> state.info
@@ -257,7 +216,6 @@ class UpdateController(
         val attempt = ++downloadAttempt
         val dir = updateCacheDir().apply { mkdirs() }
         val target = File(dir, "luolit-${info.version}.apk")
-        // 用带 attempt 的临时文件：旧任务即使晚一点才退出，也不会写进新任务的文件
         val temp = File(dir, "luolit-${info.version}.apk.part-$attempt")
         downloadTemp = temp
         lastNotifyAtMs = 0L
@@ -270,8 +228,7 @@ class UpdateController(
                 UpdateDownloader.download(urls, temp) { progress ->
                     if (attempt != downloadAttempt) return@download
                     var inBackground = false
-                    // 与后台下载 / 打开弹层做原子更新：不能覆盖 showDialog，
-                    // 否则刚点完「后台下载」会被下一秒的进度回调重新把弹层弹出来
+                    //否则刚点完「后台下载」会被下一秒的进度回调重新把弹层弹出来
                     _ui.update { current ->
                         if (current is UpdateUiState.Downloading && current.info.version == info.version) {
                             inBackground = !current.showDialog
@@ -319,7 +276,7 @@ class UpdateController(
                     target.delete()
                 }
             } catch (e: CancellationException) {
-                // 用户点了取消：只删本任务的临时文件，避免误删紧接着重开的新任务碎片
+                //用户点了取消：只删本任务的临时文件，避免误删紧接着重开的新任务碎片
                 temp.delete()
                 if (attempt == downloadAttempt) {
                     clearPartFiles(dir, keep = downloadTemp)
@@ -351,14 +308,12 @@ class UpdateController(
         }
     }
 
-    /** 下载中点「取消」：停掉任务、清空全部临时缓存并撤回进度通知，退回「有新版本」。 */
+    //下载中点「取消」：停掉任务、清空全部临时缓存并撤回进度通知，退回「有新版本」。
     fun cancelDownload() {
         val state = _ui.value as? UpdateUiState.Downloading
-        // 先让旧协程的所有回调/收尾全部失效
         downloadAttempt++
         downloadJob?.cancel()
         downloadJob = null
-        // 立即删除当前临时文件与目录下遗留的全部 `.apk.part-*` 碎片
         downloadTemp?.delete()
         downloadTemp = null
         clearPartFiles(updateCacheDir())
@@ -376,12 +331,9 @@ class UpdateController(
         }
     }
 
-    /**
-     * 下载中点「后台下载」：收起弹层，任务继续跑并在通知栏展示进度与「取消下载」按钮。
-     */
     fun backgroundDownload() {
         val state = _ui.value as? UpdateUiState.Downloading ?: return
-        // 对话框按钮是「先 onClick、再 onDismissRequest」，已收起时直接幂等返回避免重复 toast
+        //对话框按钮是「先 onClick、再 onDismissRequest」，已收起时直接幂等返回避免重复 toast
         if (!state.showDialog) return
         _ui.update { current ->
             if (current is UpdateUiState.Downloading) current.copy(showDialog = false) else current
@@ -399,49 +351,37 @@ class UpdateController(
         )
     }
 
-    /** 失败后点「重试」：复用同一个版本信息，重新下载。 */
     fun retryDownload() {
         val info = (_ui.value as? UpdateUiState.Failed)?.info ?: return
         _ui.value = UpdateUiState.Confirm(info)
         startDownload()
     }
 
-    /** 下载完成后的「安装」：把文件交给系统安装器（未知来源权限在界面层处理）。 */
     fun installDownloaded() {
         val state = _ui.value as? UpdateUiState.Downloaded ?: return
         if (!File(state.path).isFile) {
-            // 缓存被系统清掉了：别让用户对着「安装」按钮点半天没反应
+            //缓存被系统清掉了：别让用户对着「安装」按钮点半天没反应
             _ui.value = UpdateUiState.Failed("安装包已被系统清理，请重新下载", state.info)
             return
         }
         events.emit(AppEvent.InstallApk(state.path))
     }
 
-    /** 打开项目仓库主页（关于页点「洛理Lite」）。 */
     fun openRepository() {
         events.emit(AppEvent.OpenExternal(UpdateChecker.REPOSITORY))
     }
 
-    /**
-     * 关掉弹层。
-     *
-     * **不能一律回到 `Idle`**：Mochi 的对话框是「先 onClick、再 onDismissRequest」，
-     * 点「下载」之后紧接着就会走这里 —— 一律置 `Idle` 会把刚进的「正在下载」冲掉，
-     * 表现就是弹层一闪而过、什么都没下。所以这里按状态分别处理：
-     * 下载中忽略、确认中退回「有新版本」、已下载只把弹层收起。
-     */
     fun dismiss() {
         _ui.value = when (val state = _ui.value) {
             is UpdateUiState.Downloading -> return
             is UpdateUiState.Confirm -> {
-                // 点「不再提醒」（或关掉更新确认框）时确保该版本已记为已提醒，后续不再自动弹窗
+                //点「不再提醒」（或关掉更新确认框）时确保该版本已记为已提醒，后续不再自动弹窗
                 store.preference.updateNotifiedVersion = state.info.version
                 UpdateUiState.Available(state.info)
             }
             is UpdateUiState.Downloaded -> state.copy(showDialog = false)
             is UpdateUiState.Failed -> state.info?.let { UpdateUiState.Available(it) } ?: UpdateUiState.Idle
-            // 弹层已经收起（只剩设置页那一行）时再调一次不能把它冲成 Idle：
-            // 对话框按钮是「先 onClick、再 onDismissRequest」，取消与下载都会连续走两遍这里。
+            //弹层已经收起（只剩设置页那一行）时再调一次不能把它冲成 Idle
             is UpdateUiState.Available -> return
             else -> UpdateUiState.Idle
         }

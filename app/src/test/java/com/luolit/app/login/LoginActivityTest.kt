@@ -5,13 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 教务登录页 URL 与 Cookie 合并判定。
- *
- * `https://lljw.lit.edu.cn/` 首页就会种一颗未认证的匿名 `JSESSIONID`，且页内自带
- * `/new/ssoLogin` 入口；若大小写敏感地只排除了小写 `login`，点进 `/new/ssoLogin`
- * 会瞬间拿着匿名 Cookie 关掉登录页，造成「登录成功却立刻掉回未登录」的死循环。
- */
+//https://lljw.lit.edu.cn/ 首页就会种一颗未认证的匿名 JSESSIONID，且页内自带 /new/ssoLogin 入口；若大小写敏感地只排除了小写 login，点进 /new/ssoLogin 会瞬间拿着匿名 Cookie 关掉登录页，造成「登录成功却立刻掉回未登录」的死循环。
 class LoginActivityTest {
 
     @Test

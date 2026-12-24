@@ -15,15 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * 统一身份认证（CAS）的**本地凭证与自动重登开关**。
- *
- * 这里刻意不碰校园卡和电费的状态：它只回答「本机存没存账号密码」「要不要掉线自动重登」
- * 「上次为什么被阻断」。真正拿这些凭证去换票的是 [CardController] 与 [PowerController]，
- * 而「一次重登同时影响两边」的诊断动作在 [CampusCoordinator]。
- *
- * 凭证存 [SecretStore]（Android Keystore 加密），**只在本机、绝不上传**。
- */
+//只维护账号密码与自动重登状态，不改校园卡和电费状态。
 class SsoController(
     private val store: Store,
     private val events: AppEvents,
@@ -46,12 +38,11 @@ class SsoController(
         }
     }
 
-    /** 重读磁盘。诊断测试的进行状态只在内存里，不能被一次重读抹掉。 */
+    //诊断测试的进行状态只在内存里，不能被一次重读抹掉。
     fun reload() = _ui.update {
         read(store).copy(testBusy = it.testBusy, testOk = it.testOk, testMessage = it.testMessage)
     }
 
-    /** 退出登录 / 解绑：连诊断状态一起清掉。 */
     fun reset() {
         _ui.value = AutoLoginUiState()
     }
@@ -69,13 +60,11 @@ class SsoController(
                 store.session.secrets.remember(SecretStore.Scope.Sso, user, password)
             }
             if (!gate.isCurrent(gen)) {
-                // 写入期间退出了登录：撤回刚存的凭证，别把它留在盘上
                 withContext(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
                 return@launch
             }
             if (saved) {
                 withContext(Dispatchers.IO) {
-                    // 第一次存下密码就等于同意自动重登，开关跟着打开
                     store.preference.ssoAutoLoginOn = true
                     CasAutoAuth.clearAutoBlockState(store, clearOkGap = true)
                 }
@@ -91,13 +80,11 @@ class SsoController(
         }
     }
 
-    /** 用户拨「统一身份自动登录」开关。关掉不会删凭证，只是不再自动重登。 */
     fun setAutoLogin(on: Boolean) {
         store.preference.ssoAutoLoginOn = on
         _ui.update { it.copy(autoLogin = on) }
     }
 
-    /** 诊断测试的进度由 [CampusCoordinator] 驱动，这里只负责显示。 */
     fun setTestState(busy: Boolean, ok: Boolean?, message: String?, error: String? = _ui.value.error) {
         _ui.update { it.copy(testBusy = busy, testOk = ok, testMessage = message, error = error) }
     }

@@ -18,11 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
-/**
- * 首次使用引导的 ViewModel：把引导进度、两个校园账号状态、坚果云与外观合成单一流。
- *
- * 复用现有所有业务控制器（`edu` / `card` / `dav` / `appearance`），不另起第二套登录或主题逻辑。
- */
 class OnboardingViewModel(
     private val container: AppContainer,
     private val onRequestLogin: () -> Unit,
@@ -31,7 +26,6 @@ class OnboardingViewModel(
 
     private val initial = buildUiState()
 
-    // combine 最多 5 条流，先把配置类状态打包后再与进度和账号流合并
     private val prefsFlow = combine(
         container.dav.ui,
         container.notify.ui,

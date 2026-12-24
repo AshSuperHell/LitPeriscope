@@ -8,16 +8,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * 智慧充电家（`cdj.topwayzk.com`）的公开只读接口。
- *
- * 只调用无需登录的公开端点：
- *  - `GET /userapi/chargerstatus?ids=...` 批量实时插座状态
- *  - `GET /userapi/charger/{id}` 单个充电桩详情（含插座列表与计费规则）
- *
- * 站点 → 充电桩 ID 列表接口需要微信登录态，不在本 App 中调用；
- * 充电桩目录由 `assets/charger-catalog.json` 提供，实时状态仍每次从接口读取。
- */
 object ChargerService {
 
     private const val BASE = "https://cdj.topwayzk.com"
@@ -53,10 +43,7 @@ object ChargerService {
         val serviceTel: String,
     )
 
-    /**
-     * 一次最多查 80 个 ID，避免 GET URL 在代理/服务端被截断。
-     * 公开接口，不需要 Cookie。
-     */
+    //一次最多查 80 个 ID，避免 GET URL 在代理/服务端被截断。
     suspend fun fetchStatuses(ids: List<Long>): Map<Long, Status> = withContext(Dispatchers.IO) {
         val result = LinkedHashMap<Long, Status>()
         if (ids.isEmpty()) return@withContext result

@@ -6,15 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 页面显隐模型。
- *
- * 这里守的是**用户关不掉不该关的页**：概览与课表是标签栏的底座，关掉之后
- * 用户连「页面设置」都进不去（设置从页面右上角推入），只能重装。
- *
- * 另一条是**存 key 不存下标**：偏好是可以被手改坏的字符串，认不出的名字要丢掉，
- * 而不是让 `entries[3]` 读到另一页。
- */
+//这里守的是用户关不掉不该关的页：概览与课表是标签栏的底座，关掉之后用户连「页面设置」都进不去（设置从页面右上角推入），只能重装。
 class PageLayoutTest {
 
     @Test
@@ -50,7 +42,7 @@ class PageLayoutTest {
 
     @Test
     fun `关掉之后标签栏至少还剩两页`() {
-        // 把所有能关的都关掉，剩下必须正好是概览 + 课表
+        //把所有能关的都关掉，剩下必须正好是概览 + 课表
         var layout = PageLayout.Default
         NavPage.entries.filter { it.canHide }.forEach { layout = layout.withVisible(it, false) }
         assertEquals(listOf(NavPage.Overview, NavPage.Schedule), layout.visible)
@@ -66,7 +58,6 @@ class PageLayoutTest {
 
     @Test
     fun `解析时强制放出不可关闭的页`() {
-        // 手工改坏的偏好（或旧版本的隐藏规则不同）不能把概览藏掉
         val layout = PageLayout.parse("overview,schedule,exams")
         assertTrue("概览必须被放出来", layout.isVisible(NavPage.Overview))
         assertTrue("课表必须被放出来", layout.isVisible(NavPage.Schedule))
@@ -84,7 +75,6 @@ class PageLayoutTest {
             .withVisible(NavPage.Exams, false)
             .withVisible(NavPage.Grades, false)
             .encode())
-        // 往返一致
         val hidden = PageLayout.Default.withVisible(NavPage.Campus, false)
         assertEquals(hidden, PageLayout.parse(hidden.encode()))
     }

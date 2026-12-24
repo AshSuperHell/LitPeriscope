@@ -6,16 +6,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/**
- * 统一身份认证（TianAiCaptcha / `tac.min.js`）滑块验证码缺口匹配器。
- *
- * 结合「拼图主体掩膜内的亮度零均值归一化互相关（ZNCC）」与「掩膜轮廓边界对比度」，
- * 在不引入 OpenCV 的前提下对带半透明阴影、压暗挖孔和抗锯齿边缘的滑块图定位真实横向平移距离 `dx`，
- * 再按页面展示宽度折算成 `tac.min.js` 拖拽轨道所需的 CSS 像素 `moveX`。
- */
 internal object CasSliderSolver {
 
-    /** `tac.min.js` 硬编码的最大可拖动 CSS 像素距离。 */
     const val MAX_TRACK_PX = 242
     private const val ALPHA_CORE_THRESHOLD = 240
     private const val SAMPLE_STRIDE = 2

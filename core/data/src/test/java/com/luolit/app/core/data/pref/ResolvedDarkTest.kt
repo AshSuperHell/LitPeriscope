@@ -10,20 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * [PreferenceStore.resolvedDark] / [PreferenceStore.resolvedDarkOrNull]。
- *
- * 这两个字段是**界面算好深浅、小组件照着画**的接口。它存在的理由是一个真机上
- * 复现过的 bug：小组件自己读 `resources.configuration.uiMode` 判断系统深不深，
- * 在后台渲染路径上读到旧值 —— 「跟随系统 + 系统深色」时桌面卡片一直是白的，
- * 而显式选「深色」又正常。
- *
- * 所以这里测两件事：
- *
- * 1. 写进去什么就读出什么（不许像 `cardEverBound` 那样搬运时把类型改错）。
- * 2. 没写过时 `resolvedDarkOrNull` 必须是 `null`，不能是 `false` ——
- *    小组件要能区分「界面说过是浅色」和「界面还没说过」。
- */
+//没写过时 resolvedDarkOrNull 必须是 null，不能是 false，小组件要能区分「界面说过是浅色」和「界面还没说过」。
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ResolvedDarkTest {
@@ -31,7 +18,7 @@ class ResolvedDarkTest {
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
     private fun freshStore(): PreferenceStore {
-        // 每个用例都从一个干净的偏好文件开始，避免互相污染
+        //每个用例都从一个干净的偏好文件开始，避免互相污染
         context.getSharedPreferences("litkb", android.content.Context.MODE_PRIVATE)
             .edit().clear().commit()
         return PreferenceStore(context)
@@ -66,13 +53,7 @@ class ResolvedDarkTest {
         assertFalse(store.resolvedDark)
     }
 
-    /**
-     * 值必须是可读的字符串，不能为了省事写 long。
-     *
-     * 这个项目踩过一次同类坑：`cardEverBound` 从 `putString("on"/"off")` 被改成
-     * `putLong(1L/0L)`，读端还在 `num()`，`"on"` 被读成 `false` —— 不崩溃、不报错，
-     * 只是登录状态判定静默错掉。偏好搬运最容易出这种事。
-     */
+    //值必须是可读的字符串，不能为了省事写 long。
     @Test
     fun `落盘的是可读字符串而不是数字`() {
         val store = freshStore()
@@ -82,7 +63,6 @@ class ResolvedDarkTest {
         assertEquals("要存成 \"dark\" 这样的字符串", "dark", raw)
     }
 
-    /** 存储层不做大小写与空白敏感判断，容错读回来。 */
     @Test
     fun `大小写和空白不影响读取`() {
         val store = freshStore()
@@ -91,7 +71,7 @@ class ResolvedDarkTest {
         assertEquals("容忍大小写与空白", true, store.resolvedDarkOrNull)
     }
 
-    /** 写坏了的值按「没写过」处理，不能让小组件崩在桌面上。 */
+    //写坏了的值按「没写过」处理，不能让小组件崩在桌面上。
     @Test
     fun `无法识别的值当作没写过`() {
         val store = freshStore()

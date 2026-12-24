@@ -60,11 +60,6 @@ import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 校园卡余额：中间一个大数字，下面一行卡号，右下角是读到时间。
- *
- * [compact] 是「和寝室电费并排」时的半宽版本，见 [MoneyCardsRow]。
- */
 @Composable
 internal fun BalanceCard(
     card: OverviewCardUi.Balance,
@@ -77,8 +72,7 @@ internal fun BalanceCard(
     }
     val scheme = MochiTheme.colorScheme
     MochiListSection {
-        // 这张卡必须点得动：详情弹层里有余额、持卡人与卡号，
-        // 失效时也从那里给「重新登录」的出口，而不是把用户直接甩去设置页。
+        //这张卡必须点得动：详情弹层里有余额、持卡人与卡号
         Column(
             Modifier
                 .litCardPadding()
@@ -90,8 +84,6 @@ internal fun BalanceCard(
                 Text(
                     text = if (card.balance.isBlank()) "—" else card.balance,
                     style = emph(MochiTheme.textStyles.largeTitle, FontWeight.Bold),
-                    // 首页的主数字统一用主题色（和成绩页的大绩点、考试倒计时一致）；
-                    // 过期但有用：数字退回次要色而不是抹掉，配合下面那行「上次读到…」
                     color = if (card.failed) scheme.onSurfaceVariant else scheme.primary,
                 )
                 Spacer(Modifier.width(4.dp))
@@ -133,11 +125,6 @@ internal fun BalanceCard(
     }
 }
 
-/**
- * 寝室电费：剩余度数 + 折合金额，下面一条预测。
- *
- * [compact] 是「和校园卡余额并排」时的半宽版本，见 [MoneyCardsRow]。
- */
 @Composable
 internal fun PowerCard(
     card: OverviewCardUi.Power,
@@ -160,7 +147,6 @@ internal fun PowerCard(
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = if (card.kwh.isBlank()) "—" else card.kwh,
-                    // 与余额卡同一个字号与颜色：两张「充钱」卡的主数字应该一样大
                     style = emph(MochiTheme.textStyles.largeTitle, FontWeight.Bold),
                     color = scheme.primary,
                 )
@@ -207,17 +193,8 @@ internal fun PowerCard(
     }
 }
 
-/**
- * 校园卡余额 + 寝室电费并排。
- *
- * 两张都是「还剩多少钱、怎么充」，竖着占两屏却都没有新信息，并排后一屏能同时看到。
- * 只有**在概览顺序里相邻**时才并排（默认布局就是相邻）：用户把其中一张拖走，
- * 说明他不希望它们绑在一起，此时退回各自占满一行。
- *
- * 半宽版的结构刻意做成两张卡一样：主数字 → 两行说明 → 卡片下方的读到时间，
- * 这样并排时高度对得齐。充值入口收在各自的弹层里，不再占卡片高度。
- * 正文放不下的一律省略号，宁可少说也不要折行把卡片撑歪。
- */
+//只有在概览顺序里相邻时才并排（默认布局就是相邻）：用户把其中一张拖走，说明他不希望它们绑在一起，此时退回各自占满一行。
+//正文放不下的一律省略号，宁可少说也不要折行把卡片撑歪。
 @Composable
 internal fun MoneyCardsRow(
     first: OverviewCardUi,
@@ -248,18 +225,10 @@ private fun MoneyCell(
     when (card) {
         is OverviewCardUi.Balance -> BalanceCard(card, onOpenBalance, compact = true)
         is OverviewCardUi.Power -> PowerCard(card, onOpenPowerUsage, compact = true)
-        // 调用方只会在两张「钱卡」相邻时进来；这里留空而不是抛异常，
-        // 免得以后加新卡型时因为布局判断漏了而崩在首屏
         else -> Unit
     }
 }
 
-/**
- * 半宽卡的页脚时刻。
- *
- * 去掉「上次读到」四个字：半宽卡片下的说明区只有一行宽，加上前缀会折成两行，
- * 而日期 + 钟点放在卡片正下方，本身就是「这个数字是什么时候读到的」。
- */
 private fun compactStale(label: String): String? =
     label.removePrefix("上次读到 ").ifBlank { null }
 
@@ -270,7 +239,6 @@ private fun BalanceCardCompact(
 ) {
     val scheme = MochiTheme.colorScheme
     MochiListSection(
-        // 读到时间放在卡片下方：并排时它是次要信息，塞进卡里会把两张卡挤成不一样高
         footer = if (card.failed) null else compactStale(card.staleLabel),
     ) {
         Column(
@@ -291,7 +259,6 @@ private fun BalanceCardCompact(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                // 失效时这行改说原因：红字放在卡里，用户自然会点整卡去重登
                 text = if (card.failed) "登录已失效，数字可能不准" else card.detail,
                 style = MochiTheme.textStyles.footnote,
                 color = if (card.failed) scheme.error else scheme.onSurfaceVariant,
@@ -319,7 +286,6 @@ private fun PowerCardCompact(
             MoneyHero(card.kwh, "度", dimmed = card.kwh.isBlank(), busy = card.busy)
             Spacer(Modifier.height(4.dp))
             Text(
-                // 钱放在房间前面：半宽下房间名一定被截断，截在末尾不影响「还能用多少钱」
                 text = listOfNotNull(
                     card.money.takeIf { it.isNotBlank() }?.let { "¥$it" },
                     card.room.takeIf { it.isNotBlank() },
@@ -341,7 +307,6 @@ private fun PowerCardCompact(
     }
 }
 
-/** 半宽卡的主数字：比整行版小一档，还是主题色粗体。 */
 @Composable
 private fun MoneyHero(amount: String, unit: String, dimmed: Boolean, busy: Boolean) {
     val scheme = MochiTheme.colorScheme
@@ -363,16 +328,9 @@ private fun MoneyHero(amount: String, unit: String, dimmed: Boolean, busy: Boole
     }
 }
 
-/**
- * 用电趋势弹层：点寝室电费卡打开。
- *
- * 数据是 [OverviewCardUi.Power.usage]（控制器已经按天聚好），这里只画。
- * 横轴是日期、纵轴是当天度数；只画最近 30 天，再多横轴标签会挤成一团。
- */
 @Composable
 internal fun PowerUsageSheet(
     usage: List<OverviewCardUi.PowerUsagePointUi>,
-    /** 「3 号楼 412」；两个都没有时为空串。 */
     room: String,
     forecast: String,
     canRecharge: Boolean,
@@ -418,7 +376,6 @@ internal fun PowerUsageSheet(
                     }
                 }
             }
-            // 先收起本层，再打开共用充值弹层
             if (canRecharge) {
                 MochiButton(
                     onClick = {
@@ -447,13 +404,11 @@ private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>, room
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val viewport = maxWidth
-        // 一屏正好 7 天：列宽必须能被视口整除。否则滑到最右时，最左边那天的
-        // 日期会被视口切成「-29」——上一版就栽在这个余数上。
+        //一屏正好 7 天：列宽必须能被视口整除。
         val colW = viewport / 7
         val chartW = maxOf(viewport, colW * points.size)
         val colPx = with(LocalDensity.current) { colW.toPx() }
 
-        // 打开时滚到最新一天
         LaunchedEffect(points.size, chartW) {
             snapshotFlow { scroll.maxValue }.first { it > 0 }
             scroll.scrollTo(scroll.maxValue)
@@ -470,8 +425,6 @@ private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>, room
                     style = MochiTheme.textStyles.footnote,
                     color = scheme.primary,
                 )
-                // 这里原来写「左右滑动 · 点击查看」：那是一句教怎么用的废话，图表本身
-                // 就摆在眼前。换成寝室名 —— 用户点开这张卡最想确认的正是「这是哪间屋的」。
                 Text(
                     text = room.ifBlank { "每日用电" },
                     style = MochiTheme.textStyles.footnote,
@@ -532,7 +485,6 @@ private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>, room
                         style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
                     )
 
-                    // 选中的那一天：竖线 + 大圆点，读数在上方那行文字里
                     val sx = xAt(selected)
                     drawLine(
                         color = scheme.primary.copy(alpha = 0.35f),
@@ -561,8 +513,6 @@ private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>, room
                         }
                     }
 
-                    // 日期刻度直接画在 Canvas 上，省一层 Row；选中的那天用主色。
-                    // 首尾的刻度会顶到画布外（「11-28」被裁成「-28」），按文字宽度夹回来。
                     val labelPaint = android.graphics.Paint().apply {
                         isAntiAlias = true
                         textAlign = android.graphics.Paint.Align.CENTER
@@ -583,8 +533,6 @@ private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>, room
                             labelPaint,
                         )
                     }
-                    // 选中数值只在顶部读数里出现：贴在圆点上方会压住折线，
-                    // 尤其相邻两天数值接近时完全看不清。
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -597,14 +545,6 @@ private fun PowerUsageChart(points: List<OverviewCardUi.PowerUsagePointUi>, room
     }
 }
 
-/**
- * 澡堂用水码。
- *
- * 用水码本身是这个 App 里少数「要对着念出来」的数字，所以它单独占一行、
- * 用等宽感强的粗体大字，而不是塞进某一行的小字里。
- *
- * 整卡可点，落地是澡堂页 —— 要续约、退订、看别的时段空位都在那一页。
- */
 @Composable
 internal fun BathCard(card: OverviewCardUi.Bath, onOpenTarget: (OverviewTarget) -> Unit) {
     val scheme = MochiTheme.colorScheme
@@ -652,12 +592,6 @@ internal fun BathCard(card: OverviewCardUi.Bath, onOpenTarget: (OverviewTarget) 
     }
 }
 
-/**
- * 智能查寝：一行状态 + 距离。
- *
- * 整卡可点，落地是查寝页 —— 签到、重新定位、看为什么不能签都在那一页。
- * 卡上不给「签到」按钮：签到要核对位置，摆在首页上会让人盲点。
- */
 @Composable
 internal fun CheckinCard(card: OverviewCardUi.Checkin, onOpenTarget: (OverviewTarget) -> Unit) {
     val scheme = MochiTheme.colorScheme
@@ -670,7 +604,6 @@ internal fun CheckinCard(card: OverviewCardUi.Checkin, onOpenTarget: (OverviewTa
             LitCardTitle("智能查寝")
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // 签到与否用图标表达，比一个「已签到」标签更快认
                 LitIcon(
                     name = if (card.signed) LitIcons.Success else LitIcons.Pending,
                     size = 22.dp,
@@ -704,12 +637,6 @@ internal fun CheckinCard(card: OverviewCardUi.Checkin, onOpenTarget: (OverviewTa
     }
 }
 
-/**
- * 考试倒计时卡。
- *
- * 第一场唱主角：左侧课程与时间地点，右侧是倒计时大字。其后最多两场压成一行小字，
- * 够判断「紧接着还有没有别的」，详情在考试页。
- */
 @Composable
 internal fun ExamsCard(card: OverviewCardUi.Exams, onOpenTarget: (OverviewTarget) -> Unit) {
     val scheme = MochiTheme.colorScheme
@@ -754,7 +681,6 @@ internal fun ExamsCard(card: OverviewCardUi.Exams, onOpenTarget: (OverviewTarget
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                // 倒计时数字是这张卡的视觉主角，用主题色粗体压在右侧
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = card.next.big,
@@ -812,10 +738,6 @@ internal fun ExamsCard(card: OverviewCardUi.Exams, onOpenTarget: (OverviewTarget
     }
 }
 
-/**
- * 待完成作业卡：展示本学期内未提交且未截止（含未设期限）的作业，
- * 按截止时间从早到晚排序，未设期限的排在最后。点击整卡跳到学业 → 作业。
- */
 @Composable
 internal fun HomeworkCard(
     card: OverviewCardUi.Homework,

@@ -26,16 +26,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * 寝室电费（`zhyd.lit.edu.cn`，智慧用电）：读数、用量预测、充值。
- *
- * 和 [CardController] 同源（都靠统一身份的 CAS 会话），但**不是同一件事**：
- *  - 换票路径不同：电费走 [ZhydWebSession.obtain]，校园卡走 `CasSso.obtainSessionWeb` + TGC；
- *  - 失效后果不同：电费会话过期不该把校园卡账号也判成失效，反之亦然。
- * 所以两份状态、两把续签锁，各管各的。
- *
- * 唯一的跨域点是「登录回来后顺手刷新电费」，那个动作在 [CampusCoordinator]。
- */
 class PowerController(
     private val store: Store,
     private val events: AppEvents,
@@ -58,7 +48,6 @@ class PowerController(
                 store.powerRoom.isNotBlank() &&
                 devices.any { it.roomId.isNotBlank() }
 
-        /** 从磁盘读一份界面状态，顺带算好用量预测。 */
         fun read(store: Store): PowerUiState {
             val devices = store.readPowerDevices()
             val daily = store.readPowerDaily()
@@ -84,7 +73,6 @@ class PowerController(
         }
     }
 
-    /** 重读磁盘，保留进行中的刷新/充值。 */
     fun reload() = _ui.update {
         read(store).copy(
             busy = it.busy,
@@ -93,14 +81,12 @@ class PowerController(
         )
     }
 
-    /** 退出登录 / 解绑：连瞬时字段一起清掉。 */
     fun reset() {
         fetchJob?.cancel()
         rechargeJob?.cancel()
         _ui.value = PowerUiState()
     }
 
-    /* ---------------- 读数 ---------------- */
 
     fun fetch() {
         val power = _ui.value
@@ -228,10 +214,6 @@ class PowerController(
         }
     }
 
-    /**
-     * 先用电费会话读数；被拒时依次尝试：别的协程刚换好的新会话 → 隐身 WebView 换票
-     * → 存过密码的自动重登。
-     */
     private suspend fun <T> fetchOrRenew(cookie: String, fetch: (String) -> T): Pair<String, T> {
         if (cookie.isNotBlank()) {
             try {
@@ -266,7 +248,6 @@ class PowerController(
             }
             val renewed = session?.takeIf { it.isNotBlank() }
                 ?: throw ApiException(true, ssoBlockedText(store, "统一身份认证需重新登录"))
-            // 旧会话已被拒绝，只有服务端校验成功后才能恢复充值。
             try {
                 renewed to withContext(Dispatchers.IO) { fetch(renewed) }
             } catch (e: ApiException) {
@@ -275,7 +256,6 @@ class PowerController(
         }
     }
 
-    /** 把一次读数落到磁盘。给 [CampusCoordinator] 的重登测试复用。 */
     fun adoptInfo(cookie: String, info: ZhydService.PowerInfo, at: Long) {
         if (store.session.zhydCookie != cookie || store.powerRoom != info.room) store.writePowerDevices(emptyList())
         store.session.zhydCookie = cookie
@@ -288,7 +268,6 @@ class PowerController(
         store.powerAt = at
     }
 
-    /** 刷新可充值房间列表。会话被拒时顺手清掉 cookie。给 [CampusCoordinator] 复用。 */
     suspend fun refreshDevices(cookie: String, gen: Int): List<ZhydService.PowerDevice> {
         val result = withContext(Dispatchers.IO) { runCatching { ZhydService.fetchRechargeDevices(cookie) } }
         if (!gate.isCurrent(gen)) return emptyList()
@@ -305,22 +284,15 @@ class PowerController(
         return devices
     }
 
-    /* ---------------- 自动重登的结果（由 CampusCoordinator 驱动） ---------------- */
 
-    /*
-     * `markOffline()` / `prepareProbe()` 已删除，理由同 `CardController`：
-     * 它们只服务于被删掉的两个诊断动作，而那两个动作零调用。
-     */
 
-    /** 重登结束：把拉取结果贴到界面上。 */
     fun applyProbeResult(error: String?) {
         reload()
         _ui.update { it.copy(busy = false, error = error) }
     }
 
-    /* ---------------- 充值 ---------------- */
 
-    /** 重入只靠 [rechargeJob] 挡；`payRequest` 那个闩的坑见 `CardController.recharge`。 */
+    //重入只靠 rechargeJob 挡；payRequest 那个闩的坑见 CardController.recharge。
     fun recharge(amountRaw: String, roomId: String = "") {
         val power = _ui.value
         if (rechargeJob?.isActive == true) return
@@ -362,15 +334,14 @@ class PowerController(
                 val device = devices.firstOrNull { it.roomId == target.roomId }
                     ?: throw ApiException(false, "未找到可充值的房间，请刷新电费后重试")
 
-                // 支付页是系统浏览器打开的，cookie 必须同步到 WebView 的罐子里，
-                // 否则用户点开就是未登录。
+                //支付页是系统浏览器打开的，cookie 必须同步到 WebView 的罐子里
+                //否则用户点开就是未登录。
                 val cookieManager = CookieManager.getInstance()
                 val origin = "${ZhydService.BASE}/"
                 session.split(';').map { it.trim() }.filter { '=' in it }
                     .distinctBy { it.substringBefore('=') }
                     .forEach { cookiePair ->
                         cookieManager.setCookie(origin, "$cookiePair; Path=/")
-                        // Servlet 会话通常作用于 /zhyd，覆盖该路径上的旧 JSESSIONID。
                         if (cookiePair.startsWith("JSESSIONID=")) {
                             cookieManager.setCookie(origin, "$cookiePair; Path=/zhyd")
                         }
@@ -408,11 +379,9 @@ class PowerController(
                 rechargeError = message,
             )
         }
-        // 还能充的时候不弹 toast：错误已经显示在卡片上了，再弹一次是噪音。
         if (!allowed) events.toast(message)
     }
 
-    /** 支付页回来：等这轮读数跑完再拉一次（充值到账有延迟）。 */
     fun onPayReturned() {
         val gen = gate.current()
         scope.launch {

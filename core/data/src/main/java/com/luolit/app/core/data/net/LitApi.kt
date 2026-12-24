@@ -14,14 +14,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.RequestBody
 
-/**
- * 教务系统只读接口。
- *
- * 只读、不写任何教务数据，登录态失效统一抛 `ApiException(auth = true)`。
- *
- * 网络细节全部交给 [LitHttp]：这里只负责「教务这套接口怎么读」——3xx 与带登录页痕迹的
- * HTML 都算掉登录态，JSON 里的负 code 按 message 判断是不是账号问题。
- */
 class LitApi(
     private val cookie: String,
     private val baseUrl: String = BASE,
@@ -66,9 +58,8 @@ class LitApi(
                 AuthLog.record("LitApi", "$method $path empty body code=$code")
                 throw ApiException(false, "接口返回空内容")
             }
-            // 返回 HTML 不等于「掉登录」：教务维护页、500 错误页、网关拦截页都是一段
-            // HTML。只有页面里出现统一身份认证的痕迹时才算掉登录态 —— 否则一次 502
-            // 就会清掉用户的 cookie、把人踢进只读，还得重新登录一遍。
+            //返回 HTML 不等于「掉登录」：教务维护页、500 错误页、网关拦截页都是一段
+            //只有页面里出现统一身份认证的痕迹时才算掉登录态，否则一次 502
             if (head.first() == '<') {
                 val auth = text.contains("ids.lit.edu.cn") || text.contains("统一身份认证") ||
                     text.contains("L_account") || text.contains("/new/login") || text.contains("/new/ssoLogin")
@@ -101,7 +92,6 @@ class LitApi(
         return parsed
     }
 
-    /** 课表区间接口。 */
     suspend fun calendar(start: LocalDate, end: LocalDate): List<JsonObject> {
         val form = linkedMapOf(
             "d1" to start.atStartOfDay().format(FMT),
@@ -116,7 +106,6 @@ class LitApi(
         return rows?.mapNotNull { it as? JsonObject } ?: emptyList()
     }
 
-    /** 教学周 / 学期映射，key 是 yyyy-MM-dd。 */
     suspend fun monthWeekMap(day: LocalDate): Map<String, JsonObject> {
         val month = "%04d-%02d".format(day.year, day.monthValue)
         val parsed = parse(get("/new/curMonthXnxq", "month=$month"))
@@ -134,12 +123,6 @@ class LitApi(
         return out
     }
 
-    /**
-     * 枚举教务里存在的学期代码（xnxqdm）。
-     *
-     * 通过 curMonthXnxq 逐月回溯统计出现过的学期，覆盖最近约 3 年。
-     * 用于「考试」页按学期切换查看历史考试安排。
-     */
     suspend fun terms(months: Int = 36): List<String> {
         val out = LinkedHashSet<String>()
         var month = LocalDate.now().withDayOfMonth(1)
@@ -168,13 +151,6 @@ class LitApi(
         return out.sortedDescending()
     }
 
-    /**
-     * 考试安排：日历接口里 lx=ks 的事件。
-     *
-     * 教务没有单独的考试接口，主页 /new/desktop 的日历 JS 明确定义了
-     * `lx:'ks'` = 考试任务，并渲染考试时间/考场/座位号/考试人数等字段。
-     * 这里按学期区间拉取，筛出 ks 事件交给 DataService 转模型。
-     */
     suspend fun examEvents(start: LocalDate, end: LocalDate): List<JsonObject> {
         val form = linkedMapOf(
             "d1" to start.atStartOfDay().format(FMT),
@@ -190,7 +166,6 @@ class LitApi(
             .filter { str(it, "lx") == "ks" }
     }
 
-    /** 历史成绩。 */
     suspend fun grades(): List<JsonObject> {
         val form = linkedMapOf(
             "xnxqdm" to "",
@@ -206,7 +181,6 @@ class LitApi(
         return if (rows is JsonArray) rows.mapNotNull { it as? JsonObject } else emptyList()
     }
 
-    /** 轻量探活：区分「登录失效」和「网络问题」。 */
     suspend fun alive(): Boolean = try {
         calendar(LocalDate.now(), LocalDate.now().plusDays(1))
         true

@@ -13,12 +13,6 @@ import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
 
-/**
- * 新开普一卡通「浴室预约 / 六位用水码」服务（`ecard.lit.edu.cn/bathroom`）。
- *
- * 与校园卡余额同域同会话（复用 `cardCookie` + `/homesso/openHomePage` 里提取的 96 位 `waterOpenId`），
- * 只需移动端 UA 即可直调，无需走微信 OAuth。
- */
 object BathService {
 
     const val API_LIST = "${CardApi.BASE}/bathroom/getBathroomList"
@@ -222,12 +216,7 @@ object BathService {
                 ),
             )
         }
-        // 性别码是 "0"/"1" 这两个看不出含义的值，而浴室名里并不都带「男浴」「女浴」字样
-        // （「开元校区第二浴池」就没有）。界面**不带**这个字段 —— 猜错的性别会把用户
-        // 引到错误的浴室，`BathUiState.BathroomUi` 连字段都不留，由反射测试守住。
-        // 这里只把 code、sex 与名字成对记一行，供以后真要重做判定时对照。
-        // 2026-12-04 实测：109=0(第二浴池) 111=1(九都男浴) 110=0(九都女浴)
-        // 103=0(开元女浴) 102=1(开元男浴) 107=1 108=1 106=0 105=0
+        //引到错误的浴室，BathUiState.BathroomUi 连字段都不留，由反射测试守住。
         if (bathrooms.isNotEmpty()) {
             AuthLog.record(
                 "BathService",
@@ -259,9 +248,6 @@ object BathService {
                 verificationCode = code,
                 verificationType = item.optString("verificationtypestr").trim().ifBlank { "六位预约码" },
             )
-            // 服务端已将有效单放在 orderbathroomlist、历史单放在 orderbathroomhislist。
-            // validtype="0" 场景下未核销用水码会跨天停留在 orderbathroomlist 且阻止再次申请（WATER10007）；
-            // 当天未过时段的单优先展示，若当天时段明确已过则跳过；跨天仍在有效列表里的单保留作兜底展示与退订入口。
             if (parsedDay == today) {
                 if (isSlotExpiredToday(beginTime, endTime, currMinutes)) continue
                 todayOrder = candidate
@@ -299,11 +285,7 @@ object BathService {
         )
     }
 
-    /**
-     * 复刻官方 `waterCommon.js` `getTimeGroupPoint` + `getTimeGroupSlot` 算法：
-     * - 必须用字符串字典序排 `timeList`（学校下发 `bantime="9:00-9:01"` 时 `"0000" < "2359" < "900" < "901"`，
-     *   若按整数排序会把 `00:00-23:59` 切碎导致无时段）。
-     */
+    //必须用字符串字典序排 timeList（学校下发 bantime="9:00-9:01" 时 "0000" < "2359" < "900" < "901"，若按整数排序会把 00:00-23:59 切碎导致无时段）。
     fun computeSlots(
         orderDate: LocalDate,
         groupMinutes: Int,
@@ -330,7 +312,6 @@ object BathService {
                 }
             }
         }
-        // 官方前端按字符串比较 `a.replace(":","") > b.replace(":","")`
         timeList.sortWith { a, b -> a.replace(":", "").compareTo(b.replace(":", "")) }
 
         val openIntervals = ArrayList<Pair<String, String>>(timeList.size / 2)
@@ -353,7 +334,6 @@ object BathService {
             }
         }
 
-        // datePoints 在区间内是升序的，官方 JS 先 unshift 再逆序遍历并 reverse，最终仍为升序
         val out = mutableListOf<String>()
         for (i in 0 until datePoints.size - 1) {
             val p1 = datePoints[i]
@@ -429,13 +409,6 @@ object BathService {
         }
     }
 
-    /**
-     * 这份内容是不是「校园网出口改写」造成的，而不是真的没登录。
-     *
-     * 校园 Wi-Fi 下访问 `/waterpage`、`/bathroom` 下的接口，服务端（或出口设备）一律回
-     * 「请使用微信客户端访问」；同一账号切移动数据立刻恢复。所以它跟 cookie、openid
-     * 都无关，不能拿去触发静默换票。
-     */
     fun isNetworkGate(body: String): Boolean = body.contains("请使用微信客户端访问")
 
     fun errorMessage(code: String, fallback: String = ""): String = when (code.trim()) {
@@ -473,13 +446,11 @@ object BathService {
     private fun isSlotExpiredToday(beginTime: String, endTime: String, currMinutes: Int): Boolean {
         val toMin = parseClockMinutes(endTime) ?: return false
         val fromMin = parseClockMinutes(beginTime) ?: 0
-        // 全天配置 00:00 - 23:59 在 23:59 当分钟仍有效，不提前一分钟隐藏
         if (fromMin == 0 && toMin >= 23 * 60 + 59) return false
         val endAbs = if (toMin < fromMin) toMin + 24 * 60 else toMin
         return currMinutes >= endAbs
     }
 
-    /** 兼容 "1219"、"905"、"12:19"、"12:19:30"、"121930" 等服务端时间格式，统一转当日分钟数。 */
     fun parseClockMinutes(raw: String): Int? {
         val cleaned = raw.trim()
         if (cleaned.isEmpty()) return null
@@ -500,7 +471,6 @@ object BathService {
         return if (h in 0..23 && m in 0..59) h * 60 + m else null
     }
 
-    /** 兼容 "2026-12-03 12:10:00"、"2026/12/3"、"2026-12-3" 等订单日期格式。 */
     fun parseOrderDate(raw: String): LocalDate? {
         val token = raw.trim().substringBefore(' ').substringBefore('T')
         if (token.isEmpty()) return null
@@ -554,9 +524,6 @@ object BathService {
         return response.use { resp ->
             val code = resp.code
             val text = resp.body.string()
-            // 校园网出口会把用水服务改写成「请使用微信客户端访问」。这是网络侧的限制，
-            // 跟会话没关系（实测同一台手机切移动数据立刻正常）。当成登录失效去换票、
-            // 重试全是白费，还会在界面上说假话，所以先单独认这一种。
             if (isNetworkGate(text)) {
                 AuthLog.record("BathService", "post network-gate code=$code keys=${AuthLog.cookieKeys(cookie)}")
                 throw ApiException(false, "校园网无法访问用水服务，请切换移动数据")

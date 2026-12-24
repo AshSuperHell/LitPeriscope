@@ -4,12 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 学校域名白名单。
- *
- * 这条规则是 WebView 桥安全的边界：允许 `.lit.edu.cn` 子域，拒绝 `lit.edu.cn.evil.com`
- * 这类后缀伪造，以及 `about:blank` / 自定义 scheme。
- */
+//这条规则是 WebView 桥安全的边界：允许 .lit.edu.cn 子域，拒绝 lit.edu.cn.evil.com 这类后缀伪造，以及 about:blank / 自定义 scheme。
 class SchoolWebHostsTest {
 
     @Test

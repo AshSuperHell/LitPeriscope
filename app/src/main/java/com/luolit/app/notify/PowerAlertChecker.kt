@@ -3,9 +3,6 @@ package com.luolit.app.notify
 import android.content.Context
 import com.luolit.app.data.Store
 
-/**
- * 寝室低电费（< 10 度）判定与去重告警。
- */
 object PowerAlertChecker {
 
     const val LOW_POWER_THRESHOLD = 10.0

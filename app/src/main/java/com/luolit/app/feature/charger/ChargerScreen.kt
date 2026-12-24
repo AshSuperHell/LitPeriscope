@@ -69,12 +69,7 @@ import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.LocalContentColor
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 充电桩页：顶部一排控制项（位置、搜索、排序筛选），下面是当前区域的设备列表。
- *
- * 列表按距离递增；筛选器切到「空闲最多」时按可用插座数倒序，再看距离。
- * 右下角定位按钮请求系统定位权限并读取真实位置，没权限时退回开元校区坐标。
- */
+//右下角定位按钮请求系统定位权限并读取真实位置，没权限时退回开元校区坐标。
 @Composable
 fun ChargerScreen(
     state: ChargerListUiState,
@@ -90,7 +85,6 @@ fun ChargerScreen(
     var priceOpen by remember { mutableStateOf(false) }
 
     val visibleIds = state.items.map { it.id }
-    // 兜底补拉当前可见但尚未拿到状态的设备（进入/切校区已一次拉齐当前校区全部设备，缓存命中的不重复请求）
     LaunchedEffect(visibleIds, state.loaded, state.loading, state.refreshing, state.error) {
         if (state.loaded && !state.loading && !state.refreshing && state.error == null && visibleIds.isNotEmpty()) {
             actions.ensureStatuses(visibleIds)
@@ -137,7 +131,7 @@ fun ChargerScreen(
                 query = state.query,
                 onQueryChange = actions::updateQuery,
                 placeholder = "搜索名称或编号",
-                // 不要底部实色渐隐：否则玻璃只会取样到页面底色，看起来像纯色胶囊
+                //不要底部实色渐隐：否则玻璃只会取样到页面底色，看起来像纯色胶囊
                 edgeColor = Color.Transparent,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 trailing = {
@@ -165,7 +159,6 @@ fun ChargerScreen(
             navigationIcon = { MochiBackButton() },
             onRefresh = {
                 actions.refresh()
-                // 等真实刷新结束，下拉指示器才收起（与澡堂、查寝同一套桥接）
                 val started = withTimeoutOrNull(1_500) {
                     snapshotFlow { refreshing.value }.first { it }
                 }
@@ -286,7 +279,6 @@ fun ChargerScreen(
         }
 
         if (state.loaded) {
-            // 已有内容但这次刷新失败：保留列表，只提示一句
             state.error?.let { error ->
                 item(key = "charger-refresh-error") {
                     MochiListSection {
@@ -366,7 +358,6 @@ fun ChargerScreen(
             }
         }
 
-        // 给底部悬浮搜索栏留出滚动空间，最后一行可完整露出
         item(key = "charger-bottom-spacer") {
             Spacer(Modifier.height(96.dp))
         }
@@ -461,10 +452,6 @@ private fun LocationHint(
     }
 }
 
-/**
- * 列表左侧容量环：弧长 = 空闲插座 / 总插座，占用超过 75% 时变红，其余绿色；
- * 离线画红色叉，状态未知画灰色空环。
- */
 @Composable
 private fun ChargerLoadRing(item: ChargerItemUi, modifier: Modifier = Modifier) {
     val scheme = MochiTheme.colorScheme
@@ -482,7 +469,7 @@ private fun ChargerLoadRing(item: ChargerItemUi, modifier: Modifier = Modifier) 
     val ringColor = if (congested) red else green
     val unknown = item.tone == ChargerTone.Unknown || !known
     Canvas(modifier.fillMaxSize()) {
-        // 行首符号槽位宽高不一定相等（高跟随正文行高），取短边画同心正方形，避免被压成椭圆
+        //行首符号槽位宽高不一定相等（高跟随正文行高），取短边画同心正方形，避免被压成椭圆
         val side = minOf(size.width, size.height)
         val left = (size.width - side) / 2f
         val top = (size.height - side) / 2f

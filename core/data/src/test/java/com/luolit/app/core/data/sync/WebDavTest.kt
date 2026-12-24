@@ -19,13 +19,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * WebDAV 同步的协议层测试。
- *
- * 全在 JVM 上跑：用假的 [DavTransport] 喂状态码，验证「哪种失败该报什么」。
- * 这些分支在真机上很难造（坚果云的 401/403/404 要分别去改密码、超额、删文件），
- * 而一旦判错，用户看到的就是「同步失败」四个字，猜不出下一步该做什么。
- */
 class WebDavTest {
 
     private fun config(
@@ -40,17 +33,14 @@ class WebDavTest {
     private fun ok(body: String = "", headers: Map<String, String> = emptyMap()) =
         DavResponse(200, headers, body.toByteArray())
 
-    /** 随便一个通道文件名；协议层不关心是哪一路。 */
     private val anyFile = SyncChannel.Exams.file
 
-    // -- 地址解析 ------------------------------------------------------------ //
 
     @Test
     fun `拆出主机与地址自带路径`() {
         val url = WebDav.parseServer("https://dav.jianguoyun.com/dav/")
         assertNotNull(url)
         assertEquals("https://dav.jianguoyun.com", url!!.origin)
-        // 地址里的路径属于服务端点（basePath），不是用户目录
         assertEquals("/dav/", url.basePath)
         assertEquals("", url.directory)
     }
@@ -74,14 +64,11 @@ class WebDavTest {
         assertEquals("/luolit/luolit-sync.json", WebDav.remotePath("luolit", "luolit-sync.json"))
         assertEquals("/luolit/luolit-sync.json", WebDav.remotePath("luolit/", "luolit-sync.json"))
         assertEquals("/sync.json", WebDav.remotePath("", "sync.json"))
-        // 文件名带前导斜杠（从别处复制来的完整路径）也要能认
         assertEquals("/luolit/sync.json", WebDav.remotePath("/luolit", "/sync.json"))
     }
 
     @Test
     fun `地址里的 dav 前缀不会被用户目录吃掉`() {
-        // 回归：早先把整个 /dav/ 当目录、又被 /luolit 覆盖，请求变成
-        // https://dav.jianguoyun.com/luolit —— 坚果云回 410 Gone（真机实测）
         val parsed = WebDav.parseServer("https://dav.jianguoyun.com/dav/")!!.copy(directory = "/luolit")
         assertEquals("/dav/luolit", parsed.root)
     }
@@ -94,7 +81,6 @@ class WebDavTest {
         assertTrue(config(password = "").problem()!!.contains("密码"))
     }
 
-    // -- 状态码分类 ---------------------------------------------------------- //
 
     @Test
     fun `401 归为账号问题并提示应用密码`() {
@@ -116,7 +102,6 @@ class WebDavTest {
 
     @Test
     fun `410 也按账号问题处理`() {
-        // 实测：用户名不存在时坚果云回 410 而不是 401，对用户的意义一样
         val e = runCatching {
             runBlocking { client(DavTransport { DavResponse(410, emptyMap(), ByteArray(0)) }).download(anyFile) }
         }.exceptionOrNull() as ApiException
@@ -139,7 +124,6 @@ class WebDavTest {
         assertTrue(e.message!!.contains("503"))
     }
 
-    // -- 上传 / 下载 --------------------------------------------------------- //
 
     @Test
     fun `上传先建目录再 PUT`() {
@@ -147,7 +131,7 @@ class WebDavTest {
         val transport = DavTransport { req ->
             seen.add(req.method)
             when (req.method) {
-                "MKCOL" -> DavResponse(201, emptyMap(), ByteArray(0)) // 坚果云对已存在目录也回 201
+                "MKCOL" -> DavResponse(201, emptyMap(), ByteArray(0))
                 else -> ok()
             }
         }
@@ -167,7 +151,7 @@ class WebDavTest {
 
     @Test
     fun `每个通道打到各自的文件名`() {
-        // 三个通道分开存的核心约定：文件名不能撞，否则考试和设置会互相覆盖
+        //三个通道分开存的核心约定：文件名不能撞，否则考试和设置会互相覆盖
         val urls = mutableListOf<String>()
         val transport = DavTransport { req ->
             urls.add(req.url)
@@ -180,14 +164,10 @@ class WebDavTest {
         assertEquals(SyncChannel.entries.map { it.file }.toSet(), files)
     }
 
-    // -- 元数据 -------------------------------------------------------------- //
 
     @Test
     fun `PROPFIND 失败时不再回退 GET`() {
-        // 回归：曾经在 PROPFIND 拿不到正文时回退成 GET，而坚果云对目录本身
-        // （/dav/）的 GET 返回 403 OperationNotAllowed，于是「路径不许 GET」
-        // 被误报成「账号被拒」，用户看到的是一句完全误导的提示。
-        // 现在只信 PROPFIND：它失败就当文件不存在。
+        //被误报成「账号被拒」，用户看到的是一句完全误导的提示。
         var getCalled = false
         val transport = DavTransport { req ->
             if (req.method == "GET") getCalled = true
@@ -203,8 +183,6 @@ class WebDavTest {
 
     @Test
     fun `目录的 PROPFIND 不能当成同步文件存在`() {
-        // 坚果云对目录返回 207，正文里是 collection 且 getcontentlength=0；
-        // 它的 href 是目录路径，不该被认成某个通道文件
         val dirXml = """
             <d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/luolit/</d:href>
             <d:propstat><d:prop><d:getcontentlength>0</d:getcontentlength>
@@ -236,8 +214,6 @@ class WebDavTest {
 
     @Test
     fun `MKCOL 这类非标准方法必须真的发得出去`() {
-        // 回归：HttpURLConnection 的方法白名单里没有 MKCOL/PROPFIND，设上去直接抛
-        // ProtocolException。真机上「测试连接」一直失败就是这个原因，与账号无关。
         val error = runCatching {
             runBlocking {
                 val client = WebDavClient(config(server = "https://127.0.0.1:9/dav/"))
@@ -285,7 +261,7 @@ class WebDavTest {
 
     @Test
     fun `连接测试走探活文件而不是 GET 目录`() {
-        // 探活 = 建目录 + PUT 一个探活文件 + 读元数据；不能出现对目录的 GET
+        //探活 = 建目录 + PUT 一个探活文件 + 读元数据；不能出现对目录的 GET
         val seen = mutableListOf<String>()
         val transport = DavTransport { req ->
             seen.add(req.method)
@@ -320,7 +296,6 @@ class WebDavTest {
         assertTrue(e.auth)
     }
 
-    // -- OkHttp 传输层 ------------------------------------------------------- //
 
     @Test
     fun `OkHttp 传输层能发 PROPFIND 并读回 207`() = runBlocking {

@@ -89,13 +89,6 @@ import ui.feice.mochi.picker.MochiWheelPicker
 import ui.feice.mochi.picker.MochiWheelPickerGroup
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 原生考试页：教务考次 + 手动记录，学期筛选、增删改。
- *
- * 数据与校验都在外面（[examsUiStateOf] 与 [ExamDraft]），这里只负责画与转发意图。
- * 唯一留在页面里的状态是**表单草稿**：它属于一次编辑过程，不该进 UiState ——
- * 每敲一个字都产生一个新 UiState，会让整张列表跟着重组。
- */
 @Composable
 fun ExamsScreen(
     state: ExamsUiState,
@@ -133,15 +126,11 @@ fun ExamsScreen(
         state.weeks.getOrNull(weekIndex)?.let { "第${it.no}周" } ?: "周次"
     }
 
-    // 校验失败的原因在用户动任何一个字段时立刻消失：留着会让人以为「改了也没用」。
-    // 保存失败时草稿不变，这个 effect 不会触发，原因得以留在屏幕上。
     LaunchedEffect(draft) { formError = null }
 
     val openNew = {
         draft = ExamDraft(
             term = state.currentTerm,
-            // 用组件库的日期/时间选择器后不再有「空着让用户手打」的状态：
-            // 给一个明天上午的默认值，改起来比从零输入快
             date = MochiDate.today().plusDays(1).toString(),
             startTime = "08:00",
             endTime = "09:40",
@@ -218,8 +207,6 @@ fun ExamsScreen(
         )
         LaunchedEffect(editing) { sheetState.show() }
         MochiSheet(state = sheetState, onDismiss = { editing = false }) {
-        // 保存放在标题栏：软键盘弹起时它永远看得见、点得到，
-        // 放在表单底部的话要先把键盘收起来才能存
         MochiSheetHeader(
             title = if (draft.isNew) "添加考试" else "编辑考试",
             actions = {
@@ -253,9 +240,7 @@ fun ExamsScreen(
                                 onDateChange = { draft = draft.copy(date = it.toString()) },
                             )
                             if (state.weeks.isNotEmpty()) {
-                                // 必须用日期胶囊内部那颗按钮（MochiPopoverButton）：
-                                // 弹层才是从按钮壳变形长出来的（粘连动效）。
-                                // 颜色照抄它：不透明 container 底 + content 字
+                                //必须用日期胶囊内部那颗按钮（MochiPopoverButton）
                                 val fieldColors = MochiDateFieldDefaults.colors()
                                 MochiPopoverButton(
                                     expanded = weeksOpen,
@@ -378,7 +363,7 @@ fun ExamsScreen(
                                     time = timeOf(draft.endTime, 9, 40),
                                     onTimeChange = {
                                         val picked = "%02d:%02d".format(it.hour, it.minute)
-                                        // 结束必须晚于开始：选到更早的时间就顺延到开始后 5 分钟
+                                        //结束必须晚于开始：选到更早的时间就顺延到开始后 5 分钟
                                         draft = draft.copy(
                                             endTime = if (
                                                 draft.startTime.isNotBlank() &&
@@ -416,7 +401,6 @@ fun ExamsScreen(
                 )
             }
 
-            // 校验原因紧跟表单：键盘弹起时这一行还在键盘上方，看得见「改哪里」
             formError?.let { reason ->
                 Text(
                     text = reason,
@@ -427,7 +411,7 @@ fun ExamsScreen(
             }
 
             MochiListSection(header = "学期") {
-                // 同主列表：避免 MochiChipGroup 自带的 Offscreen + DstOut 遮罩拖慢弹层首帧
+                //同主列表：避免 MochiChipGroup 自带的 Offscreen + DstOut 遮罩拖慢弹层首帧
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -534,7 +518,6 @@ private fun ExamsContent(
         },
         onRefresh = {
             if (isHomework) onLoadHomework(true) else onRefresh()
-            // 让下拉刷新指示器跟着真实请求结束，而不是调用后立刻收起
             val started = withTimeoutOrNull(1_500) {
                 snapshotFlow { refreshing.value }.first { it }
             }
@@ -645,14 +628,6 @@ private fun ExamsContent(
     }
 }
 
-/**
- * 顶栏右上角水滴融合扩散操作组：
- * - 作业态：单颗 `44.dp` 液态玻璃圆按钮（设置）；
- * - 考试态：从设置圆向左平滑拉出液颈并扩散融合为合并胶囊（+ | 设置）。
- *
- * 与原装 `MochiBarGroup` 保持相同图标尺寸、间距与玻璃质感，
- * 左侧额外预留 `8.dp` 给弹簧微过冲，避免 shader 裁切。
- */
 @Composable
 private fun MorphingExamsBarActions(
     showAdd: Boolean,
@@ -700,7 +675,6 @@ private fun MorphingExamsBarActions(
                     bottom = topPadPx + itemPx,
                 )
                 val dropLeft = (anchorLeft - travelPx * spread).coerceAtLeast(2f)
-                // 扩散到后半段逐渐把两圆间的液颈填满，静止时严格还原成无缝合并胶囊
                 val bridgeT = ((clamped - 0.55f) / 0.45f).coerceIn(0f, 1f)
                 val naturalDropRight = dropLeft + itemPx
                 val dropRight = naturalDropRight + (anchorRight - naturalDropRight) * bridgeT
@@ -832,7 +806,7 @@ private fun LazyListScope.examsItems(
         }
     }
 
-    // 逐行懒加载分组，避免整学期大卡片在液态玻璃双层 backdrop 里反复同步大尺寸圆角遮罩
+    //逐行懒加载分组，避免整学期大卡片在液态玻璃双层 backdrop 里反复同步大尺寸圆角遮罩
     state.groups.forEach { group ->
         mochiListSection(
             key = "term-${group.key}",
@@ -853,8 +827,6 @@ private fun LazyListScope.examsItems(
                     subtitle = listOf(item.dateLabel, item.timeLabel, item.place, item.seat)
                         .filter { it.isNotBlank() }
                         .joinToString(" · "),
-                    // 已结束的压淡整行（和课表里上完的课同一套语言），倒计时只给还没考的：
-                    // 一颗主题色胶囊，与概览考试卡、课表「本周」标同款
                     value = if (item.isPast) item.relative else "",
                     trailing = if (!item.isPast && item.relative.isNotBlank()) {
                         { LitStatusPill(item.relative, scheme.primary) }
@@ -872,7 +844,6 @@ private fun LazyListScope.examsItems(
                     leading = {
                         LitIcon(if (item.manual) LitIcons.Edit else LitIcons.School)
                     },
-                    // 教务来的考试改不了：它每次刷新都会被重新覆盖
                     onClick = if (item.manual) {
                         { onEdit(item) }
                     } else {
@@ -884,17 +855,15 @@ private fun LazyListScope.examsItems(
     }
 }
 
-/** 表单里的学期胶囊，顺序规则见 [termChoicesOf]。 */
 private fun termChoices(state: ExamsUiState, selected: String): List<ExamTermOptionUi> =
     termChoicesOf(state.termOptions, state.currentTerm, selected)
 
-/** 把草稿里的 `2026-01-05` 还原成日期选择器的值；解析不了就落回今天。 */
 private fun dateOf(text: String): MochiDate =
     runCatching { java.time.LocalDate.parse(text) }.getOrNull()
         ?.let { MochiDate(it.year, it.monthValue, it.dayOfMonth) }
         ?: MochiDate.today()
 
-/** 当前日期落在第几周；不在任何周内时落到最近的前一周，避免滚轮从第一周开始。 */
+//当前日期落在第几周；不在任何周内时落到最近的前一周，避免滚轮从第一周开始。
 private fun weekIndexOf(date: String, weeks: List<ExamWeekUi>): Int {
     if (weeks.isEmpty()) return 0
     val current = runCatching { java.time.LocalDate.parse(date) }.getOrNull() ?: return 0
@@ -910,20 +879,17 @@ private fun weekIndexOf(date: String, weeks: List<ExamWeekUi>): Int {
     }.coerceAtLeast(0)
 }
 
-/** ISO 星期：1 = 周一 … 7 = 周日，转成滚轮的 0..6。 */
 private fun weekdayIndexOf(date: String): Int =
     runCatching { java.time.LocalDate.parse(date).dayOfWeek.value - 1 }
         .getOrDefault(0)
         .coerceIn(0, 6)
 
-/** 周次 + 周几 → 具体日期；保留用户明确选中的星期几。 */
 private fun dateInWeekOf(week: ExamWeekUi, weekdayIndex: Int): String {
     val monday = runCatching { java.time.LocalDate.parse(week.monday) }.getOrNull()
         ?: return week.monday
     return monday.plusDays(weekdayIndex.coerceIn(0, 6).toLong()).toString()
 }
 
-/** 弹层顶部那行：具体日期 + 周几，滚轮只负责选周次 / 周几。 */
 private fun weekDateTitle(date: String, week: ExamWeekUi): String {
     val current = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
         ?: return week.label
@@ -942,7 +908,7 @@ private fun plusMinutes(text: String, delta: Int): String {
     return "%02d:%02d".format(total / 60, total % 60)
 }
 
-/** 把草稿里的 `08:00` 还原成时间选择器的值；解析不了就用调用方给的默认时刻。 */
+//把草稿里的 08:00 还原成时间选择器的值；解析不了就用调用方给的默认时刻。
 private fun timeOf(text: String, hour: Int, minute: Int): MochiTime {
     val match = Regex("""(\d{1,2}):(\d{2})""").find(text) ?: return MochiTime(hour, minute)
     val h = match.groupValues[1].toIntOrNull()?.coerceIn(0, 23) ?: hour

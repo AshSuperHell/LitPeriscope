@@ -7,7 +7,6 @@ import com.luolit.app.model.ChargerSort
 import com.luolit.app.model.ChargerUiState
 import java.util.Locale
 
-/** 纯函数：把 Controller 原始状态翻成页面可画的文字、排序与标签。 */
 object ChargerMapper {
 
     fun map(raw: ChargerUiState): ChargerListUiState {
@@ -149,9 +148,6 @@ object ChargerMapper {
         )
     }
 
-    /**
-     * 去掉列表里每条都重复的「洛阳理工学院…校区」「充电站——」前缀，把空间留给真正区分设备的位置名。
-     */
     private fun cleanPlace(raw: String): String {
         var text = raw
         PLACE_PREFIXES.forEach { prefix -> text = text.replace(prefix, "") }

@@ -34,7 +34,6 @@ import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-/* ---------------- 第 2 页：账号与隐私 ---------------- */
 
 @Composable
 internal fun PrivacyPage(onBack: () -> Unit) {
@@ -54,7 +53,6 @@ internal fun PrivacyPage(onBack: () -> Unit) {
 
     Spacer(Modifier.height(18.dp))
 
-    // 盾牌徽章视觉区
     val artShape = RoundedCornerShape(25.dp)
     Box(
         modifier = Modifier

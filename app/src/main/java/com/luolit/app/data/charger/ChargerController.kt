@@ -31,15 +31,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * 充电桩页的数据编排。
- *
- * - 目录来自 `assets/charger-catalog.json`（站点 → 充电桩映射需要微信登录态，
- *   原生 App 无法获取，所以把已知的洛阳 34 个站点 / 249 个充电桩作为本地目录）；
- * - 展示前调用公开的 `/userapi/chargerstatus?ids=...` 拉实时插座状态；
- * - 定位使用系统真实位置（[DeviceLocation]），坐标从 WGS-84 转成高德/腾讯地图
- *   使用的 GCJ-02 后再算与充电桩的距离；没权限时退回开元校区坐标。
- */
+//定位使用系统真实位置（DeviceLocation），坐标从 WGS-84 转成高德/腾讯地图使用的 GCJ-02 后再算与充电桩的距离；没权限时退回开元校区坐标。
 class ChargerController internal constructor(
     private val scope: CoroutineScope,
     private val loadCatalogData: () -> List<CatalogCharger>,
@@ -73,7 +65,7 @@ class ChargerController internal constructor(
 
     private val catalog: List<CatalogCharger> by lazy { loadCatalogData() }
 
-    /** 已取到的实时插座状态。切换区域/搜索/翻页后直接复用，避免重复请求。 */
+    //切换区域/搜索/翻页后直接复用，避免重复请求。
     private val statusCache = java.util.concurrent.ConcurrentHashMap<Long, ChargerService.Status>()
     private val inFlightStatusIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
     private val priceCache = java.util.concurrent.ConcurrentHashMap<Long, PriceInfo>()
@@ -117,7 +109,6 @@ class ChargerController internal constructor(
         _ui.update { it.copy(visibleLimit = it.visibleLimit + ChargerUiState.PAGE_SIZE) }
     }
 
-    /** 给当前可见设备补拉实时状态，单批最多 [ChargerUiState.PAGE_SIZE] 台；已缓存/请求中的 ID 不再发请求。 */
     fun ensureStatuses(ids: List<Long>) {
         if (ids.isEmpty() || _ui.value.loading || _ui.value.refreshing) return
         val missing = ids.distinct()
@@ -214,11 +205,9 @@ class ChargerController internal constructor(
     private fun inArea(stationId: Long, area: ChargerArea): Boolean =
         stationId == area.stationId
 
-    /** 指定校区的全部设备 ID。 */
     private fun areaIds(entries: List<CatalogCharger>, area: ChargerArea): List<Long> =
         entries.filter { inArea(it.stationId, area) }.map { it.id }
 
-    /** 当前校区缓存是否完整且仍在自动刷新冷却期内。 */
     private fun isAreaFresh(area: ChargerArea, now: Long = nowMs()): Boolean {
         val state = _ui.value
         if (!state.loaded || state.error != null) return false
@@ -227,7 +216,7 @@ class ChargerController internal constructor(
         return areaIds(catalog, area).all { statusCache.containsKey(it) }
     }
 
-    /** 进页自动刷新：仍在冷却期且缓存完整时不发请求，避免反复进出制造无谓连接。 */
+    //进页自动刷新：仍在冷却期且缓存完整时不发请求，避免反复进出制造无谓连接。
     fun refreshIfStale() {
         if (isAreaFresh(_ui.value.area)) return
         refresh()
@@ -243,7 +232,6 @@ class ChargerController internal constructor(
         statusJob?.cancel()
         statusJob = null
         inFlightStatusIds.clear()
-        // 计费规则按校区在会话内缓存，不随刷新清空；实时状态缓存保留到本次成功后再按校区替换
         refreshJob?.cancel()
         _ui.update {
             it.copy(
@@ -259,7 +247,6 @@ class ChargerController internal constructor(
         refreshJob = scope.launch {
             try {
                 val entries = withContext(ioDispatcher) { catalog }
-                // 计费规则（命中缓存不发请求）与定位在后台并行更新；一次批量请求拉齐当前校区全部设备
                 ensurePrice(targetArea)
                 if (allowed) locateNow()
 
@@ -337,7 +324,6 @@ class ChargerController internal constructor(
             val started = System.currentTimeMillis()
             try {
                 val fix = locateDevice()
-                // 定位常常几十毫秒就返回；让按钮至少转够一圈，用户点下去能看见反馈
                 val elapsed = System.currentTimeMillis() - started
                 if (locateSpinMinMs > 0L && elapsed < locateSpinMinMs) delay(locateSpinMinMs - elapsed)
                 if (fix == null) {
@@ -528,7 +514,6 @@ class ChargerController internal constructor(
                     val item = array.optJSONObject(i) ?: continue
                     val id = item.optLong("id", 0L)
                     val stationId = item.optLong("stationId", 0L)
-                    // 校外充电桩太多且不在当前功能范围，只保留三个校内校区
                     if (id <= 0L || stationId !in ChargerArea.campusStationIds) continue
                     add(
                         CatalogCharger(
@@ -552,7 +537,6 @@ class ChargerController internal constructor(
             return optDouble(key).takeUnless { it.isNaN() || it.isInfinite() || it in -0.0001..0.0001 }
         }
 
-        /** 两点球面距离（米）；任一坐标缺失返回 null，界面显示「距离未知」。 */
         fun metersBetween(lat1: Double?, lng1: Double?, lat2: Double?, lng2: Double?): Int? {
             if (lat1 == null || lng1 == null || lat2 == null || lng2 == null) return null
             val r = 6_371_008.8

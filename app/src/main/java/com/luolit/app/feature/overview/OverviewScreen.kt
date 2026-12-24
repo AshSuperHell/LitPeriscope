@@ -33,19 +33,6 @@ import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.navigation.MochiLargeTitleScaffold
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 
-/**
- * 概览页：首页，卡片按用户排布逐张画。
- *
- * 形态沿用重构前的首页（问候语大标题 + 一排状态卡 + 学期进度 + 这一周），
- * 组件全部换成 Mochi。数据与「哪张卡有内容」都在 [overviewUiStateOf] 里算完，
- * 这里只负责画与转发意图。
- *
- * 卡片的顺序与显隐来自 [OverviewLayout]，页面**不再自己决定顺序** —— 用户可以把
- * 「这一周」拖到第一张，也可以把澡堂关掉。所以这里只有一个 `cards.forEach`，
- * 没有硬编码的排版。
- *
- * 各张卡的实现按内容拆在同目录的 `Overview*Section.kt` 里；这里只留页面骨架与共用小件。
- */
 @Composable
 fun OverviewScreen(
     state: OverviewUiState,
@@ -96,8 +83,6 @@ private fun OverviewContent(
     modifier: Modifier,
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
-    // 两张「钱卡」各有一个半屏弹层：余额看详情并充值，电费看趋势并充值。
-    // 卡被隐藏时这里自然拿不到，不会残留一个空弹层。
     var showBalance by rememberSaveable { mutableStateOf(false) }
     var showPowerUsage by rememberSaveable { mutableStateOf(false) }
     val balanceCard = state.cards.filterIsInstance<OverviewCardUi.Balance>().firstOrNull()
@@ -108,14 +93,10 @@ private fun OverviewContent(
         subtitle = state.dateLabel,
         modifier = modifier,
         actions = {
-            // 右上角放设置，不放刷新：下拉已经是刷新，两个入口是重复的，
-            // 而设置是低频但必须够得着 —— 底部标签栏腾出来给了高频页。
-            // 这也是 Mochi 示例里的用法（AboutButton：右上角一个圆按钮推入新页）。
             LitSettingsButton(onClick = onOpenSettings)
         },
         onRefresh = {
             onRefresh()
-            // 让下拉指示器跟着真实请求结束，而不是调用后立刻收起
             val started = withTimeoutOrNull(1_500) {
                 snapshotFlow { refreshing.value }.first { it }
             }
@@ -171,9 +152,6 @@ private fun LazyListScope.overviewItems(
     onOpenBalance: () -> Unit,
     onOpenPowerUsage: () -> Unit,
 ) {
-    // 只读 / 出错先说清楚，但**不挡内容** —— 课表、余额这些离线也有用。
-    //
-    // 没有缓存时不说「正在浏览缓存」：缓存是空的，这句话会让人以为下面本该有东西。
     if (state.readOnly) {
         item(key = "read-only") {
             MochiListSection {
@@ -195,19 +173,6 @@ private fun LazyListScope.overviewItems(
         }
     }
 
-    // 刷新结果：只画 [OverviewUiState.refreshNotice]，**不拿 [OverviewUiState.error] 兜底**。
-    //
-    // error 是「上一次刷新时某个账户报了错」，它会一直挂在状态里，直到下一次刷新成功。
-    // 拿它当常驻横幅有两个问题，都是真机上看到的：
-    //  1. 说的是过去的事。教务早已刷成功、课表已经是新的，顶上还写着「刷新失败」；
-    //  2. 说的是别处的事。校园卡过期这件事，余额卡里已经用红字「登录已失效」讲过了
-    //     （就在数字底下，比横幅更靠近它描述的东西），顶上再说一遍只是噪音。
-    //
-    // notice 是瞬时的（2~4 秒后自己收起），只在用户刚下拉完那一刻出现 —— 那才是
-    // 「这次刷新怎么了」需要被回答的时刻。之后长期的事实由 readOnly 提示与各卡片承载。
-    //
-    // 这里**不做任何文案判断**：标题、正文、图标全都由 mapper 决定。页面要是自己
-    // 判「这次成功了几成」，就得知道 jw / card 各自的授权结果，那是业务知识。
     val notice = state.refreshNotice
     if (notice != null) {
         item(key = "refresh-notice") {
@@ -220,7 +185,6 @@ private fun LazyListScope.overviewItems(
                             when (notice.tone) {
                                 RefreshNotice.Tone.Ok -> LitIcons.Success
                                 RefreshNotice.Tone.Warn -> LitIcons.Warning
-                                // 中性说明不用警告图标：用户没做错任何事
                                 RefreshNotice.Tone.Notice -> LitIcons.Cache
                             },
                         )
@@ -231,11 +195,7 @@ private fun LazyListScope.overviewItems(
     }
 
     if (state.isEmpty && state.cards.isEmpty()) {
-        // 一张卡都没有。三种原因，说法必须分开 —— 用户看到的第一句话决定了
-        // 他是去登录、去下拉刷新，还是以为学校今天停课：
-        //  - 有缓存但登录失效 / 从没登录：数据在，只是旧的；
-        //  - 没缓存：本机压根没数据，得先登录；
-        //  - 有缓存、也读到了：那就是确实没内容（比如学期还没开始）。
+        //三种原因，说法必须分开，用户看到的第一句话决定了
         val title: String
         val message: String
         when {
@@ -269,12 +229,8 @@ private fun LazyListScope.overviewItems(
         return
     }
 
-    // 逐张画：key 用区块名。上移下移是同一张卡换位置，key 让 Compose
-    // 认得出是同一条内容，滚动位置与卡片内部状态（比如展开与否）跟着走。
-    //
-    // 例外是「校园卡余额 + 寝室电费」**相邻**时合成一行两列：两张都是「剩多少钱」，
-    // 竖着摆白白占掉一屏。用户把它们拖开就退回各自占满一行 —— 顺序是用户的表达，
-    // 不能为了配对擅自搬动卡片。
+    //用户把它们拖开就退回各自占满一行，顺序是用户的表达
+    //不能为了配对擅自搬动卡片。
     val cards = state.cards
     var index = 0
     while (index < cards.size) {
@@ -304,27 +260,10 @@ private fun LazyListScope.overviewItems(
     }
 }
 
-/** 概览上的两张「钱卡」：余额与电费。只有它们并排时合并成一行。 */
 private fun OverviewCardUi.isMoneyCard(): Boolean =
     this is OverviewCardUi.Balance || this is OverviewCardUi.Power
 
-// ---------------------------------------------------------------------------
-// 共用小件
-// ---------------------------------------------------------------------------
-// 状态胶囊、卡片内边距、字阶加粗已抽到 core:designsystem
-// （LitStatusPill / litCardPadding / emph），课表与成绩页共用同一份。
 
-/**
- * 可点击（无涟漪）。
- *
- * 为什么不用 `Modifier.clickable`：它自带 Material 的 indication，会在这一页混进
- * 一层水波纹手感。这里的卡片内部是自定义内容，拿不到 `MochiListRow` 的按下高亮，
- * 所以只挂手势 + 无障碍语义，静默响应。
- *
- * `indication = null` + 空 `interactionSource` 是 Compose Foundation 支持的写法
- * （`clickable` 的 indication 参数可空），比手写 `pointerInput` 少一份手势识别代码，
- * 也自动处理了「按下后滑走取消」和读屏的 `onClick` 语义。
- */
 private fun Modifier.tapNoRipple(onClick: () -> Unit): Modifier = this.composed {
     val source = remember { MutableInteractionSource() }
     clickable(
@@ -338,9 +277,6 @@ internal fun Modifier.tapToActivate(onClick: () -> Unit): Modifier = this.tapNoR
 
 internal fun Modifier.tapToToggle(onClick: () -> Unit): Modifier = this.tapNoRipple(onClick)
 
-// ---------------------------------------------------------------------------
-// 预览
-// ---------------------------------------------------------------------------
 
 @Preview(name = "概览 · 浅色", showBackground = true, widthDp = 411, heightDp = 891)
 @Composable

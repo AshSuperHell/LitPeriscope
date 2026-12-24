@@ -29,25 +29,13 @@ import kotlinx.serialization.json.JsonObject
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitApi
 
-/**
- * 把教务接口的原始数据整理成 UI 直接可用的模型。
- *
- * 规则与旧版 DataService.java 保持一致：周次、学期区间、课表分周、成绩统计都沿用同一套算法，
- * 这样新旧两版对同一份教务数据给出的结果不会打架。
- */
 object DataService {
 
     private val FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
-    /**
-     * 并发拉考试时的上限。
-     *
-     * 教务是老式 JSP 站点，并发太高会被当成异常流量；6 个足够把二十多个学期压到四五轮，
-     * 又不会让服务端看到一串同时到达的请求。
-     */
+    //教务是老式 JSP 站点，并发太高会被当成异常流量；6 个足够把二十多个学期压到四五轮，又不会让服务端看到一串同时到达的请求。
     private const val EXAM_CONCURRENCY = 6
 
-    /** 周一锚点：周六、周日算作下一周。实现在 [WeekAnchor]，小组件共用同一份。 */
     fun anchorMonday(today: LocalDate): LocalDate = WeekAnchor.anchorMonday(today)
 
     data class RefreshResult(val snapshot: Snapshot, val refreshedExamTerms: Set<String>) {
@@ -101,7 +89,6 @@ object DataService {
         val spanStart = if (span[0].isBefore(monday0)) span[0] else monday0
         val spanEnd = if (span[1].isAfter(monday0.plusDays(6))) span[1] else monday0.plusDays(6)
 
-        // 课表、成绩、学期列表互不依赖，一起发出去。以前是三次串行等待。
         val (lessons, gradeRows, historyTerms) = coroutineScope {
             val lessonsAsync = async {
                 api.calendar(spanStart, spanEnd).mapNotNull { toLesson(it) }.sortedWith(
@@ -120,11 +107,6 @@ object DataService {
 
         val weeks = buildWeeks(lessons, monday0, weekNo)
 
-        // 考试：当前学期 + 历史学期一起拉，支持「考试」页按学期切换。
-        // 每个学期用它自己的起止区间调日历接口，筛 lx=ks 事件。
-        //
-        // 这里是整个刷新里请求数最多的一段（历史学期能有二十多个），所以并发拉、限流 6。
-        // 串行的话光这一段就要二十多个往返，冷启动的等待感基本都来自它。
         val termCodes = LinkedHashSet<String>().apply {
             add(termCode)
             addAll(historyTerms)
@@ -168,7 +150,6 @@ object DataService {
         return RefreshResult(Snapshot(data, user), examsByTerm.keys)
     }
 
-    // -- 周次 / 学期 ------------------------------------------------------ //
 
     private suspend fun guessTerm(api: LitApi, today: LocalDate): String {
         val counts = HashMap<String, Int>()
@@ -227,7 +208,6 @@ object DataService {
 
     fun termLabelFromName(name: String): String = TermCode.labelFrom(name)
 
-    // -- 课表 -------------------------------------------------------------- //
 
     private fun buildWeeks(lessons: List<Lesson>, monday0: LocalDate, weekNo: Int): List<Week> {
         val byWeek = sortedMapOf<Int, MutableList<Lesson>>()
@@ -244,9 +224,7 @@ object DataService {
                 val monday = lesson.dateLocal.minusDays((lesson.dateLocal.dayOfWeek.value - 1).toLong())
                 counts[monday] = (counts[monday] ?: 0) + 1
             }
-            // 一周里同一天可能有多节课，取开课最多的那天当这周的周一。
-            // 兜底 monday0：counts 由 list 派生，list 必非空，但这里不靠「必非空」的
-            // 推理保证不崩 —— 以后上面改了过滤条件，这里也不会变成 NPE。
+            //推理保证不崩，以后上面改了过滤条件，这里也不会变成 NPE。
             mondays[week] = counts.maxByOrNull { it.value }?.key ?: monday0
         }
 
@@ -267,12 +245,8 @@ object DataService {
         return out
     }
 
-    /** 日历 lx=ks 事件 → 考试模型。 */
     private fun toExam(row: JsonObject, termCode: String): Exam {
         val date = LitApi.str(row, "qsrq").take(10).ifBlank { LitApi.str(row, "jsrq").take(10) }
-        // 学期看这条记录自己的日期，不看「这一批是为哪个学期拉的」：
-        // 一次日历请求的区间可能跨学期，沿用循环变量会把 2025 年 6 月的考试
-        // 标成 2025-2026 第二学期，用户按学期筛选时就找不到它。
         val term = runCatching { LocalDate.parse(date) }.getOrNull()
             ?.let { TermCode.ofDate(it) }
             ?: termCode
@@ -335,9 +309,7 @@ object DataService {
         }
     }
 
-    // -- 成绩 -------------------------------------------------------------- //
 
-    /** 解析成绩接口原始行；成绩 Repository 也复用同一套口径。 */
     fun buildGrades(rows: List<JsonObject>): Grades {
         val terms = sortedMapOf<String, MutableList<JsonObject>>(compareByDescending { it })
         for (row in rows) {
@@ -363,15 +335,8 @@ object DataService {
         return Grades(termList, statOf(all))
     }
 
-    /**
-     * 一组课程的汇总：门数、学分、优秀门数。
-     *
-     * 口径见 [GradeStats]：优秀只看百分制成绩 ≥ 90，优/良/合格这类非百分制不算 ——
-     * 把「优」折算成 90 是在编数据，不如不统计。
-     */
     private fun statOf(items: List<GradeItem>): GradeStat = GradeStats.statOf(items)
 
-    // -- 小工具 ------------------------------------------------------------ //
 
     private fun Throwable.isAuthOrCancel(): Boolean =
         this is CancellationException || (this is ApiException && auth)
