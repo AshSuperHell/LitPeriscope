@@ -235,6 +235,8 @@ class MainActivity : ComponentActivity() {
                                 onExamSave = examsVm::save,
                                 onExamDelete = examsVm::delete,
                                 onLoadHomework = container.homework::loadIfDue,
+                                onIgnoreHomework = container.homework::ignore,
+                                onRestoreHomework = container.homework::restore,
                                 onScheduleWeek = scheduleVm::selectWeek,
                                 onScheduleViewMode = scheduleVm::selectViewMode,
                                 onScheduleBackToThisWeek = scheduleVm::backToThisWeek,

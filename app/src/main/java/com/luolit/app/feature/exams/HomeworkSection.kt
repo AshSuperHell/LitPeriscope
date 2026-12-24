@@ -27,7 +27,6 @@ import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.list.MochiListSectionFooter
 import ui.feice.mochi.theme.MochiTheme
 
 internal fun homeworkSubtitleOf(
@@ -40,7 +39,7 @@ internal fun homeworkSubtitleOf(
     state.error != null && state.items.isEmpty() -> "读取失败"
     !state.loaded -> "来自超星学习通"
     else -> {
-        val visible = visibleHomeworksOf(state.items, termCourses, filter)
+        val visible = visibleHomeworksOf(state.items, termCourses, filter, state.ignoredIds)
         val prefix = if (termCourses.isNotEmpty()) "本学期 " else ""
         when (filter) {
             HomeworkFilter.Pending -> {
@@ -51,13 +50,13 @@ internal fun homeworkSubtitleOf(
                     else -> "$prefix${visible.size} 项待完成"
                 }
             }
-            HomeworkFilter.Finished -> {
-                val reviewing = visible.count { it.status == ChaoxingStatus.Reviewing }
-                when {
-                    visible.isEmpty() -> "暂无已完成作业"
-                    reviewing > 0 -> "$prefix${visible.size} 项已完成（含 $reviewing 项待批阅）"
-                    else -> "$prefix${visible.size} 项已完成"
-                }
+            HomeworkFilter.Finished -> when {
+                visible.isEmpty() -> "暂无已完成作业"
+                else -> "$prefix${visible.size} 项已完成"
+            }
+            HomeworkFilter.Ignored -> when {
+                visible.isEmpty() -> "暂无已忽略作业"
+                else -> "$prefix${visible.size} 项已忽略"
             }
         }
     }
@@ -142,17 +141,23 @@ internal fun LazyListScope.homeworkItems(
 
     if (!state.loaded && state.error != null) return
 
-    val visible = visibleHomeworksOf(state.items, termCourses, filter)
+    val visible = visibleHomeworksOf(state.items, termCourses, filter, state.ignoredIds)
     if (visible.isEmpty()) {
         item(key = "hw-empty") {
             MochiEmptyState(
-                title = if (filter == HomeworkFilter.Pending) "暂无待完成作业" else "没有已完成作业",
-                message = if (filter == HomeworkFilter.Pending) {
-                    "当前学期内没有未提交且可继续完成的作业。"
-                } else if (termCourses.isNotEmpty()) {
-                    "已按本学期课表自动筛选，下拉可重新同步。"
-                } else {
-                    "下拉可重新同步超星学习通数据。"
+                title = when (filter) {
+                    HomeworkFilter.Pending -> "暂无待完成作业"
+                    HomeworkFilter.Finished -> "没有已完成作业"
+                    HomeworkFilter.Ignored -> "暂无已忽略作业"
+                },
+                message = when (filter) {
+                    HomeworkFilter.Pending -> "当前学期内没有未提交且可继续完成的作业。"
+                    HomeworkFilter.Finished -> if (termCourses.isNotEmpty()) {
+                        "已按本学期课表自动筛选，下拉可重新同步。"
+                    } else {
+                        "下拉可重新同步超星学习通数据。"
+                    }
+                    HomeworkFilter.Ignored -> "在待完成作业详情底部滑动即可忽略，忽略的作业会收在这里。"
                 },
                 icon = { LitIcon(LitIcons.Exams, size = 40.dp) },
             )
@@ -160,20 +165,9 @@ internal fun LazyListScope.homeworkItems(
         return
     }
 
-    val footer = when {
-        filter == HomeworkFilter.Pending && termCourses.isNotEmpty() ->
-            "仅展示本学期未提交且未截止的作业（含未设期限） · 按截止最早排序"
-        filter == HomeworkFilter.Pending ->
-            "来源：超星学习通（只读）· 5 分钟内复用本地缓存"
-        termCourses.isNotEmpty() ->
-            "按学科分组 · 点学科展开 · 仅展示本学期匹配的作业 · 含待批阅"
-        else ->
-            "按学科分组 · 点学科展开 · 来源：超星学习通（只读）"
-    }
-
-    if (filter == HomeworkFilter.Pending) {
+    if (filter != HomeworkFilter.Finished) {
         item(key = "hw-list") {
-            MochiListSection(footer = footer) {
+            MochiListSection {
                 visible.forEach { item ->
                     HomeworkRow(item = item, onClick = { onOpenDetail(item) })
                 }
@@ -201,9 +195,6 @@ internal fun LazyListScope.homeworkItems(
                     }
                 }
             }
-        }
-        item(key = "hw-footer") {
-            MochiListSectionFooter(footer)
         }
     }
 

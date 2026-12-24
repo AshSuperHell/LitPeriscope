@@ -46,6 +46,7 @@ fun overviewUiStateOf(
     checkin: com.luolit.app.model.CheckinUiState,
     manualExams: List<Exam>,
     homeworks: List<ChaoxingHomework> = emptyList(),
+    ignoredHomeworkIds: Set<String> = emptySet(),
     isLoading: Boolean = false,
     isRefreshing: Boolean = false,
     readOnly: Boolean = false,
@@ -76,6 +77,7 @@ fun overviewUiStateOf(
         checkin = checkin,
         manualExams = manualExams,
         homeworks = homeworks,
+        ignoredHomeworkIds = ignoredHomeworkIds,
         today = today,
         nowMinute = nowMinute,
         nowMillis = nowMillis,
@@ -152,6 +154,7 @@ private fun buildCards(
     checkin: com.luolit.app.model.CheckinUiState,
     manualExams: List<Exam>,
     homeworks: List<ChaoxingHomework>,
+    ignoredHomeworkIds: Set<String>,
     today: LocalDate,
     nowMinute: Int,
     nowMillis: Long,
@@ -210,13 +213,14 @@ private fun buildCards(
         out += buildExams(exams = exams, today = today, nowMinute = nowMinute)
     }
 
-    // 待完成作业：本学期未提交且未截止（含未设期限），最早截止排最上面；没有时整块不出现
+    // 待完成作业：本学期未提交且未截止（含未设期限），排除已忽略，最早截止排最上面；没有时整块不出现
     val termCourses = weeks
         .flatMap { it.lessons }
         .map { it.course.trim() }
         .filter { it.isNotBlank() }
         .distinct()
     val pendingHomeworks = ChaoxingService.activePendingHomeworks(homeworks, termCourses)
+        .filter { it.id !in ignoredHomeworkIds }
     if (pendingHomeworks.isNotEmpty()) {
         out += buildHomeworkCard(pendingHomeworks)
     }

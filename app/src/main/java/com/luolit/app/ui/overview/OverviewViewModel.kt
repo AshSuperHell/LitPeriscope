@@ -114,6 +114,7 @@ class OverviewViewModel(
             checkin = campus.checkin,
             manualExams = misc.exams,
             homeworks = misc.homework.items,
+            ignoredHomeworkIds = misc.homework.ignoredIds,
             // 「首屏还没有任何快照」才算加载中：已有缓存时后台刷新不该整屏转圈
             isLoading = eduState.state.phase == Phase.Loading && eduState.state.snapshot == null,
             // 三块都可能各自在忙；只要有一块在跑，下拉指示器就该继续转

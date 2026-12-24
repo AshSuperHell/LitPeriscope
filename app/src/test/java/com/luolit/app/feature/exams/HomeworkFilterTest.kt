@@ -84,4 +84,29 @@ class HomeworkFilterTest {
         val finished = visibleHomeworksOf(items, termCourses, HomeworkFilter.Finished)
         assertEquals(listOf("rev", "fin"), finished.map { it.id })
     }
+
+    @Test
+    fun `已忽略作业从待完成移出并在已忽略中按截止排序`() {
+        val items = listOf(
+            ChaoxingHomework("6h", "六小时后截止", "《Web程序设计》", ChaoxingStatus.Pending, "剩余6小时"),
+            ChaoxingHomework("3d", "三天后截止", "《Web程序设计》", ChaoxingStatus.Pending, "剩余3天"),
+            ChaoxingHomework("no-dl", "未设期限", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+            ChaoxingHomework("done", "待批阅", "《Web程序设计》", ChaoxingStatus.Reviewing, ""),
+        )
+        val termCourses = listOf("Web程序设计")
+        val ignored = setOf("3d", "no-dl")
+
+        val pending = visibleHomeworksOf(items, termCourses, HomeworkFilter.Pending, ignored)
+        assertEquals(listOf("6h"), pending.map { it.id })
+
+        val ignoredList = visibleHomeworksOf(items, termCourses, HomeworkFilter.Ignored, ignored)
+        assertEquals(listOf("3d", "no-dl"), ignoredList.map { it.id })
+
+        val finished = visibleHomeworksOf(items, termCourses, HomeworkFilter.Finished, ignored)
+        assertEquals(listOf("done"), finished.map { it.id })
+
+        val state = HomeworkUiState(items = items, ignoredIds = ignored)
+        assertEquals(1, state.activePendingCount)
+        assertEquals(1, state.urgentCount)
+    }
 }

@@ -107,6 +107,8 @@ fun ExamsScreen(
     modifier: Modifier = Modifier,
     homeworkState: HomeworkUiState = HomeworkUiState(),
     onLoadHomework: (force: Boolean) -> Unit = {},
+    onIgnoreHomework: (String) -> Unit = {},
+    onRestoreHomework: (String) -> Unit = {},
     selectedSection: AcademicSection = AcademicSection.Homework,
     onSelectSection: (AcademicSection) -> Unit = {},
 ) {
@@ -196,7 +198,16 @@ fun ExamsScreen(
     selectedHomework?.let { item ->
         HomeworkDetailSheet(
             item = item,
+            ignored = item.id in homeworkState.ignoredIds,
             onDismiss = { selectedHomework = null },
+            onIgnore = {
+                onIgnoreHomework(item.id)
+                selectedHomework = null
+            },
+            onRestore = {
+                onRestoreHomework(item.id)
+                selectedHomework = null
+            },
         )
     }
 

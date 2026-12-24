@@ -10,10 +10,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.data.chaoxing.ChaoxingHomework
 import com.luolit.app.core.data.chaoxing.ChaoxingService
@@ -21,6 +27,7 @@ import com.luolit.app.core.designsystem.component.LitStatusPill
 import com.luolit.app.core.designsystem.component.emph
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiIntensitySlider
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetDetent
@@ -38,7 +45,10 @@ import ui.feice.mochi.theme.MochiTheme
 @Composable
 internal fun HomeworkDetailSheet(
     item: ChaoxingHomework,
+    ignored: Boolean,
     onDismiss: () -> Unit,
+    onIgnore: () -> Unit,
+    onRestore: () -> Unit,
 ) {
     val context = LocalContext.current
     val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
@@ -104,6 +114,49 @@ internal fun HomeworkDetailSheet(
                         else -> "—"
                     },
                 )
+            }
+            if (item.isPending && !item.isExpired) {
+                var slideValue by remember(item.id) { mutableFloatStateOf(0f) }
+                var triggered by remember(item.id) { mutableStateOf(false) }
+                MochiListSection {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (ignored) "滑动恢复" else "滑动忽略",
+                            style = emph(MochiTheme.textStyles.body, FontWeight.SemiBold),
+                            color = MochiTheme.colorScheme.onSurface,
+                        )
+                        MochiIntensitySlider(
+                            value = slideValue,
+                            onValueChange = { next ->
+                                if (!triggered) {
+                                    slideValue = next
+                                    if (next >= 0.985f) {
+                                        triggered = true
+                                        if (ignored) onRestore() else onIgnore()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !triggered,
+                            detent = null,
+                        )
+                        Text(
+                            text = if (ignored) {
+                                "拉到最右端恢复到待完成"
+                            } else {
+                                "拉到最右端忽略，可在「已忽略」中查看"
+                            },
+                            style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
+                            color = MochiTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }

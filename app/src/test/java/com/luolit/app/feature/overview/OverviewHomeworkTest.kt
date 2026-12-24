@@ -102,4 +102,37 @@ class OverviewHomeworkTest {
         val card = state.cards.filterIsInstance<OverviewCardUi.Homework>().firstOrNull()
         assertNull(card)
     }
+
+    @Test
+    fun `已忽略的作业不出现在概览作业卡`() {
+        val items = listOf(
+            ChaoxingHomework("6h", "期末练习", "《概率论与数理统计》", ChaoxingStatus.Pending, "剩余6小时"),
+            ChaoxingHomework("3d", "实验五", "《Web程序设计》", ChaoxingStatus.Pending, "剩余3天"),
+        )
+        fun state(ignored: Set<String>) = overviewUiStateOf(
+            snapshot = snapshot,
+            layout = OverviewLayout.Default,
+            nameMode = NameMode.Real,
+            nickname = "",
+            card = CardUiState(),
+            power = PowerUiState(),
+            bath = BathUiState(),
+            checkin = CheckinUiState(),
+            manualExams = emptyList(),
+            homeworks = items,
+            ignoredHomeworkIds = ignored,
+            today = today,
+            nowMinute = 12 * 60,
+            nowMillis = 0L,
+        )
+
+        val partial = state(setOf("6h")).cards.filterIsInstance<OverviewCardUi.Homework>().firstOrNull()
+        assertNotNull(partial)
+        partial!!
+        assertEquals(1, partial.totalCount)
+        assertEquals("实验五", partial.next.name)
+
+        val none = state(setOf("6h", "3d")).cards.filterIsInstance<OverviewCardUi.Homework>().firstOrNull()
+        assertNull(none)
+    }
 }

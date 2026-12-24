@@ -45,8 +45,15 @@ class HomeworkController(
         val items: List<ChaoxingHomework> = emptyList(),
     )
 
+    @Serializable
+    private data class IgnoredPayload(
+        val ids: Set<String> = emptySet(),
+    )
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val cacheFile = File(store.appContext.filesDir, "chaoxing-homework.json")
+    private val ignoredFile = File(store.appContext.filesDir, "chaoxing-homework-ignored.json")
+    private val ignoredLock = Any()
     private var loadJob: Job? = null
     private var cacheLoaded = false
     private var cachedDay = ""
@@ -61,9 +68,12 @@ class HomeworkController(
         val gen = gate.current()
         loadJob = scope.launch {
             if (!cacheLoaded) {
-                val cached = withContext(Dispatchers.IO) { readCache() }
+                val (cached, ignored) = withContext(Dispatchers.IO) { readCache() to readIgnored() }
                 cacheLoaded = true
                 if (!gate.isCurrent(gen)) return@launch
+                if (ignored.isNotEmpty()) {
+                    _ui.update { it.copy(ignoredIds = it.ignoredIds + ignored) }
+                }
                 if (cached != null) {
                     cachedDay = cached.fetchedDay
                     cachedVersion = cached.version
@@ -201,6 +211,30 @@ class HomeworkController(
         CookieManager.getInstance().getCookie(ChaoxingService.WORK_LIST_URL).orEmpty()
     }.getOrDefault("")
 
+    /** 忽略一项待完成作业；只改本机显示口径，不改超星数据。 */
+    fun ignore(id: String) {
+        if (id.isBlank()) return
+        updateIgnored { it + id }
+    }
+
+    /** 把已忽略作业恢复到待完成列表。 */
+    fun restore(id: String) {
+        if (id.isBlank()) return
+        updateIgnored { it - id }
+    }
+
+    private fun updateIgnored(transform: (Set<String>) -> Set<String>) {
+        val before = _ui.value.ignoredIds
+        val after = transform(before)
+        if (after == before) return
+        _ui.update { it.copy(ignoredIds = after) }
+        scope.launch(Dispatchers.IO) {
+            synchronized(ignoredLock) {
+                writeIgnoredLocked(_ui.value.ignoredIds)
+            }
+        }
+    }
+
     /** 退出统一身份认证 / 完全退出时清空内存与本机缓存。 */
     fun reset() {
         loadJob?.cancel()
@@ -212,6 +246,12 @@ class HomeworkController(
         } catch (_: Exception) {
         }
         _ui.value = HomeworkUiState()
+        synchronized(ignoredLock) {
+            try {
+                ignoredFile.delete()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun readCache(): CachePayload? {
@@ -237,6 +277,42 @@ class HomeworkController(
             } catch (_: Exception) {
             }
             AuthLog.record("Homework", "write cache failed: ${e.message}")
+        }
+    }
+
+    private fun readIgnored(): Set<String> = synchronized(ignoredLock) {
+        if (!ignoredFile.exists()) return emptySet()
+        runCatching {
+            json.decodeFromString(IgnoredPayload.serializer(), ignoredFile.readText()).ids
+        }.getOrElse { e ->
+            AuthLog.record("Homework", "read ignored failed: ${e.message}")
+            emptySet()
+        }
+    }
+
+    private fun writeIgnoredLocked(ids: Set<String>) {
+        try {
+            if (ids.isEmpty()) {
+                ignoredFile.delete()
+                return
+            }
+            val text = json.encodeToString(IgnoredPayload.serializer(), IgnoredPayload(ids))
+            val tmp = File(ignoredFile.parentFile, "${ignoredFile.name}.tmp")
+            try {
+                tmp.writeText(text)
+                if (!tmp.renameTo(ignoredFile)) {
+                    ignoredFile.writeText(text)
+                    tmp.delete()
+                }
+            } catch (e: Exception) {
+                try {
+                    tmp.delete()
+                } catch (_: Exception) {
+                }
+                throw e
+            }
+        } catch (e: Exception) {
+            AuthLog.record("Homework", "write ignored failed: ${e.message}")
         }
     }
 

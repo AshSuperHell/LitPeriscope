@@ -4,29 +4,33 @@ import com.luolit.app.core.data.chaoxing.ChaoxingHomework
 import com.luolit.app.core.data.chaoxing.ChaoxingService
 import com.luolit.app.core.data.chaoxing.ChaoxingStatus
 
-/** 作业列表筛选选项（右侧胶囊下拉）：只留待完成与已完成两项。 */
+/** 作业列表筛选选项（右侧胶囊下拉）：待完成、已完成与已忽略。 */
 enum class HomeworkFilter(val label: String) {
     Pending("待完成"),
     Finished("已完成"),
+    Ignored("已忽略"),
     ;
 
     fun matches(item: ChaoxingHomework): Boolean = when (this) {
         Pending -> item.isActivePending
         Finished -> item.status == ChaoxingStatus.Reviewing || item.status == ChaoxingStatus.Finished
+        Ignored -> false
     }
 }
 
 /** 「学业」页内「作业」分段的只读界面状态。 */
 data class HomeworkUiState(
     val items: List<ChaoxingHomework> = emptyList(),
+    /** 用户手动忽略的待完成作业 id；仅作用于待完成/已忽略列表，不改变超星源数据。 */
+    val ignoredIds: Set<String> = emptySet(),
     val loaded: Boolean = false,
     val busy: Boolean = false,
     val hasSso: Boolean = true,
     val error: String? = null,
     val fetchedAt: Long = 0L,
 ) {
-    val activePendingCount: Int get() = items.count { it.isActivePending }
-    val urgentCount: Int get() = items.count { it.isUrgent }
+    val activePendingCount: Int get() = items.count { it.isActivePending && it.id !in ignoredIds }
+    val urgentCount: Int get() = items.count { it.isUrgent && it.id !in ignoredIds }
 }
 
 /** 归一化课程名（转发至单一数据源 [ChaoxingService]）。 */
@@ -46,21 +50,26 @@ internal data class HomeworkCourseGroup(
 
 /**
  * 按筛选选项与排序规则得出最终展示的作业列表：
- * - 待完成：只留本学期内未提交且未截止（含未设期限）的作业，按截止最早排最上面，未设期限排最后；
- * - 已完成：合并「待批阅」和「已完成」（待批阅放前面方便关注）。
+ * - 待完成：本学期未提交、未截止（含未设期限）且未被忽略的作业，按截止最早排最上面；
+ * - 已完成：合并「待批阅」和「已完成」（待批阅放前面方便关注）；
+ * - 已忽略：被用户忽略、仍在本学期且未截止的作业，按截止最早排序。
  */
 internal fun visibleHomeworksOf(
     items: List<ChaoxingHomework>,
     termCourses: List<String>,
     filter: HomeworkFilter,
+    ignoredIds: Set<String> = emptySet(),
 ): List<ChaoxingHomework> = when (filter) {
     HomeworkFilter.Pending -> ChaoxingService.activePendingHomeworks(items, termCourses)
+        .filter { it.id !in ignoredIds }
     HomeworkFilter.Finished -> ChaoxingService.filterByCurrentTerm(items, termCourses)
         .filter { filter.matches(it) }
         .sortedWith(
             compareBy<ChaoxingHomework> { if (it.status == ChaoxingStatus.Reviewing) 0 else 1 }
                 .thenBy { it.name },
         )
+    HomeworkFilter.Ignored -> ChaoxingService.activePendingHomeworks(items, termCourses)
+        .filter { it.id in ignoredIds }
 }
 
 /**
