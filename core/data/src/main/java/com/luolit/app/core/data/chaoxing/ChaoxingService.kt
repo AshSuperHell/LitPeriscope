@@ -52,18 +52,29 @@ data class ChaoxingHomework(
     /** 是否属于 24 小时内的紧迫未提交作业。 */
     val isUrgent: Boolean get() = isPending && remainMinutes in 1 until 24 * 60
 
-    /** 未提交但已无「剩余xx」倒计时，在超星列表中通常是已截止或往期作业。 */
+    /** 已明确截止或过期的未提交作业，不应再算「待完成」。 */
+    val isExpired: Boolean
+        get() = isPending && (
+            remainRaw.contains("已截止") ||
+                (remainRaw.contains("过期") && !remainRaw.contains("未过期"))
+            )
+
+    /** 未提交但没有截止倒计时（超星未设期限，或页面未返回倒计时）。 */
+    val isNoDeadline: Boolean get() = isPending && !hasDeadline && !isExpired
+
+    /** 未提交但已无「剩余xx」倒计时：可能是未设期限，也可能是已截止或往期。 */
     val isPastOrNoDeadline: Boolean get() = isPending && !hasDeadline
 
-    /** 是否属于「截止日期内且未提交、现在还能继续完成」的待完成作业。 */
-    val isActivePending: Boolean get() = isPending && hasDeadline && remainMinutes in 1 until Int.MAX_VALUE
+    /** 是否属于「未截止且未提交、还能继续完成」的待完成作业（含未设期限）。 */
+    val isActivePending: Boolean
+        get() = isPending && !isExpired && (!hasDeadline || remainMinutes in 1 until Int.MAX_VALUE)
 
     /** 右侧胶囊文案。 */
     val pillText: String
         get() = when {
             status != ChaoxingStatus.Pending -> status.label
-            remainRaw.contains("已截止") || remainRaw.contains("已过期") -> "已截止"
-            remainRaw.isBlank() -> "未提交"
+            isExpired -> "已截止"
+            isNoDeadline -> "未设期限"
             !hasDeadline -> remainRaw.take(10)
             else -> shortRemain(remainRaw)
         }
@@ -164,8 +175,8 @@ object ChaoxingService {
     }
 
     /**
-     * 严格筛选「当前学期 + 未提交 + 在截止日期内（仍可继续完成）」的作业，
-     * 并按截止时间最早排在最上面。学业页与概览页共用这一份口径。
+     * 筛选「当前学期 + 未提交 + 未截止（含未设期限）」的待完成作业，
+     * 并按截止时间最早排在最上面；未设期限的排在最后。学业页与概览页共用这一份口径。
      */
     fun activePendingHomeworks(
         items: List<ChaoxingHomework>,

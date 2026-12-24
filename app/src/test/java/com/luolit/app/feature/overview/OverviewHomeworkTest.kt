@@ -53,12 +53,13 @@ class OverviewHomeworkTest {
             checkin = CheckinUiState(),
             manualExams = emptyList(),
             homeworks = listOf(
-                ChaoxingHomework("exp", "已截止作业", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+                ChaoxingHomework("exp", "已截止作业", "《Web程序设计》", ChaoxingStatus.Pending, "已截止"),
                 ChaoxingHomework("old", "旧学期作业", "《创新创业实践》", ChaoxingStatus.Pending, "剩余1小时"),
                 ChaoxingHomework("3d", "实验五", "《Web程序设计》", ChaoxingStatus.Pending, "剩余3天"),
                 ChaoxingHomework("6h", "期末练习", "《26概率论与数理统计》", ChaoxingStatus.Pending, "剩余6小时"),
                 ChaoxingHomework("1d", "实验四", "《Web程序设计》", ChaoxingStatus.Pending, "剩余1天"),
                 ChaoxingHomework("2d", "实验三", "《Web程序设计》", ChaoxingStatus.Pending, "剩余2天"),
+                ChaoxingHomework("nodl", "未设期限作业", "《Web程序设计》", ChaoxingStatus.Pending, ""),
                 ChaoxingHomework("done", "已完成题", "《Web程序设计》", ChaoxingStatus.Finished, ""),
             ),
             today = today,
@@ -69,7 +70,7 @@ class OverviewHomeworkTest {
         val card = state.cards.filterIsInstance<OverviewCardUi.Homework>().firstOrNull()
         assertNotNull(card)
         card!!
-        assertEquals(4, card.totalCount)
+        assertEquals(5, card.totalCount)
         assertEquals(1, card.urgentCount)
         assertEquals("期末练习", card.next.name)
         assertEquals("6", card.next.big)
@@ -90,7 +91,7 @@ class OverviewHomeworkTest {
             checkin = CheckinUiState(),
             manualExams = emptyList(),
             homeworks = listOf(
-                ChaoxingHomework("exp", "已截止", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+                ChaoxingHomework("exp", "已截止", "《Web程序设计》", ChaoxingStatus.Pending, "已截止"),
                 ChaoxingHomework("done", "已完成", "《Web程序设计》", ChaoxingStatus.Finished, ""),
             ),
             today = today,

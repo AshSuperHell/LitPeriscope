@@ -30,10 +30,12 @@ class HomeworkFilterTest {
     }
 
     @Test
-    fun `待完成严格只保留截止内未提交并按截止最早排最上面`() {
+    fun `待完成包含未设期限并排除已截止和旧学期，按截止最早排序`() {
         val items = listOf(
-            ChaoxingHomework("no-dl", "已截止或无期限", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+            ChaoxingHomework("no-dl", "无截止作业", "《Web程序设计》", ChaoxingStatus.Pending, ""),
+            ChaoxingHomework("no-dl-text", "未设截止时间作业", "《Web程序设计》", ChaoxingStatus.Pending, "未设截止时间"),
             ChaoxingHomework("expired", "已截止作业", "《Web程序设计》", ChaoxingStatus.Pending, "已截止"),
+            ChaoxingHomework("expired2", "已过期作业", "《Web程序设计》", ChaoxingStatus.Pending, "已过期"),
             ChaoxingHomework("3d", "实验五", "《Web程序设计》", ChaoxingStatus.Pending, "剩余3天"),
             ChaoxingHomework("6h", "期末练习二", "《26概率论与数理统计》", ChaoxingStatus.Pending, "剩余6小时"),
             ChaoxingHomework("1d", "实验四", "《Web程序设计》", ChaoxingStatus.Pending, "剩余1天2小时"),
@@ -42,7 +44,10 @@ class HomeworkFilterTest {
         )
         val termCourses = listOf("概率论与数理统计", "Web程序设计")
         val pending = visibleHomeworksOf(items, termCourses, HomeworkFilter.Pending)
-        assertEquals(listOf("6h", "1d", "3d"), pending.map { it.id })
+        assertEquals(listOf("6h", "1d", "3d"), pending.take(3).map { it.id })
+        assertEquals(setOf("no-dl", "no-dl-text"), pending.drop(3).map { it.id }.toSet())
+        assertEquals(5, pending.size)
+        assertEquals("未设期限", pending.first { it.id == "no-dl" }.pillText)
     }
 
     @Test

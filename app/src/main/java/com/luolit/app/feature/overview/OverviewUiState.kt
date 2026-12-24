@@ -204,7 +204,7 @@ sealed interface OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Exams
     }
 
-    /** 待完成作业（截止日期内且未提交）。没有待完成时不出现。 */
+    /** 待完成作业（未提交且未截止，含未设期限）。没有待完成时不出现。 */
     data class Homework(
         val next: HomeworkCountdownUi,
         val rest: List<HomeworkCountdownUi>,
@@ -284,7 +284,7 @@ data class ExamCountdownUi(
     val running: Boolean,
 )
 
-/** 一项待完成作业（严格只包含本学期内、未提交且仍在截止日期前的作业）。 */
+/** 一项待完成作业（本学期未提交且未截止，含未设期限）。 */
 data class HomeworkCountdownUi(
     val name: String,
     val course: String,

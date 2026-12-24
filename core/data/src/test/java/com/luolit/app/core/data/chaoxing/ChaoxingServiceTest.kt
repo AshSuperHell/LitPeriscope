@@ -60,12 +60,16 @@ class ChaoxingServiceTest {
         assertFalse(list[1].isUrgent)
         assertEquals("剩 3 天", list[1].pillText)
 
-        // 无截止时间的按标题排在最后
+        // 无截止时间的按标题排在最后，但仍属于可继续完成的待完成作业
         assertTrue(list.drop(2).all { it.remainMinutes == Int.MAX_VALUE })
+        val note = list.first { it.name == "读书笔记" }
+        assertTrue(note.isNoDeadline)
+        assertTrue(note.isActivePending)
+        assertEquals("未设期限", note.pillText)
     }
 
     @Test
-    fun `提取 li data 或 href 中的详情链接并区分已截止与进行中`() {
+    fun `提取 li data 或 href 中的详情链接并区分无期限与已截止`() {
         val html = """
             <ul>
               <li data="https://mooc1-api.chaoxing.com/mooc-ans/moocWork/stuWork?workId=1&amp;courseId=2">
@@ -76,15 +80,21 @@ class ChaoxingServiceTest {
               </li>
               <li>
                 <a href="/mooc-ans/work/doHomeWorkNew?workId=9">
-                  <p>往期作业</p>
+                  <p>无期限作业</p>
                   <span>未提交</span>
                   <span>《旧课程》</span>
                 </a>
               </li>
+              <li>
+                <p>已截止作业</p>
+                <span>未提交</span>
+                <span>《旧课程》</span>
+                <span>已截止</span>
+              </li>
             </ul>
         """.trimIndent()
         val list = ChaoxingService.parse(html)
-        assertEquals(2, list.size)
+        assertEquals(3, list.size)
         assertEquals(
             "https://mooc1-api.chaoxing.com/mooc-ans/moocWork/stuWork?workId=1&courseId=2",
             list[0].url,
@@ -92,12 +102,19 @@ class ChaoxingServiceTest {
         assertTrue(list[0].hasDeadline)
         assertFalse(list[0].isPastOrNoDeadline)
 
+        val noDeadline = list.first { it.name == "无期限作业" }
         assertEquals(
             "https://mooc1-api.chaoxing.com/mooc-ans/work/doHomeWorkNew?workId=9",
-            list[1].url,
+            noDeadline.url,
         )
-        assertTrue(list[1].isPastOrNoDeadline)
-        assertEquals("未提交", list[1].pillText)
+        assertTrue(noDeadline.isNoDeadline)
+        assertTrue(noDeadline.isActivePending)
+        assertEquals("未设期限", noDeadline.pillText)
+
+        val expired = list.first { it.name == "已截止作业" }
+        assertTrue(expired.isExpired)
+        assertFalse(expired.isActivePending)
+        assertEquals("已截止", expired.pillText)
     }
 
     @Test

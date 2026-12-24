@@ -210,7 +210,7 @@ private fun buildCards(
         out += buildExams(exams = exams, today = today, nowMinute = nowMinute)
     }
 
-    // 待完成作业：严格只保留本学期内截止前且未提交的作业，最早截止排最上面；没有时整块不出现
+    // 待完成作业：本学期未提交且未截止（含未设期限），最早截止排最上面；没有时整块不出现
     val termCourses = weeks
         .flatMap { it.lessons }
         .map { it.course.trim() }
@@ -615,7 +615,9 @@ private fun buildExams(
 private fun buildHomeworkCard(pending: List<ChaoxingHomework>): OverviewCardUi.Homework {
     val mapped = pending.take(3).map { item ->
         val mins = item.remainMinutes
+        val noDeadline = !item.hasDeadline
         val (big, unit) = when {
+            noDeadline -> "—" to "未设期限"
             mins >= 24 * 60 -> "${mins / (24 * 60)}" to "天"
             mins >= 60 -> "${mins / 60}" to "小时"
             else -> "$mins" to "分钟"
@@ -627,7 +629,7 @@ private fun buildHomeworkCard(pending: List<ChaoxingHomework>): OverviewCardUi.H
             unit = unit,
             shortLabel = item.pillText,
             urgent = item.isUrgent,
-            warn = !item.isUrgent && mins <= 3 * 24 * 60,
+            warn = !noDeadline && !item.isUrgent && mins <= 3 * 24 * 60,
         )
     }
     return OverviewCardUi.Homework(

@@ -813,8 +813,8 @@ internal fun ExamsCard(card: OverviewCardUi.Exams, onOpenTarget: (OverviewTarget
 }
 
 /**
- * 待完成作业卡：只展示本学期内截止前且未提交、还能继续完成的作业，
- * 按截止时间从早到晚排序。点击整卡跳到学业 → 作业。
+ * 待完成作业卡：展示本学期内未提交且未截止（含未设期限）的作业，
+ * 按截止时间从早到晚排序，未设期限的排在最后。点击整卡跳到学业 → 作业。
  */
 @Composable
 internal fun HomeworkCard(

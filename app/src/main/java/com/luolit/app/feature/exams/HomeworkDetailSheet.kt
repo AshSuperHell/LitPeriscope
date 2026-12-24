@@ -99,7 +99,8 @@ internal fun HomeworkDetailSheet(
                     title = "截止倒计时",
                     value = when {
                         item.remainRaw.isNotBlank() -> item.remainRaw
-                        item.isPending -> "已截止 / 未设期限"
+                        item.isExpired -> "已截止"
+                        item.isPending -> "未设截止时间"
                         else -> "—"
                     },
                 )

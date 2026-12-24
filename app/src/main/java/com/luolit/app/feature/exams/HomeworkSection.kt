@@ -63,10 +63,9 @@ internal fun homeworkToneColor(item: ChaoxingHomework): Color {
     val scheme = MochiTheme.colorScheme
     return when {
         item.isUrgent -> scheme.error
-        item.isPending && !item.hasDeadline -> scheme.error
         item.isPending && item.hasDeadline && item.remainMinutes <= 3 * 24 * 60 ->
             if (scheme.isDark) WarnDark else WarnLight
-        item.isPending && item.hasDeadline -> scheme.primary
+        item.isPending -> scheme.primary
         item.status == ChaoxingStatus.Reviewing ->
             if (scheme.isDark) WarnDark else WarnLight
         item.status == ChaoxingStatus.Finished ->
@@ -144,7 +143,7 @@ internal fun LazyListScope.homeworkItems(
             MochiEmptyState(
                 title = if (filter == HomeworkFilter.Pending) "暂无待完成作业" else "没有已完成作业",
                 message = if (filter == HomeworkFilter.Pending) {
-                    "当前学期内没有截止日期前未提交的作业。"
+                    "当前学期内没有未提交且可继续完成的作业。"
                 } else if (termCourses.isNotEmpty()) {
                     "已按本学期课表自动筛选，下拉可重新同步。"
                 } else {
@@ -158,7 +157,7 @@ internal fun LazyListScope.homeworkItems(
 
     val footer = if (termCourses.isNotEmpty()) {
         if (filter == HomeworkFilter.Pending) {
-            "仅展示截止日期内且未提交的本学期作业 · 按截止最早排序"
+            "仅展示本学期未提交且未截止的作业（含未设期限） · 按截止最早排序"
         } else {
             "仅展示与本学期课表匹配的作业 · 含待批阅 · 来源：超星学习通（只读）"
         }
