@@ -51,6 +51,28 @@ class HomeworkFilterTest {
     }
 
     @Test
+    fun `已完成按学科分组且组内待批阅优先`() {
+        val items = listOf(
+            ChaoxingHomework("w1", "实验一", "《Web程序设计》", ChaoxingStatus.Reviewing, ""),
+            ChaoxingHomework("w2", "实验二", "《Web程序设计》", ChaoxingStatus.Finished, ""),
+            ChaoxingHomework("o1", "作业一", "《操作系统》", ChaoxingStatus.Finished, ""),
+            ChaoxingHomework("o2", "作业二", "《操作系统》", ChaoxingStatus.Finished, ""),
+            ChaoxingHomework("old", "旧学期作业", "《旧课程》", ChaoxingStatus.Finished, ""),
+        )
+        val groups = finishedHomeworkGroupsOf(items, listOf("Web程序设计", "操作系统"))
+        assertEquals(listOf("《Web程序设计》", "《操作系统》"), groups.map { it.course })
+        assertEquals(listOf("w1", "w2"), groups[0].items.map { it.id })
+        assertEquals(listOf("o1", "o2"), groups[1].items.map { it.id })
+
+        val blank = finishedHomeworkGroupsOf(
+            listOf(ChaoxingHomework("x", "无课程作业", "", ChaoxingStatus.Finished, "")),
+            emptyList(),
+        )
+        assertEquals(listOf("未标注课程"), blank.map { it.course })
+        assertEquals(listOf("x"), blank[0].items.map { it.id })
+    }
+
+    @Test
     fun `已完成合并待批阅且待批阅排在前面`() {
         val items = listOf(
             ChaoxingHomework("fin", "已完成题", "《Web程序设计》", ChaoxingStatus.Finished, ""),

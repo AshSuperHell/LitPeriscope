@@ -38,6 +38,12 @@ internal fun filterCurrentTermHomeworks(
     termCourses: List<String>,
 ): List<ChaoxingHomework> = ChaoxingService.filterByCurrentTerm(items, termCourses)
 
+/** 已完成作业按学科分组；[course] 为空白时归入「未标注课程」。 */
+internal data class HomeworkCourseGroup(
+    val course: String,
+    val items: List<ChaoxingHomework>,
+)
+
 /**
  * 按筛选选项与排序规则得出最终展示的作业列表：
  * - 待完成：只留本学期内未提交且未截止（含未设期限）的作业，按截止最早排最上面，未设期限排最后；
@@ -56,3 +62,14 @@ internal fun visibleHomeworksOf(
                 .thenBy { it.name },
         )
 }
+
+/**
+ * 「已完成」按学科分组：组顺序沿用列表顺序（有待批阅的学科在前），
+ * 组内保持待批阅优先、再按作业名排序。
+ */
+internal fun finishedHomeworkGroupsOf(
+    items: List<ChaoxingHomework>,
+    termCourses: List<String>,
+): List<HomeworkCourseGroup> = visibleHomeworksOf(items, termCourses, HomeworkFilter.Finished)
+    .groupBy { it.course.trim().ifBlank { "未标注课程" } }
+    .map { (course, rows) -> HomeworkCourseGroup(course, rows) }

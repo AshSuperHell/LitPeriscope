@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,6 +27,7 @@ import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.list.MochiListSectionFooter
 import ui.feice.mochi.theme.MochiTheme
 
 internal fun homeworkSubtitleOf(
@@ -155,21 +160,50 @@ internal fun LazyListScope.homeworkItems(
         return
     }
 
-    val footer = if (termCourses.isNotEmpty()) {
-        if (filter == HomeworkFilter.Pending) {
+    val footer = when {
+        filter == HomeworkFilter.Pending && termCourses.isNotEmpty() ->
             "仅展示本学期未提交且未截止的作业（含未设期限） · 按截止最早排序"
-        } else {
-            "仅展示与本学期课表匹配的作业 · 含待批阅 · 来源：超星学习通（只读）"
-        }
-    } else {
-        "来源：超星学习通（只读）· 5 分钟内复用本地缓存"
+        filter == HomeworkFilter.Pending ->
+            "来源：超星学习通（只读）· 5 分钟内复用本地缓存"
+        termCourses.isNotEmpty() ->
+            "按学科分组 · 点学科展开 · 仅展示本学期匹配的作业 · 含待批阅"
+        else ->
+            "按学科分组 · 点学科展开 · 来源：超星学习通（只读）"
     }
 
-    item(key = "hw-list") {
-        MochiListSection(footer = footer) {
-            visible.forEach { item ->
-                HomeworkRow(item = item, onClick = { onOpenDetail(item) })
+    if (filter == HomeworkFilter.Pending) {
+        item(key = "hw-list") {
+            MochiListSection(footer = footer) {
+                visible.forEach { item ->
+                    HomeworkRow(item = item, onClick = { onOpenDetail(item) })
+                }
             }
+        }
+    } else {
+        finishedHomeworkGroupsOf(state.items, termCourses).forEach { group ->
+            item(key = "hw-course-${group.course}") {
+                var expanded by rememberSaveable { mutableStateOf(false) }
+                MochiListSection {
+                    MochiListRow(
+                        title = group.course,
+                        subtitle = courseGroupSubtitle(group),
+                        trailing = { HomeworkExpandIcon(expanded) },
+                        onClick = { expanded = !expanded },
+                    )
+                    if (expanded) {
+                        group.items.forEach { item ->
+                            HomeworkRow(
+                                item = item,
+                                onClick = { onOpenDetail(item) },
+                                showCourse = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "hw-footer") {
+            MochiListSectionFooter(footer)
         }
     }
 
@@ -178,14 +212,35 @@ internal fun LazyListScope.homeworkItems(
     }
 }
 
+private fun courseGroupSubtitle(group: HomeworkCourseGroup): String {
+    val reviewing = group.items.count { it.status == ChaoxingStatus.Reviewing }
+    return if (reviewing > 0) {
+        "${group.items.size} 项 · $reviewing 项待批阅"
+    } else {
+        "${group.items.size} 项"
+    }
+}
+
+/** 折叠指示：展开朝上、收起朝下。 */
+@Composable
+private fun HomeworkExpandIcon(open: Boolean) {
+    LitIcon(
+        name = if (open) LitIcons.ChevronUp else LitIcons.ChevronDown,
+        size = 16.dp,
+        tint = MochiTheme.colorScheme.onSurfaceVariant,
+        contentDescription = if (open) "收起" else "展开",
+    )
+}
+
 @Composable
 private fun HomeworkRow(
     item: ChaoxingHomework,
     onClick: () -> Unit,
+    showCourse: Boolean = true,
 ) {
     MochiListRow(
         title = item.name,
-        subtitle = item.course.ifBlank { null },
+        subtitle = if (showCourse) item.course.ifBlank { null } else null,
         trailing = {
             LitStatusPill(
                 text = item.pillText,
