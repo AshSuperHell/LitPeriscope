@@ -199,7 +199,11 @@ internal fun HomeworkDetailSheet(
                             )
                         }
                         Text(
-                            text = if (ignored) "右拉恢复" else "右拉忽略",
+                            text = if (ignored) {
+                                "右滑恢复，去[待完成]页面查看"
+                            } else {
+                                "右滑忽略，去[已忽略]页面查看"
+                            },
                             style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
                             color = MochiTheme.colorScheme.onSurfaceVariant,
                         )
