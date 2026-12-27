@@ -2,6 +2,7 @@ package com.luolit.app.data.charger
 
 import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.core.data.charger.ChargerService
+import com.luolit.app.core.data.net.text
 import com.luolit.app.data.DeviceLocation
 import com.luolit.app.data.Store
 import com.luolit.app.model.ChargerArea
@@ -518,14 +519,14 @@ class ChargerController internal constructor(
                     add(
                         CatalogCharger(
                             id = id,
-                            sn = item.optString("sn").trim(),
-                            name = item.optString("name").trim(),
+                            sn = item.text("sn"),
+                            name = item.text("name"),
                             stationId = stationId,
-                            stationName = item.optString("stationName").trim(),
-                            address = item.optString("address").trim(),
+                            stationName = item.text("stationName"),
+                            address = item.text("address"),
                             lat = item.doubleOrNull("lat"),
                             lng = item.doubleOrNull("lng"),
-                            totalPorts = item.optInt("totalPorts", 0),
+                            totalPorts = item.optInt("totalPorts", 0).coerceIn(0, 256),
                         ),
                     )
                 }

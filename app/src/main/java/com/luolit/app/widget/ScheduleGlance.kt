@@ -73,9 +73,9 @@ class ScheduleSingleGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val model = loadModel(context)
         val colors = loadColors(context)
+        AuthLog.record("Widget", "渲染单列 $id 今天${model.today.rows.size}行")
 
         provideContent {
-            AuthLog.record("Widget", "渲染单列 $id 今天${model.today.rows.size}行")
             SingleColumnCard(model, colors)
         }
     }

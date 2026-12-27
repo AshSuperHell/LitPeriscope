@@ -12,6 +12,7 @@ import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
+import com.luolit.app.core.data.net.text
 
 object BathService {
 
@@ -82,6 +83,9 @@ object BathService {
             JSONObject(raw).optJSONObject("data")?.optJSONArray("orderbathroomlist")?.length() ?: 0
         }.getOrDefault(0)
         val parsed = parseBathroomList(raw, today = today, now = now)
+        if (parsed.bathrooms.isEmpty() && parsed.activeOrder == null && parsed.history.isEmpty()) {
+            throw ApiException(false, "浴室返回空数据")
+        }
         val ms = System.currentTimeMillis() - t0
         val activeDay = parsed.activeOrder?.orderDate?.take(10)?.ifBlank { "-" } ?: "-"
         AuthLog.record(
@@ -164,33 +168,33 @@ object BathService {
         val root = runCatching { JSONObject(rawJson) }.getOrElse {
             throw ApiException(true, "浴室预约数据解析失败，请重新登录")
         }
-        val result = root.optString("result").trim()
+        val result = root.text("result")
         if (result != "000000") {
-            val msg = root.optString("message").trim()
+            val msg = root.text("message")
             throw ApiException(false, errorMessage(result, msg))
         }
-        val boilingRoom = root.optString("boilingRoom").trim()
-        val mySex = root.optString("mysex").trim()
-        val currTime = root.optString("currTime").trim()
+        val boilingRoom = root.text("boilingRoom")
+        val mySex = root.text("mysex")
+        val currTime = root.text("currTime")
         val groupObj = root.optJSONObject("grouptime") ?: JSONObject()
-        val delayMinutes = groupObj.optInt("delay", 0)
-        val girlGroup = groupObj.optInt("girl", 0)
-        val boyGroup = groupObj.optInt("boy", 0)
+        val delayMinutes = groupObj.optInt("delay", 0).coerceIn(0, 1440)
+        val girlGroup = groupObj.optInt("girl", 0).coerceIn(0, 1440)
+        val boyGroup = groupObj.optInt("boy", 0).coerceIn(0, 1440)
         val banObj = root.optJSONObject("bantime") ?: JSONObject()
-        val banGirl = banObj.optString("girl").trim()
-        val banBoy = banObj.optString("boy").trim()
+        val banGirl = banObj.text("girl")
+        val banBoy = banObj.text("boy")
 
         val data = root.optJSONObject("data") ?: JSONObject()
         val rawRooms = data.optJSONArray("bathroomlist") ?: JSONArray()
         val bathrooms = ArrayList<Bathroom>(rawRooms.length())
         for (i in 0 until rawRooms.length()) {
             val item = rawRooms.optJSONObject(i) ?: continue
-            val code = item.optString("bathroomcode").trim()
+            val code = item.text("bathroomcode")
             if (code.isBlank() || (boilingRoom.isNotBlank() && code == boilingRoom)) continue
-            val name = item.optString("bathroomname").trim().ifBlank { "浴室 $code" }
-            val sex = item.optString("sex").trim()
-            val openTime = item.optString("businessopentime").trim().ifBlank { "00:00" }
-            val closeTime = item.optString("businessclosetime").trim().ifBlank { "23:59" }
+            val name = item.text("bathroomname").ifBlank { "浴室 $code" }
+            val sex = item.text("sex")
+            val openTime = item.text("businessopentime").ifBlank { "00:00" }
+            val closeTime = item.text("businessclosetime").ifBlank { "23:59" }
             val (groupMin, banTime) = if (sex == "0") {
                 (girlGroup + delayMinutes) to banGirl
             } else {
@@ -231,22 +235,21 @@ object BathService {
         for (i in 0 until rawOrders.length()) {
             val item = rawOrders.optJSONObject(i) ?: continue
             if (isInactiveOrder(item)) continue
-            val code = item.optString("verificationcodestr").trim()
-                .ifBlank { item.optString("verificationcode").trim() }
+            val code = item.text("verificationcodestr").ifBlank { item.text("verificationcode") }
             if (code.isBlank()) continue
-            val orderDatetime = item.optString("orderdatetime").trim()
+            val orderDatetime = item.text("orderdatetime")
             val parsedDay = parseOrderDate(orderDatetime)
-            val beginTime = item.optString("orderbegintime").trim()
-            val endTime = item.optString("orderendtime").trim()
+            val beginTime = item.text("orderbegintime")
+            val endTime = item.text("orderendtime")
             val candidate = ActiveOrder(
-                orderNo = item.opt("orderno")?.toString()?.takeUnless { it == "null" }?.trim().orEmpty(),
-                bathroomCode = item.optString("bathroomcode").trim(),
-                bathroomName = item.optString("bathroomname").trim(),
+                orderNo = item.text("orderno"),
+                bathroomCode = item.text("bathroomcode"),
+                bathroomName = item.text("bathroomname"),
                 orderDate = orderDatetime,
                 beginTime = beginTime,
                 endTime = endTime,
                 verificationCode = code,
-                verificationType = item.optString("verificationtypestr").trim().ifBlank { "六位预约码" },
+                verificationType = item.text("verificationtypestr").ifBlank { "六位预约码" },
             )
             if (parsedDay == today) {
                 if (isSlotExpiredToday(beginTime, endTime, currMinutes)) continue
@@ -265,13 +268,12 @@ object BathService {
             val item = rawHistory.optJSONObject(i) ?: continue
             history.add(
                 HistoryOrder(
-                    bathroomName = item.optString("bathroomname").trim(),
-                    status = item.optString("revokestr").trim(),
-                    orderDate = item.optString("orderdatetime").trim(),
-                    beginTime = item.optString("orderbegintime").trim(),
-                    endTime = item.optString("orderendtime").trim(),
-                    verificationCode = item.optString("verificationcodestr").trim()
-                        .ifBlank { item.optString("verificationcode").trim() },
+                    bathroomName = item.text("bathroomname"),
+                    status = item.text("revokestr"),
+                    orderDate = item.text("orderdatetime"),
+                    beginTime = item.text("orderbegintime"),
+                    endTime = item.text("orderendtime"),
+                    verificationCode = item.text("verificationcodestr").ifBlank { item.text("verificationcode") },
                 ),
             )
         }
@@ -361,13 +363,13 @@ object BathService {
             throw ApiException(false, "剩余喷头数返回异常")
         }
         if (!root.optBoolean("success", false)) {
-            val msg = root.optString("message").trim().ifBlank { "获取喷头数量失败" }
+            val msg = root.text("message").ifBlank { "获取喷头数量失败" }
             throw ApiException(false, msg)
         }
         val rd = root.optJSONObject("resultData") ?: JSONObject()
-        val result = rd.optString("result").trim()
+        val result = rd.text("result")
         if (result != "000000") {
-            throw ApiException(false, errorMessage(result, rd.optString("message")))
+            throw ApiException(false, errorMessage(result, rd.text("message")))
         }
         val data = rd.optJSONObject("data") ?: JSONObject()
         return data.optInt("number", 0)
@@ -378,18 +380,17 @@ object BathService {
             return OrderResult(ok = false, message = "预约接口返回异常")
         }
         if (!root.optBoolean("success", false)) {
-            val msg = root.optString("message").trim().ifBlank { "预约失败" }
+            val msg = root.text("message").ifBlank { "预约失败" }
             return OrderResult(ok = false, message = msg)
         }
         val rd = root.optJSONObject("resultData") ?: JSONObject()
-        val result = rd.optString("result").trim()
+        val result = rd.text("result")
         if (result == "000000") {
             val data = rd.optJSONObject("data") ?: JSONObject()
-            val code = data.optString("verificationcode").trim()
-                .ifBlank { data.optString("verificationcodestr").trim() }
+            val code = data.text("verificationcode").ifBlank { data.text("verificationcodestr") }
             return OrderResult(ok = true, verificationCode = code, message = "预约成功", code = result)
         }
-        return OrderResult(ok = false, message = errorMessage(result, rd.optString("message")), code = result)
+        return OrderResult(ok = false, message = errorMessage(result, rd.text("message")), code = result)
     }
 
     fun parseRevokeResult(rawJson: String): Pair<Boolean, String> {
@@ -397,15 +398,15 @@ object BathService {
             return false to "取消预约返回异常"
         }
         if (!root.optBoolean("success", false)) {
-            val msg = root.optString("message").trim().ifBlank { "取消预约失败" }
+            val msg = root.text("message").ifBlank { "取消预约失败" }
             return false to msg
         }
         val rd = root.optJSONObject("resultData") ?: JSONObject()
-        val result = rd.optString("result").trim()
+        val result = rd.text("result")
         return if (result == "000000") {
             true to "已取消本次预约"
         } else {
-            false to errorMessage(result, rd.optString("message"))
+            false to errorMessage(result, rd.text("message"))
         }
     }
 
@@ -430,9 +431,9 @@ object BathService {
 
     private fun isInactiveOrder(item: JSONObject): Boolean {
         val status = listOf(
-            item.optString("revokestr"),
-            item.optString("orderstatusstr"),
-            item.optString("statusstr"),
+            item.text("revokestr"),
+            item.text("orderstatusstr"),
+            item.text("statusstr"),
         ).joinToString(" ").trim()
         if (status.isEmpty()) return false
         return status.contains("已取消") ||
@@ -545,7 +546,7 @@ object BathService {
                 throw ApiException(true, "浴室会话已失效，请打开官方澡堂页重试")
             }
             val root = runCatching { JSONObject(text) }.getOrNull()
-            if (root != null && !root.optBoolean("success", true) && root.optString("message").contains("资源受限")) {
+            if (root != null && !root.optBoolean("success", true) && root.text("message").contains("资源受限")) {
                 AuthLog.record("BathService", "post resource-restricted keys=${AuthLog.cookieKeys(cookie)}")
                 throw ApiException(true, "浴室会话已失效，请打开官方澡堂页重试")
             }

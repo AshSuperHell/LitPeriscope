@@ -39,6 +39,13 @@ object DataService {
     fun anchorMonday(today: LocalDate): LocalDate = WeekAnchor.anchorMonday(today)
 
     data class RefreshResult(val snapshot: Snapshot, val refreshedExamTerms: Set<String>) {
+        fun validate() {
+            if (snapshot.data.weeks.none { it.lessons.isNotEmpty() }) {
+                throw ApiException(false, "教务返回空课表，已保留本地数据")
+            }
+            validateGrades(snapshot.data.grades, snapshot.user)
+        }
+
         fun withCachedExams(cached: Snapshot?): Snapshot {
             val id = snapshot.user.id
             if (cached == null || id.isBlank() || !id.equals(cached.user.id, ignoreCase = true)) {
@@ -141,13 +148,23 @@ object DataService {
             source = "app",
         )
 
-        val first = gradeRows.firstOrNull()
-        val user = if (first != null) {
-            User(LitApi.str(first, "xsxm"), LitApi.str(first, "xsbh"))
-        } else {
-            User()
-        }
+        val user = gradeOwner(gradeRows)
         return RefreshResult(Snapshot(data, user), examsByTerm.keys)
+    }
+
+    fun gradeOwner(rows: List<JsonObject>): User = rows.firstNotNullOfOrNull { row ->
+        val name = LitApi.str(row, "xsxm")
+        val id = LitApi.str(row, "xsbh")
+        if (name.isNotBlank() && id.isNotBlank()) User(name, id) else null
+    } ?: User()
+
+    fun validateGrades(grades: Grades, user: User) {
+        if (grades.terms.none { it.items.isNotEmpty() }) {
+            throw ApiException(false, "教务返回空成绩，已保留本地数据")
+        }
+        if (user.name.isBlank() || user.id.isBlank()) {
+            throw ApiException(false, "教务未返回学生身份，已保留本地数据")
+        }
     }
 
 
@@ -270,21 +287,23 @@ object DataService {
         if (rawDay.length < 10 || code.isEmpty()) return null
         val day = runCatching { LocalDate.parse(rawDay.substring(0, 10)) }.getOrNull() ?: return null
         val se = parseSections(code)
-        if (se[0] == 0) return null
+        if (se[0] !in 1..24 || se[1] !in se[0]..24) return null
 
-        val xq = LitApi.str(row, "xq")
+        val xq = LitApi.int(row, "xq").takeIf { it in 1..7 } ?: day.dayOfWeek.value
+        val course = LitApi.str(row, "kcmc").ifBlank { return null }
+        val week = LitApi.int(row, "zc").takeIf { it in 1..60 } ?: return null
         return Lesson(
             date = day.toString(),
-            weekday = if (TermCode.isDigits(xq)) xq.toInt() else day.dayOfWeek.value,
+            weekday = xq,
             startTime = shorten(LitApi.str(row, "qssj")),
             endTime = shorten(LitApi.str(row, "jssj")),
             startSection = se[0],
             endSection = se[1],
             periods = maxOf(1, se[1] - se[0] + 1),
-            course = LitApi.str(row, "kcmc"),
+            course = course,
             teacher = LitApi.str(row, "teaxms"),
             place = placeOf(LitApi.str(row, "jxcdmc"), LitApi.str(row, "xqmc")),
-            week = LitApi.int(row, "zc"),
+            week = week,
         )
     }
 
@@ -313,19 +332,20 @@ object DataService {
     fun buildGrades(rows: List<JsonObject>): Grades {
         val terms = sortedMapOf<String, MutableList<JsonObject>>(compareByDescending { it })
         for (row in rows) {
+            if (LitApi.str(row, "kcmc").isBlank()) continue
             val name = LitApi.str(row, "xnxqmc").ifBlank { "未知学期" }
             terms.getOrPut(name) { mutableListOf() }.add(row)
         }
 
         val termList = terms.map { (name, list) ->
             val items = list.sortedBy { LitApi.str(it, "kcmc") }.map { r ->
-                val score = LitApi.num(r, "zcjfs")
+                val score = LitApi.num(r, "zcjfs")?.takeIf { it in 0.0..100.0 }
                 GradeItem(
                     course = LitApi.str(r, "kcmc").ifBlank { "-" },
-                    credit = round2(LitApi.num(r, "xf") ?: 0.0),
+                    credit = round2(LitApi.num(r, "xf")?.takeIf { it in 0.0..100.0 } ?: 0.0),
                     score = score,
                     scoreText = if (score == null) LitApi.str(r, "cjfsmc") else "",
-                    gp = LitApi.num(r, "cjjd"),
+                    gp = LitApi.num(r, "cjjd")?.takeIf { it in 0.0..10.0 },
                 )
             }
             GradeTerm(name, termLabelFromName(name), items, statOf(items))

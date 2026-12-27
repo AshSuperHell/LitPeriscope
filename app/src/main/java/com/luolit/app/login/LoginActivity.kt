@@ -25,6 +25,7 @@ import androidx.activity.OnBackPressedCallback
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.jw.JwAuth
 import com.luolit.app.core.data.net.LitApi
+import com.luolit.app.core.data.net.text
 import com.luolit.app.core.data.net.LitHttp
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.core.model.User
@@ -125,6 +126,8 @@ class LoginActivity : ComponentActivity() {
         }
         web = webView
         webView.settings.apply {
+            allowFileAccess = false
+            allowContentAccess = false
             javaScriptEnabled = true
             domStorageEnabled = true
             userAgentString = LitApi.UA
@@ -196,14 +199,14 @@ class LoginActivity : ComponentActivity() {
         if (lastInjectedUrl == url) return
         lastInjectedUrl = url
 
-        if (url.contains("ids.lit.edu.cn/authserver")) {
+        if (SchoolWebHosts.isCasCredentialUrl(url)) {
             view.evaluateJavascript(
                 casFillScript(ssoCredentials, "LuolitBridge.saveFormCredentials('sso', u.value, p.value)"),
                 null,
             )
             return
         }
-        if (!url.startsWith(LitApi.BASE)) return
+        if (!SchoolWebHosts.isHttpsHost(url, java.net.URI(LitApi.BASE).host)) return
         val creds = credentials
         val canAutoSubmit = creds != null && !autoDone
         Log.i(TAG, "注入教务填表/记忆脚本：$url hasCreds=${creds != null}")
@@ -216,6 +219,7 @@ class LoginActivity : ComponentActivity() {
         val shouldFill = creds != null
         return """
             (function(){
+              if(location.protocol!=='https:' || location.hostname!=='${java.net.URI(LitApi.BASE).host}' || location.port) return;
               var lastEdu='';
               var capture=function(){
                 var u=document.querySelector('#L_account'), p=document.querySelector('#L_pass');
@@ -357,7 +361,7 @@ class LoginActivity : ComponentActivity() {
             return
         }
         val code = result.optInt("code", -1)
-        val message = result.optString("message")
+        val message = result.text("message")
         Log.i(TAG, "登录结果 code=$code message=$message")
 
         when {
@@ -584,26 +588,18 @@ class LoginActivity : ComponentActivity() {
 
     private fun persistVerifiedCredentials() {
         val secretStore = SecretStore(applicationContext)
-        val pref = Store(applicationContext).preference
         pendingEduCreds?.let { creds ->
             val saved = runCatching {
                 secretStore.remember(SecretStore.Scope.Edu, creds.account, creds.password)
             }.getOrDefault(false)
-            if (saved) pref.eduAutoLoginOn = true
             AuthLog.record("JwLogin", "save edu creds ok=$saved")
         }
         pendingSsoCreds?.let { creds ->
             val saved = runCatching {
-                secretStore.remember(SecretStore.Scope.Sso, creds.account, creds.password)
+                kotlinx.coroutines.runBlocking {
+                    (application as com.luolit.app.LitApplication).container.sso.saveCredentials(creds)
+                }
             }.getOrDefault(false)
-            if (saved) {
-                pref.eduAutoLoginOn = true
-                pref.ssoAutoLoginOn = true
-                pref.ssoAutoBlockedReason = ""
-                pref.ssoAutoLastFailAt = 0L
-                pref.ssoAutoLastOkAt = 0L
-                pref.ssoAutoLoginCount = 0
-            }
             AuthLog.record("JwLogin", "save sso creds ok=$saved")
         }
     }
@@ -641,7 +637,7 @@ class LoginActivity : ComponentActivity() {
         private const val MAX_REFETCH = 3
 
         internal fun isEduLoggedInUrl(url: String?): Boolean {
-            if (url.isNullOrBlank() || !url.startsWith(LitApi.BASE)) return false
+            if (url == null || !SchoolWebHosts.isHttpsHost(url, LitApi.HOST)) return false
             val path = runCatching { java.net.URI(url).path }.getOrNull().orEmpty()
             return path.contains("/new/") && !path.contains("login", ignoreCase = true)
         }

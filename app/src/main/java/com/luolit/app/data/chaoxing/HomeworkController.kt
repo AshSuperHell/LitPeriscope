@@ -224,7 +224,7 @@ class HomeworkController(
     }
 
     fun reset() {
-        loadJob?.cancel()
+        resetBusy()
         cacheLoaded = false
         cachedDay = ""
         cachedVersion = 0
@@ -239,6 +239,12 @@ class HomeworkController(
             } catch (_: Exception) {
             }
         }
+    }
+
+    fun resetBusy() {
+        loadJob?.cancel()
+        loadJob = null
+        _ui.update { it.copy(busy = false) }
     }
 
     private fun readCache(): CachePayload? {

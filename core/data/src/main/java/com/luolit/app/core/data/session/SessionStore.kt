@@ -1,10 +1,12 @@
 package com.luolit.app.core.data.session
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.core.data.security.SyncSecret
+import java.io.IOException
 
 //cookie 的加密 cookie 用 SyncSecret（Android Keystore 里一把不可导出的 AES-256，AES/GCM）加密后落盘。
 //旧版是明文存 SharedPreferences，所以这里带一次迁移：第一次读到明文时加密写回、删掉原文。
@@ -13,8 +15,9 @@ class SessionStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    //明文（解密后）缓存，避免每次读 cookie 都动一次 Keystore。
-    private val cache = HashMap<String, String>(4)
+    //密文变化时丢弃解密缓存，其他 Store 写入的新会话立即可读。
+    private data class CachedSecret(val encrypted: String, val plain: String)
+    private val cache = HashMap<String, CachedSecret>(4)
 
     val secrets by lazy { SecretStore(appContext) }
 
@@ -32,40 +35,49 @@ class SessionStore(context: Context) {
             is Boolean -> raw
             else -> false
         }
-        set(value) = prefs.edit { putString(KEY_EDU_EVER_LOGGED_IN, if (value) "on" else "off") }
+        set(value) = commit { putString(KEY_EDU_EVER_LOGGED_IN, if (value) "on" else "off") }
 
     val eduExpected: Boolean
         get() = loggedIn || sessionExpired || eduEverLoggedIn
 
     var eduCachePending: Boolean
         get() = num(KEY_EDU_CACHE_PENDING, 0L) != 0L
-        set(value) = prefs.edit { putLong(KEY_EDU_CACHE_PENDING, if (value) 1L else 0L) }
+        set(value) = commit { putLong(KEY_EDU_CACHE_PENDING, if (value) 1L else 0L) }
 
     fun startEduSession(cookie: String) {
-        eduCachePending = true
-        eduEverLoggedIn = true
-        this.cookie = cookie
-        sessionExpired = false
+        writeSecret(KEY_COOKIE, cookie) {
+            putLong(KEY_EDU_CACHE_PENDING, 1L)
+            putString(KEY_EDU_EVER_LOGGED_IN, "on")
+            remove(KEY_EXPIRED)
+        }
+    }
+
+    fun renewEduSession(cookie: String) {
+        writeSecret(KEY_COOKIE, cookie) {
+            putString(KEY_EDU_EVER_LOGGED_IN, "on")
+            remove(KEY_EXPIRED)
+        }
     }
 
     fun expireEduSession() {
-        eduCachePending = true
-        cookie = ""
-        sessionExpired = true
+        writeSecret(KEY_COOKIE, "") {
+            putLong(KEY_EDU_CACHE_PENDING, 1L)
+            putLong(KEY_EXPIRED, System.currentTimeMillis())
+        }
     }
 
     var sessionExpired: Boolean
         get() = num(KEY_EXPIRED, 0L) > 0L
-        set(value) = prefs.edit { putLong(KEY_EXPIRED, if (value) System.currentTimeMillis() else 0L) }
+        set(value) = commit { putLong(KEY_EXPIRED, if (value) System.currentTimeMillis() else 0L) }
 
 
     var userName: String
         get() = str(KEY_NAME)
-        set(value) = prefs.edit { putString(KEY_NAME, value) }
+        set(value) = commit { putString(KEY_NAME, value) }
 
     var userId: String
         get() = str(KEY_ID)
-        set(value) = prefs.edit { putString(KEY_ID, value) }
+        set(value) = commit { putString(KEY_ID, value) }
 
 
     var cardCookie: String
@@ -110,9 +122,7 @@ class SessionStore(context: Context) {
 
 
     fun clearCookie() {
-        writeSecret(KEY_COOKIE, "")
-        sessionExpired = false
-        prefs.edit {
+        writeSecret(KEY_COOKIE, "") {
             remove(KEY_EXPIRED)
             remove(KEY_EDU_CACHE_PENDING)
             remove(KEY_EDU_EVER_LOGGED_IN)
@@ -128,14 +138,11 @@ class SessionStore(context: Context) {
     }
 
     fun clearCard() {
-        writeSecret(KEY_CARD_COOKIE, "")
-        prefs.edit { remove(KEY_CARD_EVER_BOUND) }
+        writeSecret(KEY_CARD_COOKIE, "") { remove(KEY_CARD_EVER_BOUND) }
     }
 
     fun clearAll() {
-        listOf(KEY_COOKIE, KEY_CARD_COOKIE, KEY_XSFW_COOKIE, KEY_ZHYD_COOKIE)
-            .forEach { writeSecret(it, "") }
-        prefs.edit {
+        clearSecrets(listOf(KEY_COOKIE, KEY_CARD_COOKIE, KEY_XSFW_COOKIE, KEY_ZHYD_COOKIE)) {
             remove(KEY_EXPIRED)
             remove(KEY_EDU_CACHE_PENDING)
             remove(KEY_EDU_EVER_LOGGED_IN)
@@ -146,42 +153,64 @@ class SessionStore(context: Context) {
     }
 
 
-    //迁移只发生一次，之后走缓存。
-    private fun secret(key: String): String {
-        cache[key]?.let { return it }
-
+    private fun secret(key: String): String = synchronized(secretLock) {
         val encrypted = prefs.getString(key + SUFFIX, null)
         if (!encrypted.isNullOrEmpty()) {
+            cache[key]?.takeIf { it.encrypted == encrypted }?.let { return@synchronized it.plain }
             val plain = SyncSecret.decrypt(encrypted)
             if (plain.isNotEmpty()) {
-                cache[key] = plain
-                return plain
+                cache[key] = CachedSecret(encrypted, plain)
+                return@synchronized plain
             }
-            prefs.edit { remove(key + SUFFIX) }
-            return ""
+            cache.remove(key)
+            return@synchronized ""
         }
-
+        cache.remove(key)
         val legacy = prefs.getString(key, null)
-        if (legacy.isNullOrEmpty()) return ""
-
-        writeSecret(key, legacy)
-        return legacy
+        if (legacy.isNullOrEmpty()) return@synchronized ""
+        if (prefs.contains(key)) {
+            val blob = SyncSecret.encrypt(legacy)
+            if (blob.isNotEmpty()) {
+                commit { remove(key); putString(key + SUFFIX, blob) }
+                cache[key] = CachedSecret(blob, legacy)
+            }
+        }
+        legacy
     }
 
-    //false 表示 Keystore 不可用、退回了明文。
-    private fun writeSecret(key: String, value: String): Boolean {
-        cache[key] = value
-        prefs.edit { remove(key) }
-        if (value.isEmpty()) {
-            prefs.edit { remove(key + SUFFIX) }
-            return true
+    private fun writeSecret(
+        key: String,
+        value: String,
+        extra: SharedPreferences.Editor.() -> Unit = {},
+    ) = synchronized(secretLock) {
+        cache.remove(key)
+        val blob = if (value.isEmpty()) "" else SyncSecret.encrypt(value)
+        commit {
+            remove(key)
+            remove(key + SUFFIX)
+            if (blob.isNotEmpty()) putString(key + SUFFIX, blob)
+            else if (value.isNotEmpty()) putString(key, value)
+            extra()
         }
-        val blob = SyncSecret.encrypt(value)
-        if (blob.isEmpty()) {
-            prefs.edit().putString(key, value).commit()
-            return false
+        if (blob.isNotEmpty()) cache[key] = CachedSecret(blob, value)
+        Unit
+    }
+
+    private fun clearSecrets(keys: List<String>, extra: SharedPreferences.Editor.() -> Unit) {
+        synchronized(secretLock) {
+            keys.forEach(cache::remove)
+            commit {
+                keys.forEach {
+                    remove(it)
+                    remove(it + SUFFIX)
+                }
+                extra()
+            }
         }
-        return prefs.edit().putString(key + SUFFIX, blob).commit()
+    }
+
+    private fun commit(change: SharedPreferences.Editor.() -> Unit) {
+        if (!prefs.edit().apply(change).commit()) throw IOException("无法保存本机会话")
     }
 
     private fun str(key: String, def: String = ""): String = prefs.all[key] as? String ?: def
@@ -189,6 +218,7 @@ class SessionStore(context: Context) {
     private fun num(key: String, def: Long): Long = (prefs.all[key] as? Number)?.toLong() ?: def
 
     private companion object {
+        val secretLock = Any()
         const val FILE = "litkb"
         const val SUFFIX = ".enc"
         const val KEY_COOKIE = "cookie"

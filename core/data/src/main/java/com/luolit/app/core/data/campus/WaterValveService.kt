@@ -4,6 +4,7 @@ import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
+import com.luolit.app.core.data.net.text
 import java.net.URLEncoder
 import org.json.JSONArray
 import org.json.JSONObject
@@ -222,20 +223,20 @@ object WaterValveService {
     fun parseBoundDevices(rawJson: String): List<BoundDevice> {
         val root = checkCommonJson(rawJson)
         if (!root.optBoolean("success", true)) {
-            val msg = root.optString("message").trim()
+            val msg = root.text("message")
             if (msg.contains("资源受限")) throw ApiException(true, AUTH_ERROR)
             throw ApiException(false, msg.ifBlank { "获取绑定设备失败" })
         }
         val rd = root.optJSONObject("resultData") ?: return emptyList()
-        val result = rd.optString("result").trim()
+        val result = rd.text("result")
         if (result.isNotEmpty() && result != "000000") {
-            throw ApiException(false, errorMessage(result, rd.optString("message")))
+            throw ApiException(false, errorMessage(result, rd.text("message")))
         }
         val arr = rd.optJSONArray("data") ?: return emptyList()
         val seen = LinkedHashSet<String>()
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
-            val code = item.optString("poscode").trim()
+            val code = item.text("poscode")
             if (code.isNotEmpty()) seen.add(code)
         }
         return seen.map { BoundDevice(it) }
@@ -244,21 +245,20 @@ object WaterValveService {
     fun parseOpenValveResult(rawJson: String): ValveResult {
         val root = checkCommonJson(rawJson)
         if (!root.optBoolean("success", false)) {
-            val msg = root.optString("message").trim()
+            val msg = root.text("message")
             return ValveResult(ok = false, message = msg.ifBlank { "开阀失败" })
         }
         val rd = root.optJSONObject("resultData") ?: JSONObject()
-        val result = rd.optString("result").trim()
+        val result = rd.text("result")
         if (result == "000000") {
             val dataObj = rd.optJSONObject("data")
-            val appId = rd.optString("openappid").trim()
-                .ifBlank { dataObj?.optString("openappid")?.trim().orEmpty() }
+            val appId = rd.text("openappid").ifBlank { dataObj?.text("openappid").orEmpty() }
             return ValveResult(ok = true, code = result, message = "已开启水阀", openAppId = appId)
         }
         return ValveResult(
             ok = false,
             code = result,
-            message = errorMessage(result, rd.optString("message")),
+            message = errorMessage(result, rd.text("message")),
         )
     }
 
@@ -266,7 +266,7 @@ object WaterValveService {
     fun parseEndUseResult(rawJson: String): ValveResult {
         val root = checkCommonJson(rawJson)
         if (!root.optBoolean("success", false)) {
-            val msg = root.optString("message").trim()
+            val msg = root.text("message")
             if (isAlreadyClosedMessage(msg)) {
                 return ValveResult(
                     ok = true,
@@ -277,8 +277,8 @@ object WaterValveService {
             return ValveResult(ok = false, message = "关阀失败：${msg.ifBlank { "请终端关阀" }}")
         }
         val rd = root.optJSONObject("resultData") ?: JSONObject()
-        val result = rd.optString("result").trim()
-        val msg = rd.optString("message").trim()
+        val result = rd.text("result")
+        val msg = rd.text("message")
         if (result == "000000") {
             return ValveResult(ok = true, code = result, message = "已远程关闭水阀")
         }
@@ -301,12 +301,12 @@ object WaterValveService {
         val root = checkCommonJson(rawJson)
         val fallbackFail = if (isUnbind) "解绑失败" else "绑定失败"
         if (!root.optBoolean("success", false)) {
-            val msg = root.optString("message").trim()
+            val msg = root.text("message")
             return ValveResult(ok = false, message = msg.ifBlank { fallbackFail })
         }
         val rd = root.optJSONObject("resultData") ?: JSONObject()
-        val result = rd.optString("result").trim()
-        val msg = rd.optString("message").trim()
+        val result = rd.text("result")
+        val msg = rd.text("message")
         if (result == "000000") {
             val okMsg = if (isUnbind) {
                 "已解除设备绑定"
@@ -337,8 +337,8 @@ object WaterValveService {
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
             out += UnclosedRecord(
-                poscode = item.optString("poscode").trim(),
-                openAppId = item.optString("openappid").trim(),
+                poscode = item.text("poscode"),
+                openAppId = item.text("openappid"),
             )
         }
         return out
@@ -376,7 +376,7 @@ object WaterValveService {
         val root = runCatching { JSONObject(rawJson) }.getOrElse {
             throw ApiException(true, AUTH_ERROR)
         }
-        if (!root.optBoolean("success", true) && root.optString("message").contains("资源受限")) {
+        if (!root.optBoolean("success", true) && root.text("message").contains("资源受限")) {
             throw ApiException(true, AUTH_ERROR)
         }
         return root
@@ -440,7 +440,7 @@ object WaterValveService {
                 throw ApiException(true, AUTH_ERROR)
             }
             val root = runCatching { JSONObject(text) }.getOrNull()
-            if (root != null && !root.optBoolean("success", true) && root.optString("message").contains("资源受限")) {
+            if (root != null && !root.optBoolean("success", true) && root.text("message").contains("资源受限")) {
                 AuthLog.record(TAG, "post resource-restricted keys=${AuthLog.cookieKeys(cookie)}")
                 throw ApiException(true, AUTH_ERROR)
             }

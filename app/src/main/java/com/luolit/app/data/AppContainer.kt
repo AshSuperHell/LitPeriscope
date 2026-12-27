@@ -67,7 +67,7 @@ class AppContainer(val store: Store) {
                 power.reload()
                 checkin.reload()
                 edu.reloadFromStore()
-                eduAuth.reset()
+                eduAuth.reload()
                 sso.reload()
             }
             it.onChanged = { dav.autoSync(setOf(SyncChannel.Prefs)) }
@@ -91,10 +91,22 @@ class AppContainer(val store: Store) {
             it.onCardStale = { card.refresh() }
             it.onPowerStale = { power.fetch() }
             it.onCheckinStale = { checkin.refreshStatus() }
+            it.onSessionChanged = ::resetSessionBusy
             eduAuth.onLoginSucceeded = { it.onAutoLoginSucceeded() }
             eduAuth.onRefreshRequested = { silent -> it.refresh(silent = silent) }
             eduAuth.onSsoChanged = { sso.reload() }
         }
+    }
+
+    fun resetSessionBusy() {
+        edu.resetBusy()
+        card.resetBusy()
+        power.resetBusy()
+        checkin.resetBusy()
+        bath.resetBusy()
+        homework.resetBusy()
+        sso.resetBusy()
+        eduAuth.reset()
     }
 
     val checkin: CheckinController by lazy {
@@ -133,7 +145,19 @@ class AppContainer(val store: Store) {
         BathController(store, events, gate, appScope, card)
     }
 
-    val sso: SsoController by lazy { SsoController(store, events, gate, appScope) }
+    val sso: SsoController by lazy {
+        SsoController(store, events, gate, appScope).also {
+            it.onAccountChanged = {
+                resetSessionBusy()
+                card.reset()
+                power.reset()
+                bath.reset()
+                checkin.reset()
+                homework.reset()
+                edu.reloadFromStore()
+            }
+        }
+    }
 
     val campus: CampusCoordinator by lazy {
         CampusCoordinator(store, events, gate, appScope, card, power, bath, sso)

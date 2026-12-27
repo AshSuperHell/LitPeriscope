@@ -4,6 +4,7 @@ import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -18,18 +19,45 @@ object UpdateDownloader {
 
     //APK 至少这么大；更小的包一定是错误页或半截文件，不该交给安装器。
     private const val MinApkBytes = 512 * 1024L
+    private const val MaxApkBytes = 256 * 1024 * 1024L
 
     private val downloadClient by lazy {
         LitHttp.newClient {
             connectTimeout(5, TimeUnit.SECONDS)
             readTimeout(20, TimeUnit.SECONDS)
             followRedirects(true)
-            followSslRedirects(true)
+            followSslRedirects(false)
         }
     }
 
     data class Progress(val downloaded: Long, val total: Long) {
         val percent: Int? get() = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else null
+    }
+
+    suspend fun downloadVerified(
+        urls: List<String>,
+        target: File,
+        expectedSha256: String,
+        onProgress: (Progress) -> Unit,
+    ): File = download(UpdateChecker.expandDownloadCandidates(urls), target, onProgress) { url, file, progress ->
+        downloadSingle(url, file, progress).also { verifySha256(it, expectedSha256) }
+    }
+
+    suspend fun verifySha256(file: File, expected: String) = withContext(Dispatchers.IO) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                coroutineContext.ensureActive()
+                val size = input.read(buffer)
+                if (size < 0) break
+                digest.update(buffer, 0, size)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!actual.equals(expected, ignoreCase = true)) {
+            throw ApiException(false, "安装包 SHA-256 与官方发布不一致")
+        }
     }
 
     suspend fun download(
@@ -69,8 +97,6 @@ object UpdateDownloader {
         throw lastError ?: ApiException(false, "下载失败，请重试")
     }
 
-    //回调在 IO 线程上，界面侧只管写状态。
-    //只接受 https：更新地址来自 Gitee / GitHub API 或内置 HTTPS 镜像前缀，宁可失败也不要明文下载一个安装包。
     suspend fun download(
         url: String,
         target: File,
@@ -110,6 +136,7 @@ object UpdateDownloader {
                 }
                 val body = response.body
                 val total = body.contentLength()
+                if (total > MaxApkBytes) throw ApiException(false, "安装包超过大小限制")
                 onProgress(Progress(0L, total))
                 var done = 0L
                 body.byteStream().use { input ->
@@ -119,6 +146,7 @@ object UpdateDownloader {
                             coroutineContext.ensureActive()
                             val read = input.read(buffer)
                             if (read < 0) break
+                            if (done + read > MaxApkBytes) throw ApiException(false, "安装包超过大小限制")
                             output.write(buffer, 0, read)
                             done += read
                             onProgress(Progress(done, total))

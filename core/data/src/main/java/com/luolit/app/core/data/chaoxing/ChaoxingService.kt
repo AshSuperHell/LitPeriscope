@@ -90,6 +90,7 @@ data class ChaoxingHomework(
         val minutes = numberBefore("分钟", text)
         return when {
             days != null && days > 0 -> "剩 ${days} 天"
+            hours != null && hours >= 24 -> "剩 ${hours / 24} 天"
             hours != null && hours > 0 -> "剩 ${hours} 小时"
             minutes != null && minutes > 0 -> "剩 ${minutes} 分钟"
             else -> text.ifBlank { "待提交" }

@@ -20,14 +20,18 @@ import com.luolit.app.model.CardUiState
 import com.luolit.app.notify.KeepAliveScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class CardController(
@@ -41,6 +45,9 @@ class CardController(
     private var rechargeJob: Job? = null
     private var tradesJob: Job? = null
     private var statusJob: Job? = null
+    private val fetchMutex = Mutex()
+    private var inFlightFetch: Deferred<CardApi.CardInfo>? = null
+    private var inFlightFetchGen: Int = -1
 
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<CardUiState> = _ui.asStateFlow()
@@ -84,10 +91,18 @@ class CardController(
     }
 
     fun reset() {
+        resetBusy()
+        _ui.value = CardUiState()
+    }
+
+    fun resetBusy() {
         rechargeJob?.cancel()
         tradesJob?.cancel()
         statusJob?.cancel()
-        _ui.value = CardUiState()
+        inFlightFetch?.cancel()
+        inFlightFetch = null
+        inFlightFetchGen = -1
+        _ui.update { it.copy(busy = false, recharging = false, tradesBusy = false, statusBusy = false) }
     }
 
 
@@ -180,6 +195,41 @@ class CardController(
     //先用当前 ecard 会话读余额；若提示会话过期（auth = true），仅在 ids.lit.edu.cn 仍有有效 TGC 时走隐身 WebView 静默换取新 JSESSIONID，不触发动态验证码； 无 TGC 时退到保存过密码的自动重登，再不行就直接短路返回失效。
     suspend fun fetchOrRenew(cookie: String, idsCookie: String, forceRenew: Boolean = false): CardApi.CardInfo {
         val gen = gate.current()
+        if (!forceRenew) {
+            val shared = fetchMutex.withLock {
+                val existing = inFlightFetch
+                if (existing != null && existing.isActive && inFlightFetchGen == gen) {
+                    existing
+                } else {
+                    val created = scope.async {
+                        fetchOrRenewImpl(cookie, idsCookie, forceRenew = false, gen = gen)
+                    }
+                    inFlightFetch = created
+                    inFlightFetchGen = gen
+                    created.invokeOnCompletion {
+                        scope.launch {
+                            fetchMutex.withLock {
+                                if (inFlightFetch === created) {
+                                    inFlightFetch = null
+                                    inFlightFetchGen = -1
+                                }
+                            }
+                        }
+                    }
+                    created
+                }
+            }
+            return shared.await()
+        }
+        return fetchOrRenewImpl(cookie, idsCookie, forceRenew = true, gen = gen)
+    }
+
+    private suspend fun fetchOrRenewImpl(
+        cookie: String,
+        idsCookie: String,
+        forceRenew: Boolean,
+        gen: Int,
+    ): CardApi.CardInfo {
         if (!forceRenew && cookie.isNotBlank()) {
             val first = runCatching { withContext(Dispatchers.IO) { CardService.fetch(cookie) } }
             first.getOrNull()?.let {
@@ -308,6 +358,10 @@ class CardController(
             try {
                 val list = fetchTradesOrRenew(beginDate, endDate, idsCookie, gen)
                 if (!gate.isCurrent(gen)) return@launch
+                if (list.isEmpty()) {
+                    _ui.update { it.copy(tradesBusy = false, tradesError = "本次未返回消费流水") }
+                    return@launch
+                }
                 val fetchedAt = System.currentTimeMillis()
                 withContext(Dispatchers.IO) {
                     store.writeCardTrades(list, targetDays, fetchedAt)

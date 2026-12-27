@@ -139,7 +139,7 @@ class CampusCoordinator(
         bath.reset()
         WebSession.clear()
         CasAutoAuth.clearAutoBlockState(store, clearOkGap = true)
-        scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
+        store.session.secrets.forget(SecretStore.Scope.Sso)
         store.preference.autoCardRefreshOn = false
         sso.reset()
         events.toast(message)

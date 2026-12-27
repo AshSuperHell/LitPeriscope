@@ -23,6 +23,9 @@ class CheckinReminderReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext ?: context
         AuthLog.attach(appContext)
         val store = Store(appContext)
+        val gate = (appContext as? com.luolit.app.LitApplication)?.container?.gate
+        val generation = gate?.current()
+        val isCurrent = { generation == null || gate.isCurrent(generation) }
         if (!store.preference.checkinReminderOn) {
             CheckinReminderScheduler.sync(appContext, store)
             return
@@ -50,11 +53,11 @@ class CheckinReminderReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val finished = withTimeoutOrNull(TIMEOUT_MS) {
-                    evaluateAndNotify(appContext, store, today)
+                    evaluateAndNotify(appContext, store, today, isCurrent)
                     true
                 }
                 //超时不能静默吞掉：换票或网络慢时回退到兜底通知，避免考勤日完全漏提醒。
-                if (finished == null && store.preference.checkinReminderLastDate != today) {
+                if (finished == null && isCurrent() && store.preference.checkinReminderLastDate != today) {
                     AuthLog.record("Checkin", "20:35 timeout fallback notify")
                     store.preference.checkinReminderLastDate = today
                     AppNotifier.notifyCheckin(
@@ -75,7 +78,7 @@ class CheckinReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    private suspend fun evaluateAndNotify(context: Context, store: Store, today: String) {
+    private suspend fun evaluateAndNotify(context: Context, store: Store, today: String, isCurrent: () -> Boolean) {
         var cookie = store.session.xsfwCookie
         var fetched = if (XsfwService.hasSession(cookie)) {
             runCatching { XsfwService.fetchStatusWithCookie(cookie) }.getOrNull()
@@ -84,6 +87,7 @@ class CheckinReminderReceiver : BroadcastReceiver() {
         }
         if (fetched == null) {
             val obtained = CasSso.withXsfwRenewLock {
+                if (!isCurrent()) return@withXsfwRenewLock null
                 val hasTgc = CasSso.hasTgc(CasSso.readIdsCookie())
                 var session = if (hasTgc) XsfwWebSession.obtain(context) else null
                 if (session.isNullOrBlank()) {
@@ -99,6 +103,7 @@ class CheckinReminderReceiver : BroadcastReceiver() {
             }
         }
 
+        if (!isCurrent()) return
         if (fetched == null) {
             AuthLog.record("Checkin", "20:35 fallback notify (session unavailable)")
             store.preference.checkinReminderLastDate = today

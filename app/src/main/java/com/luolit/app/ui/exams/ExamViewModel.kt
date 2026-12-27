@@ -60,7 +60,7 @@ class ExamViewModel(
             return
         }
         dav.refresh(setOf(SyncChannel.Exams))
-        edu.refresh(onFinished = { dav.refresh(setOf(SyncChannel.Timetable)) })
+        edu.refresh(onFinished = { if (it) dav.refresh(setOf(SyncChannel.Timetable)) })
     }
     companion object {
         fun factory(container: AppContainer) = object : ViewModelProvider.Factory {

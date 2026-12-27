@@ -6,6 +6,17 @@ import org.junit.Test
 
 //这条规则是 WebView 桥安全的边界：允许 .lit.edu.cn 子域，拒绝 lit.edu.cn.evil.com 这类后缀伪造，以及 about:blank / 自定义 scheme。
 class SchoolWebHostsTest {
+    @Test
+    fun `密码填充只接受官方 HTTPS CAS 主机`() {
+        assertTrue(SchoolWebHosts.isCasCredentialUrl("https://ids.lit.edu.cn/authserver/login"))
+        for (url in listOf(
+            "http://ids.lit.edu.cn/authserver/login",
+            "https://ids.lit.edu.cn.evil.example/",
+            "https://other.lit.edu.cn/?next=https://ids.lit.edu.cn/authserver/",
+            "https://ids.lit.edu.cn@other.lit.edu.cn/",
+            "https://ids.lit.edu.cn:8443/",
+        )) assertFalse(url, SchoolWebHosts.isCasCredentialUrl(url))
+    }
 
     @Test
     fun `学校主域与子域都允许`() {
