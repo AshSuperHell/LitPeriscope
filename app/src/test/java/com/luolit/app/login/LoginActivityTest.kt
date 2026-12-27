@@ -16,6 +16,7 @@ class LoginActivityTest {
         assertFalse(LoginActivity.isEduLoggedInUrl("https://lljw.lit.edu.cn/new/login"))
         assertFalse(LoginActivity.isEduLoggedInUrl("https://lljw.lit.edu.cn/new/ssoLogin"))
         assertFalse(LoginActivity.isEduLoggedInUrl("https://lljw.lit.edu.cn/new/ssoLogin?ticket=ST-1"))
+        assertFalse(LoginActivity.isEduLoggedInUrl("https://lljw.lit.edu.cn.example.test/new/welcome.page"))
         assertFalse(LoginActivity.isEduLoggedInUrl("http://ids.lit.edu.cn/authserver/login?service=https://lljw.lit.edu.cn/new/welcome.page"))
     }
 

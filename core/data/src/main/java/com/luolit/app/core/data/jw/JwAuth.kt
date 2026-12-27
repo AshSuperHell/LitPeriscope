@@ -87,9 +87,13 @@ object JwAuth {
 
             lastError = message.ifBlank { "登录失败（code=$result）" }
             if (result == -302) {
-                throw ApiException(false, "需要手机端扫码双因素认证，请手动登录")
+                throw ApiException(false, "需要手机端扫码双因素认证，请手动登录", codeRequired = true)
             }
-            if (!message.contains("验证码")) throw ApiException(false, lastError)
+            if (!message.contains("验证码")) {
+                val rejected = listOf("密码", "账号", "帐号", "学号", "用户名", "不存在", "锁定", "冻结")
+                    .any(message::contains)
+                throw ApiException(false, lastError, credentialsRejected = rejected)
+            }
             log("验证码不正确，换一张再试")
         }
         throw ApiException(false, lastError)

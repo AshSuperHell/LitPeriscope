@@ -70,6 +70,10 @@ class CheckinController(
         _ui.value = initialUi()
     }
 
+    fun resetBusy() {
+        _ui.update { it.copy(busy = false, locating = false, signing = false) }
+    }
+
     fun dismissMessage() {
         if (_ui.value.message == null) return
         _ui.update { it.copy(message = null, messageErr = false) }

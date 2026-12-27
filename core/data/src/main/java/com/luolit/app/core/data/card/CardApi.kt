@@ -4,11 +4,13 @@ import com.luolit.app.core.model.User
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
+import com.luolit.app.core.data.net.nonNullText
 import com.luolit.app.core.data.net.LitApi
 
 object CardApi {
 
-    const val BASE = "http://ecard.lit.edu.cn"
+    const val HOST = "ecard.lit.edu.cn"
+    const val BASE = "http://$HOST"
 
     const val HOME = "$BASE/homesso/openHomePage"
 
@@ -75,12 +77,12 @@ object CardApi {
         val raw = tag?.let { VALUE_ATTR.find(it)?.groupValues?.get(1) }
             ?: BALANCE_TEXT.find(html)?.groupValues?.get(1)
             ?: return null
-        val value = raw.trim().toDoubleOrNull() ?: return null
+        val value = raw.trim().toDoubleOrNull()?.takeIf { it in -1_000_000.0..1_000_000.0 } ?: return null
         return String.format(java.util.Locale.US, "%.2f", value)
     }
 
     private fun field(regex: Regex, html: String): String =
-        regex.find(html)?.groupValues?.get(1)?.trim().orEmpty()
+        regex.find(html)?.groupValues?.get(1).nonNullText()
 
     //不能用「URL 里有 homesso」单独判：CAS 的 service 参数里就带着这个串，停在登录页时 URL 同样含有它，必须先把 CAS 主机排掉。
     fun isLoggedInUrl(url: String?): Boolean {

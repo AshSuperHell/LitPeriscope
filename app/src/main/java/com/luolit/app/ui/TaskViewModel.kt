@@ -19,7 +19,6 @@ import com.luolit.app.login.WebSession
 import com.luolit.app.model.NavPage
 import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.ClassReminderScheduler
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +27,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 data class UiState(
     val routeHint: String? = null,
@@ -110,41 +108,45 @@ open class TaskViewModel(
 
     open fun onLoginResult(cookie: String?) = container.edu.onLoginResult(cookie)
 
-    //这个入口是「退出并清除教务账户」：已存密码一并抹掉，自动登录开关关掉，否则下一次刷新会拿着存下的密码静默登回去，「退出」等于没退。
-    //（只拨开关不删密码是设置页「自动登录」那一组的事，两者不能合成一个动作。
+    //只清教务凭据，保留本地课表和各项提醒。
     open fun logoutEdu() {
         AuthLog.record("Lifecycle", "logoutEdu")
-        store.session.clearCookie()
-        store.session.userName = ""
-        store.session.userId = ""
-        store.session.sessionExpired = false
-        store.preference.resetSessionScoped()
-        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
-        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
-        //必须显式写 false，否则退出后下一次刷新会拿存下的密码静默登回去。
-        store.preference.eduAutoLoginOn = false
-        viewModelScope.launch(Dispatchers.IO) {
+        gate.bump()
+        try {
             store.session.secrets.forget(SecretStore.Scope.Edu)
+            store.session.clearCookie()
+            store.session.userName = ""
+            store.session.userId = ""
+        } catch (e: java.io.IOException) {
+            container.resetSessionBusy()
+            container.edu.reloadFromStore()
+            container.events.toast(e.message ?: "无法清除教务会话")
+            return
         }
+        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         container.notify.refreshHealth()
         //旧 JSESSIONID 直接跳回内网，用户根本没机会输密码，看起来像「退出没生效」。
         WebSession.clear()
-        gate.bump()
-        container.eduAuth.reset()
         container.edu.onLoggedOut()
         container.refresh.refresh()
     }
 
     open fun logoutSso() {
         AuthLog.record("Lifecycle", "logoutSso")
-        container.campus.unbind("已退出统一身份账户")
+        gate.bump()
+        try {
+            container.campus.unbind("已退出统一身份账户")
+        } catch (e: java.io.IOException) {
+            container.events.toast(e.message ?: "无法清除统一身份会话")
+            return
+        } finally {
+            container.resetSessionBusy()
+        }
         container.checkin.reset()
         store.preference.checkinReminderOn = false
         store.preference.checkinReminderNextAt = 0L
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         container.homework.reset()
-        store.preference.ssoAutoLoginOn = false
-        gate.bump()
         container.refresh.refresh()
     }
 
@@ -152,8 +154,14 @@ open class TaskViewModel(
         AuthLog.record("Lifecycle", "fullLogout")
         gate.bump()
         val overview = _state.value.overview
-        store.clearAll()
-        store.clearDav()
+        try {
+            store.clearAll()
+            store.clearDav()
+        } catch (e: java.io.IOException) {
+            container.resetSessionBusy()
+            container.events.toast(e.message ?: "无法清除本地数据")
+            return
+        }
         container.checkin.reset()
         container.exams.reload()
         container.card.reset()

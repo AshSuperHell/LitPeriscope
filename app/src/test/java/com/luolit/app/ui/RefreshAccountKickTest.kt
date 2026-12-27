@@ -4,12 +4,19 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.luolit.app.data.AppContainer
 import com.luolit.app.core.data.net.ApiException
+import com.luolit.app.core.data.jw.DataService
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
 import com.luolit.app.core.model.User
 import com.luolit.app.data.Store
 import com.luolit.app.model.RefreshMark
 import com.luolit.app.data.edu.EduController
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -54,6 +61,26 @@ class RefreshAccountKickTest {
         assertTrue(store.session.sessionExpired)
         store.session.sessionExpired = false
         assertFalse(store.session.sessionExpired)
+    }
+
+    @Test
+    fun `接口空课表不落盘也不触发课表同步`() = runBlocking {
+        store.session.cookie = "JSESSIONID=old"
+        val cached = Snapshot(TimetableData(), User("李小明", "B24000001"))
+        store.writeSnapshot(cached)
+        val original = store.readSnapshot()
+        val originalAt = store.dataAt
+        val container = AppContainer(store)
+        val controller = EduController(
+            store, container.events, container.gate, CoroutineScope(Dispatchers.Default),
+            container.card, container.power, container.dav, container.sso, container.notify, container.eduAuth,
+            fetchEdu = { DataService.RefreshResult(Snapshot(TimetableData(), cached.user), emptySet()) },
+        )
+        val finished = CompletableDeferred<Boolean>()
+        controller.refresh(withCard = false, onFinished = { finished.complete(it) })
+        assertFalse(withTimeout(5_000) { finished.await() })
+        assertEquals(original, store.readSnapshot())
+        assertEquals(originalAt, store.dataAt)
     }
 
     @Test

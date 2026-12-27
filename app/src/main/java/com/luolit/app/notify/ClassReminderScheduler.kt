@@ -16,6 +16,7 @@ object ClassReminderScheduler {
 
     private const val REQUEST_CODE = 3101
     const val LEAD_MINUTES = 15L
+    private const val RECHECK_INTERVAL_MS = 24 * 60 * 60_000L
     private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
 
     data class ClassReminder(
@@ -83,14 +84,18 @@ object ClassReminderScheduler {
         cancel(context, am)
         if (!store.preference.classReminderOn) return
 
+        val now = System.currentTimeMillis()
         val next = findNextReminder(
             snapshot = store.readSnapshot(),
-            nowMillis = System.currentTimeMillis(),
+            nowMillis = now,
             lastNotifiedKey = store.preference.lastClassReminderKey,
-        ) ?: return
-
+        )
         val pi = buildPendingIntent(context, next)
-        scheduleExactAlarm(am, next.triggerAt, pi)
+        if (next == null) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + RECHECK_INTERVAL_MS, pi)
+        } else {
+            scheduleExactAlarm(am, next.triggerAt, pi)
+        }
     }
 
     private fun cancel(context: Context, am: AlarmManager) {
@@ -107,15 +112,17 @@ object ClassReminderScheduler {
         }
     }
 
-    private fun buildPendingIntent(context: Context, reminder: ClassReminder): PendingIntent {
+    private fun buildPendingIntent(context: Context, reminder: ClassReminder?): PendingIntent {
         val intent = Intent(context, ClassReminderReceiver::class.java).apply {
-            putExtra(ClassReminderReceiver.EXTRA_KEY, reminder.key)
-            putExtra(ClassReminderReceiver.EXTRA_START_AT, reminder.startAt)
-            putExtra(ClassReminderReceiver.EXTRA_DATE, reminder.date)
-            putExtra(ClassReminderReceiver.EXTRA_START_TIME, reminder.startTime)
-            putExtra(ClassReminderReceiver.EXTRA_END_TIME, reminder.endTime)
-            putExtra(ClassReminderReceiver.EXTRA_COURSE, reminder.course)
-            putExtra(ClassReminderReceiver.EXTRA_PLACE, reminder.place)
+            if (reminder != null) {
+                putExtra(ClassReminderReceiver.EXTRA_KEY, reminder.key)
+                putExtra(ClassReminderReceiver.EXTRA_START_AT, reminder.startAt)
+                putExtra(ClassReminderReceiver.EXTRA_DATE, reminder.date)
+                putExtra(ClassReminderReceiver.EXTRA_START_TIME, reminder.startTime)
+                putExtra(ClassReminderReceiver.EXTRA_END_TIME, reminder.endTime)
+                putExtra(ClassReminderReceiver.EXTRA_COURSE, reminder.course)
+                putExtra(ClassReminderReceiver.EXTRA_PLACE, reminder.place)
+            }
         }
         return PendingIntent.getBroadcast(
             context,

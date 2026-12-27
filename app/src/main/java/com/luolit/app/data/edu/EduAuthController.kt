@@ -13,6 +13,7 @@ import com.luolit.app.data.EduWebSession
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.model.AutoLoginUiState
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -43,7 +44,7 @@ class EduAuthController internal constructor(
     private val hasCasTgc: () -> Boolean = { CasSso.hasTgc(CasSso.readIdsCookie()) },
     private val obtainCasEduSession: suspend () -> String? = { EduWebSession.obtain(store.appContext) },
     private val tryCasAutoLogin: suspend () -> CasAutoAuth.Result = {
-        CasAutoAuth.tryAutoLoginIfEnabled(store.appContext, store, bypassCooldown = true)
+        CasAutoAuth.tryAutoLoginIfEnabled(store.appContext, store)
     },
     private val verifyEduCookie: suspend (String) -> Unit = { cookie ->
         withContext(Dispatchers.IO) { EduWebSession.verify(cookie) }
@@ -60,8 +61,8 @@ class EduAuthController internal constructor(
             store: Store,
             hasCasTgc: () -> Boolean = { CasSso.hasTgc(CasSso.readIdsCookie()) },
         ): Boolean {
-            if (store.session.secrets.has(SecretStore.Scope.Edu)) return true
-            return store.session.eduExpected && (hasCasTgc() || CasAutoAuth.canAttempt(store, bypassCooldown = true))
+            if (store.session.secrets.has(SecretStore.Scope.Edu) && EduAutoLogin.canAttempt(store)) return true
+            return store.session.eduExpected && (hasCasTgc() || CasAutoAuth.canAttempt(store))
         }
 
         fun read(store: Store): AutoLoginUiState {
@@ -72,7 +73,7 @@ class EduAuthController internal constructor(
                     )
             return AutoLoginUiState(
                 enabled = hasCreds,
-                autoLogin = hasCreds,
+                blockedReason = store.preference.eduAutoBlockedReason,
             )
         }
     }
@@ -113,12 +114,14 @@ class EduAuthController internal constructor(
                     return@launch
                 }
                 if (!gate.isCurrent(gen)) return@launch
-                gate.bump()
                 store.session.startEduSession(session.cookie)
-                store.preference.eduAutoLoginOn = true
+                gate.bump()
+                EduAutoLogin.clear(store)
                 _ui.update { read(store).copy(busy = false, error = null) }
                 events.toast("教务账号密码已加密存本机，掉线会自动重登")
                 onLoginSucceeded()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (!gate.isCurrent(gen)) return@launch
                 val message = (e as? ApiException)?.message ?: e.message ?: "教务登录没成功"
@@ -127,31 +130,21 @@ class EduAuthController internal constructor(
         }
     }
 
-    fun setAutoLogin(on: Boolean) {
-        store.preference.eduAutoLoginOn = on
-        _ui.update { it.copy(autoLogin = on) }
-    }
-
     suspend fun autoLoginMissing() {
         if (!canAutoLogin() || store.session.cookie.isNotBlank()) return
         val gen = gate.current()
         CasSso.withEduRenewLock {
             if (!gate.isCurrent(gen) || store.session.cookie.isNotBlank()) return@withEduRenewLock
-            when (val outcome = renewSession()) {
+            when (val outcome = renewSession(gen)) {
                 is RenewOutcome.Success -> {
-                    if (!gate.isCurrent(gen)) return@withEduRenewLock
-                    withContext(ioDispatcher) {
-                        store.session.cookie = outcome.cookie
-                        store.session.eduEverLoggedIn = true
-                        store.session.sessionExpired = false
-                    }
+                    if (!persistRenewal(gen, outcome.cookie)) return@withEduRenewLock
                     AuthLog.record("EduAuto", "autoLoginMissing ok via=${outcome.via}")
                     _ui.update { read(store).copy(error = null) }
                 }
                 is RenewOutcome.Failure -> {
                     if (!gate.isCurrent(gen)) return@withEduRenewLock
                     AuthLog.record("EduAuto", "autoLoginMissing failed msg=${outcome.message}")
-                    _ui.update { it.copy(error = outcome.message) }
+                    _ui.update { read(store).copy(error = outcome.message) }
                 }
             }
         }
@@ -180,14 +173,9 @@ class EduAuthController internal constructor(
                     onRefreshRequested(!report)
                     return@withEduRenewLock
                 }
-                when (val outcome = renewSession()) {
+                when (val outcome = renewSession(gen)) {
                     is RenewOutcome.Success -> {
-                        if (!gate.isCurrent(gen)) return@withEduRenewLock
-                        withContext(ioDispatcher) {
-                            store.session.cookie = outcome.cookie
-                            store.session.eduEverLoggedIn = true
-                            store.session.sessionExpired = false
-                        }
+                        if (!persistRenewal(gen, outcome.cookie)) return@withEduRenewLock
                         AuthLog.record("EduAuto", "retry ok via=${outcome.via}")
                         _ui.update { read(store).copy(error = null) }
                         delay(80)
@@ -197,21 +185,39 @@ class EduAuthController internal constructor(
                     is RenewOutcome.Failure -> {
                         if (!gate.isCurrent(gen)) return@withEduRenewLock
                         AuthLog.record("EduAuto", "retry failed msg=${outcome.message}")
-                        _ui.update { it.copy(error = outcome.message) }
+                        _ui.update { read(store).copy(error = outcome.message) }
                     }
                 }
             }
         }
     }
 
-    private suspend fun renewSession(): RenewOutcome {
+    private suspend fun persistRenewal(gen: Int, cookie: String): Boolean {
+        return try {
+            withContext(ioDispatcher) {
+                if (!gate.isCurrent(gen)) return@withContext false
+                store.session.renewEduSession(cookie)
+                true
+            }
+        } catch (e: IOException) {
+            AuthLog.record("EduAuto", "save failed msg=${e.message}")
+            if (gate.isCurrent(gen)) _ui.update { it.copy(error = "无法保存教务会话") }
+            false
+        }
+    }
+
+    private suspend fun renewSession(gen: Int): RenewOutcome {
         var jwError: String? = null
         if (store.session.secrets.has(SecretStore.Scope.Edu)) {
             val creds = loadEduCreds()
             if (creds != null) {
                 try {
-                    val session = loginJw(creds.account, creds.password)
-                    return RenewOutcome.Success(session.cookie, "jw-auth")
+                    val session = EduAutoLogin.attempt(store, { gate.isCurrent(gen) }, creds) {
+                        loginJw(it.account, it.password)
+                    }
+                    if (session != null) return RenewOutcome.Success(session.cookie, "jw-auth")
+                    jwError = store.preference.eduAutoBlockedReason.takeIf { it.isNotBlank() }
+                        ?.let(CasAutoAuth::blockedMessage)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -220,7 +226,9 @@ class EduAuthController internal constructor(
                 }
             }
         }
-        if (store.session.eduExpected && (hasCasTgc() || store.session.secrets.has(SecretStore.Scope.Sso))) {
+        if (gate.isCurrent(gen) && store.session.eduExpected &&
+            (hasCasTgc() || store.session.secrets.has(SecretStore.Scope.Sso))
+        ) {
             var candidate = if (hasCasTgc()) obtainCasEduSession() else null
             var viaAuto = false
             if (candidate.isNullOrBlank()) {
@@ -266,6 +274,12 @@ class EduAuthController internal constructor(
     }
 
     fun reset() {
+        retryJob?.cancel()
+        retryJob = null
         _ui.value = read(store)
+    }
+
+    fun reload() {
+        _ui.update { read(store).copy(busy = it.busy, error = it.error) }
     }
 }

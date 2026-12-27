@@ -1,7 +1,12 @@
 package com.luolit.app.login
 
 import android.webkit.CookieManager
+import android.webkit.WebStorage
 import com.luolit.app.core.data.jw.AuthLog
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
 //退出登录/解绑如果只清前者，下次点「登录」WebView 会带着旧会话跳回内网首页、 自动把同一个人的 cookie 又递回来：用户看到的是「退出登录没生效」。
 object WebSession {
@@ -11,9 +16,19 @@ object WebSession {
     fun clear() {
         AuthLog.record("WebSession", "clear CookieManager")
         runCatching {
-            CookieManager.getInstance().apply {
-                removeAllCookies(null)
-                flush()
+            val manager = CookieManager.getInstance()
+            manager.removeAllCookies { manager.flush() }
+            WebStorage.getInstance().deleteAllData()
+        }
+    }
+
+    suspend fun clearAndAwait() = withContext(Dispatchers.Main) {
+        val manager = CookieManager.getInstance()
+        WebStorage.getInstance().deleteAllData()
+        suspendCancellableCoroutine { continuation ->
+            manager.removeAllCookies {
+                manager.flush()
+                if (continuation.isActive) continuation.resume(Unit)
             }
         }
     }

@@ -234,6 +234,7 @@ class EduAuthAndKeepAliveTest {
         assertEquals("JSESSIONID=jw-ok", store.session.cookie)
 
         store.session.expireEduSession()
+        store.preference.eduAutoLastOkAt = System.currentTimeMillis() - 21 * 60_000L
         val probeState = KeepAliveProbeJob.probeEdu(
             context = context,
             store = store,

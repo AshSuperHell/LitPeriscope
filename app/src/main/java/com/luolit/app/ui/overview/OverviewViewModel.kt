@@ -134,8 +134,13 @@ class OverviewViewModel(
                 appearance = container.appearance.ui,
                 homework = container.homework.ui,
                 refreshAll = {
-                    container.dav.refresh(setOf(SyncChannel.Exams, SyncChannel.Prefs))
-                    container.edu.refresh(onFinished = { container.dav.refresh(setOf(SyncChannel.Timetable)) })
+                    val canRefreshEdu = container.edu.canRefreshEdu()
+                    val channels = if (canRefreshEdu) setOf(SyncChannel.Exams, SyncChannel.Prefs)
+                        else SyncChannel.entries.toSet()
+                    container.dav.refresh(channels)
+                    container.edu.refresh(onFinished = { refreshed ->
+                        if (refreshed && canRefreshEdu) container.dav.refresh(setOf(SyncChannel.Timetable))
+                    })
                     container.card.refresh()
                     container.power.fetch()
                     container.bath.refresh()

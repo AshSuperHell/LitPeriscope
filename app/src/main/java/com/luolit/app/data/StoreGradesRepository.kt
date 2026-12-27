@@ -9,7 +9,6 @@ import com.luolit.app.core.data.net.LitApi
 import com.luolit.app.core.model.Grades
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TimetableData
-import com.luolit.app.core.model.User
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -55,18 +54,19 @@ class StoreGradesRepository(
 
     override suspend fun refresh() {
         if (!refreshGuard.compareAndSet(false, true)) return
-        val cookie = store.session.cookie
-        if (cookie.isBlank() || store.session.eduCachePending) {
-            reloadFromStore()
-            refreshGuard.set(false)
-            return
-        }
-
-        mutableState.update { it.copy(isRefreshing = true, error = null) }
+        var cookie = ""
         try {
+            cookie = store.session.cookie
+            if (cookie.isBlank() || store.session.eduCachePending) {
+                reloadFromStore()
+                return
+            }
+            mutableState.update { it.copy(isRefreshing = true, error = null) }
             val rows = LitApi(cookie).grades()
             val grades = DataService.buildGrades(rows)
-            //用户可能在请求期间切换账号；旧请求结果不能覆盖新账号。
+            val user = DataService.gradeOwner(rows)
+            DataService.validateGrades(grades, user)
+            //用户可能在请求期间切换账号。
             if (store.session.cookie != cookie) {
                 reloadFromStore()
                 return
@@ -77,12 +77,12 @@ class StoreGradesRepository(
                     if (store.session.cookie != cookie || store.session.eduCachePending) {
                         throw CancellationException()
                     }
-                    val user = rows.firstOrNull()?.let { User(LitApi.str(it, "xsxm"), LitApi.str(it, "xsbh")) }
-                    val sameOwner = user?.id.isNullOrBlank() || cached?.user?.id.isNullOrBlank() ||
+                    val sameOwner = cached?.user?.id.isNullOrBlank() ||
                         user.id.equals(cached.user.id, ignoreCase = true)
-                    val current = cached?.takeIf { sameOwner } ?: Snapshot(TimetableData())
+                    if (!sameOwner) throw ApiException(false, "成绩与本地课表账号不同，请先刷新教务")
+                    val current = cached ?: Snapshot(TimetableData())
                     SnapshotRecalculator.snapshotOf(
-                        current.copy(data = current.data.copy(grades = grades), user = user ?: current.user),
+                        current.copy(data = current.data.copy(grades = grades), user = user),
                     )
                 }
             }
@@ -102,7 +102,7 @@ class StoreGradesRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException) {
-            if (e.auth && store.session.cookie == cookie) {
+            if (e.auth && cookie.isNotBlank() && store.session.cookie == cookie) {
                 store.session.expireEduSession()
             }
             mutableState.update {

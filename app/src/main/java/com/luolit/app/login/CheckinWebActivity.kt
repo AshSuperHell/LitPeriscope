@@ -37,8 +37,10 @@ import java.util.concurrent.Executors
 class CheckinWebActivity : ComponentActivity() {
 
     private var checkinMode = true
+    private val logTag: String get() = if (checkinMode) "CheckinWeb" else "CampusWeb"
     private var web: WebView? = null
     private var updatedCookie = false
+    private var queuedCookie: String? = null
     @Volatile private var trustedSchoolPage = false
     @Volatile private var ssoCredentials: SecretStore.Credentials? = null
     @Volatile private var pendingSsoCreds: SecretStore.Credentials? = null
@@ -142,6 +144,8 @@ class CheckinWebActivity : ComponentActivity() {
         }
         web = webView
         webView.settings.apply {
+            allowFileAccess = false
+            allowContentAccess = false
             javaScriptEnabled = true
             domStorageEnabled = true
             setGeolocationEnabled(true)
@@ -161,9 +165,7 @@ class CheckinWebActivity : ComponentActivity() {
                 origin: String?,
                 callback: GeolocationPermissions.Callback?,
             ) {
-                val host = runCatching { URI.create(origin ?: "").host }.getOrNull()
-                val allowed = host.equals(XsfwService.HOST, ignoreCase = true) ||
-                    origin?.contains(XsfwService.HOST, ignoreCase = true) == true
+                val allowed = SchoolWebHosts.isHttpsHost(origin, XsfwService.HOST)
                 callback?.invoke(origin, allowed, false)
             }
         }
@@ -178,19 +180,15 @@ class CheckinWebActivity : ComponentActivity() {
                 super.onPageFinished(view, url)
                 trustedSchoolPage = SchoolWebHosts.isSchoolUrl(url)
                 val host = runCatching { URI.create(url ?: "").host }.getOrNull()
-                AuthLog.record("CheckinWeb", "pageFinished url=${AuthLog.sanitizeUrl(url)}")
+                AuthLog.record(logTag, "pageFinished url=${AuthLog.sanitizeUrl(url)}")
                 if (host.equals(CardApi.CAS_HOST, ignoreCase = true)) {
                     maybeFillCas()
                     return
                 }
-                flushPendingSsoIfNeeded()
                 if (checkinMode && host.equals(XsfwService.HOST, ignoreCase = true)) {
                     val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
                     if (XsfwService.hasSession(cookie)) {
-                        updatedCookie = true
-                        io.execute {
-                            Store(applicationContext).session.xsfwCookie = cookie!!
-                        }
+                        persistCheckinSession(cookie!!)
                         AuthLog.record("CheckinWeb", "session captured keys=${AuthLog.cookieKeys(cookie)}")
                     }
                 }
@@ -199,7 +197,7 @@ class CheckinWebActivity : ComponentActivity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
                 if (SchoolWebHosts.isSchoolUrl(request.url.toString())) return false
-                AuthLog.record("CheckinWeb", "blocked navigation host=${request.url.host}")
+                AuthLog.record(logTag, "blocked navigation host=${request.url.host}")
                 return true
             }
         }
@@ -217,7 +215,11 @@ class CheckinWebActivity : ComponentActivity() {
             )
         }
 
-        AuthLog.record("CheckinWeb", "open xsfw WebView")
+        if (checkinMode) {
+            AuthLog.record(logTag, "open xsfw WebView")
+        } else {
+            AuthLog.record(logTag, "open webview url=${AuthLog.sanitizeUrl(pageUrl)}")
+        }
         webView.loadUrl(pageUrl)
 
         io.execute {
@@ -241,22 +243,23 @@ class CheckinWebActivity : ComponentActivity() {
     }
 
     private fun finishWithResult() {
-        if (checkinMode) {
+        if (checkinMode && SchoolWebHosts.isHttpsHost(web?.url, XsfwService.HOST)) {
             val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
-            if (XsfwService.hasSession(cookie)) {
-                updatedCookie = true
-                Store(applicationContext).session.xsfwCookie = cookie!!
+            if (cookie != null && XsfwService.hasSession(cookie)) persistCheckinSession(cookie)
+        }
+        io.execute {
+            runOnUiThread {
+                setResult(if (updatedCookie) RESULT_OK else RESULT_CANCELED, Intent())
+                finish()
             }
         }
-        setResult(if (updatedCookie) RESULT_OK else RESULT_CANCELED, Intent())
-        finish()
     }
 
     private fun maybeFillCas() {
         if (!credentialsLoaded) return
         val view = web ?: return
         val url = view.url ?: return
-        if (!url.contains(CardApi.CAS_HOST)) return
+        if (!SchoolWebHosts.isCasCredentialUrl(url)) return
         if (lastInjectedUrl == url) return
         lastInjectedUrl = url
         view.evaluateJavascript(
@@ -265,21 +268,20 @@ class CheckinWebActivity : ComponentActivity() {
         )
     }
 
-    private fun flushPendingSsoIfNeeded() {
-        val creds = pendingSsoCreds ?: return
+    private fun persistCheckinSession(cookie: String) {
+        val creds = pendingSsoCreds
+        if (cookie == queuedCookie && creds == null) return
+        queuedCookie = cookie
         pendingSsoCreds = null
         io.execute {
-            val saved = runCatching {
-                SecretStore(applicationContext).remember(SecretStore.Scope.Sso, creds.account, creds.password)
-            }.getOrDefault(false)
-            if (saved) {
-                val pref = Store(applicationContext).preference
-                pref.ssoAutoLoginOn = true
-                pref.ssoAutoBlockedReason = ""
-                pref.ssoAutoLastFailAt = 0L
-                pref.ssoAutoLoginCount = 0
-            }
-            AuthLog.record("CheckinWeb", "save sso creds ok=$saved")
+            val container = (application as com.luolit.app.LitApplication).container
+            runCatching {
+                if (creds != null) {
+                    kotlinx.coroutines.runBlocking { container.sso.saveCredentials(creds) }
+                }
+                container.store.session.xsfwCookie = cookie
+            }.onSuccess { runOnUiThread { updatedCookie = true } }
+                .onFailure { AuthLog.record(logTag, "保存查寝会话失败：${it.message}") }
         }
     }
 
@@ -295,8 +297,19 @@ class CheckinWebActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (checkinMode) isCheckinActive = true
+    }
+
+    override fun onPause() {
+        if (checkinMode) isCheckinActive = false
+        super.onPause()
+    }
+
     override fun onDestroy() {
-        //用 shutdown() 而非 shutdownNow()，确保离开 CAS 页触发的加密落盘执行完毕。
+        if (checkinMode) isCheckinActive = false
+        //让已经排队的会话保存完成。
         io.shutdown()
         web?.destroy()
         web = null
@@ -304,6 +317,8 @@ class CheckinWebActivity : ComponentActivity() {
     }
 
     companion object {
+        @Volatile var isCheckinActive: Boolean = false
+
         const val EXTRA_URL = "official_url"
 
         const val EXTRA_TITLE = "official_title"

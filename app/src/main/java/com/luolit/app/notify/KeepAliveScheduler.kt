@@ -14,6 +14,7 @@ object KeepAliveScheduler {
 
     const val REQUEST_CODE = 4102
     const val WATCHDOG_JOB_ID = 4101
+    const val WATCHDOG_EXPEDITED_JOB_ID = 4103
     const val INTERVAL_MS = 15 * 60_000L
     const val WATCHDOG_INTERVAL_MS = 15 * 60_000L
     private const val STALE_GRACE_MS = 60_000L
@@ -50,9 +51,7 @@ object KeepAliveScheduler {
             if (scheduled && am != null) {
                 cancelAlarm(appContext, am)
             }
-            if (watchdogScheduled) {
-                cancelWatchdogJob(appContext)
-            }
+            cancelWatchdogJob(appContext)
             if (scheduled || watchdogScheduled || store.preference.keepAliveNextAt != 0L) {
                 store.preference.keepAliveNextAt = 0L
                 AuthLog.record("KeepAlive", "schedule cancelled")
@@ -76,6 +75,22 @@ object KeepAliveScheduler {
         sync(context, store, forceReschedule = true)
     }
 
+    //广播接收器只有约 10 秒，超时后由一次性 Job 接力。
+    fun scheduleExpeditedWatchdog(context: Context) {
+        val appContext = context.applicationContext ?: context
+        val scheduler = appContext.getSystemService(JobScheduler::class.java) ?: return
+        val info = JobInfo.Builder(
+            WATCHDOG_EXPEDITED_JOB_ID,
+            ComponentName(appContext, KeepAliveProbeJob::class.java),
+        )
+            .setMinimumLatency(1_500L)
+            .setOverrideDeadline(5_000L)
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .build()
+        val ok = runCatching { scheduler.schedule(info) == JobScheduler.RESULT_SUCCESS }.getOrDefault(false)
+        AuthLog.record("KeepAlive", "expedited watchdog scheduled ok=$ok")
+    }
+
     private fun scheduleWatchdog(context: Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
         val info = JobInfo.Builder(
@@ -95,7 +110,10 @@ object KeepAliveScheduler {
 
     private fun cancelWatchdogJob(context: Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
-        runCatching { scheduler.cancel(WATCHDOG_JOB_ID) }
+        runCatching {
+            scheduler.cancel(WATCHDOG_JOB_ID)
+            scheduler.cancel(WATCHDOG_EXPEDITED_JOB_ID)
+        }
     }
 
     private fun scheduleAt(context: Context, am: AlarmManager, store: Store, triggerAt: Long) {

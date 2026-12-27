@@ -16,6 +16,7 @@ import org.json.JSONObject
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
+import com.luolit.app.core.data.net.text
 
 object XsfwService {
 
@@ -247,10 +248,10 @@ object XsfwService {
         var picked: String? = null
         for (i in 0 until roles.length()) {
             val item = roles.optJSONObject(i) ?: continue
-            val roleId = item.optString("ROLEID").trim()
+            val roleId = item.text("ROLEID")
             if (roleId.isBlank()) continue
             if (picked == null) picked = roleId
-            if (item.optString("ROLENAME").trim() == "学生组") {
+            if (item.text("ROLENAME") == "学生组") {
                 picked = roleId
                 break
             }
@@ -263,7 +264,7 @@ object XsfwService {
             """{"APPID":"$APP_ID","APPNAME":"$APP_NAME","ROLEID":"$roleId"}""",
         )
         jar = jar2
-        val setCode = runCatching { JSONObject(setRaw).opt("code")?.toString()?.trim() }.getOrNull()
+        val setCode = runCatching { JSONObject(setRaw).text("code") }.getOrNull()
         if (setCode != "0") {
             AuthLog.record(
                 "XsfwService",
@@ -390,23 +391,26 @@ object XsfwService {
     fun parseCqfs(rawJson: String): String {
         val obj = runCatching { JSONObject(rawJson) }.getOrNull() ?: return ""
         val data = obj.optJSONObject("data") ?: return ""
-        return data.opt("CQFS")?.toString()?.takeUnless { it == "null" }?.trim().orEmpty()
+        return data.text("CQFS")
     }
 
     fun parseKqInfo(rawJson: String, cqfs: String = ""): CheckinStatus {
         val root = runCatching { JSONObject(rawJson) }.getOrElse {
             throw ApiException(true, "查寝接口返回异常，请重新登录")
         }
-        val code = root.opt("code")?.toString()?.trim().orEmpty()
+        val code = root.text("code")
         if (code != "0") {
-            val msg = root.optString("msg").trim().ifBlank { "查寝接口返回 code=$code" }
+            val msg = root.text("msg").ifBlank { "查寝接口返回 code=$code" }
             if (code == "401" || code == "403" || msg.contains("登录") || msg.contains("会话")) {
                 throw ApiException(true, msg)
             }
             throw ApiException(false, msg)
         }
-        val data = root.optJSONObject("data") ?: JSONObject()
+        val data = root.optJSONObject("data") ?: throw ApiException(false, "查寝返回空数据")
         val cfg = data.optJSONObject("CONFIG_INFO")
+        if ((cfg == null || cfg.length() == 0) && data.isNull("IS_CQMD") && data.isNull("IS_QJ")) {
+            throw ApiException(false, "查寝未返回考勤状态")
+        }
         if (cfg == null) {
             AuthLog.record("XsfwService", "parseKqInfo missing CONFIG_INFO hasCqmd=${data.has("IS_CQMD")}")
         }
@@ -416,19 +420,19 @@ object XsfwService {
         val points = ArrayList<CheckinPoint>(dd.length())
         for (i in 0 until dd.length()) {
             val item = dd.optJSONObject(i) ?: continue
-            val lng = item.opt("JDZB")?.toString()?.toDoubleOrNull() ?: continue
-            val lat = item.opt("WDZB")?.toString()?.toDoubleOrNull() ?: continue
-            val radius = item.opt("YXFW")?.toString()?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 100.0
-            val name = item.optString("QDDD").trim()
+            val lng = item.text("JDZB").toDoubleOrNull()?.takeIf { it in -180.0..180.0 } ?: continue
+            val lat = item.text("WDZB").toDoubleOrNull()?.takeIf { it in -90.0..90.0 } ?: continue
+            val radius = item.text("YXFW").toDoubleOrNull()?.takeIf { it > 0.0 && it <= 10_000.0 } ?: 100.0
+            val name = item.text("QDDD")
             points.add(CheckinPoint(lng = lng, lat = lat, radiusMeters = radius, name = name))
         }
         return CheckinStatus(
             cqfs = cqfs,
             inDate = optFlag(cfgObj, "IN_DATE"),
             inTime = optFlag(cfgObj, "IN_TIME"),
-            kqrq = cfgObj.optString("KQRQ").trim(),
+            kqrq = cfgObj.text("KQRQ"),
             hasQd = optFlag(qd, "hasQd"),
-            qdsj = qd.optString("QDSJ").trim().ifBlank { qd.optString("QSSJ").trim() },
+            qdsj = qd.text("QDSJ").ifBlank { qd.text("QSSJ") },
             isZcgs = optFlag(qd, "IS_ZCGS"),
             isWg = optFlag(qd, "IS_WG"),
             isQj = optFlag(data, "IS_QJ"),
@@ -440,8 +444,8 @@ object XsfwService {
     fun parseSignResult(rawJson: String): Pair<Boolean, String> {
         val root = runCatching { JSONObject(rawJson) }.getOrNull()
             ?: return false to "签到返回异常，可能登录态已失效"
-        val code = root.opt("code")?.toString()?.trim().orEmpty()
-        val msg = root.optString("msg").trim()
+        val code = root.text("code")
+        val msg = root.text("msg")
         return (code == "0") to msg.ifBlank { if (code == "0") "签到成功" else "code=$code" }
     }
 

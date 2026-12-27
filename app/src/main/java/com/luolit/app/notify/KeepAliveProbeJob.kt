@@ -4,6 +4,7 @@ import android.app.job.JobParameters
 import android.annotation.SuppressLint
 import android.app.job.JobService
 import android.content.Context
+import com.luolit.app.LitApplication
 import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.card.CardApi
@@ -20,7 +21,9 @@ import com.luolit.app.data.EduWebSession
 import com.luolit.app.data.Store
 import com.luolit.app.data.XsfwWebSession
 import com.luolit.app.data.ZhydWebSession
+import com.luolit.app.data.edu.EduAutoLogin
 import com.luolit.app.data.hasCampusIdentity
+import com.luolit.app.login.CheckinWebActivity
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -52,8 +55,8 @@ class KeepAliveProbeJob : JobService() {
         val stale = KeepAliveScheduler.isAlarmStale(appContext, store, now)
         val sinceLastMin = if (store.preference.keepAliveLastAt > 0L) (now - store.preference.keepAliveLastAt) / 60_000 else -1L
         val overdueMin = if (store.preference.keepAliveNextAt > 0L) (now - store.preference.keepAliveNextAt) / 60_000 else -1L
-        //周期任务本身就是第二路探针：只有另一路 5 分钟内刚跑过才跳过，否则一定补探。
-        if (sinceLastMin in 0..4) {
+        val expedited = params.jobId == KeepAliveScheduler.WATCHDOG_EXPEDITED_JOB_ID
+        if (!expedited && shouldSkipRecentProbe(now, store.preference.keepAliveLastAt)) {
             if (stale) KeepAliveScheduler.scheduleNext(appContext, store)
             return false
         }
@@ -65,7 +68,7 @@ class KeepAliveProbeJob : JobService() {
         watchdogJob?.cancel()
         watchdogJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                runProbe(appContext, store, source = "watchdog", autoTimeoutMs = 18_000L)
+                runProbe(appContext, store, source = if (expedited) "follow-up" else "watchdog", autoTimeoutMs = 18_000L)
             } finally {
                 jobFinished(params, false)
             }
@@ -81,7 +84,13 @@ class KeepAliveProbeJob : JobService() {
     }
 
     companion object {
+        const val MIN_PROBE_GAP_MS = 5 * 60_000L
         private val probeMutex = Mutex()
+
+        fun shouldSkipRecentProbe(now: Long, lastAt: Long): Boolean =
+            lastAt > 0L && now - lastAt in 0L until MIN_PROBE_GAP_MS
+
+        internal suspend fun <T> betweenProbes(action: suspend () -> T): T = probeMutex.withLock { action() }
 
         data class ProbeResult(
             val cardState: String,
@@ -103,6 +112,9 @@ class KeepAliveProbeJob : JobService() {
             runCatching { CheckinReminderScheduler.sync(appContext, store) }
             val t0 = System.currentTimeMillis()
             val prevAt = withContext(Dispatchers.IO) { store.preference.keepAliveLastAt }
+            if ((source == "alarm" || source == "watchdog") && shouldSkipRecentProbe(t0, prevAt)) {
+                return@withLock ProbeResult("skip", "skip", "skip", "skip", false, store.preference.keepAliveLastSummary)
+            }
 
             val cardState: String
             val zhydState: String
@@ -120,6 +132,7 @@ class KeepAliveProbeJob : JobService() {
 
             val afterProbeAt = System.currentTimeMillis()
             if (xsfwState !in setOf("ok", "renewed", "auto-relogin") &&
+                !CheckinWebActivity.isCheckinActive &&
                 store.hasCampusIdentity() &&
                 CheckinReminderScheduler.shouldFallbackCatchUp(
                     nowMillis = afterProbeAt,
@@ -197,6 +210,13 @@ class KeepAliveProbeJob : JobService() {
                 CasAutoAuth.tryAutoLoginIfEnabled(context, store, timeoutMs = autoTimeoutMs)
             },
         ): String {
+            val gate = (context.applicationContext as? LitApplication)?.container?.gate
+            val generation = gate?.current()
+            fun isCurrent() = generation == null || gate.isCurrent(generation)
+            suspend fun expireIfCurrent() = withContext(Dispatchers.IO) {
+                if (isCurrent()) store.session.expireEduSession()
+            }
+
             val existing = withContext(Dispatchers.IO) { store.session.cookie }
             if (existing.isNotBlank()) {
                 val res = try {
@@ -209,8 +229,9 @@ class KeepAliveProbeJob : JobService() {
                 }
                 if (res.isSuccess) {
                     withContext(Dispatchers.IO) {
-                        store.session.eduEverLoggedIn = true
-                        store.session.sessionExpired = false
+                        if (isCurrent() && store.session.cookie == existing) {
+                            store.session.renewEduSession(existing)
+                        }
                     }
                     return "ok"
                 }
@@ -219,6 +240,7 @@ class KeepAliveProbeJob : JobService() {
             }
 
             return CasSso.withEduRenewLock {
+                if (!isCurrent()) return@withEduRenewLock "skip"
                 val latest = withContext(Dispatchers.IO) { store.session.cookie }
                 if (latest.isNotBlank() && latest != existing) {
                     val res = try {
@@ -231,8 +253,9 @@ class KeepAliveProbeJob : JobService() {
                     }
                     if (res.isSuccess) {
                         withContext(Dispatchers.IO) {
-                            store.session.eduEverLoggedIn = true
-                            store.session.sessionExpired = false
+                            if (isCurrent() && store.session.cookie == latest) {
+                                store.session.renewEduSession(latest)
+                            }
                         }
                         return@withEduRenewLock "ok"
                     }
@@ -251,9 +274,10 @@ class KeepAliveProbeJob : JobService() {
                     val creds = loadEduCreds()
                     if (creds != null) {
                         val jwRes = try {
-                            val session = loginJw(creds.account, creds.password)
-                            verifyCookie(session.cookie)
-                            Result.success(session.cookie)
+                            val session = EduAutoLogin.attempt(store, ::isCurrent, creds) {
+                                loginJw(it.account, it.password).also { session -> verifyCookie(session.cookie) }
+                            }
+                            Result.success(session?.cookie)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -262,31 +286,27 @@ class KeepAliveProbeJob : JobService() {
                         val freshCookie = jwRes.getOrNull()
                         if (freshCookie != null) {
                             withContext(Dispatchers.IO) {
-                                store.session.cookie = freshCookie
-                                store.session.eduEverLoggedIn = true
-                                store.session.sessionExpired = false
+                                if (isCurrent()) store.session.renewEduSession(freshCookie)
                             }
                             return@withEduRenewLock "auto-relogin"
                         }
                         val msg = jwRes.exceptionOrNull()?.message.orEmpty()
                         AuthLog.record("KeepAlive", "edu jw-auth failed msg=$msg")
-                        jwFailureState = if (
-                            msg.contains("密码") || msg.contains("账号") || msg.contains("用户名") ||
-                            msg.contains("不存在") || msg.contains("锁定") || msg.contains("冻结")
-                        ) {
-                            "bad-creds"
-                        } else {
-                            "auto-failed"
+                        jwFailureState = when (store.preference.eduAutoBlockedReason) {
+                            CasAutoAuth.BLOCKED_BAD_CREDENTIALS -> "bad-creds"
+                            CasAutoAuth.BLOCKED_DYNAMIC_CODE -> "need-2fa"
+                            else -> if (jwRes.isFailure) "auto-failed" else "deferred"
                         }
                     }
                 }
 
+                if (!isCurrent()) return@withEduRenewLock "skip"
                 val canTryCas = hasCasTgc() || store.session.secrets.has(SecretStore.Scope.Sso)
                 if (!canTryCas) {
-                    if ((jwFailureState == "bad-creds" || jwFailureState == null) &&
+                    if (jwFailureState in setOf("bad-creds", "need-2fa", null) &&
                         (existing.isNotBlank() || latest.isNotBlank())
                     ) {
-                        withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                        expireIfCurrent()
                     }
                     return@withEduRenewLock jwFailureState ?: "expired"
                 }
@@ -302,13 +322,13 @@ class KeepAliveProbeJob : JobService() {
                         }
                         is CasAutoAuth.Result.DynamicCodeRequired -> {
                             if (existing.isNotBlank() || latest.isNotBlank()) {
-                                withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                                expireIfCurrent()
                             }
                             return@withEduRenewLock "need-2fa"
                         }
                         is CasAutoAuth.Result.BadCredentials -> {
                             if (existing.isNotBlank() || latest.isNotBlank()) {
-                                withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                                expireIfCurrent()
                             }
                             return@withEduRenewLock "bad-creds"
                         }
@@ -318,7 +338,7 @@ class KeepAliveProbeJob : JobService() {
                         is CasAutoAuth.Result.Skipped -> {
                             if (res.transient) return@withEduRenewLock "deferred"
                             return@withEduRenewLock if (existing.isNotBlank() || latest.isNotBlank()) {
-                                withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                                expireIfCurrent()
                                 if (hasTgc) "renew-failed" else "expired"
                             } else {
                                 if (store.preference.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) {
@@ -332,7 +352,7 @@ class KeepAliveProbeJob : JobService() {
                 }
                 if (renewed.isNullOrBlank()) {
                     if (existing.isNotBlank() || latest.isNotBlank()) {
-                        withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                        expireIfCurrent()
                     }
                     return@withEduRenewLock if (viaAuto) "auto-failed" else "renew-failed"
                 }
@@ -348,16 +368,14 @@ class KeepAliveProbeJob : JobService() {
                     val err = verifyRes.exceptionOrNull()
                     if ((err as? ApiException)?.auth == true) {
                         if (existing.isNotBlank() || latest.isNotBlank()) {
-                            withContext(Dispatchers.IO) { store.session.expireEduSession() }
+                            expireIfCurrent()
                         }
                         return@withEduRenewLock "renew-failed"
                     }
                     return@withEduRenewLock "net-err"
                 }
                 withContext(Dispatchers.IO) {
-                    store.session.cookie = renewed
-                    store.session.eduEverLoggedIn = true
-                    store.session.sessionExpired = false
+                    if (isCurrent()) store.session.renewEduSession(renewed)
                 }
                 if (viaAuto) "auto-relogin" else "renewed"
             }
@@ -631,7 +649,7 @@ class KeepAliveProbeJob : JobService() {
                 ) {
                     AppNotifier.cancelCheckin(context)
                 }
-                if (CheckinReminderScheduler.shouldCatchUpReminder(
+                if (!CheckinWebActivity.isCheckinActive && CheckinReminderScheduler.shouldCatchUpReminder(
                         nowMillis = now,
                         reminderOn = store.preference.checkinReminderOn,
                         lastNotifiedDate = store.preference.checkinReminderLastDate,

@@ -11,6 +11,8 @@ import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
+import com.luolit.app.core.data.net.nonNullText
+import com.luolit.app.core.data.net.text
 
 //电费页是服务端渲染页面，不是 AJAX；这里只做拉取与解析，CAS 换票由 ZhydWebSession 走无界面 WebView。
 object ZhydService {
@@ -44,7 +46,7 @@ object ZhydService {
         val buildName: String = "",
         val room: String = "",
         val syl: String = "",
-        val xtbz: String = "null",
+        val xtbz: String = "",
     )
 
     private val RECHARGE_INFO_LIST = Regex("""\bthis\.infoList\s*=\s*(?=\[)""")
@@ -88,14 +90,14 @@ object ZhydService {
                 else -> continue
             }
             if (roomId.isBlank() || roomId in devices) continue
-            fun text(name: String) = if (item.isNull(name)) "" else item.optString(name)
+            fun text(name: String) = item.text(name)
             devices[roomId] = PowerDevice(
                 roomId = roomId,
                 device = text("device"),
                 buildName = text("buildName"),
                 room = text("room"),
                 syl = text("syl"),
-                xtbz = if (item.isNull("XTBZ") || !item.has("XTBZ")) "null" else item.opt("XTBZ")?.toString() ?: "null",
+                xtbz = item.text("XTBZ"),
             )
         }
         return devices.values.toList()
@@ -218,7 +220,7 @@ object ZhydService {
         for (match in DAILY_ROW.findAll(html)) {
             val rawDate = match.groupValues[1].trim()
             val rawKwh = match.groupValues[2].trim()
-            val kwh = rawKwh.toDoubleOrNull() ?: continue
+            val kwh = rawKwh.toDoubleOrNull()?.takeIf { it in 0.0..1_000_000.0 } ?: continue
             if (!kwh.isFinite() || kwh < 0.0) continue
             val iso = normalizeDate(rawDate) ?: continue
             byDate.putIfAbsent(iso, kwh)
@@ -242,14 +244,15 @@ object ZhydService {
         val fields = BADGE.findAll(html).associate { match ->
             match.groupValues[1] to match.groupValues[2].trim()
         }
-        val kwh = fields["剩余电量"] ?: return null
+        val kwh = fields["剩余电量"].nonNullText()
+        if (kwh.toDoubleOrNull()?.let { it in -1_000_000.0..1_000_000.0 } != true) return null
         return PowerInfo(
-            building = fields["绑定楼栋"].orEmpty(),
-            room = fields["绑定房间"].orEmpty(),
+            building = fields["绑定楼栋"].nonNullText(),
+            room = fields["绑定房间"].nonNullText(),
             kwh = kwh,
-            money = fields["剩余金额"].orEmpty(),
-            subsidy = fields["剩余补助"].orEmpty(),
-            subsidyMoney = fields["剩余补助金额"].orEmpty(),
+            money = fields["剩余金额"].nonNullText(),
+            subsidy = fields["剩余补助"].nonNullText(),
+            subsidyMoney = fields["剩余补助金额"].nonNullText(),
         )
     }
 

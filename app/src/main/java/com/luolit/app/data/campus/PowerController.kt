@@ -82,9 +82,16 @@ class PowerController(
     }
 
     fun reset() {
+        resetBusy()
+        _ui.value = PowerUiState()
+    }
+
+    fun resetBusy() {
         fetchJob?.cancel()
         rechargeJob?.cancel()
-        _ui.value = PowerUiState()
+        fetchJob = null
+        rechargeJob = null
+        _ui.update { it.copy(busy = false, recharging = false) }
     }
 
 
@@ -257,7 +264,7 @@ class PowerController(
     }
 
     fun adoptInfo(cookie: String, info: ZhydService.PowerInfo, at: Long) {
-        if (store.session.zhydCookie != cookie || store.powerRoom != info.room) store.writePowerDevices(emptyList())
+        if (store.powerRoom != info.room) store.writePowerDevices(emptyList())
         store.session.zhydCookie = cookie
         store.powerBuilding = info.building
         store.powerRoom = info.room
@@ -279,7 +286,7 @@ class PowerController(
             if (!auth) return store.readPowerDevices()
             store.session.zhydCookie = ""
         }
-        val devices = result.getOrDefault(emptyList())
+        val devices = result.getOrNull()?.takeIf { it.isNotEmpty() } ?: return store.readPowerDevices()
         store.writePowerDevices(devices)
         return devices
     }
@@ -329,6 +336,7 @@ class PowerController(
                     store.writePowerDevices(emptyList())
                     throw ApiException(false, "绑定房间已变化，请刷新电费后重试")
                 }
+                if (devices.isEmpty()) throw ApiException(false, "未返回可充值房间，请稍后重试")
                 store.writePowerDevices(devices)
                 _ui.update { it.copy(devices = devices, canRecharge = canRecharge(store, devices)) }
                 val device = devices.firstOrNull { it.roomId == target.roomId }

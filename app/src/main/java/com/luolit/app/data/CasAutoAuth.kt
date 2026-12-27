@@ -16,7 +16,7 @@ import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.notify.KeepAliveScheduler
-import java.net.URL
+import com.luolit.app.login.SchoolWebHosts
 import java.time.LocalDate
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +35,7 @@ internal object CasAutoAuth {
     const val BLOCKED_BAD_CREDENTIALS = "bad_credentials"
     private const val CAS_HOST = "ids.lit.edu.cn"
     private const val DEFAULT_TIMEOUT_MS = 18_000L
-    private const val FAIL_COOLDOWN_MS = 5 * 60_000L
+    internal const val FAIL_COOLDOWN_MS = 5 * 60_000L
     private const val BURST_DEDUP_MS = 12_000L
 
     internal const val MIN_OK_GAP_MS = 20 * 60_000L
@@ -51,6 +51,9 @@ internal object CasAutoAuth {
     private const val WEB_VIEWPORT_W = 1080
     private const val WEB_VIEWPORT_H = 1920
     private val autoMutex = Mutex()
+
+    internal suspend fun <T> betweenLogins(action: suspend () -> T): T =
+        autoMutex.withLock { CasSso.withWebLock(action) }
 
     sealed interface Result {
         data class Success(val ecardCookie: String) : Result
@@ -291,7 +294,9 @@ internal object CasAutoAuth {
                 view = web
                 web.settings.javaScriptEnabled = true
                 web.settings.domStorageEnabled = true
-                //离屏 WebView 必须赋予有效尺寸并 layout，否则 CSS 百分比宽度、getBoundingClientRect 和滑块轨道宽度会塌陷
+                web.settings.allowFileAccess = false
+                web.settings.allowContentAccess = false
+                //离屏 WebView 必须赋予有效尺寸并 layout，否则滑块轨道宽度会塌陷。
                 val wSpec = View.MeasureSpec.makeMeasureSpec(WEB_VIEWPORT_W, View.MeasureSpec.EXACTLY)
                 val hSpec = View.MeasureSpec.makeMeasureSpec(WEB_VIEWPORT_H, View.MeasureSpec.EXACTLY)
                 web.measure(wSpec, hSpec)
@@ -360,6 +365,17 @@ internal object CasAutoAuth {
                 web.addJavascriptInterface(bridge, "LuolitCasAutoBridge")
 
                 web.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                        if (!request.isForMainFrame) return false
+                        val url = request.url.toString()
+                        val secure = SchoolWebHosts.secureCasRedirect(url)
+                        if (secure != null) {
+                            v.loadUrl(secure)
+                            return true
+                        }
+                        return !SchoolWebHosts.isSchoolUrl(url)
+                    }
+
                     override fun onPageFinished(v: WebView, url: String?) {
                         if (settled) return
                         if (CardApi.isLoggedInUrl(url)) {
@@ -382,9 +398,8 @@ internal object CasAutoAuth {
                             main.postDelayed(check, 300)
                             return
                         }
-                        val host = runCatching { URL(url ?: "").host }.getOrNull()
                         AuthLog.record("CasAuto", "pageFinished url=${AuthLog.sanitizeUrl(url)} submitted=$submitted")
-                        if (host.equals(CAS_HOST, ignoreCase = true)) {
+                        if (SchoolWebHosts.isCasCredentialUrl(url) && SchoolWebHosts.isCasCredentialUrl(v.url)) {
                             val js = buildCasScript(account, password, alreadySubmitted = submitted)
                             v.evaluateJavascript(js, null)
                         }
@@ -427,6 +442,7 @@ internal object CasAutoAuth {
         val pwdJson = JSONObject.quote(password)
         return """
             (function(){
+              if(location.protocol!=='https:' || location.hostname!=='$CAS_HOST' || location.port) return;
               try {
               if (window.__luolitAutoBusy) return;
               var u = document.querySelector('#username');

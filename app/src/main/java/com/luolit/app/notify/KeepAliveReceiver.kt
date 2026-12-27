@@ -27,6 +27,13 @@ class KeepAliveReceiver : BroadcastReceiver() {
         //先排定下一轮，避免探活超时或被中断导致链式调度断裂
         KeepAliveScheduler.scheduleNext(appContext, store)
 
+        val now = System.currentTimeMillis()
+        if (KeepAliveProbeJob.shouldSkipRecentProbe(now, store.preference.keepAliveLastAt)) {
+            val sinceLastMin = (now - store.preference.keepAliveLastAt) / 60_000
+            AuthLog.record("KeepAlive", "alarm skipped (recent probe ${sinceLastMin}m ago)")
+            return
+        }
+
         //持有短时 PARTIAL_WAKE_LOCK，避免 goAsync() 期间系统重新进入深睡冻结协程/WebView 定时器
         val wakeLock = runCatching {
             appContext.getSystemService(PowerManager::class.java)
@@ -45,6 +52,9 @@ class KeepAliveReceiver : BroadcastReceiver() {
                 }
                 if (done == null) {
                     AuthLog.record("KeepAlive", "alarm probe timeout after ${PROBE_TIMEOUT_MS}ms")
+                    KeepAliveScheduler.scheduleExpeditedWatchdog(appContext)
+                } else if (needsExpeditedFollowUp(done)) {
+                    KeepAliveScheduler.scheduleExpeditedWatchdog(appContext)
                 }
             } finally {
                 try {
@@ -56,6 +66,14 @@ class KeepAliveReceiver : BroadcastReceiver() {
                 }
             }
         }
+    }
+
+    private fun needsExpeditedFollowUp(result: KeepAliveProbeJob.Companion.ProbeResult): Boolean {
+        val retryable = setOf("auto-failed", "expired")
+        return result.cardState in retryable ||
+            result.zhydState in retryable ||
+            result.xsfwState in retryable ||
+            result.eduState in retryable
     }
 
     private companion object {

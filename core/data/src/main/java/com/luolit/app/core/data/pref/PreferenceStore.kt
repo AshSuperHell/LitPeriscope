@@ -109,7 +109,7 @@ class PreferenceStore(context: Context) {
     val legacyTheme: String?
         get() = prefs.all[KEY_THEME_LEGACY] as? String
 
-    fun clearLegacyTheme() = prefs.edit { remove(KEY_THEME_LEGACY) }
+    fun clearLegacyTheme() = prefs.edit(commit = true) { remove(KEY_THEME_LEGACY) }
 
     fun migrateLegacyTheme(value: String) = prefs.edit {
         putString(KEY_THEME_MODE, value)
@@ -317,14 +317,6 @@ class PreferenceStore(context: Context) {
         get() = num(KEY_CHECKIN_REMINDER_NEXT_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_CHECKIN_REMINDER_NEXT_AT, value) }
 
-    var eduAutoLoginOn: Boolean
-        get() = str(KEY_EDU_AUTO_LOGIN_ON, "on") == "on"
-        set(value) = prefs.edit { putString(KEY_EDU_AUTO_LOGIN_ON, if (value) "on" else "off") }
-
-    var ssoAutoLoginOn: Boolean
-        get() = str(KEY_SSO_AUTO_LOGIN_ON, "on") == "on"
-        set(value) = prefs.edit { putString(KEY_SSO_AUTO_LOGIN_ON, if (value) "on" else "off") }
-
     var ssoAutoBlockedReason: String
         get() = str(KEY_SSO_AUTO_BLOCKED)
         set(value) = prefs.edit { putString(KEY_SSO_AUTO_BLOCKED, value) }
@@ -332,6 +324,22 @@ class PreferenceStore(context: Context) {
     var ssoAutoLastFailAt: Long
         get() = num(KEY_SSO_AUTO_FAIL_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_SSO_AUTO_FAIL_AT, value) }
+
+    var eduAutoBlockedReason: String
+        get() = str("eduAutoBlockedReason")
+        set(value) = prefs.edit(commit = true) { putString("eduAutoBlockedReason", value) }
+
+    var eduAutoLastFailAt: Long
+        get() = num("eduAutoLastFailAt", 0L)
+        set(value) = prefs.edit(commit = true) { putLong("eduAutoLastFailAt", value) }
+
+    var eduAutoLastOkAt: Long
+        get() = num("eduAutoLastOkAt", 0L)
+        set(value) = prefs.edit(commit = true) { putLong("eduAutoLastOkAt", value) }
+
+    var eduAutoFailureCount: Int
+        get() = num("eduAutoFailureCount", 0L).toInt()
+        set(value) = prefs.edit(commit = true) { putLong("eduAutoFailureCount", value.toLong()) }
 
     var ssoAutoLastOkAt: Long
         get() = num(KEY_SSO_AUTO_OK_AT, 0L)
@@ -474,7 +482,7 @@ class PreferenceStore(context: Context) {
     }
 
     fun resetSessionScoped() {
-        prefs.edit {
+        prefs.edit(commit = true) {
             remove(KEY_AUTO_EDU_ON)
             remove(KEY_AUTO_EDU_MIN)
             remove(KEY_AUTO_EDU_AT)
@@ -492,19 +500,22 @@ class PreferenceStore(context: Context) {
             putString(KEY_KEEP_ALIVE_ON, "off")
             remove(KEY_CHECKIN_REMINDER_ON)
             remove(KEY_CHECKIN_REMINDER_NEXT_AT)
-            //自动重登开关与熔断状态：换人登录一并清掉，避免下一个账户继承上一个的开关
-            remove(KEY_EDU_AUTO_LOGIN_ON)
-            remove(KEY_SSO_AUTO_LOGIN_ON)
+            remove("eduAutoLoginOn")
+            remove("ssoAutoLoginOn")
             remove(KEY_SSO_AUTO_BLOCKED)
             remove(KEY_SSO_AUTO_FAIL_AT)
             remove(KEY_SSO_AUTO_OK_AT)
             remove(KEY_SSO_AUTO_DAY)
             remove(KEY_SSO_AUTO_COUNT)
+            remove("eduAutoBlockedReason")
+            remove("eduAutoLastFailAt")
+            remove("eduAutoLastOkAt")
+            remove("eduAutoFailureCount")
         }
     }
 
     fun clearDav() {
-        prefs.edit {
+        prefs.edit(commit = true) {
             remove(KEY_DAV_USER)
             remove(KEY_DAV_PASS)
             remove(KEY_DAV_AUTO_UP)
@@ -556,7 +567,6 @@ class PreferenceStore(context: Context) {
         const val KEY_AUTO_EDU_ON = "autoEduRefreshOn"
         const val KEY_AUTO_EDU_MIN = "autoEduRefreshMinutes"
         const val KEY_AUTO_EDU_AT = "autoEduRefreshAt"
-        const val KEY_EDU_AUTO_LOGIN_ON = "eduAutoLoginOn"
         const val KEY_AUTO_CARD_ON = "autoCardRefreshOn"
         const val KEY_AUTO_CARD_MIN = "autoCardRefreshMinutes"
         const val KEY_AUTO_CARD_AT = "autoCardRefreshAt"
@@ -571,7 +581,6 @@ class PreferenceStore(context: Context) {
         const val KEY_CHECKIN_REMINDER_ON = "checkinReminderOn"
         const val KEY_CHECKIN_REMINDER_LAST_DATE = "checkinReminderLastDate"
         const val KEY_CHECKIN_REMINDER_NEXT_AT = "checkinReminderNextAt"
-        const val KEY_SSO_AUTO_LOGIN_ON = "ssoAutoLoginOn"
         const val KEY_SSO_AUTO_BLOCKED = "ssoAutoBlockedReason"
         const val KEY_SSO_AUTO_FAIL_AT = "ssoAutoLastFailAt"
         const val KEY_SSO_AUTO_OK_AT = "ssoAutoLastOkAt"

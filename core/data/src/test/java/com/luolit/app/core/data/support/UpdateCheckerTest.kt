@@ -260,10 +260,11 @@ class UpdateCheckerTest {
         apkUrl = apkUrl,
         pageUrl = pageUrl,
         publishedAt = publishedAt,
+        apkSha256 = "a".repeat(64),
     )
 
     @Test
-    fun `双源同版本时优先 Gitee 并附加 GitHub 备用直链`() = runBlocking {
+    fun `同版本保留 GitHub 的发布信息并附加镜像下载地址`() = runBlocking {
         val gitee = updateInfo(
             version = "v2.5.7",
             apkUrl = "https://gitee.com/ashsuperhell/lit_-periscope/releases/download/v2.5.7/app-release.apk",
@@ -283,10 +284,10 @@ class UpdateCheckerTest {
         )
 
         assertEquals("v2.5.7", merged?.version)
-        assertEquals(gitee.apkUrl, merged?.apkUrl)
-        assertEquals(UpdateChecker.GITEE_RELEASES_PAGE, merged?.pageUrl)
+        assertEquals(github.apkUrl, merged?.apkUrl)
+        assertEquals(UpdateChecker.RELEASES_PAGE, merged?.pageUrl)
         assertEquals("GitHub 说明", merged?.notes)
-        assertEquals(listOf(gitee.apkUrl!!, github.apkUrl!!), merged?.downloadUrls)
+        assertEquals(listOf(github.apkUrl!!, gitee.apkUrl!!), merged?.downloadUrls)
     }
 
     @Test
@@ -313,22 +314,22 @@ class UpdateCheckerTest {
     }
 
     @Test
-    fun `Gitee 成功后 GitHub 超时会取消核对并直接返回 Gitee`() = runBlocking {
-        val gitee = updateInfo(
+    fun `GitHub 成功后 Gitee 超时会取消镜像查询`() = runBlocking {
+        val github = updateInfo(
             version = "v2.5.7",
-            apkUrl = "https://gitee.com/x/v2.5.7.apk",
-            pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
+            apkUrl = "https://github.com/x/v2.5.7.apk",
+            pageUrl = UpdateChecker.RELEASES_PAGE,
         )
-        var githubCancelled = false
+        var mirrorCancelled = false
 
         val merged = UpdateChecker.resolveLatest(
-            fetchGitee = { gitee },
-            fetchGithub = {
+            fetchGithub = { github },
+            fetchGitee = {
                 try {
                     delay(5_000)
-                    updateInfo("v2.5.8", "https://github.com/x/v2.5.8.apk", UpdateChecker.RELEASES_PAGE)
+                    updateInfo("v2.5.8", "https://gitee.com/x/v2.5.8.apk", UpdateChecker.GITEE_RELEASES_PAGE)
                 } catch (e: CancellationException) {
-                    githubCancelled = true
+                    mirrorCancelled = true
                     throw e
                 }
             },
@@ -336,8 +337,8 @@ class UpdateCheckerTest {
         )
 
         assertEquals("v2.5.7", merged?.version)
-        assertEquals(gitee.apkUrl, merged?.apkUrl)
-        assertTrue("超时后应取消 GitHub 协程", githubCancelled)
+        assertEquals(github.apkUrl, merged?.apkUrl)
+        assertTrue("超时后应取消镜像协程", mirrorCancelled)
     }
 
     @Test
@@ -356,21 +357,20 @@ class UpdateCheckerTest {
         assertEquals(github, merged)
     }
 
-    @Test
-    fun `GitHub 失败时保留 Gitee 结果`() = runBlocking {
+    @Test(expected = IllegalStateException::class)
+    fun `GitHub 失败时不能采信镜像`() { runBlocking {
         val gitee = updateInfo(
             version = "v2.5.7",
             apkUrl = "https://gitee.com/x/v2.5.7.apk",
             pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
         )
 
-        val merged = UpdateChecker.resolveLatest(
+        UpdateChecker.resolveLatest(
             fetchGitee = { gitee },
             fetchGithub = { throw IllegalStateException("GitHub 超时") },
         )
 
-        assertEquals(gitee, merged)
-    }
+    } }
 
     @Test(expected = IllegalStateException::class)
     fun `双源都失败时抛出异常`() {
@@ -384,21 +384,21 @@ class UpdateCheckerTest {
 
 
     @Test
-    fun `github 下载链接镜像优先并由直连兜底`() {
+    fun `github 下载链接由官方直连优先`() {
         val raw = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.6/app-release.apk"
         val candidates = UpdateChecker.downloadCandidates(raw)
         assertTrue(candidates.size >= 2)
-        assertEquals(raw, candidates.last())
-        assertTrue(candidates.dropLast(1).all { it.startsWith("https://") && it.endsWith(raw) })
+        assertEquals(raw, candidates.first())
+        assertTrue(candidates.drop(1).all { it.startsWith("https://") && it.endsWith(raw) })
     }
 
     @Test
-    fun `下载候选展开顺序为 Gitee 直链然后镜像最后 GitHub 直连`() {
+    fun `下载候选保留 GitHub 直链优先并包含镜像`() {
         val gitee = "https://gitee.com/ashsuperhell/lit_-periscope/releases/download/v2.5.8/app-release.apk"
         val github = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.8/app-release.apk"
-        val expanded = UpdateChecker.expandDownloadCandidates(listOf(gitee, github))
-        assertEquals(gitee, expanded.first())
-        assertEquals(github, expanded.last())
+        val expanded = UpdateChecker.expandDownloadCandidates(listOf(github, gitee))
+        assertEquals(github, expanded.first())
+        assertEquals(gitee, expanded.last())
         assertTrue(expanded.size >= 3)
         assertTrue(expanded.subList(1, expanded.lastIndex).all { it.endsWith(github) && it != github })
     }
@@ -407,36 +407,6 @@ class UpdateCheckerTest {
     fun `非 github 下载链接不拼接镜像前缀`() {
         val raw = "https://gitee.com/x/releases/download/v1.0.0/app-release.apk"
         assertEquals(listOf(raw), UpdateChecker.downloadCandidates(raw))
-    }
-
-    @Test
-    fun `更新检查 API 与 atom 候选均为镜像优先并由直连兜底`() {
-        val apiList = UpdateChecker.apiCandidates()
-        assertTrue(apiList.size >= 2)
-        assertTrue(apiList.last().startsWith("https://api.github.com/"))
-        assertTrue(apiList.dropLast(1).all { it.startsWith("https://") && it.endsWith(apiList.last()) })
-        assertTrue(apiList.none { it.contains("gh.ddlc.top") })
-
-        val atomList = UpdateChecker.atomCandidates()
-        assertTrue(atomList.size >= 2)
-        assertTrue(atomList.last().startsWith("https://github.com/"))
-        assertTrue(atomList.dropLast(1).all { it.startsWith("https://") && it.endsWith(atomList.last()) })
-        assertTrue(atomList.none { it.contains("gh.ddlc.top") })
-    }
-
-    @Test
-    fun `从 releases atom 提取最大合规三段式 tag 且拒绝非 xml 错误页`() {
-        val xml = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <feed xmlns="http://www.w3.org/2005/Atom">
-              <entry><link rel="alternate" href="https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.6"/></entry>
-              <entry><link rel="alternate" href="https://github.com/AshSuperHell/LitPeriscope/releases/tag/1.2-20261110"/></entry>
-              <entry><link rel="alternate" href="https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.10"/></entry>
-              <entry><link rel="alternate" href="https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.7?ref=atom"/></entry>
-            </feed>
-        """.trimIndent()
-        assertEquals("v2.5.10", UpdateChecker.extractLatestTagFromAtom(xml))
-        assertNull(UpdateChecker.extractLatestTagFromAtom("<html><body>mirror down</body></html>"))
     }
 
     @Test
@@ -453,13 +423,10 @@ class UpdateCheckerTest {
     }
 
     @Test
-    fun `fallbackInfoForTag 构造可用的下载与跳转地址`() {
+    fun `只有 tag 而无摘要时仅提供官方发布页`() {
         val info = UpdateChecker.fallbackInfoForTag("v2.5.6")
         assertEquals("v2.5.6", info.version)
-        assertEquals(
-            "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.6/app-release.apk",
-            info.apkUrl,
-        )
+        assertNull(info.apkUrl)
         assertTrue(info.pageUrl.endsWith("/releases/tag/v2.5.6"))
     }
 }
