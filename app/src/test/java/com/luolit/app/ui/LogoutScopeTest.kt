@@ -80,7 +80,7 @@ class LogoutScopeTest {
     }
 
     @Test
-    fun `退出登录会关掉依赖账号的提醒开关`() {
+    fun `仅退出教务保留课表提醒和统一身份提醒`() {
         val vm = seeded()
         store.preference.checkinReminderOn = true
         store.preference.classReminderOn = true
@@ -88,9 +88,9 @@ class LogoutScopeTest {
 
         vm.logoutEdu()
 
-        assertFalse("查寝提醒要关掉，否则每晚还会响", store.preference.checkinReminderOn)
-        assertFalse("课前提醒依赖课表账号", store.preference.classReminderOn)
-        assertFalse("保活依赖已清掉的凭证", store.preference.keepAliveOn)
+        assertTrue(store.preference.checkinReminderOn)
+        assertTrue(store.preference.classReminderOn)
+        assertTrue(store.preference.keepAliveOn)
     }
 
     @Test

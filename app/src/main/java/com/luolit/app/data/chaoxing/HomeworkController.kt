@@ -203,7 +203,7 @@ class HomeworkController(
 
     /** 退出统一身份认证 / 完全退出时清空内存与本机缓存。 */
     fun reset() {
-        loadJob?.cancel()
+        resetBusy()
         cacheLoaded = false
         cachedDay = ""
         cachedVersion = 0
@@ -212,6 +212,12 @@ class HomeworkController(
         } catch (_: Exception) {
         }
         _ui.value = HomeworkUiState()
+    }
+
+    fun resetBusy() {
+        loadJob?.cancel()
+        loadJob = null
+        _ui.update { it.copy(busy = false) }
     }
 
     private fun readCache(): CachePayload? {

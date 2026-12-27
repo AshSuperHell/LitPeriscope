@@ -19,7 +19,6 @@ import com.luolit.app.login.WebSession
 import com.luolit.app.model.NavPage
 import com.luolit.app.notify.CheckinReminderScheduler
 import com.luolit.app.notify.ClassReminderScheduler
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +27,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
  * 外壳 ViewModel 的界面状态。
@@ -177,41 +175,31 @@ open class TaskViewModel(
      * 「退出教务账户」：**只退教务**，统一身份与校园卡不动，也不回初始登录页。
      *
      * 课表、成绩缓存留着（退出后仍可只读浏览，与 [fullLogout] 的差别就在这里），
-     * WebDAV 配置留着。这个入口是「退出并清除教务账户」：已存密码一并抹掉，
-     * 自动登录开关关掉，否则下一次刷新会拿着存下的密码静默登回去，「退出」等于没退。
-     * （只拨开关不删密码是设置页「自动登录」那一组的事，两者不能合成一个动作。）
+     * WebDAV 配置和提醒保留，已存教务密码一并清除。
      *
      * 要连本地数据一起清空、回到初始登录页，用 [fullLogout]；要退统一身份用 [logoutSso]。
      */
     open fun logoutEdu() {
         AuthLog.record("Lifecycle", "logoutEdu")
-        store.session.clearCookie()
-        // 姓名/学号是账号信息：留着就还能在盘上看到「上一个登录的人是谁」
-        store.session.userName = ""
-        store.session.userId = ""
-        store.session.sessionExpired = false
-        // 账号都退了，定时刷新与提醒也一并停掉；凭证已清，不会再有静默登录。
-        // resetSessionScoped() 覆盖自动刷新、课前 / 电费 / 查寝提醒与保活开关；
-        // 随后同步调度器，把已经排好的闹钟真正取消（只清偏好会留下旧 PendingIntent）。
-        store.preference.resetSessionScoped()
-        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
-        runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
-        // resetSessionScoped() 只是删掉键，而 autoLogin 的默认值是「开」——
-        // 必须显式写 false，否则退出后下一次刷新会拿存下的密码静默登回去。
-        store.preference.eduAutoLoginOn = false
-        // 退出 = 这个账号从这台设备上离开：密码也抹掉，下次要重新输。
-        // （只是拨「自动登录」开关时不清密码 —— 那是两件事。）
-        viewModelScope.launch(Dispatchers.IO) {
+        gate.bump()
+        try {
             store.session.secrets.forget(SecretStore.Scope.Edu)
+            store.session.clearCookie()
+            store.session.userName = ""
+            store.session.userId = ""
+        } catch (e: java.io.IOException) {
+            container.resetSessionBusy()
+            container.edu.reloadFromStore()
+            container.events.toast(e.message ?: "无法清除教务会话")
+            return
         }
+        // 本地课表仍可提醒，统一身份的提醒和保活也继续生效。
+        runCatching { ClassReminderScheduler.sync(store.appContext, store) }
         // refreshHealth() 顺带同步保活任务，并让设置页重读开关与系统权限
         container.notify.refreshHealth()
         // **WebView 的 cookie 罐是另外一份会话**：不清它，下次点「登录」WebView 会带着
         // 旧 JSESSIONID 直接跳回内网，用户根本没机会输密码，看起来像「退出没生效」。
         WebSession.clear()
-        // 正在飞的刷新结果一律作废（见 [SessionGate]）
-        gate.bump()
-        container.eduAuth.reset()
         // 阶段与只读态由教务块收尾（有缓存就留在只读浏览）
         container.edu.onLoggedOut()
         container.refresh.refresh()
@@ -225,16 +213,21 @@ open class TaskViewModel(
      */
     open fun logoutSso() {
         AuthLog.record("Lifecycle", "logoutSso")
-        container.campus.unbind("已退出统一身份账户")
+        gate.bump()
+        try {
+            container.campus.unbind("已退出统一身份账户")
+        } catch (e: java.io.IOException) {
+            container.events.toast(e.message ?: "无法清除统一身份会话")
+            return
+        } finally {
+            container.resetSessionBusy()
+        }
         // 查寝的页面态不在 `CampusCoordinator` 手里，单独清一次并停掉晚间查寝闹钟
         container.checkin.reset()
         store.preference.checkinReminderOn = false
         store.preference.checkinReminderNextAt = 0L
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
         container.homework.reset()
-        // 退出 = 不再自动重登。密码已随会话一起清掉（没有会话，那些数字就是别人的）
-        store.preference.ssoAutoLoginOn = false
-        gate.bump()
         container.refresh.refresh()
     }
 
@@ -249,8 +242,14 @@ open class TaskViewModel(
         AuthLog.record("Lifecycle", "fullLogout")
         gate.bump()
         val overview = _state.value.overview
-        store.clearAll()
-        store.clearDav()
+        try {
+            store.clearAll()
+            store.clearDav()
+        } catch (e: java.io.IOException) {
+            container.resetSessionBusy()
+            container.events.toast(e.message ?: "无法清除本地数据")
+            return
+        }
         container.checkin.reset()
         container.exams.reload()
         // 这几块的状态在自己手里，`store.clearAll()` 只清磁盘，不清内存里的 StateFlow；

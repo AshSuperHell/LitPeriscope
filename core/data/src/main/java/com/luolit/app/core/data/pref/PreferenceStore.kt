@@ -138,7 +138,7 @@ class PreferenceStore(context: Context) {
     val legacyTheme: String?
         get() = prefs.all[KEY_THEME_LEGACY] as? String
 
-    fun clearLegacyTheme() = prefs.edit { remove(KEY_THEME_LEGACY) }
+    fun clearLegacyTheme() = prefs.edit(commit = true) { remove(KEY_THEME_LEGACY) }
 
     /** 只翻译老设备已有的主题，不把首次启动的缺省值记成一次用户编辑。 */
     fun migrateLegacyTheme(value: String) = prefs.edit {
@@ -437,21 +437,6 @@ class PreferenceStore(context: Context) {
         get() = num(KEY_CHECKIN_REMINDER_NEXT_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_CHECKIN_REMINDER_NEXT_AT, value) }
 
-    /**
-     * 教务自动重登开关。
-     *
-     * 默认 `on`：第一次登录时登录页默认勾选「记住账号密码」，存下来就应该能自己续上；
-     * 用户明确关掉才不再用存下的密码重登。旧的 `"on"/"off"` 字符串格式沿用。
-     */
-    var eduAutoLoginOn: Boolean
-        get() = str(KEY_EDU_AUTO_LOGIN_ON, "on") == "on"
-        set(value) = prefs.edit { putString(KEY_EDU_AUTO_LOGIN_ON, if (value) "on" else "off") }
-
-    /** 统一身份自动重登开关，语义同 [eduAutoLoginOn]。 */
-    var ssoAutoLoginOn: Boolean
-        get() = str(KEY_SSO_AUTO_LOGIN_ON, "on") == "on"
-        set(value) = prefs.edit { putString(KEY_SSO_AUTO_LOGIN_ON, if (value) "on" else "off") }
-
     /** 最近一次自动重登被熔断的原因（`dynamic_code` / `bad_credentials`）。 */
     var ssoAutoBlockedReason: String
         get() = str(KEY_SSO_AUTO_BLOCKED)
@@ -460,6 +445,22 @@ class PreferenceStore(context: Context) {
     var ssoAutoLastFailAt: Long
         get() = num(KEY_SSO_AUTO_FAIL_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_SSO_AUTO_FAIL_AT, value) }
+
+    var eduAutoBlockedReason: String
+        get() = str("eduAutoBlockedReason")
+        set(value) = prefs.edit(commit = true) { putString("eduAutoBlockedReason", value) }
+
+    var eduAutoLastFailAt: Long
+        get() = num("eduAutoLastFailAt", 0L)
+        set(value) = prefs.edit(commit = true) { putLong("eduAutoLastFailAt", value) }
+
+    var eduAutoLastOkAt: Long
+        get() = num("eduAutoLastOkAt", 0L)
+        set(value) = prefs.edit(commit = true) { putLong("eduAutoLastOkAt", value) }
+
+    var eduAutoFailureCount: Int
+        get() = num("eduAutoFailureCount", 0L).toInt()
+        set(value) = prefs.edit(commit = true) { putLong("eduAutoFailureCount", value.toLong()) }
 
     /**
      * 最近一次**成功**自动重登的时刻。
@@ -664,7 +665,7 @@ class PreferenceStore(context: Context) {
      * 换个人登录时留着会按上一个人的节奏继续跑。主题、动态取色、卡片排布属于设备，不动。
      */
     fun resetSessionScoped() {
-        prefs.edit {
+        prefs.edit(commit = true) {
             remove(KEY_AUTO_EDU_ON)
             remove(KEY_AUTO_EDU_MIN)
             remove(KEY_AUTO_EDU_AT)
@@ -683,19 +684,23 @@ class PreferenceStore(context: Context) {
             remove(KEY_CHECKIN_REMINDER_ON)
             remove(KEY_CHECKIN_REMINDER_NEXT_AT)
             // 自动重登开关与熔断状态：换人登录一并清掉，避免下一个账户继承上一个的开关
-            remove(KEY_EDU_AUTO_LOGIN_ON)
-            remove(KEY_SSO_AUTO_LOGIN_ON)
+            remove("eduAutoLoginOn")
+            remove("ssoAutoLoginOn")
             remove(KEY_SSO_AUTO_BLOCKED)
             remove(KEY_SSO_AUTO_FAIL_AT)
             remove(KEY_SSO_AUTO_OK_AT)
             remove(KEY_SSO_AUTO_DAY)
             remove(KEY_SSO_AUTO_COUNT)
+            remove("eduAutoBlockedReason")
+            remove("eduAutoLastFailAt")
+            remove("eduAutoLastOkAt")
+            remove("eduAutoFailureCount")
         }
     }
 
     /** 清掉 WebDAV 配置（保留服务器地址：那是设备配置，退出登录不清）。 */
     fun clearDav() {
-        prefs.edit {
+        prefs.edit(commit = true) {
             remove(KEY_DAV_USER)
             remove(KEY_DAV_PASS)
             remove(KEY_DAV_AUTO_UP)
@@ -750,7 +755,6 @@ class PreferenceStore(context: Context) {
         const val KEY_AUTO_EDU_ON = "autoEduRefreshOn"
         const val KEY_AUTO_EDU_MIN = "autoEduRefreshMinutes"
         const val KEY_AUTO_EDU_AT = "autoEduRefreshAt"
-        const val KEY_EDU_AUTO_LOGIN_ON = "eduAutoLoginOn"
         const val KEY_AUTO_CARD_ON = "autoCardRefreshOn"
         const val KEY_AUTO_CARD_MIN = "autoCardRefreshMinutes"
         const val KEY_AUTO_CARD_AT = "autoCardRefreshAt"
@@ -765,7 +769,6 @@ class PreferenceStore(context: Context) {
         const val KEY_CHECKIN_REMINDER_ON = "checkinReminderOn"
         const val KEY_CHECKIN_REMINDER_LAST_DATE = "checkinReminderLastDate"
         const val KEY_CHECKIN_REMINDER_NEXT_AT = "checkinReminderNextAt"
-        const val KEY_SSO_AUTO_LOGIN_ON = "ssoAutoLoginOn"
         const val KEY_SSO_AUTO_BLOCKED = "ssoAutoBlockedReason"
         const val KEY_SSO_AUTO_FAIL_AT = "ssoAutoLastFailAt"
         const val KEY_SSO_AUTO_OK_AT = "ssoAutoLastOkAt"

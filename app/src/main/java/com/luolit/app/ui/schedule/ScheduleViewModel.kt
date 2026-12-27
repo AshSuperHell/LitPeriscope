@@ -92,7 +92,7 @@ class ScheduleViewModel(
             return
         }
         dav.refresh(setOf(SyncChannel.Exams))
-        edu.refresh(onFinished = { dav.refresh(setOf(SyncChannel.Timetable)) })
+        edu.refresh(onFinished = { if (it) dav.refresh(setOf(SyncChannel.Timetable)) })
     }
     companion object {
         private const val CLOCK_TICK_MS = 30_000L

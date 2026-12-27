@@ -41,7 +41,7 @@ class CardRechargeServiceTest {
 
     @Test
     fun `支付链接兼容 JSON 对象和字符串`() {
-        val url = "https://pay.example.test/order?ref=123"
+        val url = "https://go.abchina.com/order?ref=123"
         val data = JSONObject().put("webUrl", url)
         for (resultData in listOf(data, data.toString())) {
             val raw = JSONObject().put("success", true).put("resultData", resultData).toString()
@@ -52,14 +52,20 @@ class CardRechargeServiceTest {
     }
 
     @Test
-    fun `补全相对支付地址并保留支付应用地址`() {
+    fun `补全相对支付地址并拒绝站外地址和应用协议`() {
         for (path in listOf("/cardpay/pay?id=123", "cardpay/pay?id=123")) {
             val parsed = CardRechargeService.parseAbcResponse("""{"success":true,"resultData":{"webUrl":"$path"}}""")
             assertEquals("${CardApi.BASE}/cardpay/pay?id=123", parsed.webUrl)
         }
-        val appUrl = "bankabc://payment?id=123"
-        val parsed = CardRechargeService.parseAbcResponse("""{"success":true,"resultData":{"webUrl":"$appUrl"}}""")
-        assertEquals(appUrl, parsed.webUrl)
+        for (url in listOf(
+            "bankabc://payment?id=123", "intent://pay/#Intent;end", "https://pay.example.test",
+            "https://abchina.com.example.test", "https://abchina.com@evil.example", "http://go.abchina.com",
+        )) {
+            val parsed = CardRechargeService.parseAbcResponse(
+                JSONObject().put("success", true).put("resultData", JSONObject().put("webUrl", url)).toString(),
+            )
+            assertFalse(url, parsed.ok)
+        }
     }
 
     @Test

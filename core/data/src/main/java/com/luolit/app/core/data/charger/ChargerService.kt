@@ -2,6 +2,7 @@ package com.luolit.app.core.data.charger
 
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
+import com.luolit.app.core.data.net.text
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -70,12 +71,12 @@ object ChargerService {
                 val item = array.optJSONObject(i) ?: continue
                 val id = item.optLong("chargerId", 0L)
                 if (id <= 0L) continue
-                val status = item.optString("chargerStatus").trim()
+                val status = item.text("chargerStatus")
                 val portsArray = item.optJSONArray("allPortStatus")
                 val ports = if (portsArray == null) {
                     emptyList()
                 } else {
-                    List(portsArray.length()) { index -> portsArray.optString(index) }
+                    List(portsArray.length().coerceAtMost(MAX_PORTS)) { index -> portsArray.text(index) }
                 }
                 result[id] = Status(id, status, ports)
             }
@@ -89,12 +90,13 @@ object ChargerService {
             throw ApiException(false, "充电桩详情解析失败")
         }
         if (root.optBoolean("success", true) == false && root.has("errMsg")) {
-            throw ApiException(false, root.optString("errMsg").ifBlank { "读取充电桩失败" })
+            throw ApiException(false, root.text("errMsg").ifBlank { "读取充电桩失败" })
         }
 
         val portsArray = root.optJSONArray("ports")
-        val portCount = root.optInt("portCountA10", 0) + root.optInt("portCountA16", 0)
-        val enabled = MutableList(portCount.coerceAtLeast(0)) { true }
+        val portCount = (root.optInt("portCountA10", 0).coerceIn(0, MAX_PORTS) +
+            root.optInt("portCountA16", 0).coerceIn(0, MAX_PORTS)).coerceAtMost(MAX_PORTS)
+        val enabled = MutableList(portCount) { true }
         if (portsArray != null) {
             for (i in 0 until portsArray.length()) {
                 val port = portsArray.optJSONObject(i) ?: continue
@@ -104,9 +106,9 @@ object ChargerService {
         }
 
         val statusObject = root.optJSONObject("chargerStatus")
-        val chargerStatus = statusObject?.optString("chargerStatus")?.trim().orEmpty()
+        val chargerStatus = statusObject?.text("chargerStatus").orEmpty()
         val rawStatuses = statusObject?.optJSONArray("allPortStatus")?.let { array ->
-            List(array.length()) { index -> array.optString(index) }
+            List(array.length().coerceAtMost(MAX_PORTS)) { index -> array.text(index) }
         }.orEmpty()
 
         val total = maxOf(portCount, rawStatuses.size)
@@ -122,19 +124,19 @@ object ChargerService {
         val location = root.optJSONObject("location")
         Detail(
             id = root.optLong("id", id),
-            sn = root.optString("sn").trim(),
-            name = root.optString("name").trim(),
+            sn = root.text("sn"),
+            name = root.text("name"),
             stationId = root.optLong("stationId", 0L),
-            stationName = root.optString("stationName").trim(),
-            address = location?.optString("address").orEmpty().trim(),
-            lat = location?.coord("latitude"),
-            lng = location?.coord("longitude"),
+            stationName = root.text("stationName"),
+            address = location?.text("address").orEmpty(),
+            lat = location?.coord("latitude", 90.0),
+            lng = location?.coord("longitude", 180.0),
             portCount = total,
             portStatuses = resolved,
             chargerStatus = chargerStatus,
             priceLines = parsePriceLines(root.optJSONObject("priceStrategy")),
             priceSummary = parsePriceSummary(root.optJSONObject("priceStrategy")),
-            serviceTel = root.optString("serviceTel").trim(),
+            serviceTel = root.text("serviceTel"),
         )
     }
 
@@ -206,11 +208,9 @@ object ChargerService {
         return if (cents % 100 == 0) (cents / 100).toString() else String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
     }
 
-    private fun JSONObject.coord(key: String): Double? {
-        if (!has(key) || isNull(key)) return null
-        val raw = optString(key).trim()
-        return raw.toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
-    }
+    private fun JSONObject.coord(key: String, limit: Double): Double? =
+        text(key).toDoubleOrNull()?.takeIf { it in -limit..limit }
 
     private const val STATUS_CHUNK = 80
+    private const val MAX_PORTS = 256
 }

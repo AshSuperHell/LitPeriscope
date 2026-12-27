@@ -1,7 +1,12 @@
 package com.luolit.app.login
 
 import android.webkit.CookieManager
+import android.webkit.WebStorage
 import com.luolit.app.core.data.jw.AuthLog
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
 /**
  * 内置 WebView 里的会话 cookie。
@@ -32,9 +37,19 @@ object WebSession {
     fun clear() {
         AuthLog.record("WebSession", "clear CookieManager")
         runCatching {
-            CookieManager.getInstance().apply {
-                removeAllCookies(null)
-                flush()
+            val manager = CookieManager.getInstance()
+            manager.removeAllCookies { manager.flush() }
+            WebStorage.getInstance().deleteAllData()
+        }
+    }
+
+    suspend fun clearAndAwait() = withContext(Dispatchers.Main) {
+        val manager = CookieManager.getInstance()
+        WebStorage.getInstance().deleteAllData()
+        suspendCancellableCoroutine { continuation ->
+            manager.removeAllCookies {
+                manager.flush()
+                if (continuation.isActive) continuation.resume(Unit)
             }
         }
     }

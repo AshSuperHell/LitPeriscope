@@ -1,7 +1,6 @@
 package com.luolit.app.login
 
 import android.annotation.SuppressLint
-import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -9,13 +8,13 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
-import android.security.NetworkSecurityPolicy
 import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -30,29 +29,23 @@ import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.luolit.app.core.data.card.CardApi
+import com.luolit.app.core.data.card.CardRechargeService
 import com.luolit.app.core.data.jw.AuthLog
+import java.io.ByteArrayInputStream
 
 class CardPayWebActivity : ComponentActivity() {
     private lateinit var webContainer: FrameLayout
     private val pages = mutableListOf<WebView>()
     private var initialUrl = ""
-    private var waitingForExternalReturn = false
-    private var pausedForExternal = false
-    private var autoLaunchedAbc = false
     private val night: Boolean
         get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         initialUrl = intent.getStringExtra(EXTRA_PAY_URL).orEmpty()
-        if (initialUrl.isBlank()) {
+        if (!CardRechargeService.isAllowedPaymentUrl(initialUrl)) {
+            Toast.makeText(this, "支付链接不在允许范围内", Toast.LENGTH_SHORT).show()
             finish()
-            return
-        }
-        if (!canLoadInWebView(initialUrl.toUri())) {
-            waitingForExternalReturn = savedInstanceState?.getBoolean(STATE_EXTERNAL_RETURN) ?: openExternal(this, initialUrl)
-            pausedForExternal = savedInstanceState != null && waitingForExternalReturn
-            if (!waitingForExternalReturn) finish()
             return
         }
 
@@ -76,8 +69,8 @@ class CardPayWebActivity : ComponentActivity() {
                 setTypeface(null, Typeface.BOLD)
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(toolbarButton("浏览器打开") {
-                val url = pages.lastOrNull()?.url?.takeIf { isWebUrl(it) } ?: initialUrl
-                openExternal(this@CardPayWebActivity, url)
+                val url = pages.lastOrNull()?.url?.takeIf(CardRechargeService::isAllowedPaymentUrl) ?: initialUrl
+                openBrowser(url)
             })
             addView(toolbarButton("刷新") { pages.lastOrNull()?.reload() })
             addView(toolbarButton("完成") { finishWithResult() })
@@ -112,7 +105,7 @@ class CardPayWebActivity : ComponentActivity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 setSupportMultipleWindows(true)
-                javaScriptCanOpenWindowsAutomatically = true
+                javaScriptCanOpenWindowsAutomatically = false
                 userAgentString = CardApi.UA
                 allowFileAccess = false
                 allowContentAccess = false
@@ -127,25 +120,45 @@ class CardPayWebActivity : ComponentActivity() {
                     super.onPageFinished(view, url)
                     val uri = url.orEmpty().toUri()
                     AuthLog.record("CardPayWeb", "finished host=${uri.host} path=${uri.path}")
-                    if (isAbcHost(uri.host)) {
+                    if (isTrustedBankPage(url)) {
                         injectAbcOpenTagBridge(view)
                     }
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val uri = request.url
-                    if (uri.toString() == "about:blank" || canLoadInWebView(uri)) return false
                     val url = uri.toString()
-                    if (!request.isForMainFrame && isWebUrl(url)) return false
-                    openExternal(this@CardPayWebActivity, url)
-                    if (request.isForMainFrame && pages.size > 1 && view.url in listOf(null, "about:blank")) {
-                        webContainer.post { closePage(view) }
+                    if (url == "about:blank") return false
+                    val allowedWeb = CardRechargeService.isAllowedPaymentUrl(url)
+                    if (request.isForMainFrame && request.hasGesture() && isTrustedBankPage(view.url) &&
+                        (uri.scheme.equals("bankabc", ignoreCase = true) || (allowedWeb && isAbcAppLink(uri)))
+                    ) {
+                        openBankApp(uri)
+                        return true
                     }
-                    return true
+                    return !allowedWeb
+                }
+
+                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    if (url != "about:blank" && !CardRechargeService.isAllowedPaymentUrl(url)) {
+                        view.stopLoading()
+                    }
+                }
+
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: WebResourceRequest,
+                ): WebResourceResponse? {
+                    val url = request.url.toString()
+                    if (request.isForMainFrame && url != "about:blank" && !CardRechargeService.isAllowedPaymentUrl(url)) {
+                        return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                    }
+                    return null
                 }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                    if (!isUserGesture) return false
                     val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
                     transport.webView = addPage()
                     resultMsg.sendToTarget()
@@ -168,46 +181,23 @@ class CardPayWebActivity : ComponentActivity() {
             (function() {
               if (window.__luolitAbcHooked) return;
               window.__luolitAbcHooked = true;
-              var autoSent = false;
               function readExtInfo() {
                 var tag = document.querySelector('wx-open-launch-app') || document.getElementById('launch-app-btn');
                 if (!tag) return '';
                 return (tag.getAttribute('extinfo') || tag.extinfo || '').trim();
               }
-              function trigger(auto) {
-                var ext = readExtInfo();
-                if (!ext) return false;
-                if (auto && autoSent) return true;
-                if (auto) autoSent = true;
-                if (window.LuolitAbcBridge && window.LuolitAbcBridge.onExtInfo) {
-                  window.LuolitAbcBridge.onExtInfo(ext, !!auto);
-                }
-                return true;
-              }
               document.addEventListener('click', function(ev) {
+                if (!ev.isTrusted) return;
                 var target = ev.target && ev.target.closest
                   ? ev.target.closest('.btnBox, .openTagBox, .openTag, wx-open-launch-app, #launch-app-btn, .btn')
                   : null;
                 if (!target) return;
-                if (trigger(false)) {
+                var ext = readExtInfo();
+                if (ext && window.LuolitAbcBridge && window.LuolitAbcBridge.onExtInfo) {
+                  window.LuolitAbcBridge.onExtInfo(ext);
                   ev.preventDefault();
                 }
               }, true);
-              var observer = new MutationObserver(function() {
-                if (trigger(true)) observer.disconnect();
-              });
-              observer.observe(document.documentElement || document.body, {
-                childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ['extinfo']
-              });
-              var tries = 0;
-              var timer = setInterval(function() {
-                tries += 1;
-                if (trigger(true) || tries >= 60) clearInterval(timer);
-              }, 250);
-              trigger(true);
             })();
         """.trimIndent()
         view.evaluateJavascript(script, null)
@@ -215,22 +205,19 @@ class CardPayWebActivity : ComponentActivity() {
 
     private inner class AbcLaunchBridge {
         @JavascriptInterface
-        fun onExtInfo(rawExtInfo: String, auto: Boolean) {
+        fun onExtInfo(rawExtInfo: String) {
             runOnUiThread {
-                val currentHost = pages.lastOrNull()?.url.orEmpty().toUri().host
-                if (!isAbcHost(currentHost)) return@runOnUiThread
-                val trimmed = rawExtInfo.trim()
-                if (trimmed.isBlank()) return@runOnUiThread
-                if (auto && autoLaunchedAbc) return@runOnUiThread
-                if (auto) autoLaunchedAbc = true
-
-                val targetUrl = normalizeAbcExtInfo(trimmed)
-                val uri = targetUrl.toUri()
-                AuthLog.record(
-                    "CardPayWeb",
-                    "abc-extinfo auto=$auto scheme=${uri.scheme ?: "none"} host=${uri.host ?: "none"} len=${trimmed.length}",
-                )
-                openAbcTarget(this@CardPayWebActivity, targetUrl)
+                if (!isTrustedBankPage(pages.lastOrNull()?.url) || rawExtInfo.isBlank()) return@runOnUiThread
+                val url = normalizeAbcExtInfo(rawExtInfo.trim())
+                val uri = url.toUri()
+                if (!uri.scheme.equals("bankabc", ignoreCase = true) &&
+                    !(CardRechargeService.isAllowedPaymentUrl(url) && isAbcAppLink(uri))
+                ) return@runOnUiThread
+                android.app.AlertDialog.Builder(this@CardPayWebActivity)
+                    .setMessage("打开农行掌银继续支付？")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("打开") { _, _ -> openBankApp(uri) }
+                    .show()
             }
         }
     }
@@ -258,20 +245,9 @@ class CardPayWebActivity : ComponentActivity() {
         finish()
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (waitingForExternalReturn) pausedForExternal = true
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (waitingForExternalReturn && pausedForExternal) finishWithResult()
-    }
-
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         pages.lastOrNull()?.let { page -> outState.putBundle(STATE_WEB, Bundle().also { page.saveState(it) }) }
-        outState.putBoolean(STATE_EXTERNAL_RETURN, waitingForExternalReturn)
     }
 
     override fun onDestroy() {
@@ -285,21 +261,12 @@ class CardPayWebActivity : ComponentActivity() {
         const val EXTRA_PAY_URL = "pay_url"
         const val EXTRA_TITLE = "pay_title"
         private const val STATE_WEB = "pay_web_state"
-        private const val STATE_EXTERNAL_RETURN = "pay_external_return"
         private const val MISSING_APP = "未检测到农行掌银或对应支付应用，可点右上角浏览器打开"
 
         private const val ABC_PACKAGE = "com.android.bankabc"
 
-        fun isWebUrl(url: String): Boolean = when (url.toUri().scheme?.lowercase()) {
-            "http", "https" -> true
-            else -> false
-        }
-
-        private fun isAbcHost(host: String?): Boolean {
-            val h = host?.lowercase() ?: return false
-            return h == "abchina.com" || h.endsWith(".abchina.com") ||
-                h == "abchina.com.cn" || h.endsWith(".abchina.com.cn")
-        }
+        private fun isTrustedBankPage(url: String?): Boolean = url != null &&
+            CardRechargeService.isAllowedPaymentUrl(url) && CardRechargeService.isBankHost(url.toUri().host)
 
         private fun isAbcAppLink(uri: Uri): Boolean {
             val host = uri.host?.lowercase() ?: return false
@@ -321,54 +288,23 @@ class CardPayWebActivity : ComponentActivity() {
             }
         }
 
-        private fun canLoadInWebView(uri: Uri): Boolean {
-            if (isAbcAppLink(uri)) return false
-            return when (uri.scheme?.lowercase()) {
-                "https" -> true
-                "http" -> uri.host?.lowercase()?.let {
-                    NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(it)
-                } == true
-                else -> false
-            }
-        }
+    }
 
-        private fun openAbcTarget(context: Context, url: String): Boolean {
-            val uri = url.toUri()
-            val isAbcUri = uri.scheme.equals("bankabc", ignoreCase = true) || isAbcAppLink(uri)
-            if (isAbcUri) {
-                val direct = Intent(Intent.ACTION_VIEW, uri).apply {
-                    setPackage(ABC_PACKAGE)
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                if (runCatching { context.startActivity(direct) }.isSuccess) return true
-            }
-            return openExternal(context, url)
+    private fun openBankApp(uri: Uri) {
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage(ABC_PACKAGE)
+            addCategory(Intent.CATEGORY_BROWSABLE)
         }
+        if (runCatching { startActivity(intent) }.isFailure) {
+            Toast.makeText(this, MISSING_APP, Toast.LENGTH_SHORT).show()
+        }
+    }
 
-        fun openExternal(context: Context, url: String): Boolean {
-            val uri = url.toUri()
-            val deepLink = uri.scheme.equals("intent", ignoreCase = true)
-            val intent = runCatching {
-                if (deepLink) Intent.parseUri(url, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, uri)
-            }.getOrNull()
-            val fallback = intent?.getStringExtra("browser_fallback_url")
-            if (intent != null) {
-                intent.action = Intent.ACTION_VIEW
-                intent.component = null
-                intent.selector = null
-                intent.flags = 0
-                intent.addCategory(Intent.CATEGORY_BROWSABLE)
-                intent.removeExtra("browser_fallback_url")
-                if (runCatching { context.startActivity(intent) }.isSuccess) return true
-            }
-            if (fallback != null && isWebUrl(fallback) && openExternal(context, fallback)) {
-                Toast.makeText(context, "未检测到对应支付应用，已在浏览器打开", Toast.LENGTH_SHORT).show()
-                return true
-            }
-            val message = if (isWebUrl(url)) "无法打开系统浏览器" else MISSING_APP
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-            return false
+    private fun openBrowser(url: String) {
+        if (!CardRechargeService.isAllowedPaymentUrl(url)) return
+        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+        if (runCatching { startActivity(intent) }.isFailure) {
+            Toast.makeText(this, "无法打开系统浏览器", Toast.LENGTH_SHORT).show()
         }
     }
 }

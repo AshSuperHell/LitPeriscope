@@ -154,9 +154,21 @@ class AppContainer(val store: Store) {
             it.onCardStale = { card.refresh() }
             it.onPowerStale = { power.fetch() }
             it.onCheckinStale = { checkin.refreshStatus() }
+            it.onSessionChanged = ::resetSessionBusy
             eduAuth.onLoginSucceeded = { it.onAutoLoginSucceeded() }
             eduAuth.onRefreshRequested = { silent -> it.refresh(silent = silent) }
         }
+    }
+
+    fun resetSessionBusy() {
+        edu.resetBusy()
+        card.resetBusy()
+        power.resetBusy()
+        checkin.resetBusy()
+        bath.resetBusy()
+        homework.resetBusy()
+        sso.resetBusy()
+        eduAuth.reset()
     }
 
     val checkin: CheckinController by lazy {
@@ -205,7 +217,19 @@ class AppContainer(val store: Store) {
         BathController(store, events, gate, appScope, card)
     }
 
-    val sso: SsoController by lazy { SsoController(store, events, gate, appScope) }
+    val sso: SsoController by lazy {
+        SsoController(store, events, gate, appScope).also {
+            it.onAccountChanged = {
+                resetSessionBusy()
+                card.reset()
+                power.reset()
+                bath.reset()
+                checkin.reset()
+                homework.reset()
+                edu.reloadFromStore()
+            }
+        }
+    }
 
     /** 跨域动作的入口：绑定回调、模拟掉线、重登诊断、解绑。 */
     val campus: CampusCoordinator by lazy {

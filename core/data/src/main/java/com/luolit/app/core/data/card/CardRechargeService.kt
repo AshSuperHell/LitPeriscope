@@ -5,6 +5,7 @@ import java.io.IOException
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 import org.json.JSONException
 import org.json.JSONObject
 import com.luolit.app.core.data.jw.AuthLog
@@ -69,7 +70,27 @@ object CardRechargeService {
         }
         val resolved = runCatching { URI.create("${CardApi.BASE}/").resolve(url).toString() }.getOrNull()
             ?: return RechargeResult(ok = false, message = "充值接口返回的支付链接无效")
+        if (!isAllowedPaymentUrl(resolved)) {
+            return RechargeResult(ok = false, message = "充值接口返回了未经允许的支付链接")
+        }
         return RechargeResult(ok = true, webUrl = resolved)
+    }
+
+    fun isAllowedPaymentUrl(url: String): Boolean {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+        if (uri.userInfo != null) return false
+        return when (uri.scheme?.lowercase(Locale.ROOT)) {
+            "http" -> host == CardApi.HOST && (uri.port == -1 || uri.port == 80)
+            "https" -> (host == CardApi.HOST || isBankHost(host)) && (uri.port == -1 || uri.port == 443)
+            else -> false
+        }
+    }
+
+    fun isBankHost(host: String?): Boolean {
+        val name = host?.lowercase(Locale.ROOT) ?: return false
+        return name == "abchina.com" || name.endsWith(".abchina.com") ||
+            name == "abchina.com.cn" || name.endsWith(".abchina.com.cn")
     }
 
     private fun looksLikeUrl(value: String): Boolean =

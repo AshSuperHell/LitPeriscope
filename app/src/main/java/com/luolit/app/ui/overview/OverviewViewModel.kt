@@ -172,7 +172,7 @@ class OverviewViewModel(
                     //
                     // 手动考试与偏好独立于教务刷新，本机有旧教务缓存也应马上拉取。
                     container.dav.refresh(setOf(SyncChannel.Exams, SyncChannel.Prefs))
-                    container.edu.refresh(onFinished = { container.dav.refresh(setOf(SyncChannel.Timetable)) })
+                    container.edu.refresh(onFinished = { if (it) container.dav.refresh(setOf(SyncChannel.Timetable)) })
                     container.card.refresh()
                     container.power.fetch()
                     container.bath.refresh()

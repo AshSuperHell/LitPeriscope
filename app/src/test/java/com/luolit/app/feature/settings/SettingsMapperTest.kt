@@ -186,8 +186,8 @@ class SettingsMapperTest {
     fun `设置页不再展示两个自动登录前端开关以防误触`() {
         val all = sections(
             account = SettingsUiState.AccountUi(
-                edu = AutoLoginUiState(enabled = true, autoLogin = true),
-                sso = AutoLoginUiState(enabled = true, autoLogin = true),
+                edu = AutoLoginUiState(enabled = true),
+                sso = AutoLoginUiState(enabled = true),
             ),
         )
         assertNull("正常态不展示自动登录开关分组", all.firstOrNull { it.key == "auto-login" })
@@ -201,7 +201,6 @@ class SettingsMapperTest {
             account = SettingsUiState.AccountUi(
                 sso = AutoLoginUiState(
                     enabled = true,
-                    autoLogin = true,
                     blockedReason = "统一身份触发企业微信动态验证码，请手动登录",
                 ),
             ),
@@ -223,8 +222,8 @@ class SettingsMapperTest {
                 eduLoggedIn = true,
                 cardLoggedIn = true,
                 lastSyncAt = NOW - 60_000L,
-                edu = AutoLoginUiState(enabled = true, autoLogin = true),
-                sso = AutoLoginUiState(enabled = true, autoLogin = true, blockedReason = "dynamic_code"),
+                edu = AutoLoginUiState(enabled = true),
+                sso = AutoLoginUiState(enabled = true, blockedReason = "dynamic_code"),
             ),
         )
         val tooLong = rows.filter { it.key == "account" || it.key == "auto-login" }

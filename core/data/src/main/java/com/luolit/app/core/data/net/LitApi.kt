@@ -224,12 +224,12 @@ class LitApi(
         private val FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
         fun str(obj: JsonObject, key: String): String =
-            (obj[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            (obj[key] as? JsonPrimitive)?.contentOrNull.nonNullText()
 
         fun num(obj: JsonObject, key: String): Double? =
-            (obj[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+            str(obj, key).toDoubleOrNull()?.takeIf { it.isFinite() }
 
         fun int(obj: JsonObject, key: String): Int =
-            (obj[key] as? JsonPrimitive)?.contentOrNull?.trim()?.toIntOrNull() ?: 0
+            str(obj, key).toIntOrNull() ?: 0
     }
 }

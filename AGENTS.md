@@ -115,7 +115,7 @@ GITEE_TOKEN="$(cat DevFile/secrets/gitee-token)" \
 ```
 
 脚本幂等：Release 已存在会复用，旧附件按同名替换；上传后会校验 Gitee 上的附件确实落地。
-仓库与 Issue 在 GitHub；客户端检查更新优先 Gitee、失败或版本落后时自动回退 GitHub。
+仓库与 Issue 在 GitHub；客户端使用官方 GitHub Releases 确认版本与 APK 摘要，Gitee 仅提供备用下载。
 
 ### 多人协作
 

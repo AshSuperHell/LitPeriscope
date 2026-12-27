@@ -174,7 +174,7 @@ class CampusCoordinator(
         WebSession.clear()
         // 解绑时清掉熔断、冷却与日上限：下次重新存凭证不该还带着上一次的阻断记忆
         CasAutoAuth.clearAutoBlockState(store, clearOkGap = true)
-        scope.launch(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
+        store.session.secrets.forget(SecretStore.Scope.Sso)
         store.preference.autoCardRefreshOn = false
         sso.reset()
         events.toast(message)

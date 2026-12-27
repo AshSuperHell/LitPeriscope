@@ -15,6 +15,7 @@ import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
 import com.luolit.app.model.AutoLoginUiState
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,7 +63,7 @@ class EduAuthController(
             val hasCreds = store.session.secrets.has(SecretStore.Scope.Edu)
             return AutoLoginUiState(
                 enabled = hasCreds,
-                autoLogin = hasCreds,
+                blockedReason = store.preference.eduAutoBlockedReason,
             )
         }
     }
@@ -83,10 +84,10 @@ class EduAuthController(
      * 主动退出教务时会清掉 `loggedIn` 与 `sessionExpired`，因此不会越权把已退出的教务登回去。
      */
     fun canAutoLogin(): Boolean {
-        if (store.session.secrets.has(SecretStore.Scope.Edu)) return true
+        if (store.session.secrets.has(SecretStore.Scope.Edu)) return EduAutoLogin.canAttempt(store)
         val eduExpected = store.session.loggedIn || store.session.sessionExpired
         if (!eduExpected) return false
-        return CasSso.hasTgc(CasSso.readIdsCookie()) || CasAutoAuth.canAttempt(store, bypassCooldown = true)
+        return CasSso.hasTgc(CasSso.readIdsCookie()) || CasAutoAuth.canAttempt(store)
     }
 
     /** 验证码识别依赖 ONNX 与模型 assets，留在 app 侧；数据层只认 [CaptchaSolver] 这个口子。 */
@@ -128,8 +129,7 @@ class EduAuthController(
                 if (!gate.isCurrent(gen)) return@launch
                 gate.bump()
                 store.session.startEduSession(session.cookie)
-                // 存下密码就是同意自动重登，开关跟着打开。
-                store.preference.eduAutoLoginOn = true
+                EduAutoLogin.clear(store)
                 _ui.update { read(store).copy(busy = false, error = null) }
                 events.toast("教务账号密码已加密存本机，掉线会自动重登")
                 onLoginSucceeded()
@@ -141,18 +141,12 @@ class EduAuthController(
         }
     }
 
-    /** 用户拨「教务自动登录」开关。关掉不会删凭证，只是不再自动重登。 */
-    fun setAutoLogin(on: Boolean) {
-        store.preference.eduAutoLoginOn = on
-        _ui.update { it.copy(autoLogin = on) }
-    }
-
     /** 刷新前的静默补登：没有有效会话且可自动重登时，先登回来再刷。 */
     suspend fun autoLoginMissing() {
         val gen = gate.current()
         if (!canAutoLogin() || store.session.cookie.isNotBlank()) return
         try {
-            val cookie = acquireEduCookie(autoTimeoutMs = 18_000L) ?: return
+            val cookie = acquireEduCookie(autoTimeoutMs = 18_000L, gen = gen) ?: return
             // 登录期间用户可能已经退出：此时写盘会把刚清掉的 cookie 恢复回来
             if (!gate.isCurrent(gen)) return
             withContext(Dispatchers.IO) {
@@ -160,10 +154,12 @@ class EduAuthController(
                 store.session.sessionExpired = false
             }
             _ui.update { it.copy(error = null) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val message = (e as? ApiException)?.message ?: "教务自动登录失败"
             AuthLog.record("JwAuto", "autoLoginMissing failed msg=${AuthLog.sanitizeMessage(message)}")
-            _ui.update { it.copy(error = message) }
+            if (gate.isCurrent(gen)) _ui.update { read(store).copy(error = message) }
         }
     }
 
@@ -174,7 +170,7 @@ class EduAuthController(
         val gen = gate.current()
         retryJob = scope.launch {
             try {
-                val cookie = acquireEduCookie(autoTimeoutMs = 18_000L) ?: return@launch
+                val cookie = acquireEduCookie(autoTimeoutMs = 18_000L, gen = gen) ?: return@launch
                 if (!gate.isCurrent(gen)) return@launch
                 withContext(Dispatchers.IO) {
                     store.session.cookie = cookie
@@ -184,16 +180,19 @@ class EduAuthController(
                 delay(80)
                 if (!gate.isCurrent(gen)) return@launch
                 onRefreshRequested(!report)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (!gate.isCurrent(gen)) return@launch
                 val message = (e as? ApiException)?.message ?: "教务自动登录失败"
                 AuthLog.record("JwAuto", "retry failed msg=${AuthLog.sanitizeMessage(message)}")
-                _ui.update { it.copy(error = message) }
+                _ui.update { read(store).copy(error = message) }
             }
         }
     }
 
-    private suspend fun acquireEduCookie(autoTimeoutMs: Long): String? = CasSso.withEduRenewLock {
+    private suspend fun acquireEduCookie(autoTimeoutMs: Long, gen: Int): String? = CasSso.withEduRenewLock {
+        if (!gate.isCurrent(gen)) return@withEduRenewLock null
         // 等锁期间若别的协程已经把教务会话续回来了，直接复用避免重复登录
         val latest = withContext(Dispatchers.IO) { store.session.cookie }
         if (latest.isNotBlank() && !store.session.sessionExpired) {
@@ -202,9 +201,9 @@ class EduAuthController(
 
         val eduCreds = withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
         if (eduCreds != null) {
-            val session = withContext(Dispatchers.IO) {
-                JwAuth.login(eduCreds.account, eduCreds.password, captchaSolver())
-            }
+            val session = EduAutoLogin.attempt(store, { gate.isCurrent(gen) }, eduCreds) {
+                withContext(Dispatchers.IO) { JwAuth.login(it.account, it.password, captchaSolver()) }
+            } ?: return@withEduRenewLock null
             AuthLog.record("JwAuto", "renewed via edu-creds")
             return@withEduRenewLock session.cookie
         }
@@ -216,8 +215,8 @@ class EduAuthController(
             null
         }
         var viaAuto = false
-        if (cookie.isNullOrBlank() && CasAutoAuth.canAttempt(store, bypassCooldown = true)) {
-            when (val res = CasAutoAuth.tryAutoLoginIfEnabled(store.appContext, store, timeoutMs = autoTimeoutMs, bypassCooldown = true)) {
+        if (cookie.isNullOrBlank() && CasAutoAuth.canAttempt(store)) {
+            when (val res = CasAutoAuth.tryAutoLoginIfEnabled(store.appContext, store, timeoutMs = autoTimeoutMs)) {
                 is CasAutoAuth.Result.Success -> {
                     cookie = EduWebSession.obtain(store.appContext)
                     viaAuto = true
@@ -245,6 +244,8 @@ class EduAuthController(
      * 回到「有没有凭证」的初始态。退出登录（凭证已 forgetAll）之后 enabled 自然为 false。
      */
     fun reset() {
+        retryJob?.cancel()
+        retryJob = null
         _ui.value = read(store)
     }
 }

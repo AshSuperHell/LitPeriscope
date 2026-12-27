@@ -11,6 +11,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdateDownloaderTest {
+    @Test
+    fun `内容改动后官方 SHA256 校验失败`() = runBlocking {
+        val target = tempTarget()
+        try {
+            val digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            target.writeText("abc")
+            UpdateDownloader.verifySha256(target, digest)
+            target.appendText("!")
+            val failure = runCatching { UpdateDownloader.verifySha256(target, digest) }.exceptionOrNull()
+            assertTrue(failure is ApiException)
+        } finally {
+            target.parentFile?.deleteRecursively()
+        }
+    }
 
     private fun tempTarget(): File {
         val dir = Files.createTempDirectory("update-downloader-test").toFile()

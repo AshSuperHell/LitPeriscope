@@ -15,6 +15,8 @@ import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitApi
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.CaptchaOcr
+import com.luolit.app.LitApplication
+import com.luolit.app.data.edu.EduAutoLogin
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.EduWebSession
@@ -93,6 +95,8 @@ class KeepAliveProbeJob : JobService() {
             lastAt > 0L && now - lastAt in 0L until MIN_PROBE_GAP_MS
 
         private val probeMutex = Mutex()
+
+        internal suspend fun <T> betweenProbes(action: suspend () -> T): T = probeMutex.withLock { action() }
 
         data class ProbeResult(
             val cardState: String,
@@ -441,6 +445,9 @@ class KeepAliveProbeJob : JobService() {
             store: Store,
             autoTimeoutMs: Long,
         ): String {
+            val gate = (context.applicationContext as? LitApplication)?.container?.gate
+            val generation = gate?.current()
+            fun isCurrent() = generation == null || gate.isCurrent(generation)
             val expected = withContext(Dispatchers.IO) {
                 store.session.loggedIn || store.session.sessionExpired
             }
@@ -458,6 +465,9 @@ class KeepAliveProbeJob : JobService() {
             }
 
             return CasSso.withEduRenewLock {
+                if (!isCurrent() || (!store.session.loggedIn && !store.session.sessionExpired)) {
+                    return@withEduRenewLock "skip"
+                }
                 val latest = withContext(Dispatchers.IO) { store.session.cookie }
                 if (latest.isNotBlank() && latest != existing) {
                     val res = runCatching {
@@ -472,18 +482,33 @@ class KeepAliveProbeJob : JobService() {
                 val eduCreds = withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
                 if (eduCreds != null) {
                     val solver = CaptchaSolver { jpeg -> CaptchaOcr.recognize(context, jpeg) }
-                    val loginRes = runCatching {
-                        withContext(Dispatchers.IO) { JwAuth.login(eduCreds.account, eduCreds.password, solver) }
+                    val session = try {
+                        EduAutoLogin.attempt(store, ::isCurrent, eduCreds) {
+                            withContext(Dispatchers.IO) { JwAuth.login(it.account, it.password, solver) }
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        return@withEduRenewLock when (store.preference.eduAutoBlockedReason) {
+                            CasAutoAuth.BLOCKED_BAD_CREDENTIALS -> "bad-creds"
+                            CasAutoAuth.BLOCKED_DYNAMIC_CODE -> "need-2fa"
+                            else -> "auto-failed"
+                        }
                     }
-                    val session = loginRes.getOrNull()
                     if (session != null) {
                         withContext(Dispatchers.IO) {
-                            store.session.cookie = session.cookie
-                            store.session.sessionExpired = false
+                            if (isCurrent()) {
+                                store.session.cookie = session.cookie
+                                store.session.sessionExpired = false
+                            }
                         }
                         return@withEduRenewLock "auto-relogin"
                     }
-                    return@withEduRenewLock "auto-failed"
+                    return@withEduRenewLock when (store.preference.eduAutoBlockedReason) {
+                        CasAutoAuth.BLOCKED_BAD_CREDENTIALS -> "bad-creds"
+                        CasAutoAuth.BLOCKED_DYNAMIC_CODE -> "need-2fa"
+                        else -> "skip"
+                    }
                 }
 
                 // 走统一身份（CAS）登录的教务：先尝试用现有 TGC 无感换票
@@ -515,8 +540,10 @@ class KeepAliveProbeJob : JobService() {
                     return@withEduRenewLock if ((err as? ApiException)?.auth == true) "renew-failed" else "net-err"
                 }
                 withContext(Dispatchers.IO) {
-                    store.session.cookie = renewed
-                    store.session.sessionExpired = false
+                    if (isCurrent()) {
+                        store.session.cookie = renewed
+                        store.session.sessionExpired = false
+                    }
                 }
                 if (viaAuto) "auto-relogin" else "renewed"
             }

@@ -21,6 +21,7 @@ internal fun casFillScript(
     val hasCreds = creds != null
     return """
         (function(){
+          if(location.protocol!=='https:' || location.hostname!=='ids.lit.edu.cn' || location.port) return;
           var lastSaved='';
           var save=function(){
             var u=document.querySelector('#username'), p=document.querySelector('#password');

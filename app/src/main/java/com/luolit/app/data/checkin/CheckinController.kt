@@ -81,6 +81,10 @@ class CheckinController(
         _ui.value = initialUi()
     }
 
+    fun resetBusy() {
+        _ui.update { it.copy(busy = false, locating = false, signing = false) }
+    }
+
     /**
      * 清掉上一次操作的回执。
      *

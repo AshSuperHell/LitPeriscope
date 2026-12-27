@@ -128,6 +128,8 @@ internal object CasSso {
                 view = web
                 web.settings.javaScriptEnabled = true
                 web.settings.domStorageEnabled = true
+                web.settings.allowFileAccess = false
+                web.settings.allowContentAccess = false
                 runCatching {
                     CookieManager.getInstance().apply {
                         setAcceptCookie(true)

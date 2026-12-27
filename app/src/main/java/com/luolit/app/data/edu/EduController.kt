@@ -390,6 +390,7 @@ class EduController(
                 // 用户主动退出/解绑会把标记清掉，那时才算「真的没登录」。
                 val snapshot = jwResult.getOrNull()?.let { fetched ->
                     try {
+                        fetched.validate()
                         val saved = withContext(Dispatchers.IO) {
                             store.updateSnapshot { cached ->
                                 if (!gate.isCurrent(gen) || store.session.cookie != cookie) {
@@ -491,9 +492,11 @@ class EduController(
                 if (anySuccess) notify.refreshHealth()
                 // 两个已登录账户都失败时不再读云端兜底：课表、余额这些官网能重新拉，
                 // 同步包里只有手动考试与设置，救不了「看不到课表」这件事。
-                onFinished?.invoke(anySuccess)
+                onFinished?.invoke(snapshot != null)
             } finally {
-                refreshingGeneration.compareAndSet(gen, -1)
+                if (refreshingGeneration.compareAndSet(gen, -1) && gate.isCurrent(gen)) {
+                    _ui.update { it.copy(refreshing = false) }
+                }
             }
         }
     }
@@ -521,6 +524,8 @@ class EduController(
     /**
      * 登录页把 Cookie 交回来：拿到就换账号重刷，没拿到按「有没有缓存」分别处理。
      */
+    var onSessionChanged: () -> Unit = {}
+
     fun onLoginResult(cookie: String?) {
         if (cookie.isNullOrBlank() || !cookie.contains("JSESSIONID")) {
             if (hasEduSession) return
@@ -539,7 +544,16 @@ class EduController(
         AuthLog.record("EduLogin", "onLoginResult keys=${AuthLog.cookieKeys(cookie)}")
         // 换了账号：上一个账号还在飞的刷新结果不能再落到这个账号上
         gate.bump()
-        store.session.startEduSession(cookie)
+        try {
+            store.session.startEduSession(cookie)
+        } catch (e: java.io.IOException) {
+            onSessionChanged()
+            _ui.update { it.copy(refreshing = false, error = e.message) }
+            events.toast("无法保存教务会话，请重试")
+            return
+        }
+        EduAutoLogin.clear(store)
+        onSessionChanged()
         events.toast("登录成功")
         refreshAfterLogin(silent = false)
     }
@@ -551,6 +565,7 @@ class EduController(
      * 有缓存就留在 Ready + 只读：用户说过「有 webdav 还是能用的」。
      */
     fun onLoggedOut() {
+        onSessionChanged()
         val hasCache = _ui.value.snapshot != null
         _ui.update {
             it.copy(
@@ -558,9 +573,17 @@ class EduController(
                 phase = if (hasCache) Phase.Ready else Phase.NeedLogin,
                 readOnly = hasCache,
                 everExpired = false,
+                refreshing = false,
+                refreshMark = RefreshMark.None,
+                refreshReason = null,
             )
         }
         events.toast(if (hasCache) "已退出登录，仍可浏览本地数据" else "已退出登录")
+    }
+
+    fun resetBusy() {
+        clearMarkJob?.cancel()
+        _ui.update { it.copy(refreshing = false, refreshMark = RefreshMark.None, refreshReason = null) }
     }
 
     /** 「完全退出」之后的状态收尾：回到初始登录门，快照与刷新反馈一并清掉。 */
@@ -572,7 +595,10 @@ class EduController(
      * 保存并验证教务凭证后，保留已有缓存并补一次静默刷新。
      * 会话写入与代际推进由 `EduAuthController` 负责，这里只管界面阶段。
      */
-    fun onAutoLoginSucceeded() = refreshAfterLogin(silent = true)
+    fun onAutoLoginSucceeded() {
+        onSessionChanged()
+        refreshAfterLogin(silent = true)
+    }
 
     private fun refreshAfterLogin(silent: Boolean) {
         clearMarkJob?.cancel()

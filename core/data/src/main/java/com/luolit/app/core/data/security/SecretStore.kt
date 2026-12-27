@@ -1,6 +1,7 @@
 package com.luolit.app.core.data.security
 
 import android.content.Context
+import java.io.IOException
 import org.json.JSONObject
 
 /**
@@ -60,16 +61,17 @@ class SecretStore(context: Context) {
 
     @Synchronized
     fun forget(scope: Scope) {
-        prefs.edit().remove(scope.key).commit()
+        if (!prefs.edit().remove(scope.key).commit()) throw IOException("无法清除本地凭证")
     }
 
     @Synchronized
     fun forgetAll() {
-        prefs.edit()
+        val removed = prefs.edit()
             .remove(Scope.Sso.key)
             .remove(Scope.Edu.key)
             .remove(KEY_LEGACY)
             .commit()
+        if (!removed) throw IOException("无法清除本地凭证")
     }
 
     data class Credentials(val account: String, val password: String)

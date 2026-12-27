@@ -148,6 +148,8 @@ class CardLoginActivity : ComponentActivity() {
         }
         web = webView
         webView.settings.apply {
+            allowFileAccess = false
+            allowContentAccess = false
             javaScriptEnabled = true
             domStorageEnabled = true
             // WebSQL 已废弃且这些页面不用它；保留开关只会多一条 lint 警告
@@ -311,7 +313,7 @@ class CardLoginActivity : ComponentActivity() {
         if (finished || !credentialsLoaded) return
         val view = web ?: return
         val url = view.url ?: return
-        if (!url.contains(CardApi.CAS_HOST)) return
+        if (!SchoolWebHosts.isCasCredentialUrl(url)) return
         if (lastInjectedUrl == url) return
         lastInjectedUrl = url
         view.evaluateJavascript(
@@ -323,15 +325,10 @@ class CardLoginActivity : ComponentActivity() {
     private fun persistVerifiedSsoCredentials() {
         val creds = pendingSsoCreds ?: return
         val saved = runCatching {
-            SecretStore(applicationContext).remember(SecretStore.Scope.Sso, creds.account, creds.password)
+            kotlinx.coroutines.runBlocking {
+                (application as com.luolit.app.LitApplication).container.sso.saveCredentials(creds)
+            }
         }.getOrDefault(false)
-        if (saved) {
-            val pref = Store(applicationContext).preference
-            pref.ssoAutoLoginOn = true
-            pref.ssoAutoBlockedReason = ""
-            pref.ssoAutoLastFailAt = 0L
-            pref.ssoAutoLoginCount = 0
-        }
         AuthLog.record("CardLogin", "save sso creds ok=$saved")
     }
 

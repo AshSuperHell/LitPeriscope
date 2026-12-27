@@ -1,5 +1,10 @@
 package com.luolit.app.data.settings
 
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.pm.PackageInfoCompat
+import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.support.UpdateChecker
 import com.luolit.app.core.data.support.UpdateDownloader
 import com.luolit.app.core.data.support.UpdateInfo
@@ -14,15 +19,17 @@ import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * 检查更新：优先拉取 Gitee 镜像 Releases，自动核对并回退 GitHub Releases，与本机版本比。
+ * 使用官方 GitHub Releases 确认版本和摘要，下载后验证安装包再交给系统安装器。
  *
  * 查到新版本后**在应用内下载**（确认弹层 → 连接 / 进度 → 系统安装器），不再把用户
  * 甩给浏览器：浏览器下载完还要用户自己去找文件，很多机型上直接下成 `.bin`。
@@ -105,16 +112,14 @@ class UpdateController(
         checkJob = scope.launch {
             val nowMs = System.currentTimeMillis()
             val result = try {
-                val info = if (auto) {
-                    fetchLatestAuto(currentVersion)
-                } else {
-                    fetchLatestManual(currentVersion)
-                }
+                val info = fetchLatest()
                 when {
                     info == null -> UpdateCheckOutcome.NoRelease
                     compareVersions(info.version, currentVersion) > 0 -> UpdateCheckOutcome.HasUpdate(info)
                     else -> UpdateCheckOutcome.UpToDate
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 UpdateCheckOutcome.Error(e.message ?: "检查更新失败")
             }
@@ -158,49 +163,14 @@ class UpdateController(
         }
     }
 
-    /**
-     * 自动检查（严格按 **Gitee 国内直连 → 镜像 → GitHub 直连兜底**）：
-     * 1. 先查 Gitee 直连（不消耗 GitHub API 配额）；若已是新版直接返回；
-     * 2. 否则用 `releases.atom`（镜像优先 → GitHub 直连兜底）轻量探 GitHub 最新 tag，
-     *    确认比本机新再拉 API（镜像优先 → GitHub 直连兜底）拿正式版说明与 APK 直链；
-     * 3. 避免「Gitee 同步延迟」漏更新，也避免把预发布包误推给正式用户。
-     */
-    private suspend fun fetchLatestAuto(currentVersion: String): UpdateInfo? {
-        val giteeResult = runCatching { UpdateChecker.latestFromGitee() }
-        val gitee = giteeResult.getOrNull()
-        if (gitee != null && compareVersions(gitee.version, currentVersion) > 0) {
-            return gitee
-        }
-        val tag = runCatching { UpdateChecker.latestTagViaAtom() }.getOrNull()
-            ?: runCatching { UpdateChecker.latestTagViaRedirect() }.getOrNull()
-        if (!tag.isNullOrBlank() && compareVersions(tag, currentVersion) > 0) {
-            return runCatching { UpdateChecker.latestFromGithub() }.getOrElse {
-                UpdateChecker.fallbackInfoForTag(tag)
-            }
-        }
-        if (giteeResult.isSuccess) return gitee
-        return UpdateChecker.latestFromGithub()
-    }
-
-    /**
-     * 手动检查：严格按 **Gitee 国内直连 → 镜像 → GitHub 直连兜底**；
-     * 若主链路全部失败，再用 `releases.atom`（镜像 → 直连）与 `/releases/latest` 兜底。
-     */
-    private suspend fun fetchLatestManual(currentVersion: String): UpdateInfo? {
-        var apiError: Exception? = null
-        val apiInfo = try {
-            UpdateChecker.latest()
-        } catch (e: Exception) {
-            apiError = e
-            null
-        }
-        if (apiInfo != null) return apiInfo
-        val tag = runCatching { UpdateChecker.latestTagViaAtom() }.getOrNull()
-            ?: runCatching { UpdateChecker.latestTagViaRedirect() }.getOrNull()
-        if (!tag.isNullOrBlank()) {
-            return UpdateChecker.fallbackInfoForTag(tag)
-        }
-        throw apiError ?: IllegalStateException("检查更新失败")
+    private suspend fun fetchLatest(): UpdateInfo? = try {
+        UpdateChecker.latest()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val tag = UpdateChecker.latestTagViaRedirect()
+        if (tag == null) throw e
+        UpdateChecker.fallbackInfoForTag(tag)
     }
 
     private sealed interface UpdateCheckOutcome {
@@ -251,14 +221,18 @@ class UpdateController(
             else -> return
         }
         val urls = info.downloadUrls
-        if (urls.isEmpty()) return
+        val digest = info.apkSha256
+        if (urls.isEmpty() || digest == null) {
+            events.emit(AppEvent.OpenExternal(info.pageUrl))
+            return
+        }
         if (downloadJob?.isActive == true) return
 
         val attempt = ++downloadAttempt
         val dir = updateCacheDir().apply { mkdirs() }
-        val target = File(dir, "luolit-${info.version}.apk")
+        val target = File(dir, "luolit-$attempt.apk")
         // 用带 attempt 的临时文件：旧任务即使晚一点才退出，也不会写进新任务的文件
-        val temp = File(dir, "luolit-${info.version}.apk.part-$attempt")
+        val temp = File(dir, "luolit-$attempt.apk.part-$attempt")
         downloadTemp = temp
         lastNotifyAtMs = 0L
         lastNotifyPercent = null
@@ -267,8 +241,8 @@ class UpdateController(
             clearPartFiles(dir, keep = temp)
             try {
                 if (temp.exists()) temp.delete()
-                UpdateDownloader.download(urls, temp) { progress ->
-                    if (attempt != downloadAttempt) return@download
+                UpdateDownloader.downloadVerified(urls, temp, digest) { progress ->
+                    if (attempt != downloadAttempt) return@downloadVerified
                     var inBackground = false
                     // 与后台下载 / 打开弹层做原子更新：不能覆盖 showDialog，
                     // 否则刚点完「后台下载」会被下一秒的进度回调重新把弹层弹出来
@@ -303,6 +277,7 @@ class UpdateController(
                     temp.copyTo(target, overwrite = true)
                     temp.delete()
                 }
+                verifyPackage(target, info)
                 if (attempt == downloadAttempt) {
                     clearPartFiles(dir, keep = downloadTemp)
                     clearOldApks(dir, keep = target)
@@ -321,6 +296,7 @@ class UpdateController(
             } catch (e: CancellationException) {
                 // 用户点了取消：只删本任务的临时文件，避免误删紧接着重开的新任务碎片
                 temp.delete()
+                target.delete()
                 if (attempt == downloadAttempt) {
                     clearPartFiles(dir, keep = downloadTemp)
                     AppNotifier.cancelUpdate(store.appContext)
@@ -328,6 +304,7 @@ class UpdateController(
                 throw e
             } catch (e: Exception) {
                 temp.delete()
+                target.delete()
                 if (attempt == downloadAttempt) {
                     clearPartFiles(dir, keep = downloadTemp)
                     downloadTemp = null
@@ -414,8 +391,55 @@ class UpdateController(
             _ui.value = UpdateUiState.Failed("安装包已被系统清理，请重新下载", state.info)
             return
         }
-        events.emit(AppEvent.InstallApk(state.path))
+        scope.launch {
+            try {
+                val file = File(state.path)
+                val digest = state.info.apkSha256 ?: throw ApiException(false, "缺少官方安装包摘要")
+                UpdateDownloader.verifySha256(file, digest)
+                verifyPackage(file, state.info)
+                if ((_ui.value as? UpdateUiState.Downloaded)?.path == state.path) {
+                    events.emit(AppEvent.InstallApk(state.path))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if ((_ui.value as? UpdateUiState.Downloaded)?.path == state.path) {
+                    File(state.path).delete()
+                    _ui.value = UpdateUiState.Failed(e.message ?: "安装包验证失败", state.info)
+                }
+            }
+        }
     }
+
+    @Suppress("DEPRECATION")
+    private suspend fun verifyPackage(file: File, release: UpdateInfo) = withContext(Dispatchers.IO) {
+        val pm = store.appContext.packageManager
+        val packageName = store.appContext.packageName
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+            else PackageManager.GET_SIGNATURES
+        val installed = pm.getPackageInfo(packageName, flags)
+        val archive = pm.getPackageArchiveInfo(file.absolutePath, flags)
+            ?: throw ApiException(false, "无法验证安装包签名或读取包信息")
+        if (archive.packageName != packageName) throw ApiException(false, "安装包包名不匹配")
+        val version = release.version.trim().removePrefix("v").removePrefix("V")
+        val parts = version.takeIf { it.matches(Regex("\\d+\\.\\d+\\.\\d+")) }
+            ?.split('.')?.mapNotNull(String::toIntOrNull).orEmpty()
+        val expectedCode = parts.takeIf { it.size == 3 && it[0] >= 0 && it[1] in 0..99 && it[2] in 0..99 }
+            ?.let { it[0] * 10_000L + it[1] * 100L + it[2] }
+        val archiveCode = PackageInfoCompat.getLongVersionCode(archive)
+        if (archive.versionName != version || archiveCode != expectedCode ||
+            archiveCode <= PackageInfoCompat.getLongVersionCode(installed)
+        ) throw ApiException(false, "安装包版本与官方发布不匹配或不是升级")
+        val currentSigning = signers(installed)
+        if (currentSigning.isEmpty() || signers(archive) != currentSigning) {
+            throw ApiException(false, "安装包签名与当前应用不一致")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signers(info: PackageInfo): Set<android.content.pm.Signature> =
+        (if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures)
+            ?.toSet().orEmpty()
 
     /** 打开项目仓库主页（关于页点「洛理Lite」）。 */
     fun openRepository() {

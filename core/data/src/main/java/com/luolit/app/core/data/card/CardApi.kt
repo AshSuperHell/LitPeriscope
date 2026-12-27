@@ -4,6 +4,7 @@ import com.luolit.app.core.model.User
 import com.luolit.app.core.data.jw.AuthLog
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
+import com.luolit.app.core.data.net.nonNullText
 import com.luolit.app.core.data.net.LitApi
 
 /**
@@ -31,7 +32,8 @@ import com.luolit.app.core.data.net.LitApi
  */
 object CardApi {
 
-    const val BASE = "http://ecard.lit.edu.cn"
+    const val HOST = "ecard.lit.edu.cn"
+    const val BASE = "http://$HOST"
 
     /** 登录后落到的余额页。未登录时访问它会自己 302 到 CAS。 */
     const val HOME = "$BASE/homesso/openHomePage"
@@ -125,12 +127,12 @@ object CardApi {
             ?: BALANCE_TEXT.find(html)?.groupValues?.get(1)
             ?: return null
         // 统一成两位小数：服务端有时给「10.6」，界面上要和「10.62」对齐
-        val value = raw.trim().toDoubleOrNull() ?: return null
+        val value = raw.trim().toDoubleOrNull()?.takeIf { it in -1_000_000.0..1_000_000.0 } ?: return null
         return String.format(java.util.Locale.US, "%.2f", value)
     }
 
     private fun field(regex: Regex, html: String): String =
-        regex.find(html)?.groupValues?.get(1)?.trim().orEmpty()
+        regex.find(html)?.groupValues?.get(1).nonNullText()
 
     /**
      * 判断 WebView 当前地址是否已经离开登录流程。

@@ -4,6 +4,7 @@ import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.net.LitHttp
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -25,6 +26,7 @@ object UpdateDownloader {
 
     /** APK 至少这么大；更小的包一定是错误页或半截文件，不该交给安装器。 */
     private const val MinApkBytes = 512 * 1024L
+    private const val MaxApkBytes = 256 * 1024 * 1024L
 
     /** 下载专用的短连接超时客户端：某个镜像失效或连不上时 5 秒内快速切下一个，最后直连 GitHub 兜底。 */
     private val downloadClient by lazy {
@@ -32,7 +34,7 @@ object UpdateDownloader {
             connectTimeout(5, TimeUnit.SECONDS)
             readTimeout(20, TimeUnit.SECONDS)
             followRedirects(true)
-            followSslRedirects(true)
+            followSslRedirects(false)
         }
     }
 
@@ -42,8 +44,34 @@ object UpdateDownloader {
         val percent: Int? get() = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else null
     }
 
+    suspend fun downloadVerified(
+        urls: List<String>,
+        target: File,
+        expectedSha256: String,
+        onProgress: (Progress) -> Unit,
+    ): File = download(UpdateChecker.expandDownloadCandidates(urls), target, onProgress) { url, file, progress ->
+        downloadSingle(url, file, progress).also { verifySha256(it, expectedSha256) }
+    }
+
+    suspend fun verifySha256(file: File, expected: String) = withContext(Dispatchers.IO) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                coroutineContext.ensureActive()
+                val size = input.read(buffer)
+                if (size < 0) break
+                digest.update(buffer, 0, size)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!actual.equals(expected, ignoreCase = true)) {
+            throw ApiException(false, "安装包 SHA-256 与官方发布不一致")
+        }
+    }
+
     /**
-     * 按顺序尝试多个下载直链（**Gitee 国内直链优先 → GitHub 镜像 → GitHub 直连兜底**）。
+     * 按顺序尝试多个下载直链。
      *
      * 用户主动取消（[CancellationException]）时立刻中止，不会继续尝试备用源。
      */
@@ -85,7 +113,7 @@ object UpdateDownloader {
     }
 
     /**
-     * 下载单个 [url] 到 [target]；若是 GitHub 地址则自动按「国内镜像优先 → 直连兜底」回退。
+     * 下载单个 [url] 到 [target]；GitHub 直连失败后可尝试备用地址。
      *
      * 回调在 IO 线程上，界面侧只管写状态。协程被取消时：
      *  - `invokeOnCancellation` 会立刻 `call.cancel()`，断开正在阻塞的连接/读流；
@@ -138,6 +166,7 @@ object UpdateDownloader {
                 val body = response.body
                 // 有些 CDN 不给长度；给的话立刻让界面知道总大小，进度才有分母
                 val total = body.contentLength()
+                if (total > MaxApkBytes) throw ApiException(false, "安装包超过大小限制")
                 onProgress(Progress(0L, total))
                 var done = 0L
                 body.byteStream().use { input ->
@@ -147,6 +176,7 @@ object UpdateDownloader {
                             coroutineContext.ensureActive()
                             val read = input.read(buffer)
                             if (read < 0) break
+                            if (done + read > MaxApkBytes) throw ApiException(false, "安装包超过大小限制")
                             output.write(buffer, 0, read)
                             done += read
                             onProgress(Progress(done, total))

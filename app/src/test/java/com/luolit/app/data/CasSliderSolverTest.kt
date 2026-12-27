@@ -114,7 +114,8 @@ class CasSliderSolverTest {
         )
 
         // 即使旧版本曾误触关掉过偏好开关，前端开关移除后仍应按凭证是否存在生效
-        store.preference.ssoAutoLoginOn = false
+        context.getSharedPreferences("litkb", Context.MODE_PRIVATE).edit()
+            .putString("ssoAutoLoginOn", "off").commit()
         assertTrue(
             "旧的开关偏好不应再拦截有凭证的自动重登",
             CasAutoAuth.canAttempt(store, now = 1_000_000L),

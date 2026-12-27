@@ -73,4 +73,22 @@ class ClassReminderSchedulerTest {
     fun `空课表返回 null`() {
         assertNull(ClassReminderScheduler.findNextReminder(null, System.currentTimeMillis(), zone = zone))
     }
+
+    @Test
+    fun `长假期间每日重查可在开学前进入提醒窗口`() {
+        val first = Lesson("2026-11-30", 1, "08:00", "09:40", 1, 2, 2, "第一节课", "", "", 1)
+        val snapshot = snapshotWith(first)
+        val start = LocalDateTime.of(2026, 11, 1, 7, 30).atZone(zone)
+        assertNull(ClassReminderScheduler.findNextReminder(snapshot, start.toInstant().toEpochMilli(), zone = zone))
+        val next = (1L..29L).firstNotNullOfOrNull { day ->
+            ClassReminderScheduler.findNextReminder(
+                snapshot, start.plusDays(day).toInstant().toEpochMilli(), zone = zone,
+            )
+        }
+        assertEquals("第一节课", next?.course)
+        assertEquals(
+            LocalDateTime.of(2026, 11, 30, 7, 45).atZone(zone).toInstant().toEpochMilli(),
+            next?.triggerAt,
+        )
+    }
 }

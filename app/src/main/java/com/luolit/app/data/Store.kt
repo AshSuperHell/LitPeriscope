@@ -1,6 +1,7 @@
 package com.luolit.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.luolit.app.core.data.FileSnapshotStorage
 import com.luolit.app.core.data.campus.PowerForecast
@@ -92,6 +93,10 @@ class Store(private val context: Context) {
     private fun num(key: String, def: Long): Long = (prefs.all[key] as? Number)?.toLong() ?: def
 
     private fun bool(key: String, def: Boolean = false): Boolean = (prefs.all[key] as? Boolean) ?: def
+
+    private fun commitDeletion(change: SharedPreferences.Editor.() -> Unit) {
+        if (!prefs.edit().apply(change).commit()) throw IOException("无法清除本地缓存")
+    }
 
     /** 小文件原子写入：先写同目录临时文件再 ATOMIC_MOVE 替换，失败记日志而不是静默吞掉。 */
     private fun writeJsonFile(file: File, text: String): Boolean = runCatching {
@@ -194,11 +199,11 @@ class Store(private val context: Context) {
     }
 
     fun clearData() = synchronized(snapshotLock) {
-        prefs.edit {
+        if (!snapshotStorage.clear()) throw IOException("无法清除本地课表")
+        commitDeletion {
             remove(KEY_AT)
             remove(KEY_SCHEMA)
         }
-        snapshotStorage.clear()
         com.luolit.app.widget.ScheduleWidgets.refresh(context)
     }
 
@@ -357,8 +362,8 @@ class Store(private val context: Context) {
     }
 
     fun clearCardTrades() {
-        runCatching { cardTradesFile.delete() }
-        prefs.edit {
+        Files.deleteIfExists(cardTradesFile.toPath())
+        commitDeletion {
             remove(KEY_CARD_TRADES_AT)
             remove(KEY_CARD_TRADES_DAYS)
         }
@@ -475,7 +480,7 @@ class Store(private val context: Context) {
     }
 
     fun clearBath() {
-        prefs.edit {
+        commitDeletion {
             remove(KEY_BATH_DEFAULT_CODE)
             remove(KEY_BATH_LAST_CODE)
             remove(KEY_BATH_ACTIVE_CODE)
@@ -578,10 +583,10 @@ class Store(private val context: Context) {
 
     /** 清掉电费缓存数字与会话：解绑统一身份 / 完全退出时用。 */
     fun clearPower() {
-        runCatching { powerHistoryFile.delete() }
-        runCatching { powerDailyFile.delete() }
         session.clearZhyd()
-        prefs.edit {
+        Files.deleteIfExists(powerHistoryFile.toPath())
+        Files.deleteIfExists(powerDailyFile.toPath())
+        commitDeletion {
             remove(KEY_POWER_BUILDING)
             remove(KEY_POWER_ROOM)
             remove(KEY_POWER_DEVICES)
@@ -645,8 +650,9 @@ class Store(private val context: Context) {
     }
 
     fun recordPowerSample(info: ZhydService.PowerInfo, at: Long): List<PowerSample> {
-        val kwh = info.kwh.trim().toDoubleOrNull() ?: return readPowerHistory()
-        val money = info.money.trim().toDoubleOrNull()
+        val kwh = info.kwh.trim().toDoubleOrNull()?.takeIf { it in -1_000_000.0..1_000_000.0 }
+            ?: return readPowerHistory()
+        val money = info.money.trim().toDoubleOrNull()?.takeIf { it in -1_000_000.0..1_000_000.0 }
         val updated = PowerForecast.appendSample(
             readPowerHistory(),
             PowerSample(at = at, kwh = kwh, money = money, room = info.room),
@@ -748,7 +754,7 @@ class Store(private val context: Context) {
 
     fun clearCheckin() {
         session.clearXsfw()
-        prefs.edit {
+        commitDeletion {
             remove(KEY_CHECKIN_REMINDER_LAST_DATE)
             remove(KEY_CHECKIN_LAST_DATE)
             remove(KEY_CHECKIN_LAST_STATUS)
@@ -770,10 +776,10 @@ class Store(private val context: Context) {
 
     /** 解绑校园卡：连同缓存下来的余额与流水一起清，界面上不该留一个没人认领的数字。 */
     fun clearCard() {
+        session.clearCard()
         clearBath()
         clearCardTrades()
-        session.clearCard()
-        prefs.edit {
+        commitDeletion {
             remove(KEY_CARD_BALANCE)
             remove(KEY_CARD_NAME)
             remove(KEY_CARD_NO)
@@ -797,8 +803,8 @@ class Store(private val context: Context) {
         clearData()
         // 手动考试属于账号数据：换个人登录不该看见上一个人的专业课考试
         synchronized(examLock) {
-            examRecordFile.delete()
-            examFile.delete()
+            Files.deleteIfExists(examRecordFile.toPath())
+            Files.deleteIfExists(examFile.toPath())
         }
         // 校园卡、电费、查寝都跟着统一身份认证走，一并清掉
         clearCard()

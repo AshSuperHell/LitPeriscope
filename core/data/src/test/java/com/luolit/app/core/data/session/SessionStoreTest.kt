@@ -2,6 +2,7 @@ package com.luolit.app.core.data.session
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -81,5 +82,17 @@ class SessionStoreTest {
         assertTrue(store.cardEverBound)
         store.cardEverBound = false
         assertFalse("同一个实例读回自己刚写的值", store.cardEverBound)
+    }
+
+    @Test
+    fun `探针实例更新或清除 cookie 后前台旧实例立即读到`() {
+        val foreground = SessionStore(context)
+        val background = SessionStore(context)
+        foreground.cookie = "JSESSIONID=first"
+        assertEquals("JSESSIONID=first", foreground.cookie)
+        background.cookie = "JSESSIONID=renewed"
+        assertEquals("JSESSIONID=renewed", foreground.cookie)
+        background.clearCookie()
+        assertEquals("", foreground.cookie)
     }
 }

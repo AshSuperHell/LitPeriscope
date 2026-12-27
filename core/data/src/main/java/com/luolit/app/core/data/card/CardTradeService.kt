@@ -166,7 +166,7 @@ object CardTradeService {
         for (element in arr) {
             val item = element as? JsonObject ?: continue
             val rawAmt = item.stringField("txamt")
-            val amount = rawAmt.toDoubleOrNull() ?: continue
+            val amount = rawAmt.toDoubleOrNull()?.takeIf { it in -1_000_000.0..1_000_000.0 } ?: continue
             val merchant = item.stringField("mername").ifBlank { "校园卡交易" }
             val time = item.stringField("txdate")
             out += CardTrade(

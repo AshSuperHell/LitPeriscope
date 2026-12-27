@@ -3,8 +3,7 @@ package com.luolit.app.core.data.support
 import com.luolit.app.core.data.net.LitHttp
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -15,7 +14,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * 通过 Gitee / GitHub Releases 检查更新（优先国内直连 Gitee，失败自动回退 GitHub）。
+ * GitHub Releases 决定版本、说明和摘要；Gitee 只提供同版本的备用下载。
  *
  * 仓库地址：
  * - GitHub：https://github.com/AshSuperHell/LitPeriscope
@@ -39,6 +38,7 @@ data class UpdateInfo(
     val publishedAt: String,
     /** 备用 APK 直链（例如主源为 Gitee 时附带 GitHub 原链）。 */
     val fallbackApkUrls: List<String> = emptyList(),
+    val apkSha256: String? = null,
 ) {
     /** 按优先级去重后的全部可尝试下载直链。 */
     val downloadUrls: List<String>
@@ -65,11 +65,10 @@ object UpdateChecker {
     const val RELEASES_PAGE = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
     const val GITEE_RELEASES_PAGE = "https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases"
     private const val LATEST_REDIRECT_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
-    private const val RELEASES_ATOM_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases.atom"
     /** 仓库主页：关于页点「洛理Lite」跳这里。 */
     const val REPOSITORY = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO"
 
-    /** Gitee 已经返回后，最多再等 GitHub 这么久，避免海外域名黑洞拖慢检查。 */
+    /** 官方结果返回后，镜像地址最多等这么久。 */
     private const val SECONDARY_GRACE_MS = 3_000L
 
     // 短超时并跟随重定向：国内无代理时 GitHub 偶发阻断，不让用户干等。
@@ -78,131 +77,45 @@ object UpdateChecker {
             connectTimeout(8, TimeUnit.SECONDS)
             readTimeout(10, TimeUnit.SECONDS)
             followRedirects(true)
-            followSslRedirects(true)
+            followSslRedirects(false)
         }
     }
 
-    /**
-     * 实测可用的 GitHub Release APK 下载加速镜像前缀（不携带任何账号凭证）。
-     * 按「国内镜像优先 → GitHub 直连兜底」回退：镜像失效、跑路或返回非 APK 时自动切换，
-     * 最后由 GitHub 官方直连兜底；安装包另由系统校验签名证书。
-     */
-    val MIRROR_PREFIXES: List<String> = listOf(
+    /** 官方直连失败后可以从这些地址下载同一份 APK，仍使用官方摘要校验。 */
+    private val MIRROR_PREFIXES = listOf(
         "https://gh-proxy.com/",
         "https://cdn.gh-proxy.com/",
         "https://gh.ddlc.top/",
     )
 
-    /**
-     * 实测可代理 `api.github.com` 与 `releases.atom` 的镜像前缀（`gh.ddlc.top` 对这两类接口返回 429）。
-     * 同样按「国内镜像优先 → GitHub 直连兜底」回退。
-     */
-    val API_MIRROR_PREFIXES: List<String> = listOf(
-        "https://gh-proxy.com/",
-        "https://cdn.gh-proxy.com/",
-        "https://edgeone.gh-proxy.com/",
-    )
-
     /** 规范版本 tag：`v1.2.3` / `1.2.3`（`v` 可省、可大写）。只有它参与「谁是最新版」。 */
     private val SEMVER_TAG = Regex("^[vV]?(\\d+)\\.(\\d+)\\.(\\d+)$")
 
-    /** 从 `releases.atom` 的 `<link ... href=".../releases/tag/vX.Y.Z"/>` 提取 tag。 */
-    private val ATOM_TAG_LINK = Regex("""/releases/tag/([^"/?#\s]+)""")
-
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /** 更新检查专用短超时客户端：某个镜像跑路或无响应时 5 秒内快速切下一个，避免干等。 */
+    /** 官方元数据来自固定端点；正式版页面的跳转地址由调用方核对。 */
     private val checkClient by lazy {
         LitHttp.newClient {
             connectTimeout(5, TimeUnit.SECONDS)
             readTimeout(8, TimeUnit.SECONDS)
-            followRedirects(true)
-            followSslRedirects(true)
+            followRedirects(false)
+            followSslRedirects(false)
         }
     }
 
-    /**
-     * 生成 APK 下载候选地址：**仅对 GitHub 链接按「国内镜像优先 → GitHub 直连兜底」展开**，
-     * Gitee 等国内直链原样保留。
-     */
-    fun downloadCandidates(url: String): List<String> =
-        mirrorFirstCandidates(url, MIRROR_PREFIXES, allowedPrefix = "https://github.com/")
+    fun downloadCandidates(url: String): List<String> {
+        val clean = url.trim()
+        if (clean.isEmpty()) return emptyList()
+        if (!clean.startsWith("$RELEASES_PAGE/download/")) return listOf(clean)
+        return listOf(clean) + MIRROR_PREFIXES.map { it + clean }
+    }
 
-    /** 按「Gitee 原链优先 → GitHub 镜像 → GitHub 直连兜底」展开一组下载链接并去重。 */
+    /** 展开官方直连和备用下载地址并去重。 */
     fun expandDownloadCandidates(urls: List<String>): List<String> =
         urls.flatMap { downloadCandidates(it) }
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-
-    /** 生成更新检查 API 候选地址：国内镜像优先，GitHub API 直连兜底。 */
-    internal fun apiCandidates(url: String = GITHUB_API): List<String> =
-        mirrorFirstCandidates(url, API_MIRROR_PREFIXES, allowedPrefix = "https://api.github.com/")
-
-    /** 生成 `releases.atom` 候选地址：国内镜像优先，GitHub 直连兜底。 */
-    internal fun atomCandidates(url: String = RELEASES_ATOM_URL): List<String> =
-        mirrorFirstCandidates(url, API_MIRROR_PREFIXES, allowedPrefix = "https://github.com/")
-
-    private fun mirrorFirstCandidates(
-        url: String,
-        prefixes: List<String>,
-        allowedPrefix: String,
-    ): List<String> {
-        val clean = url.trim()
-        if (clean.isEmpty()) return emptyList()
-        if (!clean.startsWith(allowedPrefix, ignoreCase = true)) {
-            return listOf(clean)
-        }
-        return buildList {
-            prefixes.forEach { prefix -> add(prefix + clean) }
-            add(clean)
-        }.distinct()
-    }
-
-    /**
-     * 通过 `releases.atom` 轻量探测最新三段式 tag（**国内镜像优先，GitHub 直连兜底**）。
-     *
-     * 不走 `api.github.com`，因此不消耗未认证 API 的 60 次/小时/IP 配额。
-     * 注意 atom 不区分 `prerelease`，因此调用方检测到「比本机新」的 tag 后应再调 [latestFromGithub] 确认正式版。
-     */
-    suspend fun latestTagViaAtom(): String? = withContext(Dispatchers.IO) {
-        val candidates = atomCandidates()
-        var lastError: Exception? = null
-        for (candidate in candidates) {
-            try {
-                val body = get(
-                    url = candidate,
-                    referer = RELEASES_PAGE,
-                    providerName = "GitHub",
-                    accept = "application/atom+xml, application/xml, text/xml",
-                    httpClient = checkClient,
-                )
-                val tag = extractLatestTagFromAtom(body)
-                if (!tag.isNullOrBlank()) return@withContext tag
-                lastError = IllegalStateException("公告源未返回有效版本信息")
-            } catch (e: Exception) {
-                lastError = e
-            }
-        }
-        if (lastError != null) throw lastError
-        null
-    }
-
-    internal fun extractLatestTagFromAtom(xml: String): String? {
-        if (!xml.contains("<feed", ignoreCase = true)) return null
-        val tags = ATOM_TAG_LINK.findAll(xml)
-            .mapNotNull { match ->
-                val raw = match.groupValues[1].trim()
-                raw.takeIf { strictTagVersion(it) != null }
-            }
-            .distinct()
-            .toList()
-        return tags.maxWithOrNull { a, b ->
-            val va = strictTagVersion(a) ?: return@maxWithOrNull -1
-            val vb = strictTagVersion(b) ?: return@maxWithOrNull 1
-            compareVersions(va, vb)
-        }
-    }
 
     /**
      * 通过 GitHub 网页端 `/releases/latest` 的 302 `Location` 头轻量探测最新正式版 tag。
@@ -220,8 +133,13 @@ object UpdateChecker {
             ),
         )
         LitHttp.execute(checkClient, request).use { response ->
+            if (!response.isRedirect) return@use null
             val location = response.header("Location").orEmpty()
-            extractTagFromLocation(location)
+            val officialTagUrl = runCatching { java.net.URI(LATEST_REDIRECT_URL).resolve(location) }.getOrNull()
+            if (officialTagUrl?.scheme != "https" || officialTagUrl.host != "github.com" ||
+                !officialTagUrl.path.startsWith("/$GITHUB_OWNER/$GITHUB_REPO/releases/tag/")
+            ) return@use null
+            extractTagFromLocation(officialTagUrl.toString())?.takeIf { strictTagVersion(it) != null }
         }
     }
 
@@ -237,21 +155,21 @@ object UpdateChecker {
         return tail.takeIf { it.isNotEmpty() }
     }
 
-    /** 当轻量探测确认有新版但 `api.github.com` 被限流/失败时，构造可弹窗和可下载的兜底信息。 */
+    /** API 不可用但官方页面确认版本时，只提供发布页。 */
     fun fallbackInfoForTag(tag: String): UpdateInfo {
         val cleanTag = tag.trim()
         return UpdateInfo(
             version = cleanTag,
             name = cleanTag,
-            notes = "发现新版本 $cleanTag（更新说明暂时无法从 GitHub API 获取，可点击下载直接安装，或前往发布页查看详情）。",
-            apkUrl = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download/$cleanTag/app-release.apk",
+            notes = "发现新版本 $cleanTag，暂时无法从 GitHub 获取安装包校验信息，可前往官方发布页。",
+            apkUrl = null,
             pageUrl = "$RELEASES_PAGE/tag/$cleanTag",
             publishedAt = "",
         )
     }
 
     /** 仅查询 Gitee 国内直连源。 */
-    suspend fun latestFromGitee(): UpdateInfo? = withContext(Dispatchers.IO) {
+    private suspend fun latestFromGitee(): UpdateInfo? = withContext(Dispatchers.IO) {
         val body = get(GITEE_API, GITEE_RELEASES_PAGE, "Gitee")
         if (runCatching { json.parseToJsonElement(body) as JsonArray }.getOrNull() == null) {
             throw IllegalStateException("Gitee 接口返回了无效 JSON")
@@ -259,32 +177,28 @@ object UpdateChecker {
         parseReleases(body = body, releasesPage = GITEE_RELEASES_PAGE)
     }
 
-    /** 仅查询 GitHub 源（**国内反代镜像优先 → GitHub API 直连兜底**）。 */
-    suspend fun latestFromGithub(): UpdateInfo? = withContext(Dispatchers.IO) {
-        val candidates = apiCandidates()
-        var lastError: Exception? = null
-        for (candidate in candidates) {
-            try {
-                val body = get(candidate, RELEASES_PAGE, "GitHub", httpClient = checkClient)
-                // 先校验必须是合法 JSON 数组，防止失效镜像返回 HTTP 200 的 HTML 页被误判为「无版本」
-                if (runCatching { json.parseToJsonElement(body) as JsonArray }.getOrNull() == null) {
-                    throw IllegalStateException("镜像或接口返回了无效 JSON")
-                }
-                return@withContext parseReleases(body = body, releasesPage = RELEASES_PAGE)
-            } catch (e: Exception) {
-                lastError = e
-            }
+    /** 正式版本与 APK 摘要只取自官方 GitHub API。 */
+    private suspend fun latestFromGithub(): UpdateInfo? = withContext(Dispatchers.IO) {
+        val body = get(GITHUB_API, RELEASES_PAGE, "GitHub", httpClient = checkClient)
+        if (runCatching { json.parseToJsonElement(body) as JsonArray }.getOrNull() == null) {
+            throw IllegalStateException("GitHub 接口返回了无效 JSON")
         }
-        throw lastError ?: IllegalStateException("检查更新失败")
+        val release = parseReleases(body = body, releasesPage = RELEASES_PAGE) ?: return@withContext null
+        val validUrl = release.apkUrl?.takeIf {
+            release.apkSha256 != null &&
+                it.startsWith("$RELEASES_PAGE/download/${release.version}/") &&
+                it.substringAfterLast('/') == "app-release.apk"
+        }
+        release.copy(apkUrl = validUrl)
     }
 
     /**
-     * 拉取最新 release：严格按 **Gitee 国内直连 → GitHub 镜像 → GitHub 直连兜底**。
+     * 拉取最新正式 release，官方已确认该安装包时才读取备用下载地址。
      *
      * 「最新」的判定：**tag 里版本号最大的那条**（规则见 [parseReleases]）。
      * 预发布（`prerelease=true`）不参与，避免把测试包推给正式用户。
      *
-     * 返回 null 表示「没有发布过任何 release」；各源都失败时抛异常由调用方提示。
+     * 返回 null 表示官方没有正式 release；官方失败时抛异常。
      */
     suspend fun latest(): UpdateInfo? = withContext(Dispatchers.IO) {
         resolveLatest(
@@ -293,63 +207,29 @@ object UpdateChecker {
         )
     }
 
-    /**
-     * 合并 Gitee 与 GitHub 两个源的检查结果：
-     * - 优先等待 Gitee；Gitee 已拿到结果后，最多再等 GitHub [secondaryGraceMs] 毫秒核对是否有更新版本。
-     * - 同版本时优先用 Gitee 的 APK 直链，并把 GitHub 直链放进 [UpdateInfo.fallbackApkUrls]（下载时自动展开镜像）。
-     * - 如果 Gitee 镜像落后于 GitHub，返回版本更高的 GitHub 结果，避免静默漏更新。
-     */
+    /** 同版本镜像只补充下载地址，摘要和版本仍来自 GitHub。 */
     internal suspend fun resolveLatest(
         fetchGitee: suspend () -> UpdateInfo?,
         fetchGithub: suspend () -> UpdateInfo?,
         secondaryGraceMs: Long = SECONDARY_GRACE_MS,
-    ): UpdateInfo? = coroutineScope {
-        val giteeJob = async { runCatching { fetchGitee() } }
-        val githubJob = async { runCatching { fetchGithub() } }
-        try {
-            val giteeResult = giteeJob.await()
-            val githubResult: Result<UpdateInfo?>? = if (giteeResult.getOrNull() != null) {
-                val waited = withTimeoutOrNull(secondaryGraceMs) { githubJob.await() }
-                if (waited == null) githubJob.cancel()
-                waited
-            } else {
-                githubJob.await()
+    ): UpdateInfo? {
+        val official = fetchGithub() ?: return null
+        if (official.apkUrl == null || official.apkSha256 == null) return official
+        val mirror = withTimeoutOrNull(secondaryGraceMs) {
+            try {
+                fetchGitee()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
-
-            val gitee = giteeResult.getOrNull()
-            val github = githubResult?.getOrNull()
-            when {
-                gitee != null && github != null -> {
-                    val cmp = compareVersions(gitee.version, github.version)
-                    when {
-                        cmp > 0 -> gitee
-                        cmp < 0 -> github
-                        else -> {
-                            val primaryApk = gitee.apkUrl ?: github.apkUrl
-                            val fallbackApks = listOfNotNull(github.apkUrl)
-                                .filter { it.isNotBlank() && it != primaryApk }
-                            gitee.copy(
-                                apkUrl = primaryApk,
-                                pageUrl = gitee.pageUrl,
-                                notes = gitee.notes.ifBlank { github.notes },
-                                publishedAt = gitee.publishedAt.ifBlank { github.publishedAt },
-                                fallbackApkUrls = fallbackApks,
-                            )
-                        }
-                    }
-                }
-                gitee != null -> gitee
-                github != null -> github
-                giteeResult.isSuccess && (githubResult == null || githubResult.isSuccess) -> null
-                giteeResult.isSuccess && githubResult?.isFailure == true ->
-                    throw githubResult.exceptionOrNull()!!
-                else -> throw (giteeResult.exceptionOrNull()
-                    ?: githubResult?.exceptionOrNull()
-                    ?: IllegalStateException("检查更新失败"))
-            }
-        } finally {
-            if (githubJob.isActive) githubJob.cancel()
         }
+        val mirrorUrl = mirror?.apkUrl?.takeIf {
+            compareVersions(mirror.version, official.version) == 0 &&
+                it.startsWith("$GITEE_RELEASES_PAGE/download/") &&
+                it.substringAfterLast('/') == official.apkUrl.substringAfterLast('/')
+        }
+        return official.copy(fallbackApkUrls = listOfNotNull(mirrorUrl))
     }
 
     /**
@@ -389,7 +269,7 @@ object UpdateChecker {
 
         val items = arr.mapNotNull { it as? JsonObject }
             // 预发布（如 0.1-20261105 这种测试包）不推荐给正式用户
-            .filter { it.flag("prerelease") != true }
+            .filter { it.flag("prerelease") != true && it.flag("draft") != true }
         if (items.isEmpty()) return null
 
         fun tagOf(obj: JsonObject): String =
@@ -409,14 +289,14 @@ object UpdateChecker {
             java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
         }.getOrDefault(0L)
 
-        fun apkOf(obj: JsonObject): String? =
+        fun apkAsset(obj: JsonObject): JsonObject? =
             (obj["assets"] as? JsonArray)?.mapNotNull { it as? JsonObject }
                 ?.firstOrNull {
                     (it["name"]?.jsonPrimitive?.contentOrNull ?: "")
                         .endsWith(".apk", ignoreCase = true)
                 }
-                ?.let { it["browser_download_url"]?.jsonPrimitive?.contentOrNull }
-                ?.takeIf { it.isNotBlank() }
+        fun apkOf(obj: JsonObject): String? = apkAsset(obj)?.get("browser_download_url")
+            ?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
 
         // 1. 按「tag 里的版本号」选最新，时间只做同版本的次序，不合规 tag 只在兜底时用
         val newest = items.maxWithOrNull { a, b ->
@@ -451,6 +331,8 @@ object UpdateChecker {
             apkUrl = apkOf(newest),
             pageUrl = releasesPage,
             publishedAt = s("published_at").ifBlank { s("created_at") },
+            apkSha256 = apkAsset(newest)?.get("digest")?.jsonPrimitive?.contentOrNull
+                ?.let { Regex("sha256:([a-fA-F0-9]{64})").matchEntire(it)?.groupValues?.get(1) },
         )
     }
 

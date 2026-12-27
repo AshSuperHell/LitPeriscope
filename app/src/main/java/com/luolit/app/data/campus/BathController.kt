@@ -85,6 +85,15 @@ class BathController(
         _ui.value = read(store)
     }
 
+    fun resetBusy() {
+        _ui.update {
+            it.copy(
+                busy = false, ordering = false, revoking = false, terminalsBusy = false,
+                valveOpeningCode = null, valveClosing = false, deviceManaging = false,
+            )
+        }
+    }
+
     /**
      * 清掉结果横幅。
      *
@@ -162,7 +171,7 @@ class BathController(
             }
         }
         if (gen != gate.current()) return
-        result.getOrNull()?.let { list ->
+        result.getOrNull()?.takeIf { it.isNotEmpty() }?.let { list ->
             withContext(Dispatchers.IO) {
                 store.bathBoundDevices = list.map { it.poscode }
             }

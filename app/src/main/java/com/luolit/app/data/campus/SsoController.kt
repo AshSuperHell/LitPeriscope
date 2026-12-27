@@ -5,14 +5,19 @@ import com.luolit.app.data.AppEvents
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.SessionGate
 import com.luolit.app.data.Store
+import com.luolit.app.login.WebSession
+import com.luolit.app.notify.KeepAliveProbeJob
 import com.luolit.app.model.AutoLoginUiState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -33,6 +38,8 @@ class SsoController(
 
     private val _ui = MutableStateFlow(read(store))
     val ui: StateFlow<AutoLoginUiState> = _ui.asStateFlow()
+    private val saveMutex = Mutex()
+    var onAccountChanged: () -> Unit = {}
 
     companion object {
 
@@ -40,7 +47,6 @@ class SsoController(
             val hasCreds = store.session.secrets.has(SecretStore.Scope.Sso)
             return AutoLoginUiState(
                 enabled = hasCreds,
-                autoLogin = hasCreds,
                 blockedReason = store.preference.ssoAutoBlockedReason,
             )
         }
@@ -56,29 +62,24 @@ class SsoController(
         _ui.value = AutoLoginUiState()
     }
 
+    fun resetBusy() {
+        _ui.update { it.copy(busy = false, testBusy = false) }
+    }
+
     fun save(account: String, password: String) {
         val user = account.trim()
         if (user.isEmpty() || password.isEmpty()) {
             _ui.update { it.copy(error = "学号和密码都要填") }
             return
         }
-        val gen = gate.current()
         scope.launch {
-            if (!gate.isCurrent(gen)) return@launch
-            val saved = withContext(Dispatchers.IO) {
-                store.session.secrets.remember(SecretStore.Scope.Sso, user, password)
-            }
-            if (!gate.isCurrent(gen)) {
-                // 写入期间退出了登录：撤回刚存的凭证，别把它留在盘上
-                withContext(Dispatchers.IO) { store.session.secrets.forget(SecretStore.Scope.Sso) }
+            val saved = try {
+                saveCredentials(SecretStore.Credentials(user, password))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(error = e.message ?: "无法切换统一身份账号") }
                 return@launch
-            }
-            if (saved) {
-                withContext(Dispatchers.IO) {
-                    // 第一次存下密码就等于同意自动重登，开关跟着打开
-                    store.preference.ssoAutoLoginOn = true
-                    CasAutoAuth.clearAutoBlockState(store, clearOkGap = true)
-                }
             }
             _ui.update {
                 if (saved) {
@@ -91,11 +92,42 @@ class SsoController(
         }
     }
 
-    /** 用户拨「统一身份自动登录」开关。关掉不会删凭证，只是不再自动重登。 */
-    fun setAutoLogin(on: Boolean) {
-        store.preference.ssoAutoLoginOn = on
-        _ui.update { it.copy(autoLogin = on) }
+    suspend fun saveCredentials(credentials: SecretStore.Credentials): Boolean {
+        val generation = gate.current()
+        return saveMutex.withLock {
+            if (!gate.isCurrent(generation)) return@withLock false
+            val previous = withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Sso) }
+            if (!gate.isCurrent(generation)) return@withLock false
+            val changed = !credentials.account.equals(previous?.account, ignoreCase = true)
+            if (!changed) return@withLock persistCredentials(credentials, generation)
+            KeepAliveProbeJob.betweenProbes {
+                CasAutoAuth.betweenLogins {
+                    if (!gate.isCurrent(generation)) return@betweenLogins false
+                    val saveGeneration = gate.bump()
+                    try {
+                        withContext(Dispatchers.IO) {
+                            store.clearCard()
+                            store.clearPower()
+                            store.clearCheckin()
+                            if (!store.session.secrets.has(SecretStore.Scope.Edu)) store.session.clearCookie()
+                        }
+                        WebSession.clearAndAwait()
+                        persistCredentials(credentials, saveGeneration)
+                    } finally {
+                        onAccountChanged()
+                    }
+                }
+            }
+        }
     }
+
+    private suspend fun persistCredentials(credentials: SecretStore.Credentials, generation: Int) =
+        withContext(Dispatchers.IO) {
+            if (!gate.isCurrent(generation)) return@withContext false
+            val saved = store.session.secrets.remember(SecretStore.Scope.Sso, credentials.account, credentials.password)
+            if (saved) CasAutoAuth.clearAutoBlockState(store, clearOkGap = true)
+            saved
+        }
 
     /** 诊断测试的进度由 [CampusCoordinator] 驱动，这里只负责显示。 */
     fun setTestState(busy: Boolean, ok: Boolean?, message: String?, error: String? = _ui.value.error) {

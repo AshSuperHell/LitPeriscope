@@ -150,6 +150,8 @@ class CheckinWebActivity : ComponentActivity() {
         }
         web = webView
         webView.settings.apply {
+            allowFileAccess = false
+            allowContentAccess = false
             javaScriptEnabled = true
             domStorageEnabled = true
             // WebSQL 已废弃且这些页面不用它；保留开关只会多一条 lint 警告
@@ -172,9 +174,7 @@ class CheckinWebActivity : ComponentActivity() {
                 origin: String?,
                 callback: GeolocationPermissions.Callback?,
             ) {
-                val host = runCatching { URI.create(origin ?: "").host }.getOrNull()
-                val allowed = host.equals(XsfwService.HOST, ignoreCase = true) ||
-                    origin?.contains(XsfwService.HOST, ignoreCase = true) == true
+                val allowed = SchoolWebHosts.isHttpsHost(origin, XsfwService.HOST)
                 callback?.invoke(origin, allowed, false)
             }
         }
@@ -194,14 +194,10 @@ class CheckinWebActivity : ComponentActivity() {
                     maybeFillCas()
                     return
                 }
-                flushPendingSsoIfNeeded()
                 if (checkinMode && host.equals(XsfwService.HOST, ignoreCase = true)) {
                     val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
                     if (XsfwService.hasSession(cookie)) {
-                        updatedCookie = true
-                        io.execute {
-                            Store(applicationContext).session.xsfwCookie = cookie!!
-                        }
+                        persistCheckinSession(cookie!!)
                         AuthLog.record("CheckinWeb", "session captured keys=${AuthLog.cookieKeys(cookie)}")
                     }
                 }
@@ -256,23 +252,19 @@ class CheckinWebActivity : ComponentActivity() {
     }
 
     private fun finishWithResult() {
-        // 只有查寝模式才把 xsfw 会话写回；澡堂等页面用的是同一份 ecard 会话，不需要落盘
-        if (checkinMode) {
-            val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
-            if (XsfwService.hasSession(cookie)) {
-                updatedCookie = true
-                Store(applicationContext).session.xsfwCookie = cookie!!
+        io.execute {
+            runOnUiThread {
+                setResult(if (updatedCookie) RESULT_OK else RESULT_CANCELED, Intent())
+                finish()
             }
         }
-        setResult(if (updatedCookie) RESULT_OK else RESULT_CANCELED, Intent())
-        finish()
     }
 
     private fun maybeFillCas() {
         if (!credentialsLoaded) return
         val view = web ?: return
         val url = view.url ?: return
-        if (!url.contains(CardApi.CAS_HOST)) return
+        if (!SchoolWebHosts.isCasCredentialUrl(url)) return
         if (lastInjectedUrl == url) return
         lastInjectedUrl = url
         view.evaluateJavascript(
@@ -281,21 +273,18 @@ class CheckinWebActivity : ComponentActivity() {
         )
     }
 
-    private fun flushPendingSsoIfNeeded() {
-        val creds = pendingSsoCreds ?: return
+    private fun persistCheckinSession(cookie: String) {
+        val creds = pendingSsoCreds
         pendingSsoCreds = null
         io.execute {
-            val saved = runCatching {
-                SecretStore(applicationContext).remember(SecretStore.Scope.Sso, creds.account, creds.password)
-            }.getOrDefault(false)
-            if (saved) {
-                val pref = Store(applicationContext).preference
-                pref.ssoAutoLoginOn = true
-                pref.ssoAutoBlockedReason = ""
-                pref.ssoAutoLastFailAt = 0L
-                pref.ssoAutoLoginCount = 0
-            }
-            AuthLog.record(logTag, "save sso creds ok=$saved")
+            val container = (application as com.luolit.app.LitApplication).container
+            runCatching {
+                if (creds != null) {
+                    kotlinx.coroutines.runBlocking { container.sso.saveCredentials(creds) }
+                }
+                container.store.session.xsfwCookie = cookie
+            }.onSuccess { runOnUiThread { updatedCookie = true } }
+                .onFailure { AuthLog.record(logTag, "保存查寝会话失败：${it.message}") }
         }
     }
 

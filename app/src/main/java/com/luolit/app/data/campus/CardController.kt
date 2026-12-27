@@ -112,13 +112,18 @@ class CardController(
 
     /** 退出登录 / 解绑：连瞬时字段一起清掉。 */
     fun reset() {
+        resetBusy()
+        _ui.value = CardUiState()
+    }
+
+    fun resetBusy() {
         rechargeJob?.cancel()
         tradesJob?.cancel()
         statusJob?.cancel()
         inFlightFetch?.cancel()
         inFlightFetch = null
         inFlightFetchGen = -1
-        _ui.value = CardUiState()
+        _ui.update { it.copy(busy = false, recharging = false, tradesBusy = false, statusBusy = false) }
     }
 
     /* ---------------- 绑定 ---------------- */
@@ -404,6 +409,10 @@ class CardController(
             try {
                 val list = fetchTradesOrRenew(beginDate, endDate, idsCookie, gen)
                 if (!gate.isCurrent(gen)) return@launch
+                if (list.isEmpty()) {
+                    _ui.update { it.copy(tradesBusy = false, tradesError = "本次未返回消费流水") }
+                    return@launch
+                }
                 val fetchedAt = System.currentTimeMillis()
                 withContext(Dispatchers.IO) {
                     store.writeCardTrades(list, targetDays, fetchedAt)
