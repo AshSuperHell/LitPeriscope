@@ -170,10 +170,3 @@ private fun Lesson.toLessonUi(isToday: Boolean, nowMinute: Int): ScheduleLessonU
 }
 
 fun nowMinuteOf(now: java.time.LocalTime = java.time.LocalTime.now()): Int = now.hour * 60 + now.minute
-
-fun emptyWeekMessage(state: ScheduleUiState): String =
-    if (state.readOnly) {
-        "本地缓存里这一周没有排课，也可能是还没同步过。"
-    } else {
-        "可能放假，或者课表还没下发。"
-    }

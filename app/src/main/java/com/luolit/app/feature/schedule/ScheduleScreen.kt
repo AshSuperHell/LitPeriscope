@@ -337,7 +337,6 @@ private fun LazyListScope.scheduleItems(
                     canPrevious = state.canSwipeToPreviousWeek,
                     canNext = state.canSwipeToNextWeek,
                     axisState = weekAxisState,
-                    emptyWeekMessage = emptyWeekMessage(state),
                     nowMinute = state.nowMinute,
                     onWeekSelected = onWeekSelected,
                     onLessonClick = onLessonClick,

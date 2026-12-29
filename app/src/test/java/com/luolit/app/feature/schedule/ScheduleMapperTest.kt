@@ -289,14 +289,6 @@ class ScheduleMapperTest {
     }
 
     @Test
-    fun `空周文案区分只读与在线`() {
-        val online = stateOf(snapshot(weeks = listOf(week(2, emptyList()))))
-        val cached = stateOf(snapshot(weeks = listOf(week(2, emptyList()))), readOnly = true)
-        assertTrue("在线时该怀疑放假", emptyWeekMessage(online).contains("放假"))
-        assertTrue("只读时该怀疑没同步", emptyWeekMessage(cached).contains("同步"))
-    }
-
-    @Test
     fun `加载中透传到状态里`() {
         val state = scheduleUiStateOf(snapshot = null, weekIndex = 0, isLoading = true, isRefreshing = true)
         assertTrue(state.isLoading)
