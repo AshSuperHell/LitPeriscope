@@ -5,6 +5,7 @@ import com.luolit.app.core.data.chaoxing.ChaoxingService
 import com.luolit.app.core.model.CourseColor
 import com.luolit.app.core.model.Exam
 import com.luolit.app.core.model.Lesson
+import com.luolit.app.core.model.ScheduleWeeks
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.TermCode
 import com.luolit.app.core.model.Week
@@ -43,7 +44,7 @@ fun overviewUiStateOf(
     nowMillis: Long = System.currentTimeMillis(),
 ): OverviewUiState {
     val data = snapshot?.data
-    val weeks = data?.weeks.orEmpty()
+    val weeks = ScheduleWeeks.pad(data?.weeks.orEmpty())
     val todayIso = today.toString()
     val week = weeks.firstOrNull { w -> w.days.any { it.date == todayIso } }
         ?: weeks.firstOrNull { it.no == data?.currentWeek }

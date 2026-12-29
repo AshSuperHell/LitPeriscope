@@ -10,14 +10,47 @@ object ScheduleWeeks {
     fun pad(weeks: List<Week>, minWeeks: Int = DEFAULT_COUNT): List<Week> {
         if (weeks.isEmpty()) return emptyList()
         val anchor = weeks.firstNotNullOfOrNull { week ->
-            parseIsoDate(week.monday)?.let { week.no to it }
+            inferMonday(week)?.let { week.no to it }
         } ?: return weeks
         val (anchorNo, anchorMonday) = anchor
         val byNo = weeks.associateBy { it.no }
         val high = maxOf(minWeeks, byNo.keys.maxOrNull() ?: minWeeks)
         return (1..high).map { no ->
-            byNo[no] ?: buildEmptyWeek(no, anchorMonday.plusWeeks((no - anchorNo).toLong()))
+            val fallbackMonday = anchorMonday.plusWeeks((no - anchorNo).toLong())
+            val existing = byNo[no]
+            if (existing == null) buildEmptyWeek(no, fallbackMonday) else normalizeWeek(existing, fallbackMonday)
         }
+    }
+
+    private fun inferMonday(week: Week): LocalDate? {
+        if (week.monday.isNotBlank()) return parseIsoDate(week.monday)
+        parseIsoDate(week.sunday)?.let { return it.minusDays(6) }
+        week.days.firstNotNullOfOrNull { day ->
+            parseIsoDate(day.date)?.let { date ->
+                val offset = if (day.weekday in 1..7) day.weekday - 1 else date.dayOfWeek.value - 1
+                date.minusDays(offset.toLong())
+            }
+        }?.let { return it }
+        return week.lessons.firstNotNullOfOrNull { lesson ->
+            parseIsoDate(lesson.date)?.let { date ->
+                date.minusDays((date.dayOfWeek.value - 1).toLong())
+            }
+        }
+    }
+
+    private fun normalizeWeek(week: Week, fallbackMonday: LocalDate): Week {
+        if (week.monday.isNotBlank() && week.sunday.isNotBlank() && week.days.isNotEmpty()) {
+            return week
+        }
+        val monday = week.monday.ifBlank { fallbackMonday.toString() }
+        val baseMonday = parseIsoDate(monday) ?: fallbackMonday
+        val sunday = week.sunday.ifBlank { baseMonday.plusDays(6).toString() }
+        val days = week.days.ifEmpty {
+            (0 until 7).map { offset ->
+                WeekDay(baseMonday.plusDays(offset.toLong()).toString(), offset + 1)
+            }
+        }
+        return week.copy(monday = monday, sunday = sunday, days = days)
     }
 
     fun buildEmptyWeek(no: Int, monday: LocalDate): Week {

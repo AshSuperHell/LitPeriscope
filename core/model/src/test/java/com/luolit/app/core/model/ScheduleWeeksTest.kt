@@ -93,6 +93,43 @@ class ScheduleWeeksTest {
     }
 
     @Test
+    fun `monday 缺失时从 days 或 lessons 推算并补齐 19 周`() {
+        val week2Monday = firstMonday.plusWeeks(1)
+        val fromDays = listOf(
+            Week(
+                no = 2,
+                monday = "",
+                sunday = "",
+                days = listOf(WeekDay(week2Monday.plusDays(2).toString(), 3)),
+                lessons = emptyList(),
+            ),
+        )
+        val paddedFromDays = ScheduleWeeks.pad(fromDays)
+        assertEquals(19, paddedFromDays.size)
+        assertEquals(firstMonday.toString(), paddedFromDays[0].monday)
+        assertEquals(week2Monday.toString(), paddedFromDays[1].monday)
+        assertEquals(week2Monday.plusDays(6).toString(), paddedFromDays[1].sunday)
+        assertEquals(firstMonday.plusWeeks(18).toString(), paddedFromDays[18].monday)
+
+        val fromLessons = listOf(
+            Week(
+                no = 2,
+                monday = "",
+                sunday = "",
+                days = emptyList(),
+                lessons = listOf(lessonOn(week2Monday.plusDays(4), weekNo = 2)),
+            ),
+        )
+        val paddedFromLessons = ScheduleWeeks.pad(fromLessons)
+        assertEquals(19, paddedFromLessons.size)
+        assertEquals(firstMonday.toString(), paddedFromLessons[0].monday)
+        assertEquals(week2Monday.toString(), paddedFromLessons[1].monday)
+        assertEquals(7, paddedFromLessons[1].days.size)
+        assertEquals(1, paddedFromLessons[1].lessons.size)
+        assertEquals(firstMonday.plusWeeks(18).toString(), paddedFromLessons[18].monday)
+    }
+
+    @Test
     fun `学期内按真实日期定位周次且周末不提前跳周`() {
         val weeks = ScheduleWeeks.pad((1..16).map { weekOf(it, withLesson = true) })
         val sundayOfWeek2 = firstMonday.plusWeeks(1).plusDays(6)
