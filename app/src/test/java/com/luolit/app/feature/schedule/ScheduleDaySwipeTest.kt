@@ -110,13 +110,6 @@ class ScheduleDaySwipeTest {
     }
 
     @Test
-    fun `右界与周视图一致`() {
-        assertEquals(10, dayMaxWeekOf(lastLessonWeekIndex = 10, cursorWeek = 3))
-        assertEquals(15, dayMaxWeekOf(lastLessonWeekIndex = 10, cursorWeek = 15))
-        assertEquals(0, dayMaxWeekOf(lastLessonWeekIndex = -1, cursorWeek = 0))
-    }
-
-    @Test
     fun `光标方向 同周与跨周判断正确`() {
         assertEquals(1, dayCursorDirection(DayCursor(1, 0), DayCursor(1, 2)))
         assertEquals(-1, dayCursorDirection(DayCursor(1, 3), DayCursor(1, 1)))

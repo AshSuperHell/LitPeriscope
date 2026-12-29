@@ -7,6 +7,7 @@ import com.luolit.app.core.model.GradeStats
 import com.luolit.app.core.model.GradeTerm
 import com.luolit.app.core.model.Grades
 import com.luolit.app.core.model.Lesson
+import com.luolit.app.core.model.ScheduleWeeks
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.Span
 import com.luolit.app.core.model.Term
@@ -226,7 +227,7 @@ object DataService {
     fun termLabelFromName(name: String): String = TermCode.labelFrom(name)
 
 
-    private fun buildWeeks(lessons: List<Lesson>, monday0: LocalDate, weekNo: Int): List<Week> {
+    internal fun buildWeeks(lessons: List<Lesson>, monday0: LocalDate, weekNo: Int): List<Week> {
         val byWeek = sortedMapOf<Int, MutableList<Lesson>>()
         for (lesson in lessons) {
             if (lesson.weekNumber <= 0) continue
@@ -245,19 +246,25 @@ object DataService {
             mondays[week] = counts.maxByOrNull { it.value }?.key ?: monday0
         }
 
-        val base = if (weekNo > 0) weekNo else 1
-        val low = byWeek.firstKey()
-        val high = byWeek.lastKey()
+        val anchorEntry = mondays.entries.minByOrNull { it.key }
+        val anchorWeek = anchorEntry?.key ?: if (weekNo > 0) weekNo else 1
+        val anchorMonday = anchorEntry?.value ?: monday0
+        val low = 1
+        val high = maxOf(ScheduleWeeks.DEFAULT_COUNT, byWeek.lastKey())
         val out = ArrayList<Week>()
         for (w in low..high) {
-            val monday = mondays[w] ?: monday0.plusWeeks((w - base).toLong())
-            val days = (0 until 7).map { i ->
-                val date = monday.plusDays(i.toLong())
-                WeekDay(date.toString(), i + 1)
-            }
+            val monday = mondays[w] ?: anchorMonday.plusWeeks((w - anchorWeek).toLong())
             val items = byWeek[w].orEmpty()
                 .sortedWith(compareBy({ it.date }, { it.startSection }, { it.course }))
-            out.add(Week(w, monday.toString(), monday.plusDays(6).toString(), days, items))
+            if (items.isEmpty()) {
+                out.add(ScheduleWeeks.buildEmptyWeek(w, monday))
+            } else {
+                val days = (0 until 7).map { i ->
+                    val date = monday.plusDays(i.toLong())
+                    WeekDay(date.toString(), i + 1)
+                }
+                out.add(Week(w, monday.toString(), monday.plusDays(6).toString(), days, items))
+            }
         }
         return out
     }

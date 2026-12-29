@@ -29,18 +29,17 @@ data class ScheduleUiState(
     val viewMode: ScheduleViewMode = ScheduleViewMode.Week,
     val nowMinute: Int = -1,
     val error: String? = null,
-    //课表区域左右滑切周时，往后翻到这一周为止，教务给的周次常常比实际上课多出几周空周，滑进去只会看到一页页「没有排课」。
-    val lastLessonWeekIndex: Int = -1,
+    val isHoliday: Boolean = false,
+    val showingHoliday: Boolean = false,
 ) {
     val canSwipeToPreviousWeek: Boolean
-        get() = weeks.isNotEmpty() && weekIndex > 0
+        get() = !showingHoliday && weeks.isNotEmpty() && weekIndex > 0
 
     val canSwipeToNextWeek: Boolean
-        get() = weeks.isNotEmpty() && weekIndex < lastLessonWeekIndex
+        get() = !showingHoliday && weeks.isNotEmpty() && weekIndex < weeks.lastIndex
 
-    //周视图内部横轴右界：正常在有课区间内停在最后一个有课的周； 若从下拉手动选到了尾部空周，则停在当前周（不能继续往后滑，但能往回滑到有课周）。
     val maxSwipeWeekIndex: Int
-        get() = if (weeks.isEmpty()) -1 else maxOf(lastLessonWeekIndex, weekIndex).coerceAtLeast(0)
+        get() = if (weeks.isEmpty()) -1 else weeks.lastIndex
 
     val visibleGridDays: List<ScheduleDayUi>
         get() {
