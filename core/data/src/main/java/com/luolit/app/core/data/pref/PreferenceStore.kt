@@ -317,6 +317,14 @@ class PreferenceStore(context: Context) {
         get() = num(KEY_CHECKIN_REMINDER_NEXT_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_CHECKIN_REMINDER_NEXT_AT, value) }
 
+    var bathAutoCancelOn: Boolean
+        get() = str(KEY_BATH_AUTO_CANCEL_ON, "off") == "on"
+        set(value) = prefs.edit { putString(KEY_BATH_AUTO_CANCEL_ON, if (value) "on" else "off") }
+
+    var bathAutoCancelMinutes: Int
+        get() = num(KEY_BATH_AUTO_CANCEL_MIN, 5L).toInt()
+        set(value) = prefs.edit { putInt(KEY_BATH_AUTO_CANCEL_MIN, value) }
+
     var ssoAutoBlockedReason: String
         get() = str(KEY_SSO_AUTO_BLOCKED)
         set(value) = prefs.edit { putString(KEY_SSO_AUTO_BLOCKED, value) }
@@ -500,6 +508,8 @@ class PreferenceStore(context: Context) {
             putString(KEY_KEEP_ALIVE_ON, "off")
             remove(KEY_CHECKIN_REMINDER_ON)
             remove(KEY_CHECKIN_REMINDER_NEXT_AT)
+            remove(KEY_BATH_AUTO_CANCEL_ON)
+            remove(KEY_BATH_AUTO_CANCEL_MIN)
             remove("eduAutoLoginOn")
             remove("ssoAutoLoginOn")
             remove(KEY_SSO_AUTO_BLOCKED)
@@ -581,6 +591,8 @@ class PreferenceStore(context: Context) {
         const val KEY_CHECKIN_REMINDER_ON = "checkinReminderOn"
         const val KEY_CHECKIN_REMINDER_LAST_DATE = "checkinReminderLastDate"
         const val KEY_CHECKIN_REMINDER_NEXT_AT = "checkinReminderNextAt"
+        const val KEY_BATH_AUTO_CANCEL_ON = "bathAutoCancelOn"
+        const val KEY_BATH_AUTO_CANCEL_MIN = "bathAutoCancelMinutes"
         const val KEY_SSO_AUTO_BLOCKED = "ssoAutoBlockedReason"
         const val KEY_SSO_AUTO_FAIL_AT = "ssoAutoLastFailAt"
         const val KEY_SSO_AUTO_OK_AT = "ssoAutoLastOkAt"

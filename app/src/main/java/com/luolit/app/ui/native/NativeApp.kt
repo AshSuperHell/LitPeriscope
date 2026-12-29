@@ -259,6 +259,7 @@ fun NativeApp(
                 BathScreen(
                     state = bathState,
                     actions = bathActions,
+                    onOpenKeepAliveSettings = { nav.push(settingsPageRoute(SettingsPage.Account)) },
                 )
             }
 

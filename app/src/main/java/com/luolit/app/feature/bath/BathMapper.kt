@@ -1,14 +1,18 @@
 package com.luolit.app.feature.bath
 
+import com.luolit.app.core.data.campus.BathAutoCancelPolicy
 import com.luolit.app.model.BathUiState as RawBathUiState
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 //这三类判断必须可测，所以不能留在 Composable 里。
 object BathMapper {
 
     private val TIME_FMT = DateTimeFormatter.ofPattern("H:mm")
+    private val CHECK_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
     private val DATE_FMT = DateTimeFormatter.ofPattern("M月d日")
 
     const val VALVE_STALE_HINT_MS = 5 * 60_000L
@@ -21,6 +25,7 @@ object BathMapper {
         today: LocalDate,
         nowMinute: Int,
         nowMillis: Long = System.currentTimeMillis(),
+        keepAliveOn: Boolean = true,
     ): BathUiState {
         val active = raw.activeOrder?.let { order ->
             ActiveOrderUi(
@@ -91,7 +96,53 @@ object BathMapper {
             valveOpeningCode = raw.valveOpeningCode,
             valveClosing = raw.valveClosing,
             deviceManaging = raw.deviceManaging,
+            autoCancelOn = raw.autoCancelOn,
+            keepAliveOn = keepAliveOn,
+            autoCancelMinutes = BathAutoCancelPolicy.sanitizeMinutes(raw.autoCancelMinutes),
+            autoCancelStatusLabel = autoCancelStatusOf(raw, keepAliveOn, nowMillis),
+            autoCancelLastCheckLabel = lastCheckLabelOf(raw.autoCancelLastCheckAt),
+            autoCancelChecking = raw.autoCancelChecking,
         )
+    }
+
+    fun autoCancelStatusOf(
+        raw: RawBathUiState,
+        keepAliveOn: Boolean,
+        nowMillis: Long,
+    ): String {
+        if (!raw.autoCancelOn) return ""
+        if (!keepAliveOn) return "后台保活未开启"
+        if (raw.activeOrder == null) return "预约后自动监测"
+        if (raw.autoCancelStatus == "stopped-timeout") return "已超时停止监测"
+        if (raw.autoCancelDetectedAt > 0L) {
+            val deadline = BathAutoCancelPolicy.deadlineMillis(
+                raw.autoCancelDetectedAt,
+                raw.autoCancelMinutes,
+            )
+            val leftMs = deadline - nowMillis
+            return if (leftMs <= 0L) {
+                "即将自动取消"
+            } else {
+                val ceilMin = ((leftMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+                "吹风机已记录 · 约 $ceilMin 分钟后自动取消"
+            }
+        }
+        return when (raw.autoCancelStatus) {
+            "network-gate" -> "需切移动数据查流水"
+            "auth-expired" -> "校园卡会话失效，请刷新"
+            "net-err" -> "上次查流水失败，稍后重试"
+            "waiting-hairdryer" -> "已记录第 1 笔，等待吹风机"
+            else -> if (raw.autoCancelMatchedCount >= 1) "已记录第 1 笔，等待吹风机" else "等待浴室流水"
+        }
+    }
+
+    fun lastCheckLabelOf(
+        lastCheckAt: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        if (lastCheckAt <= 0L) return ""
+        val time = Instant.ofEpochMilli(lastCheckAt).atZone(zone).toLocalTime()
+        return "上次检查 ${time.format(CHECK_TIME_FMT)}"
     }
 
     fun valveElapsedOf(openedAt: Long, nowMillis: Long): String {

@@ -28,6 +28,13 @@ data class BathUiState(
     val valveOpeningCode: String? = null,
     val valveClosing: Boolean = false,
     val deviceManaging: Boolean = false,
+    val autoCancelOn: Boolean = false,
+    val autoCancelMinutes: Int = 5,
+    val autoCancelMatchedCount: Int = 0,
+    val autoCancelDetectedAt: Long = 0L,
+    val autoCancelLastCheckAt: Long = 0L,
+    val autoCancelStatus: String = "",
+    val autoCancelChecking: Boolean = false,
 ) {
     val hasActiveOrder: Boolean get() = activeOrder != null
 }

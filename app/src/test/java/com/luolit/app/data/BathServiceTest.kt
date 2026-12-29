@@ -339,4 +339,44 @@ class BathServiceTest {
 
         store.clearBath()
     }
+
+    @Test
+    fun `自动取消运行态按订单键同单保留换单重置并在 clearBath 清空`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = Store(ctx)
+        store.clearBath()
+
+        val first = BathService.ActiveOrder(
+            orderNo = "ORD-301",
+            bathroomCode = "109",
+            bathroomName = "开元校区第二浴池",
+            orderDate = "2026-12-29 18:00:00",
+            beginTime = "00:00",
+            endTime = "23:59",
+            verificationCode = "123456",
+            verificationType = "六位预约码",
+        )
+        BathController.resolveAndPersistActiveOrder(store, first, allowClearCached = false, revealDismissed = false)
+        store.bathAutoCancelMatchedCount = 1
+        store.bathAutoCancelDetectedAt = 1_700_000_000_000L
+        store.bathAutoCancelStatus = "countdown"
+
+        //同单刷新保留运行态。
+        BathController.resolveAndPersistActiveOrder(store, first, allowClearCached = false, revealDismissed = false)
+        assertEquals(1, store.bathAutoCancelMatchedCount)
+        assertEquals(1_700_000_000_000L, store.bathAutoCancelDetectedAt)
+        assertEquals("countdown", store.bathAutoCancelStatus)
+
+        //换单刷新重置运行态。
+        val second = first.copy(orderNo = "ORD-302", verificationCode = "654321")
+        BathController.resolveAndPersistActiveOrder(store, second, allowClearCached = false, revealDismissed = false)
+        assertEquals("ORD-302", store.bathAutoCancelOrderKey)
+        assertEquals(0, store.bathAutoCancelMatchedCount)
+        assertEquals(0L, store.bathAutoCancelDetectedAt)
+        assertEquals("", store.bathAutoCancelStatus)
+
+        store.clearBath()
+        assertEquals("", store.bathAutoCancelOrderKey)
+        assertEquals(0L, store.bathActiveOrderAt)
+    }
 }

@@ -25,6 +25,12 @@ data class BathUiState(
     val valveOpeningCode: String? = null,
     val valveClosing: Boolean = false,
     val deviceManaging: Boolean = false,
+    val autoCancelOn: Boolean = false,
+    val keepAliveOn: Boolean = true,
+    val autoCancelMinutes: Int = 5,
+    val autoCancelStatusLabel: String = "",
+    val autoCancelLastCheckLabel: String = "",
+    val autoCancelChecking: Boolean = false,
 ) {
     val hasActive: Boolean get() = active != null
 
@@ -99,4 +105,12 @@ interface BathActions {
     fun bindDevice(poscode: String)
 
     fun unbindDevice(poscode: String)
+
+    fun setAutoCancelEnabled(on: Boolean)
+
+    fun enableKeepAliveAndAutoCancel()
+
+    fun setAutoCancelMinutes(minutes: Int)
+
+    fun checkAutoCancelNow()
 }

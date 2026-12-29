@@ -20,5 +20,6 @@ class BootReceiver : BroadcastReceiver() {
         ClassReminderScheduler.sync(appContext, store)
         KeepAliveScheduler.sync(appContext, store)
         CheckinReminderScheduler.sync(appContext, store, forceReschedule = true)
+        BathAutoCancelScheduler.sync(appContext, store, forceReschedule = true)
     }
 }

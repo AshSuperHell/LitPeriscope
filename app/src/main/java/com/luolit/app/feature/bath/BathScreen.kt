@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.luolit.app.core.data.campus.BathAutoCancelPolicy
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
@@ -52,6 +53,7 @@ import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetDetent
 import ui.feice.mochi.basic.MochiSheetHeader
+import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
 import ui.feice.mochi.list.MochiListButton
@@ -68,14 +70,17 @@ fun BathScreen(
     state: BathUiState,
     actions: BathActions,
     modifier: Modifier = Modifier,
+    onOpenKeepAliveSettings: () -> Unit = {},
 ) {
     var confirmRevoke by remember { mutableStateOf(false) }
     var confirmOpenCode by remember { mutableStateOf<String?>(null) }
     var confirmCloseValve by remember { mutableStateOf(false) }
     var confirmUnbindCode by remember { mutableStateOf<String?>(null) }
+    var confirmKeepAlive by remember { mutableStateOf(false) }
     var showManageDevices by remember { mutableStateOf(false) }
     var roomsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
+    var countdownOpen by remember { mutableStateOf(false) }
     val refreshing = rememberUpdatedState(state.busy)
 
     MochiLazyCompactTitleScaffold(
@@ -99,12 +104,16 @@ fun BathScreen(
             actions = actions,
             roomsOpen = roomsOpen,
             historyOpen = historyOpen,
+            countdownOpen = countdownOpen,
             onRoomsOpenChange = { roomsOpen = it },
             onHistoryOpenChange = { historyOpen = it },
+            onCountdownOpenChange = { countdownOpen = it },
             onAskRevoke = { confirmRevoke = true },
             onAskOpenValve = { code -> confirmOpenCode = code },
             onAskCloseValve = { confirmCloseValve = true },
+            onAskKeepAlive = { confirmKeepAlive = true },
             onOpenManageDevices = { showManageDevices = true },
+            onOpenKeepAliveSettings = onOpenKeepAliveSettings,
         )
     }
 
@@ -188,6 +197,34 @@ fun BathScreen(
         ),
     )
 
+    MochiConfirmationDialog(
+        visible = confirmKeepAlive,
+        onDismissRequest = { confirmKeepAlive = false },
+        title = "需开启后台保活",
+        message = "自动取消需要后台保活维持校园卡会话，是否同时开启？",
+        actions = persistentListOf(
+            MochiDialogAction(
+                label = "暂不开启",
+                role = MochiDialogActionRole.Cancel,
+                onClick = { confirmKeepAlive = false },
+            ),
+            MochiDialogAction(
+                label = "去设置",
+                onClick = {
+                    confirmKeepAlive = false
+                    onOpenKeepAliveSettings()
+                },
+            ),
+            MochiDialogAction(
+                label = "开启并启用",
+                onClick = {
+                    confirmKeepAlive = false
+                    actions.enableKeepAliveAndAutoCancel()
+                },
+            ),
+        ),
+    )
+
     val pendingUnbind = confirmUnbindCode
     MochiConfirmationDialog(
         visible = pendingUnbind != null,
@@ -218,12 +255,16 @@ private fun LazyListScope.bathItems(
     actions: BathActions,
     roomsOpen: Boolean,
     historyOpen: Boolean,
+    countdownOpen: Boolean,
     onRoomsOpenChange: (Boolean) -> Unit,
     onHistoryOpenChange: (Boolean) -> Unit,
+    onCountdownOpenChange: (Boolean) -> Unit,
     onAskRevoke: () -> Unit,
     onAskOpenValve: (String) -> Unit,
     onAskCloseValve: () -> Unit,
+    onAskKeepAlive: () -> Unit,
     onOpenManageDevices: () -> Unit,
+    onOpenKeepAliveSettings: () -> Unit,
 ) {
     val message = state.message
     if (message != null) {
@@ -474,6 +515,74 @@ private fun LazyListScope.bathItems(
         }
     }
 
+    item(key = "bath-auto-cancel") {
+        MochiListSection(header = "自动取消") {
+            MochiListRow(
+                title = "吹风机后自动取消",
+                subtitle = state.autoCancelStatusLabel.ifBlank { null },
+                leading = { LitIcon(LitIcons.Clock) },
+                trailing = {
+                    MochiSwitch(
+                        checked = state.autoCancelOn,
+                        onCheckedChange = { checked ->
+                            if (checked && !state.keepAliveOn) {
+                                onAskKeepAlive()
+                            } else {
+                                actions.setAutoCancelEnabled(checked)
+                            }
+                        },
+                    )
+                },
+            )
+            if (state.autoCancelOn) {
+                if (!state.keepAliveOn) {
+                    MochiListRow(
+                        title = "去开启后台保活",
+                        leading = { LitIcon(LitIcons.Warning) },
+                        chevron = true,
+                        onClick = onOpenKeepAliveSettings,
+                    )
+                }
+                MochiListRow(
+                    title = "倒计时时长",
+                    value = "${state.autoCancelMinutes} 分钟",
+                    leading = { LitIcon(LitIcons.Clock) },
+                    trailing = { ExpandIcon(countdownOpen) },
+                    onClick = { onCountdownOpenChange(!countdownOpen) },
+                )
+                if (countdownOpen) {
+                    BathAutoCancelPolicy.COUNTDOWN_OPTIONS.forEach { min ->
+                        MochiListRow(
+                            title = "$min 分钟",
+                            checked = state.autoCancelMinutes == min,
+                            onClick = {
+                                actions.setAutoCancelMinutes(min)
+                                onCountdownOpenChange(false)
+                            },
+                        )
+                    }
+                }
+                if (state.active != null) {
+                    MochiListRow(
+                        title = if (state.autoCancelChecking) "正在检查流水…" else "立即检查一次流水",
+                        subtitle = state.autoCancelLastCheckLabel.ifBlank { null },
+                        leading = { LitIcon(LitIcons.Refresh) },
+                        trailing = {
+                            if (state.autoCancelChecking) {
+                                MochiActivityIndicator(size = 16.dp)
+                            }
+                        },
+                        onClick = {
+                            if (!state.autoCancelChecking) {
+                                actions.checkAutoCancelNow()
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+
     item(key = "bath-official") {
         MochiListSection {
             MochiListRow(
@@ -682,6 +791,11 @@ private val previewBath = BathUiState(
     history = listOf(
         HistoryOrderUi("第一浴室", "已完成", "昨天", "19:00 – 19:30", "302188", canceled = false),
     ),
+    autoCancelOn = true,
+    keepAliveOn = true,
+    autoCancelMinutes = 5,
+    autoCancelStatusLabel = "已记录第 1 笔，等待吹风机",
+    autoCancelLastCheckLabel = "上次检查 18:12",
 )
 
 private object PreviewBathActions : BathActions {
@@ -698,6 +812,10 @@ private object PreviewBathActions : BathActions {
     override fun dismissActiveValve() = Unit
     override fun bindDevice(poscode: String) = Unit
     override fun unbindDevice(poscode: String) = Unit
+    override fun setAutoCancelEnabled(on: Boolean) = Unit
+    override fun enableKeepAliveAndAutoCancel() = Unit
+    override fun setAutoCancelMinutes(minutes: Int) = Unit
+    override fun checkAutoCancelNow() = Unit
 }
 
 @Preview(name = "用水服务 · 有用水码", showBackground = true, widthDp = 411, heightDp = 891)

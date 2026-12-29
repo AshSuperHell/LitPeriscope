@@ -472,4 +472,82 @@ class BathMapperTest {
         assertNull(ui.activeValve)
         assertFalse(ui.boundDevices.single().isActive)
     }
+
+    @Test
+    fun `自动取消状态文案覆盖关闭保活等待倒计时与错误`() {
+        val now = 1_000_000_000L
+        assertEquals(
+            "",
+            BathMapper.autoCancelStatusOf(RawBathUiState(autoCancelOn = false), keepAliveOn = true, nowMillis = now),
+        )
+        assertEquals(
+            "后台保活未开启",
+            BathMapper.autoCancelStatusOf(RawBathUiState(autoCancelOn = true), keepAliveOn = false, nowMillis = now),
+        )
+        assertEquals(
+            "预约后自动监测",
+            BathMapper.autoCancelStatusOf(RawBathUiState(autoCancelOn = true), keepAliveOn = true, nowMillis = now),
+        )
+        val active = order()
+        assertEquals(
+            "等待浴室流水",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(autoCancelOn = true, activeOrder = active),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        assertEquals(
+            "已记录第 1 笔，等待吹风机",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(autoCancelOn = true, activeOrder = active, autoCancelMatchedCount = 1),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        assertEquals(
+            "吹风机已记录 · 约 3 分钟后自动取消",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(
+                    autoCancelOn = true,
+                    activeOrder = active,
+                    autoCancelMinutes = 5,
+                    autoCancelDetectedAt = now - 2 * 60_000L - 10_000L,
+                ),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        assertEquals(
+            "即将自动取消",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(
+                    autoCancelOn = true,
+                    activeOrder = active,
+                    autoCancelMinutes = 5,
+                    autoCancelDetectedAt = now - 5 * 60_000L,
+                ),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        assertEquals(
+            "需切移动数据查流水",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(autoCancelOn = true, activeOrder = active, autoCancelStatus = "network-gate"),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        assertEquals(
+            "已超时停止监测",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(autoCancelOn = true, activeOrder = active, autoCancelStatus = "stopped-timeout"),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        assertTrue(BathMapper.lastCheckLabelOf(now).startsWith("上次检查 "))
+        assertEquals("", BathMapper.lastCheckLabelOf(0L))
+    }
 }
