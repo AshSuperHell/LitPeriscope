@@ -13,12 +13,23 @@ class PushedPageEntryTest {
     fun `推入页路由都有渲染分支`() {
         assertTrue("找不到 NativeApp.kt", nativeApp.isFile)
         val text = nativeApp.readText()
-        listOf("BathRoute", "CheckinRoute", "ChargersRoute").forEach { route ->
+        listOf("BathRoute", "CheckinRoute", "ChargersRoute", "SchoolCalendarRoute").forEach { route ->
             assertTrue(
                 "NativeApp 里注册了 $route，但找不到 `route == $route ->` 的渲染分支",
                 text.contains("route == $route ->"),
             )
         }
+    }
+
+    @Test
+    fun `课表页有校历入口且接到推入路由`() {
+        val schedule = File("src/main/java/com/luolit/app/feature/schedule/ScheduleScreen.kt")
+        assertTrue("找不到 ScheduleScreen.kt", schedule.isFile)
+        assertTrue("课表页应提供校历入口回调", schedule.readText().contains("onOpenSchoolCalendar"))
+        assertTrue(
+            "NativeApp 应把课表页校历入口接到 SchoolCalendarRoute",
+            nativeApp.readText().contains("onOpenSchoolCalendar = { nav.push(SchoolCalendarRoute) }"),
+        )
     }
 
     @Test
@@ -40,6 +51,7 @@ class PushedPageEntryTest {
         val screen = campus.readText()
         assertTrue("校园生活页应能打开澡堂", screen.contains("onOpenBath"))
         assertTrue("校园生活页应能打开查寝", screen.contains("onOpenCheckin"))
+        assertTrue("校园生活页应能打开校历", screen.contains("onOpenSchoolCalendar"))
 
         val rows = mapper.readText()
         assertTrue("缺少澡堂入口行", rows.contains("\"campus-bath\""))

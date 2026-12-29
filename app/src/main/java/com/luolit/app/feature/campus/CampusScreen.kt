@@ -29,11 +29,12 @@ fun CampusScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onRefresh: (() -> Unit)? = null,
+    onOpenSchoolCalendar: () -> Unit = {},
 ) {
     val busy = rememberUpdatedState(bathState.busy || checkinState.busy)
     MochiLazyLargeTitleScaffold(
         title = "校园生活",
-        subtitle = "充电、用水与查寝",
+        subtitle = "充电、用水、查寝与校历",
         modifier = modifier,
         actions = { LitSettingsButton(onClick = onOpenSettings) },
         onRefresh = onRefresh?.let { refresh ->
@@ -56,6 +57,7 @@ fun CampusScreen(
             onOpenBath = onOpenBath,
             onOpenCheckin = onOpenCheckin,
             onOpenChargers = onOpenChargers,
+            onOpenSchoolCalendar = onOpenSchoolCalendar,
         )
     }
 }
@@ -66,6 +68,7 @@ private fun LazyListScope.campusItems(
     onOpenBath: () -> Unit,
     onOpenCheckin: () -> Unit,
     onOpenChargers: () -> Unit,
+    onOpenSchoolCalendar: () -> Unit,
 ) {
     val rows = CampusMapper.of(bathState, checkinState)
     item(key = "campus") {
@@ -85,6 +88,13 @@ private fun LazyListScope.campusItems(
                     onClick = if (entry.key == "campus-bath") onOpenBath else onOpenCheckin,
                 )
             }
+            MochiListRow(
+                title = "校历",
+                value = "26–27 秋",
+                leading = { LitIcon(LitIcons.SchoolCalendar, size = 22.dp) },
+                chevron = true,
+                onClick = onOpenSchoolCalendar,
+            )
         }
     }
 }

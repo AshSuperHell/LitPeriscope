@@ -55,7 +55,6 @@ import com.luolit.app.core.designsystem.component.emph
 import com.luolit.app.core.designsystem.component.litCardPadding
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
-import com.luolit.app.core.designsystem.icon.LitSettingsButton
 import com.luolit.app.core.designsystem.theme.CoursePalette
 import com.luolit.app.core.designsystem.theme.LitTheme
 import kotlin.math.abs
@@ -68,6 +67,8 @@ import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.anim.mochiSpring
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiAlign
+import ui.feice.mochi.basic.MochiBarGroup
+import ui.feice.mochi.basic.MochiBarGroupItem
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiDropdown
@@ -94,6 +95,7 @@ fun ScheduleScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     isActive: Boolean = true,
+    onOpenSchoolCalendar: () -> Unit = {},
 ) {
     var wasActive by remember { mutableStateOf(isActive) }
     val latestIsCurrentWeek by rememberUpdatedState(state.isCurrentWeek)
@@ -136,6 +138,7 @@ fun ScheduleScreen(
             onBackToThisWeek = onBackToThisWeek,
             onRefresh = onRefresh,
             onOpenSettings = onOpenSettings,
+            onOpenSchoolCalendar = onOpenSchoolCalendar,
             modifier = modifier,
             isActive = isActive,
             dayCursorState = dayCursorState,
@@ -151,6 +154,7 @@ private fun ScheduleContent(
     onBackToThisWeek: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSchoolCalendar: () -> Unit,
     modifier: Modifier,
     isActive: Boolean,
     dayCursorState: DayCursorState,
@@ -186,7 +190,24 @@ private fun ScheduleContent(
         title = "课表",
         subtitle = scheduleSubtitleOf(state),
         modifier = modifier,
-        actions = { LitSettingsButton(onClick = onOpenSettings) },
+        actions = {
+            MochiBarGroup(navId = "schedule-actions") {
+                MochiBarGroupItem(
+                    onClick = onOpenSchoolCalendar,
+                    navId = "school-calendar",
+                    contentKey = "open-school-calendar",
+                ) {
+                    LitIcon(name = LitIcons.SchoolCalendar, contentDescription = "校历")
+                }
+                MochiBarGroupItem(
+                    onClick = onOpenSettings,
+                    navId = "settings",
+                    contentKey = "open-settings",
+                ) {
+                    LitIcon(name = LitIcons.Settings, contentDescription = "设置")
+                }
+            }
+        },
         onRefresh = {
             onRefresh()
             val started = withTimeoutOrNull(1_500) {

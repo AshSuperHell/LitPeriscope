@@ -89,6 +89,7 @@ com.luolit.app
 │   ├── overview/          OverviewScreen / Mapper / UiState + OverviewLogic / TimelineTouch / NextClassHint
 │   │                      + OverviewTimelineSection（紧凑状态轴） + LitRechargeSheet（充值弹层）
 │   ├── schedule/          ScheduleScreen / Mapper / UiState
+│   ├── calendar/          SchoolCalendarScreen / Mapper / UiState / Data
 │   ├── exams/             ExamsScreen / Mapper / UiState
 │   ├── grades/            GradesScreen / Mapper / UiState / GradesViewModel
 │   ├── campus/            CampusScreen / CampusMapper（校园生活入口）
@@ -196,6 +197,7 @@ NativeApp
       ├─ "settings"                 设置首页
       ├─ "setting/<page>"           设置分组页（账户 / 外观 / 概览卡片 / 页面设置 / 提醒 / 自动刷新 / 网盘同步 / 诊断 / 关于）
       ├─ "bath"                     用水服务
+      ├─ "school-calendar"          校历
       ├─ "checkin"                  查寝详情
       ├─ "chargers"                 充电桩列表
       └─ "charger/<id>"             充电桩详情

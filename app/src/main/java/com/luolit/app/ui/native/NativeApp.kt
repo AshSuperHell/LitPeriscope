@@ -15,6 +15,7 @@ import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.feature.bath.BathActions
 import com.luolit.app.feature.bath.BathScreen
 import com.luolit.app.feature.bath.BathUiState
+import com.luolit.app.feature.calendar.SchoolCalendarScreen
 import com.luolit.app.feature.campus.CampusScreen
 import com.luolit.app.feature.charger.ChargerActions
 import com.luolit.app.feature.charger.ChargerDetailScreen
@@ -67,6 +68,8 @@ private const val CheckinRoute = "checkin"
 private const val ChargersRoute = "chargers"
 private const val ChargerDetailPrefix = "charger/"
 
+private const val SchoolCalendarRoute = "school-calendar"
+
 private fun chargerRoute(id: Long): String = ChargerDetailPrefix + id
 
 private const val SettingsPagePrefix = "setting/"
@@ -79,10 +82,12 @@ private fun String.isInSettings(): Boolean =
 
 private fun String.isPushedPage(): Boolean =
     isInSettings() || this == BathRoute || this == CheckinRoute ||
-        this == ChargersRoute || startsWith(ChargerDetailPrefix)
+        this == ChargersRoute || startsWith(ChargerDetailPrefix) ||
+        this == SchoolCalendarRoute
 
 private fun normalizeHint(hint: String): String = when (val raw = hint.trim().lowercase()) {
     "setting", "settings" -> SettingsRoute
+    "calendar", "school-calendar" -> SchoolCalendarRoute
     else -> raw
 }
 
@@ -200,7 +205,7 @@ fun NativeApp(
                 nav.push(hint)
             }
         } else if (hint == BathRoute || hint == CheckinRoute || hint == ChargersRoute ||
-            hint.startsWith(ChargerDetailPrefix)
+            hint.startsWith(ChargerDetailPrefix) || hint == SchoolCalendarRoute
         ) {
             if (nav.current != hint) {
                 while (nav.current.isPushedPage() && nav.pop()) {
@@ -270,6 +275,8 @@ fun NativeApp(
                 )
             }
 
+            route == SchoolCalendarRoute -> SchoolCalendarScreen()
+
             route == ChargersRoute -> {
                 LaunchedEffect(Unit) { chargerActions.refreshIfStale() }
                 ChargerScreen(
@@ -333,6 +340,7 @@ fun NativeApp(
                             onRefresh = onScheduleRefresh,
                             onOpenSettings = { nav.push(SettingsRoute) },
                             isActive = effectivePage == NavPage.Schedule,
+                            onOpenSchoolCalendar = { nav.push(SchoolCalendarRoute) },
                         )
 
                         NavPage.Exams -> ExamsScreen(
@@ -370,6 +378,7 @@ fun NativeApp(
                                 onOpenBath = { nav.push(BathRoute) },
                                 onOpenCheckin = { nav.push(CheckinRoute) },
                                 onOpenChargers = { nav.push(ChargersRoute) },
+                                onOpenSchoolCalendar = { nav.push(SchoolCalendarRoute) },
                                 onOpenSettings = { nav.push(SettingsRoute) },
                                 onRefresh = {
                                     bathActions.refresh()

@@ -83,6 +83,7 @@ object LitIcons {
 
     //用 storefront（生活服务）而不是澡堂那滴水或查寝那张床：这一页是入口，两个子页各自有自己的图标；拿其中一个当页图标会让另一件事看起来不重要。
     const val Campus = "storefront"
+    const val SchoolCalendar = "calendar-range"
 
     const val Lock = "lock-closed"
     const val Sun = "sunny"
