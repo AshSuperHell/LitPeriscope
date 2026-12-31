@@ -321,8 +321,12 @@ class PreferenceStore(context: Context) {
         get() = str(KEY_BATH_AUTO_CANCEL_ON, "off") == "on"
         set(value) = prefs.edit { putString(KEY_BATH_AUTO_CANCEL_ON, if (value) "on" else "off") }
 
+    var bathAutoCancelMode: String
+        get() = str(KEY_BATH_AUTO_CANCEL_MODE, "hairdryer")
+        set(value) = prefs.edit { putString(KEY_BATH_AUTO_CANCEL_MODE, value) }
+
     var bathAutoCancelMinutes: Int
-        get() = num(KEY_BATH_AUTO_CANCEL_MIN, 5L).toInt()
+        get() = num(KEY_BATH_AUTO_CANCEL_MIN, 45L).toInt()
         set(value) = prefs.edit { putInt(KEY_BATH_AUTO_CANCEL_MIN, value) }
 
     var ssoAutoBlockedReason: String
@@ -509,6 +513,7 @@ class PreferenceStore(context: Context) {
             remove(KEY_CHECKIN_REMINDER_ON)
             remove(KEY_CHECKIN_REMINDER_NEXT_AT)
             remove(KEY_BATH_AUTO_CANCEL_ON)
+            remove(KEY_BATH_AUTO_CANCEL_MODE)
             remove(KEY_BATH_AUTO_CANCEL_MIN)
             remove("eduAutoLoginOn")
             remove("ssoAutoLoginOn")
@@ -592,6 +597,7 @@ class PreferenceStore(context: Context) {
         const val KEY_CHECKIN_REMINDER_LAST_DATE = "checkinReminderLastDate"
         const val KEY_CHECKIN_REMINDER_NEXT_AT = "checkinReminderNextAt"
         const val KEY_BATH_AUTO_CANCEL_ON = "bathAutoCancelOn"
+        const val KEY_BATH_AUTO_CANCEL_MODE = "bathAutoCancelMode"
         const val KEY_BATH_AUTO_CANCEL_MIN = "bathAutoCancelMinutes"
         const val KEY_SSO_AUTO_BLOCKED = "ssoAutoBlockedReason"
         const val KEY_SSO_AUTO_FAIL_AT = "ssoAutoLastFailAt"

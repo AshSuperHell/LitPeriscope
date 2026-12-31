@@ -3,6 +3,7 @@ package com.luolit.app.ui.bath
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.luolit.app.core.data.campus.BathAutoCancelPolicy
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.campus.BathController
 import com.luolit.app.data.settings.NotifyController
@@ -74,6 +75,8 @@ class BathViewModel(
         override fun unbindDevice(poscode: String) = controller.unbindDevice(poscode)
 
         override fun setAutoCancelEnabled(on: Boolean) = controller.setAutoCancelEnabled(on)
+
+        override fun setAutoCancelMode(mode: BathAutoCancelPolicy.Mode) = controller.setAutoCancelMode(mode)
 
         override fun enableKeepAliveAndAutoCancel() = controller.enableKeepAliveAndAutoCancel()
 

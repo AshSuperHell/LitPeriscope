@@ -17,57 +17,64 @@ import org.robolectric.annotation.Config
 class BathAutoCancelSchedulerTest {
 
     @Test
-    fun `开关关闭或无预约单时不排闹钟`() {
+    fun `开关关闭或无预约单或已超时时不排闹钟`() {
         val now = 1_000_000_000L
         assertNull(
             BathAutoCancelScheduler.computeNextTriggerMillis(
                 autoCancelOn = false,
+                mode = BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE,
                 hasActiveOrder = true,
-                orderKey = "ORD-1",
-                runtimeOrderKey = "ORD-1",
-                detectedAtMillis = 0L,
-                countdownMinutes = 5,
+                anchorAtMillis = now,
+                countdownMinutes = 45,
                 nowMillis = now,
             ),
         )
         assertNull(
             BathAutoCancelScheduler.computeNextTriggerMillis(
                 autoCancelOn = true,
+                mode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
                 hasActiveOrder = false,
-                orderKey = "",
-                runtimeOrderKey = "",
-                detectedAtMillis = 0L,
-                countdownMinutes = 5,
+                anchorAtMillis = 0L,
+                countdownMinutes = 45,
                 nowMillis = now,
+            ),
+        )
+        assertNull(
+            BathAutoCancelScheduler.computeNextTriggerMillis(
+                autoCancelOn = true,
+                mode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
+                hasActiveOrder = true,
+                anchorAtMillis = now,
+                countdownMinutes = 45,
+                nowMillis = now,
+                stoppedTimeout = true,
             ),
         )
     }
 
     @Test
-    fun `等待阶段每两分钟轮询且倒计时阶段精准排到截止时刻`() {
+    fun `吹风机模式每两分钟轮询且倒计时模式精准排到截止时刻并支持失败重试`() {
         val now = 1_000_000_000L
         assertEquals(
             now + BathAutoCancelPolicy.POLL_INTERVAL_MS,
             BathAutoCancelScheduler.computeNextTriggerMillis(
                 autoCancelOn = true,
+                mode = BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE,
                 hasActiveOrder = true,
-                orderKey = "ORD-1",
-                runtimeOrderKey = "ORD-1",
-                detectedAtMillis = 0L,
-                countdownMinutes = 5,
+                anchorAtMillis = now - 10 * 60_000L,
+                countdownMinutes = 45,
                 nowMillis = now,
             ),
         )
-        val detectedAt = now - 60_000L
+        val anchor = now - 10 * 60_000L
         assertEquals(
-            detectedAt + 5 * 60_000L,
+            anchor + 45 * 60_000L,
             BathAutoCancelScheduler.computeNextTriggerMillis(
                 autoCancelOn = true,
+                mode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
                 hasActiveOrder = true,
-                orderKey = "ORD-1",
-                runtimeOrderKey = "ORD-1",
-                detectedAtMillis = detectedAt,
-                countdownMinutes = 5,
+                anchorAtMillis = anchor,
+                countdownMinutes = 45,
                 nowMillis = now,
             ),
         )
@@ -76,27 +83,47 @@ class BathAutoCancelSchedulerTest {
             now + 1_000L,
             BathAutoCancelScheduler.computeNextTriggerMillis(
                 autoCancelOn = true,
+                mode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
                 hasActiveOrder = true,
-                orderKey = "ORD-1",
-                runtimeOrderKey = "ORD-1",
-                detectedAtMillis = now - 10 * 60_000L,
-                countdownMinutes = 5,
+                anchorAtMillis = now - 60 * 60_000L,
+                countdownMinutes = 45,
                 nowMillis = now,
+            ),
+        )
+        //退订失败待重试时改为 2 分钟间隔。
+        assertEquals(
+            now + BathAutoCancelPolicy.POLL_INTERVAL_MS,
+            BathAutoCancelScheduler.computeNextTriggerMillis(
+                autoCancelOn = true,
+                mode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
+                hasActiveOrder = true,
+                anchorAtMillis = now - 60 * 60_000L,
+                countdownMinutes = 45,
+                nowMillis = now,
+                hasPendingRetry = true,
             ),
         )
     }
 
     @Test
-    fun `偏好支持读写并在退出会话时清理`() {
+    fun `偏好支持模式与时长读写并在退出会话时重置`() {
         val ctx = RuntimeEnvironment.getApplication()
         val pref = PreferenceStore(ctx)
+        pref.resetSessionScoped()
+        assertFalse(pref.bathAutoCancelOn)
+        assertEquals("hairdryer", pref.bathAutoCancelMode)
+        assertEquals(45, pref.bathAutoCancelMinutes)
+
         pref.bathAutoCancelOn = true
-        pref.bathAutoCancelMinutes = 10
+        pref.bathAutoCancelMode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN.key
+        pref.bathAutoCancelMinutes = 75
         assertTrue(pref.bathAutoCancelOn)
-        assertEquals(10, pref.bathAutoCancelMinutes)
+        assertEquals("countdown", pref.bathAutoCancelMode)
+        assertEquals(75, pref.bathAutoCancelMinutes)
 
         pref.resetSessionScoped()
         assertFalse(pref.bathAutoCancelOn)
-        assertEquals(5, pref.bathAutoCancelMinutes)
+        assertEquals("hairdryer", pref.bathAutoCancelMode)
+        assertEquals(45, pref.bathAutoCancelMinutes)
     }
 }

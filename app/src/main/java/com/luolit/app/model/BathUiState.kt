@@ -1,5 +1,6 @@
 package com.luolit.app.model
 
+import com.luolit.app.core.data.campus.BathAutoCancelPolicy
 import com.luolit.app.core.data.campus.BathService
 import com.luolit.app.core.data.campus.WaterValveService
 
@@ -28,8 +29,10 @@ data class BathUiState(
     val valveOpeningCode: String? = null,
     val valveClosing: Boolean = false,
     val deviceManaging: Boolean = false,
+    val activeOrderAt: Long = 0L,
     val autoCancelOn: Boolean = false,
-    val autoCancelMinutes: Int = 5,
+    val autoCancelMode: BathAutoCancelPolicy.Mode = BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE,
+    val autoCancelMinutes: Int = BathAutoCancelPolicy.DEFAULT_COUNTDOWN_MINUTES,
     val autoCancelMatchedCount: Int = 0,
     val autoCancelDetectedAt: Long = 0L,
     val autoCancelLastCheckAt: Long = 0L,

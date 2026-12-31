@@ -8,9 +8,22 @@ import java.time.format.DateTimeFormatter
 
 object BathAutoCancelPolicy {
 
+    enum class Mode(val key: String, val label: String) {
+        HAIRDRYER_TRADE("hairdryer", "用完吹风机立即取消"),
+        ORDER_COUNTDOWN("countdown", "预约后倒计时取消"),
+        ;
+
+        companion object {
+            fun fromKey(raw: String): Mode =
+                entries.firstOrNull { it.key == raw.trim() } ?: HAIRDRYER_TRADE
+        }
+    }
+
     val MERCHANT_KEYWORDS = listOf("男浴", "女浴", "浴室", "浴池")
-    val COUNTDOWN_OPTIONS = listOf(3, 5, 10)
-    const val DEFAULT_COUNTDOWN_MINUTES = 5
+    val PRESET_COUNTDOWN_MINUTES = listOf(30, 45, 60, 90)
+    const val DEFAULT_COUNTDOWN_MINUTES = 45
+    const val MIN_COUNTDOWN_MINUTES = 1
+    const val MAX_COUNTDOWN_MINUTES = 180
     const val POLL_INTERVAL_MS = 2 * 60_000L
     const val ANCHOR_GRACE_MS = 30_000L
     const val MAX_MONITOR_WINDOW_MS = 4 * 60 * 60_000L
@@ -25,19 +38,20 @@ object BathAutoCancelPolicy {
         data class WaitingForShower(override val matched: List<CardTrade>) : Decision
         data class WaitingForHairdryer(override val matched: List<CardTrade>) : Decision
         data class Countdown(
-            override val matched: List<CardTrade>,
-            val detectedAtMillis: Long,
             val deadlineAtMillis: Long,
+            override val matched: List<CardTrade> = emptyList(),
         ) : Decision
         data class CancelNow(
-            override val matched: List<CardTrade>,
-            val detectedAtMillis: Long,
-            val deadlineAtMillis: Long,
+            override val matched: List<CardTrade> = emptyList(),
+            val deadlineAtMillis: Long = 0L,
         ) : Decision
     }
 
     fun sanitizeMinutes(minutes: Int): Int =
-        if (minutes in COUNTDOWN_OPTIONS) minutes else DEFAULT_COUNTDOWN_MINUTES
+        if (minutes in MIN_COUNTDOWN_MINUTES..MAX_COUNTDOWN_MINUTES) minutes else DEFAULT_COUNTDOWN_MINUTES
+
+    fun isValidCustomMinutes(minutes: Int?): Boolean =
+        minutes != null && minutes in MIN_COUNTDOWN_MINUTES..MAX_COUNTDOWN_MINUTES
 
     fun isBathTrade(trade: CardTrade): Boolean =
         !trade.isIncome && MERCHANT_KEYWORDS.any { trade.merchant.contains(it) }
@@ -64,17 +78,27 @@ object BathAutoCancelPolicy {
         zone: ZoneId = ZoneId.systemDefault(),
     ): Long = parseServerDateTimeMillis(orderDateTime, zone) ?: fallbackNowMillis
 
-    fun deadlineMillis(detectedAtMillis: Long, countdownMinutes: Int): Long =
-        detectedAtMillis + sanitizeMinutes(countdownMinutes) * 60_000L
+    fun deadlineMillis(anchorAtMillis: Long, countdownMinutes: Int): Long =
+        anchorAtMillis + sanitizeMinutes(countdownMinutes) * 60_000L
 
     fun isMonitorExpired(
+        mode: Mode,
         anchorAtMillis: Long,
         orderDate: String,
         beginTime: String,
         endTime: String,
+        countdownMinutes: Int = DEFAULT_COUNTDOWN_MINUTES,
         nowMillis: Long,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Boolean {
+        if (mode == Mode.ORDER_COUNTDOWN) {
+            if (anchorAtMillis <= 0L) return false
+            val maxDeadline = maxOf(
+                anchorAtMillis + MAX_MONITOR_WINDOW_MS,
+                deadlineMillis(anchorAtMillis, countdownMinutes) + SLOT_END_GRACE_MS,
+            )
+            return nowMillis >= maxDeadline
+        }
         if (anchorAtMillis > 0L && nowMillis - anchorAtMillis >= MAX_MONITOR_WINDOW_MS) {
             return true
         }
@@ -88,12 +112,9 @@ object BathAutoCancelPolicy {
         return nowMillis >= slotEndMillis + SLOT_END_GRACE_MS
     }
 
-    fun evaluate(
+    fun evaluateHairdryer(
         trades: List<CardTrade>,
         anchorAtMillis: Long,
-        existingDetectedAtMillis: Long,
-        countdownMinutes: Int,
-        nowMillis: Long,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Decision {
         val seen = HashSet<Triple<String, String, String>>()
@@ -111,28 +132,23 @@ object BathAutoCancelPolicy {
         matchedWithTime.sortWith(compareBy({ it.first }, { it.second.time }))
         val matched = matchedWithTime.map { it.second }
 
-        if (existingDetectedAtMillis > 0L) {
-            val deadline = deadlineMillis(existingDetectedAtMillis, countdownMinutes)
-            return if (nowMillis >= deadline) {
-                Decision.CancelNow(matched, existingDetectedAtMillis, deadline)
-            } else {
-                Decision.Countdown(matched, existingDetectedAtMillis, deadline)
-            }
-        }
-
         return when {
             matched.isEmpty() -> Decision.WaitingForShower(matched)
             matched.size == 1 -> Decision.WaitingForHairdryer(matched)
-            else -> {
-                //服务端时钟若比本机快，钳位到 nowMillis 避免无谓拉长倒计时。
-                val detectedAt = matchedWithTime[1].first.coerceAtMost(nowMillis)
-                val deadline = deadlineMillis(detectedAt, countdownMinutes)
-                if (nowMillis >= deadline) {
-                    Decision.CancelNow(matched, detectedAt, deadline)
-                } else {
-                    Decision.Countdown(matched, detectedAt, deadline)
-                }
-            }
+            else -> Decision.CancelNow(matched = matched)
+        }
+    }
+
+    fun evaluateCountdown(
+        anchorAtMillis: Long,
+        countdownMinutes: Int,
+        nowMillis: Long,
+    ): Decision {
+        val deadline = deadlineMillis(anchorAtMillis, countdownMinutes)
+        return if (nowMillis >= deadline) {
+            Decision.CancelNow(deadlineAtMillis = deadline)
+        } else {
+            Decision.Countdown(deadlineAtMillis = deadline)
         }
     }
 }

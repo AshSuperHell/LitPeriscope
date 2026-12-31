@@ -1,5 +1,6 @@
 package com.luolit.app.data
 
+import com.luolit.app.core.data.campus.BathAutoCancelPolicy
 import com.luolit.app.core.data.campus.BathService
 import com.luolit.app.data.Store
 import com.luolit.app.data.campus.BathController
@@ -375,7 +376,14 @@ class BathServiceTest {
         assertEquals(0L, store.bathAutoCancelDetectedAt)
         assertEquals("", store.bathAutoCancelStatus)
 
+        store.preference.bathAutoCancelMode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN.key
+        val readState = BathController.read(store)
+        assertEquals(BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN, readState.autoCancelMode)
+        assertEquals(store.bathActiveOrderAt, readState.activeOrderAt)
+        assertTrue(readState.activeOrderAt > 0L)
+
         store.clearBath()
+        store.preference.resetSessionScoped()
         assertEquals("", store.bathAutoCancelOrderKey)
         assertEquals(0L, store.bathActiveOrderAt)
     }

@@ -78,8 +78,10 @@ fun BathScreen(
     var confirmUnbindCode by remember { mutableStateOf<String?>(null) }
     var confirmKeepAlive by remember { mutableStateOf(false) }
     var showManageDevices by remember { mutableStateOf(false) }
+    var showCustomCountdown by remember { mutableStateOf(false) }
     var roomsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
+    var modeOpen by remember { mutableStateOf(false) }
     var countdownOpen by remember { mutableStateOf(false) }
     val refreshing = rememberUpdatedState(state.busy)
 
@@ -104,10 +106,13 @@ fun BathScreen(
             actions = actions,
             roomsOpen = roomsOpen,
             historyOpen = historyOpen,
+            modeOpen = modeOpen,
             countdownOpen = countdownOpen,
             onRoomsOpenChange = { roomsOpen = it },
             onHistoryOpenChange = { historyOpen = it },
+            onModeOpenChange = { modeOpen = it },
             onCountdownOpenChange = { countdownOpen = it },
+            onOpenCustomCountdown = { showCustomCountdown = true },
             onAskRevoke = { confirmRevoke = true },
             onAskOpenValve = { code -> confirmOpenCode = code },
             onAskCloseValve = { confirmCloseValve = true },
@@ -127,6 +132,18 @@ fun BathScreen(
             },
             onAskUnbind = { code -> confirmUnbindCode = code },
             onDismiss = { showManageDevices = false },
+        )
+    }
+
+    if (showCustomCountdown) {
+        CustomCountdownSheet(
+            currentMinutes = state.autoCancelMinutes,
+            onSave = { minutes ->
+                actions.setAutoCancelMinutes(minutes)
+                showCustomCountdown = false
+                countdownOpen = false
+            },
+            onDismiss = { showCustomCountdown = false },
         )
     }
 
@@ -255,10 +272,13 @@ private fun LazyListScope.bathItems(
     actions: BathActions,
     roomsOpen: Boolean,
     historyOpen: Boolean,
+    modeOpen: Boolean,
     countdownOpen: Boolean,
     onRoomsOpenChange: (Boolean) -> Unit,
     onHistoryOpenChange: (Boolean) -> Unit,
+    onModeOpenChange: (Boolean) -> Unit,
     onCountdownOpenChange: (Boolean) -> Unit,
+    onOpenCustomCountdown: () -> Unit,
     onAskRevoke: () -> Unit,
     onAskOpenValve: (String) -> Unit,
     onAskCloseValve: () -> Unit,
@@ -518,7 +538,7 @@ private fun LazyListScope.bathItems(
     item(key = "bath-auto-cancel") {
         MochiListSection(header = "自动取消") {
             MochiListRow(
-                title = "吹风机后自动取消",
+                title = "预约码自动取消",
                 subtitle = state.autoCancelStatusLabel.ifBlank { null },
                 leading = { LitIcon(LitIcons.Clock) },
                 trailing = {
@@ -544,25 +564,71 @@ private fun LazyListScope.bathItems(
                     )
                 }
                 MochiListRow(
-                    title = "倒计时时长",
-                    value = "${state.autoCancelMinutes} 分钟",
-                    leading = { LitIcon(LitIcons.Clock) },
-                    trailing = { ExpandIcon(countdownOpen) },
-                    onClick = { onCountdownOpenChange(!countdownOpen) },
+                    title = "触发方式",
+                    value = state.autoCancelMode.label,
+                    leading = { LitIcon(LitIcons.Settings) },
+                    trailing = { ExpandIcon(modeOpen) },
+                    onClick = { onModeOpenChange(!modeOpen) },
                 )
-                if (countdownOpen) {
-                    BathAutoCancelPolicy.COUNTDOWN_OPTIONS.forEach { min ->
+                if (modeOpen) {
+                    BathAutoCancelPolicy.Mode.entries.forEach { mode ->
                         MochiListRow(
-                            title = "$min 分钟",
-                            checked = state.autoCancelMinutes == min,
+                            title = mode.label,
+                            checked = state.autoCancelMode == mode,
                             onClick = {
-                                actions.setAutoCancelMinutes(min)
+                                actions.setAutoCancelMode(mode)
+                                onModeOpenChange(false)
                                 onCountdownOpenChange(false)
                             },
                         )
                     }
                 }
-                if (state.active != null) {
+                if (state.autoCancelMode == BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN) {
+                    val isCustom = state.autoCancelMinutes !in BathAutoCancelPolicy.PRESET_COUNTDOWN_MINUTES
+                    MochiListRow(
+                        title = "倒计时时长",
+                        value = "${state.autoCancelMinutes} 分钟",
+                        leading = { LitIcon(LitIcons.Clock) },
+                        trailing = { ExpandIcon(countdownOpen) },
+                        onClick = { onCountdownOpenChange(!countdownOpen) },
+                    )
+                    if (countdownOpen) {
+                        BathAutoCancelPolicy.PRESET_COUNTDOWN_MINUTES.forEach { min ->
+                            MochiListRow(
+                                title = "$min 分钟",
+                                checked = state.autoCancelMinutes == min,
+                                onClick = {
+                                    actions.setAutoCancelMinutes(min)
+                                    onCountdownOpenChange(false)
+                                },
+                            )
+                        }
+                        MochiListRow(
+                            title = "自定义时长",
+                            value = if (isCustom) "${state.autoCancelMinutes} 分钟" else null,
+                            checked = isCustom,
+                            chevron = true,
+                            onClick = onOpenCustomCountdown,
+                        )
+                    }
+                    if (state.active != null && state.autoCancelCanRetry) {
+                        MochiListRow(
+                            title = if (state.autoCancelChecking) "正在重试取消…" else "立即重试取消",
+                            subtitle = state.autoCancelLastCheckLabel.ifBlank { null },
+                            leading = { LitIcon(LitIcons.Refresh) },
+                            trailing = {
+                                if (state.autoCancelChecking) {
+                                    MochiActivityIndicator(size = 16.dp)
+                                }
+                            },
+                            onClick = {
+                                if (!state.autoCancelChecking) {
+                                    actions.checkAutoCancelNow()
+                                }
+                            },
+                        )
+                    }
+                } else if (state.active != null) {
                     MochiListRow(
                         title = if (state.autoCancelChecking) "正在检查流水…" else "立即检查一次流水",
                         subtitle = state.autoCancelLastCheckLabel.ifBlank { null },
@@ -759,6 +825,70 @@ private fun ManageWaterDevicesSheet(
 }
 
 
+@Composable
+private fun CustomCountdownSheet(
+    currentMinutes: Int,
+    onSave: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberMochiSheetState(
+        detents = listOf(MochiSheetDetent.Medium),
+        initial = MochiSheetDetent.Medium,
+    )
+    LaunchedEffect(Unit) { sheetState.show() }
+
+    var draft by remember { mutableStateOf(currentMinutes.toString()) }
+    val parsed = draft.toIntOrNull()
+    val valid = BathAutoCancelPolicy.isValidCustomMinutes(parsed)
+
+    MochiSheet(state = sheetState, onDismiss = onDismiss) {
+        MochiSheetHeader(
+            title = "自定义倒计时",
+            actions = {
+                MochiButton(
+                    onClick = onDismiss,
+                    style = MochiButtonStyle.Text,
+                    minHeight = 36.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+        MochiSheetContent(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            MochiListSection(
+                header = "输入 ${BathAutoCancelPolicy.MIN_COUNTDOWN_MINUTES}–${BathAutoCancelPolicy.MAX_COUNTDOWN_MINUTES} 分钟",
+            ) {
+                MochiListTextFieldRow(
+                    value = draft,
+                    onValueChange = { input ->
+                        draft = input.filter(Char::isDigit).take(3)
+                    },
+                    label = "分钟",
+                    placeholder = "例如 45",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                MochiButton(
+                    onClick = { if (parsed != null) onSave(parsed) },
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MochiButtonStyle.Filled,
+                    enabled = valid,
+                    minHeight = 44.dp,
+                ) {
+                    Text("确定")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
 private val previewBath = BathUiState(
     bound = true,
     loaded = true,
@@ -792,8 +922,9 @@ private val previewBath = BathUiState(
         HistoryOrderUi("第一浴室", "已完成", "昨天", "19:00 – 19:30", "302188", canceled = false),
     ),
     autoCancelOn = true,
+    autoCancelMode = BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE,
     keepAliveOn = true,
-    autoCancelMinutes = 5,
+    autoCancelMinutes = BathAutoCancelPolicy.DEFAULT_COUNTDOWN_MINUTES,
     autoCancelStatusLabel = "已记录第 1 笔，等待吹风机",
     autoCancelLastCheckLabel = "上次检查 18:12",
 )
@@ -813,6 +944,7 @@ private object PreviewBathActions : BathActions {
     override fun bindDevice(poscode: String) = Unit
     override fun unbindDevice(poscode: String) = Unit
     override fun setAutoCancelEnabled(on: Boolean) = Unit
+    override fun setAutoCancelMode(mode: BathAutoCancelPolicy.Mode) = Unit
     override fun enableKeepAliveAndAutoCancel() = Unit
     override fun setAutoCancelMinutes(minutes: Int) = Unit
     override fun checkAutoCancelNow() = Unit

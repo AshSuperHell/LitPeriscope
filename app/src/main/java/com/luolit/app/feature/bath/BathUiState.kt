@@ -1,5 +1,7 @@
 package com.luolit.app.feature.bath
 
+import com.luolit.app.core.data.campus.BathAutoCancelPolicy
+
 //三组忙碌位分开，不合并成一个 busy：预约和退订在同一个页面上，点「预约」时按钮要转圈、「退订」不能跟着灰掉，反过来也一样。
 data class BathUiState(
     val bound: Boolean = false,
@@ -26,11 +28,13 @@ data class BathUiState(
     val valveClosing: Boolean = false,
     val deviceManaging: Boolean = false,
     val autoCancelOn: Boolean = false,
+    val autoCancelMode: BathAutoCancelPolicy.Mode = BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE,
     val keepAliveOn: Boolean = true,
-    val autoCancelMinutes: Int = 5,
+    val autoCancelMinutes: Int = BathAutoCancelPolicy.DEFAULT_COUNTDOWN_MINUTES,
     val autoCancelStatusLabel: String = "",
     val autoCancelLastCheckLabel: String = "",
     val autoCancelChecking: Boolean = false,
+    val autoCancelCanRetry: Boolean = false,
 ) {
     val hasActive: Boolean get() = active != null
 
@@ -107,6 +111,8 @@ interface BathActions {
     fun unbindDevice(poscode: String)
 
     fun setAutoCancelEnabled(on: Boolean)
+
+    fun setAutoCancelMode(mode: BathAutoCancelPolicy.Mode)
 
     fun enableKeepAliveAndAutoCancel()
 
