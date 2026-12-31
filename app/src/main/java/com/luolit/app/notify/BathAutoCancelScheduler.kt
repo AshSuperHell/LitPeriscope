@@ -18,21 +18,29 @@ object BathAutoCancelScheduler {
         mode: BathAutoCancelPolicy.Mode,
         hasActiveOrder: Boolean,
         anchorAtMillis: Long,
+        detectedAtMillis: Long,
         countdownMinutes: Int,
         nowMillis: Long,
         stoppedTimeout: Boolean = false,
         hasPendingRetry: Boolean = false,
     ): Long? {
         if (!autoCancelOn || !hasActiveOrder || stoppedTimeout) return null
+        if (hasPendingRetry) {
+            return nowMillis + BathAutoCancelPolicy.POLL_INTERVAL_MS
+        }
         return when (mode) {
-            BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE -> nowMillis + BathAutoCancelPolicy.POLL_INTERVAL_MS
             BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN -> {
-                if (hasPendingRetry) {
-                    nowMillis + BathAutoCancelPolicy.POLL_INTERVAL_MS
-                } else {
-                    val anchor = if (anchorAtMillis > 0L) anchorAtMillis else nowMillis
-                    val deadline = BathAutoCancelPolicy.deadlineMillis(anchor, countdownMinutes)
+                val anchor = if (anchorAtMillis > 0L) anchorAtMillis else nowMillis
+                val deadline = BathAutoCancelPolicy.deadlineMillis(anchor, countdownMinutes, mode)
+                maxOf(nowMillis + 1_000L, deadline)
+            }
+
+            BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN -> {
+                if (detectedAtMillis > 0L) {
+                    val deadline = BathAutoCancelPolicy.deadlineMillis(detectedAtMillis, countdownMinutes, mode)
                     maxOf(nowMillis + 1_000L, deadline)
+                } else {
+                    nowMillis + BathAutoCancelPolicy.POLL_INTERVAL_MS
                 }
             }
         }
@@ -56,13 +64,15 @@ object BathAutoCancelScheduler {
         val sameOrderRuntime = orderKey.isNotBlank() && orderKey == store.bathAutoCancelOrderKey
         val status = if (sameOrderRuntime) store.bathAutoCancelStatus else ""
         val mode = BathAutoCancelPolicy.Mode.fromKey(store.preference.bathAutoCancelMode)
+        val minutes = BathController.configuredMinutesFor(store, mode)
         val now = System.currentTimeMillis()
         val triggerAt = computeNextTriggerMillis(
             autoCancelOn = store.preference.bathAutoCancelOn,
             mode = mode,
             hasActiveOrder = hasActive,
             anchorAtMillis = if (sameOrderRuntime) store.bathActiveOrderAt else 0L,
-            countdownMinutes = store.preference.bathAutoCancelMinutes,
+            detectedAtMillis = if (sameOrderRuntime) store.bathAutoCancelDetectedAt else 0L,
+            countdownMinutes = minutes,
             nowMillis = now,
             stoppedTimeout = status == "stopped-timeout",
             hasPendingRetry = status in RETRY_STATUSES,

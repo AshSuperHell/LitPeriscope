@@ -377,13 +377,24 @@ class BathServiceTest {
         assertEquals("", store.bathAutoCancelStatus)
 
         store.preference.bathAutoCancelMode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN.key
-        val readState = BathController.read(store)
-        assertEquals(BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN, readState.autoCancelMode)
-        assertEquals(store.bathActiveOrderAt, readState.activeOrderAt)
-        assertTrue(readState.activeOrderAt > 0L)
+        store.preference.bathAutoCancelMinutes = 60
+        store.preference.bathAutoCancelShowerMinutes = 20
+        store.preference.bathAutoCancelGuideSeen = true
+        val orderState = BathController.read(store)
+        assertEquals(BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN, orderState.autoCancelMode)
+        assertEquals(60, orderState.autoCancelMinutes)
+        assertTrue(orderState.autoCancelGuideSeen)
+        assertEquals(store.bathActiveOrderAt, orderState.activeOrderAt)
+        assertTrue(orderState.activeOrderAt > 0L)
+
+        store.preference.bathAutoCancelMode = BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN.key
+        val showerState = BathController.read(store)
+        assertEquals(BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN, showerState.autoCancelMode)
+        assertEquals(20, showerState.autoCancelMinutes)
 
         store.clearBath()
         store.preference.resetSessionScoped()
+        store.preference.bathAutoCancelGuideSeen = false
         assertEquals("", store.bathAutoCancelOrderKey)
         assertEquals(0L, store.bathActiveOrderAt)
     }

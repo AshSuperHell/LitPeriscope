@@ -83,6 +83,8 @@ class BathViewModel(
         override fun setAutoCancelMinutes(minutes: Int) = controller.setAutoCancelMinutes(minutes)
 
         override fun checkAutoCancelNow() = controller.checkAutoCancelNow()
+
+        override fun markAutoCancelGuideSeen() = controller.markAutoCancelGuideSeen()
     }
 
     private fun map(raw: com.luolit.app.model.BathUiState, keepAliveOn: Boolean): BathUiState =

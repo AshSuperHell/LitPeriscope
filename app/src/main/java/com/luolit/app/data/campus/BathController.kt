@@ -70,6 +70,7 @@ class BathController(
                     autoCancelOn = disk.autoCancelOn,
                     autoCancelMode = disk.autoCancelMode,
                     autoCancelMinutes = disk.autoCancelMinutes,
+                    autoCancelGuideSeen = disk.autoCancelGuideSeen,
                     autoCancelMatchedCount = disk.autoCancelMatchedCount,
                     autoCancelDetectedAt = disk.autoCancelDetectedAt,
                     autoCancelLastCheckAt = disk.autoCancelLastCheckAt,
@@ -156,29 +157,46 @@ class BathController(
         }
     }
 
+    fun markAutoCancelGuideSeen() {
+        store.preference.bathAutoCancelGuideSeen = true
+        syncAutoCancelUi()
+    }
+
     fun setAutoCancelMinutes(minutes: Int) {
         if (!BathAutoCancelPolicy.isValidCustomMinutes(minutes)) {
             events.toast("请输入 ${BathAutoCancelPolicy.MIN_COUNTDOWN_MINUTES}–${BathAutoCancelPolicy.MAX_COUNTDOWN_MINUTES} 分钟")
             return
         }
-        store.preference.bathAutoCancelMinutes = minutes
-        val active = _ui.value.activeOrder ?: readCachedOrder(store)
         val mode = BathAutoCancelPolicy.Mode.fromKey(store.preference.bathAutoCancelMode)
+        when (mode) {
+            BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN -> store.preference.bathAutoCancelMinutes = minutes
+            BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN -> store.preference.bathAutoCancelShowerMinutes = minutes
+        }
+        val active = _ui.value.activeOrder ?: readCachedOrder(store)
         val enabled = store.preference.bathAutoCancelOn
         var triggerNow = false
-        if (enabled && active != null && mode == BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN) {
+        if (enabled && active != null) {
             if (store.bathAutoCancelStatus == "stopped-timeout") {
                 store.bathAutoCancelStatus = ""
             }
-            val anchorAt = if (store.bathActiveOrderAt > 0L) {
-                store.bathActiveOrderAt
-            } else {
-                BathAutoCancelPolicy.resolveAnchorMillis(active.orderDate, System.currentTimeMillis()).also {
-                    store.bathActiveOrderAt = it
+            val now = System.currentTimeMillis()
+            val baseAt = when (mode) {
+                BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN -> {
+                    if (store.bathActiveOrderAt > 0L) {
+                        store.bathActiveOrderAt
+                    } else {
+                        BathAutoCancelPolicy.resolveAnchorMillis(active.orderDate, now).also {
+                            store.bathActiveOrderAt = it
+                        }
+                    }
                 }
+
+                BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN -> store.bathAutoCancelDetectedAt
             }
-            val deadline = BathAutoCancelPolicy.deadlineMillis(anchorAt, minutes)
-            triggerNow = System.currentTimeMillis() >= deadline
+            if (baseAt > 0L) {
+                val deadline = BathAutoCancelPolicy.deadlineMillis(baseAt, minutes, mode)
+                triggerNow = now >= deadline
+            }
             runCatching { BathAutoCancelScheduler.sync(store.appContext, store, forceReschedule = true) }
         }
         syncAutoCancelUi()
@@ -194,11 +212,13 @@ class BathController(
             val canceled = pollAutoCancelAndAwait(source = "manual")
             if (canceled) return@launch
             val state = _ui.value
+            val inCountdownPhase = state.autoCancelMode == BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN ||
+                state.autoCancelDetectedAt > 0L
             val tip = when {
                 !state.autoCancelOn -> "未开启自动取消"
                 state.activeOrder == null -> "当前没有进行中的预约码"
                 state.autoCancelStatus == "network-gate" -> {
-                    if (state.autoCancelMode == BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN) {
+                    if (inCountdownPhase) {
                         "校园网无法执行取消，请切换移动数据"
                     } else {
                         "校园网无法查流水，请切换移动数据"
@@ -206,7 +226,7 @@ class BathController(
                 }
                 state.autoCancelStatus == "auth-expired" -> "校园卡会话失效，请刷新后重试"
                 state.autoCancelStatus == "net-err" -> {
-                    if (state.autoCancelMode == BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN) {
+                    if (inCountdownPhase) {
                         "自动取消失败，稍后重试"
                     } else {
                         "流水查询失败，稍后重试"
@@ -214,8 +234,7 @@ class BathController(
                 }
                 state.autoCancelStatus == "stopped-timeout" -> "监测已超时停止"
                 state.autoCancelMode == BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN -> "尚未到倒计时结束时间"
-                state.autoCancelDetectedAt > 0L -> "已检测到吹风机结束，等待重试取消"
-                state.autoCancelMatchedCount >= 1 -> "已记录第 1 笔浴室流水，等待吹风机"
+                state.autoCancelDetectedAt > 0L -> "已检测到洗完澡，等待倒计时结束"
                 else -> "暂未检测到本次预约后的浴室流水"
             }
             events.toast(tip)
@@ -255,13 +274,14 @@ class BathController(
             Triple(
                 resolvedAnchor,
                 store.bathAutoCancelDetectedAt,
-                BathAutoCancelPolicy.sanitizeMinutes(store.preference.bathAutoCancelMinutes),
+                configuredMinutesFor(store, mode),
             )
         }
 
         if (BathAutoCancelPolicy.isMonitorExpired(
                 mode = mode,
                 anchorAtMillis = anchorAt,
+                existingDetectedAtMillis = existingDetectedAt,
                 orderDate = active.orderDate,
                 beginTime = active.beginTime,
                 endTime = active.endTime,
@@ -284,52 +304,32 @@ class BathController(
 
         if (mode == BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN) {
             val decision = BathAutoCancelPolicy.evaluateCountdown(
-                anchorAtMillis = anchorAt,
+                baseAtMillis = anchorAt,
                 countdownMinutes = minutes,
                 nowMillis = now,
+                mode = mode,
             )
             AuthLog.record(
                 "BathAutoCancel",
                 "source=$source mode=${mode.key} anchor=$anchorAt minutes=$minutes decision=${decision::class.simpleName}",
             )
-            return@withLock when (decision) {
-                is BathAutoCancelPolicy.Decision.CancelNow -> {
-                    _ui.update { it.copy(autoCancelChecking = true) }
-                    withContext(Dispatchers.IO) {
-                        store.bathAutoCancelStatus = "canceling"
-                        store.bathAutoCancelLastCheckAt = now
-                    }
-                    try {
-                        executeAutoCancel(active, source, gen)
-                    } finally {
-                        _ui.update { it.copy(autoCancelChecking = false) }
-                        syncAutoCancelUi()
-                    }
-                }
-
-                is BathAutoCancelPolicy.Decision.Countdown -> {
-                    withContext(Dispatchers.IO) {
-                        store.bathAutoCancelStatus = "countdown"
-                        store.bathAutoCancelLastCheckAt = now
-                    }
-                    runCatching { BathAutoCancelScheduler.scheduleAt(appContext, decision.deadlineAtMillis) }
-                    syncAutoCancelUi()
-                    false
-                }
-
-                else -> false
-            }
+            return@withLock handleCountdownDecision(active, source, gen, decision, now)
         }
 
-        //上次已检测到第 2 笔但退订失败时直接重试取消，避免跨日重查流水丢失记录。
+        //洗完澡流水一旦检出即转入本地倒计时，不再重复查流水。
         if (existingDetectedAt > 0L) {
-            _ui.update { it.copy(autoCancelChecking = true) }
-            return@withLock try {
-                executeAutoCancel(active, source, gen)
-            } finally {
-                _ui.update { it.copy(autoCancelChecking = false) }
-                syncAutoCancelUi()
-            }
+            val decision = BathAutoCancelPolicy.evaluateCountdown(
+                baseAtMillis = existingDetectedAt,
+                countdownMinutes = minutes,
+                nowMillis = now,
+                mode = mode,
+                detectedAtMillis = existingDetectedAt,
+            )
+            AuthLog.record(
+                "BathAutoCancel",
+                "source=$source mode=${mode.key} detected=$existingDetectedAt minutes=$minutes decision=${decision::class.simpleName}",
+            )
+            return@withLock handleCountdownDecision(active, source, gen, decision, now)
         }
 
         _ui.update { it.copy(autoCancelChecking = true) }
@@ -340,9 +340,11 @@ class BathController(
             }
             if (gen != gate.current()) return@withLock false
             val checkNow = System.currentTimeMillis()
-            val decision = BathAutoCancelPolicy.evaluateHairdryer(
+            val decision = BathAutoCancelPolicy.evaluateShower(
                 trades = trades,
                 anchorAtMillis = anchorAt,
+                countdownMinutes = minutes,
+                nowMillis = checkNow,
             )
             val details = decision.matched.joinToString("; ") {
                 "${it.time}|${it.merchant}|${it.amountText}"
@@ -366,23 +368,24 @@ class BathController(
                     false
                 }
 
-                is BathAutoCancelPolicy.Decision.WaitingForHairdryer -> {
-                    withContext(Dispatchers.IO) { store.bathAutoCancelStatus = "waiting-hairdryer" }
+                is BathAutoCancelPolicy.Decision.Countdown -> {
+                    withContext(Dispatchers.IO) {
+                        store.bathAutoCancelDetectedAt = decision.detectedAtMillis
+                        store.bathAutoCancelStatus = "countdown"
+                    }
                     runCatching {
-                        BathAutoCancelScheduler.scheduleAt(appContext, checkNow + BathAutoCancelPolicy.POLL_INTERVAL_MS)
+                        BathAutoCancelScheduler.scheduleAt(appContext, decision.deadlineAtMillis)
                     }
                     false
                 }
 
                 is BathAutoCancelPolicy.Decision.CancelNow -> {
                     withContext(Dispatchers.IO) {
-                        store.bathAutoCancelDetectedAt = checkNow
+                        store.bathAutoCancelDetectedAt = decision.detectedAtMillis
                         store.bathAutoCancelStatus = "canceling"
                     }
                     executeAutoCancel(active, source, gen)
                 }
-
-                is BathAutoCancelPolicy.Decision.Countdown -> false
             }
         } catch (e: Exception) {
             if (gen != gate.current()) return@withLock false
@@ -405,6 +408,40 @@ class BathController(
             _ui.update { it.copy(autoCancelChecking = false) }
             syncAutoCancelUi()
         }
+    }
+
+    private suspend fun handleCountdownDecision(
+        active: BathService.ActiveOrder,
+        source: String,
+        gen: Int,
+        decision: BathAutoCancelPolicy.Decision,
+        now: Long,
+    ): Boolean = when (decision) {
+        is BathAutoCancelPolicy.Decision.CancelNow -> {
+            _ui.update { it.copy(autoCancelChecking = true) }
+            withContext(Dispatchers.IO) {
+                store.bathAutoCancelStatus = "canceling"
+                store.bathAutoCancelLastCheckAt = now
+            }
+            try {
+                executeAutoCancel(active, source, gen)
+            } finally {
+                _ui.update { it.copy(autoCancelChecking = false) }
+                syncAutoCancelUi()
+            }
+        }
+
+        is BathAutoCancelPolicy.Decision.Countdown -> {
+            withContext(Dispatchers.IO) {
+                store.bathAutoCancelStatus = "countdown"
+                store.bathAutoCancelLastCheckAt = now
+            }
+            runCatching { BathAutoCancelScheduler.scheduleAt(store.appContext, decision.deadlineAtMillis) }
+            syncAutoCancelUi()
+            false
+        }
+
+        is BathAutoCancelPolicy.Decision.WaitingForShower -> false
     }
 
     //后台自动取消遇网络/校园网门禁异常时保留预约码并延后重试，绝不静默本地清除。
@@ -525,6 +562,7 @@ class BathController(
                 autoCancelOn = disk.autoCancelOn,
                 autoCancelMode = disk.autoCancelMode,
                 autoCancelMinutes = disk.autoCancelMinutes,
+                autoCancelGuideSeen = disk.autoCancelGuideSeen,
                 autoCancelMatchedCount = disk.autoCancelMatchedCount,
                 autoCancelDetectedAt = disk.autoCancelDetectedAt,
                 autoCancelLastCheckAt = disk.autoCancelLastCheckAt,
@@ -1260,6 +1298,7 @@ class BathController(
                 autoCancelOn = runtimeDisk.autoCancelOn,
                 autoCancelMode = runtimeDisk.autoCancelMode,
                 autoCancelMinutes = runtimeDisk.autoCancelMinutes,
+                autoCancelGuideSeen = runtimeDisk.autoCancelGuideSeen,
                 autoCancelMatchedCount = runtimeDisk.autoCancelMatchedCount,
                 autoCancelDetectedAt = runtimeDisk.autoCancelDetectedAt,
                 autoCancelLastCheckAt = runtimeDisk.autoCancelLastCheckAt,
@@ -1391,6 +1430,14 @@ class BathController(
         internal fun orderKeyOf(orderNo: String, verificationCode: String): String =
             orderNo.trim().ifBlank { verificationCode.trim() }
 
+        internal fun configuredMinutesFor(store: Store, mode: BathAutoCancelPolicy.Mode): Int {
+            val raw = when (mode) {
+                BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN -> store.preference.bathAutoCancelMinutes
+                BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN -> store.preference.bathAutoCancelShowerMinutes
+            }
+            return BathAutoCancelPolicy.sanitizeMinutes(raw, mode)
+        }
+
         //服务端有单：若与用户因退订异常而本地隐藏的订单一致（且非 revealDismissed），继续隐藏； 否则覆盖写入并清除本地保留/隐藏标记。
         //服务端无单：仅在 allowClearCached（已确认取消）或本地本就无缓存时清空； 普通刷新保留本地缓存并标记 bathLocalRetained = true，防止刷完淋浴后预约码消失导致无法刷吹风机。
         internal fun resolveAndPersistActiveOrder(
@@ -1478,6 +1525,7 @@ class BathController(
             val activeOrder = readCachedOrder(store)
             val orderKey = activeOrder?.let { orderKeyOf(it.orderNo, it.verificationCode) }.orEmpty()
             val runtimeMatches = orderKey.isNotBlank() && orderKey == store.bathAutoCancelOrderKey
+            val mode = BathAutoCancelPolicy.Mode.fromKey(store.preference.bathAutoCancelMode)
             return BathUiState(
                 bound = store.hasCampusIdentity(),
                 defaultCode = store.bathDefaultCode,
@@ -1489,8 +1537,9 @@ class BathController(
                 boundDevicesLoaded = cachedDevices.isNotEmpty(),
                 activeValve = readCachedActiveValve(store),
                 autoCancelOn = store.preference.bathAutoCancelOn,
-                autoCancelMode = BathAutoCancelPolicy.Mode.fromKey(store.preference.bathAutoCancelMode),
-                autoCancelMinutes = BathAutoCancelPolicy.sanitizeMinutes(store.preference.bathAutoCancelMinutes),
+                autoCancelMode = mode,
+                autoCancelMinutes = configuredMinutesFor(store, mode),
+                autoCancelGuideSeen = store.preference.bathAutoCancelGuideSeen,
                 autoCancelMatchedCount = if (runtimeMatches) store.bathAutoCancelMatchedCount else 0,
                 autoCancelDetectedAt = if (runtimeMatches) store.bathAutoCancelDetectedAt else 0L,
                 autoCancelLastCheckAt = if (runtimeMatches) store.bathAutoCancelLastCheckAt else 0L,

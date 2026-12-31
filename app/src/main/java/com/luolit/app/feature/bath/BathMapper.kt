@@ -99,17 +99,34 @@ object BathMapper {
             autoCancelOn = raw.autoCancelOn,
             autoCancelMode = raw.autoCancelMode,
             keepAliveOn = keepAliveOn,
-            autoCancelMinutes = BathAutoCancelPolicy.sanitizeMinutes(raw.autoCancelMinutes),
+            autoCancelMinutes = BathAutoCancelPolicy.sanitizeMinutes(raw.autoCancelMinutes, raw.autoCancelMode),
+            autoCancelGuideSeen = raw.autoCancelGuideSeen,
             autoCancelStatusLabel = autoCancelStatusOf(raw, keepAliveOn, nowMillis),
             autoCancelLastCheckLabel = lastCheckLabelOf(raw.autoCancelLastCheckAt),
             autoCancelChecking = raw.autoCancelChecking,
-            autoCancelCanRetry = raw.autoCancelMode == BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN &&
+            autoCancelCanCheckTrades = raw.autoCancelMode == BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN &&
                 raw.activeOrder != null &&
-                raw.autoCancelStatus in RETRY_STATUSES,
+                raw.autoCancelDetectedAt <= 0L,
+            autoCancelCanRetry = raw.activeOrder != null &&
+                raw.autoCancelStatus in RETRY_STATUSES &&
+                (raw.autoCancelMode == BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN || raw.autoCancelDetectedAt > 0L),
         )
     }
 
     private val RETRY_STATUSES = setOf("network-gate", "auth-expired", "net-err")
+
+    private fun formatCountdownLeft(leftMs: Long, prefix: String = ""): String {
+        if (leftMs <= 0L) return "即将自动取消"
+        val ceilMin = ((leftMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+        val body = if (ceilMin >= 60) {
+            val h = ceilMin / 60
+            val m = ceilMin % 60
+            if (m == 0) "约 $h 小时后自动取消" else "约 $h 小时 $m 分后自动取消"
+        } else {
+            "约 $ceilMin 分钟后自动取消"
+        }
+        return if (prefix.isEmpty()) body else "$prefix · $body"
+    }
 
     fun autoCancelStatusOf(
         raw: RawBathUiState,
@@ -118,24 +135,8 @@ object BathMapper {
     ): String {
         if (!raw.autoCancelOn) return ""
         if (!keepAliveOn) return "后台保活未开启"
-        val minutes = BathAutoCancelPolicy.sanitizeMinutes(raw.autoCancelMinutes)
+        val minutes = BathAutoCancelPolicy.sanitizeMinutes(raw.autoCancelMinutes, raw.autoCancelMode)
         return when (raw.autoCancelMode) {
-            BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE -> {
-                if (raw.activeOrder == null) return "预约后监测浴室流水"
-                if (raw.autoCancelStatus == "stopped-timeout") return "已超时停止监测"
-                when (raw.autoCancelStatus) {
-                    "network-gate" -> "需切移动数据查流水"
-                    "auth-expired" -> "校园卡会话失效，请刷新"
-                    "net-err" -> "上次操作失败，稍后重试"
-                    else -> when {
-                        raw.autoCancelDetectedAt > 0L -> "吹风机已结束，正在自动取消"
-                        raw.autoCancelStatus == "waiting-hairdryer" || raw.autoCancelMatchedCount >= 1 ->
-                            "已记录第 1 笔，等待吹风机"
-                        else -> "等待浴室流水"
-                    }
-                }
-            }
-
             BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN -> {
                 if (raw.activeOrder == null) return "预约后 $minutes 分钟自动取消"
                 if (raw.autoCancelStatus == "stopped-timeout") return "已超时停止自动取消"
@@ -145,20 +146,29 @@ object BathMapper {
                     "net-err" -> "自动取消失败，稍后重试"
                     else -> {
                         val anchor = if (raw.activeOrderAt > 0L) raw.activeOrderAt else nowMillis
-                        val deadline = BathAutoCancelPolicy.deadlineMillis(anchor, minutes)
-                        val leftMs = deadline - nowMillis
-                        if (leftMs <= 0L) {
-                            "即将自动取消"
-                        } else {
-                            val ceilMin = ((leftMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
-                            if (ceilMin >= 60) {
-                                val h = ceilMin / 60
-                                val m = ceilMin % 60
-                                if (m == 0) "约 $h 小时后自动取消" else "约 $h 小时 $m 分后自动取消"
-                            } else {
-                                "约 $ceilMin 分钟后自动取消"
-                            }
-                        }
+                        val deadline = BathAutoCancelPolicy.deadlineMillis(anchor, minutes, raw.autoCancelMode)
+                        formatCountdownLeft(deadline - nowMillis)
+                    }
+                }
+            }
+
+            BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN -> {
+                if (raw.activeOrder == null) return "洗完澡后 $minutes 分钟自动取消"
+                if (raw.autoCancelStatus == "stopped-timeout") return "已超时停止监测"
+                val inCountdown = raw.autoCancelDetectedAt > 0L
+                when (raw.autoCancelStatus) {
+                    "network-gate" -> if (inCountdown) "需切移动数据执行取消" else "需切移动数据查流水"
+                    "auth-expired" -> "校园卡会话失效，请刷新"
+                    "net-err" -> if (inCountdown) "自动取消失败，稍后重试" else "上次查流水失败，稍后重试"
+                    else -> if (inCountdown) {
+                        val deadline = BathAutoCancelPolicy.deadlineMillis(
+                            raw.autoCancelDetectedAt,
+                            minutes,
+                            raw.autoCancelMode,
+                        )
+                        formatCountdownLeft(deadline - nowMillis, prefix = "已洗完澡")
+                    } else {
+                        "等待第 1 笔浴室流水"
                     }
                 }
             }

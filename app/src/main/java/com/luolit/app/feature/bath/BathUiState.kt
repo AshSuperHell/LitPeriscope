@@ -28,12 +28,14 @@ data class BathUiState(
     val valveClosing: Boolean = false,
     val deviceManaging: Boolean = false,
     val autoCancelOn: Boolean = false,
-    val autoCancelMode: BathAutoCancelPolicy.Mode = BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE,
+    val autoCancelMode: BathAutoCancelPolicy.Mode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
     val keepAliveOn: Boolean = true,
-    val autoCancelMinutes: Int = BathAutoCancelPolicy.DEFAULT_COUNTDOWN_MINUTES,
+    val autoCancelMinutes: Int = BathAutoCancelPolicy.DEFAULT_ORDER_MINUTES,
+    val autoCancelGuideSeen: Boolean = false,
     val autoCancelStatusLabel: String = "",
     val autoCancelLastCheckLabel: String = "",
     val autoCancelChecking: Boolean = false,
+    val autoCancelCanCheckTrades: Boolean = false,
     val autoCancelCanRetry: Boolean = false,
 ) {
     val hasActive: Boolean get() = active != null
@@ -119,4 +121,6 @@ interface BathActions {
     fun setAutoCancelMinutes(minutes: Int)
 
     fun checkAutoCancelNow()
+
+    fun markAutoCancelGuideSeen()
 }

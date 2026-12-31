@@ -24,12 +24,13 @@ class BathAutoCancelPolicyTest {
     )
 
     @Test
-    fun `模式键解析兼容未知值回退到吹风机模式`() {
-        assertEquals(BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE, BathAutoCancelPolicy.Mode.fromKey("hairdryer"))
+    fun `模式键解析默认与旧值均回退为预约后倒计时`() {
         assertEquals(BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN, BathAutoCancelPolicy.Mode.fromKey("countdown"))
-        assertEquals(BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN, BathAutoCancelPolicy.Mode.fromKey(" countdown "))
-        assertEquals(BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE, BathAutoCancelPolicy.Mode.fromKey(""))
-        assertEquals(BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE, BathAutoCancelPolicy.Mode.fromKey("unknown"))
+        assertEquals(BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN, BathAutoCancelPolicy.Mode.fromKey("shower"))
+        assertEquals(BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN, BathAutoCancelPolicy.Mode.fromKey(" shower "))
+        assertEquals(BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN, BathAutoCancelPolicy.Mode.fromKey("hairdryer"))
+        assertEquals(BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN, BathAutoCancelPolicy.Mode.fromKey(""))
+        assertEquals(BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN, BathAutoCancelPolicy.Mode.fromKey("unknown"))
     }
 
     @Test
@@ -60,42 +61,50 @@ class BathAutoCancelPolicyTest {
     }
 
     @Test
-    fun `按预约锚点过滤旧流水并区分零笔与一笔`() {
+    fun `洗完澡模式无新流水等待并检出第一笔即开始倒计时`() {
         val anchor = millis(2026, 12, 29, 18, 0, 0)
+        val now = millis(2026, 12, 29, 18, 12, 0)
         val oldTrades = listOf(
             trade("开元校区第二浴池", -0.26, "2026-12-29 17:30:00"),
-            trade("开元校区第二浴池", -0.50, "2026-12-29 17:45:00"),
         )
-        val zeroDecision = BathAutoCancelPolicy.evaluateHairdryer(oldTrades, anchor, zone)
-        assertTrue(zeroDecision is BathAutoCancelPolicy.Decision.WaitingForShower)
+        val waiting = BathAutoCancelPolicy.evaluateShower(oldTrades, anchor, 15, now, zone)
+        assertTrue(waiting is BathAutoCancelPolicy.Decision.WaitingForShower)
 
-        val oneTrades = oldTrades + trade("开元校区第二浴池", 0.0, "2026-12-29 18:05:00")
-        val oneDecision = BathAutoCancelPolicy.evaluateHairdryer(oneTrades, anchor, zone)
-        assertTrue(oneDecision is BathAutoCancelPolicy.Decision.WaitingForHairdryer)
-        assertEquals(1, oneDecision.matched.size)
+        val showerTrades = oldTrades + trade("开元校区第二浴池", -0.50, "2026-12-29 18:10:00")
+        val countdown = BathAutoCancelPolicy.evaluateShower(showerTrades, anchor, 15, now, zone)
+        assertTrue(countdown is BathAutoCancelPolicy.Decision.Countdown)
+        val c = countdown as BathAutoCancelPolicy.Decision.Countdown
+        assertEquals(millis(2026, 12, 29, 18, 10, 0), c.detectedAtMillis)
+        assertEquals(millis(2026, 12, 29, 18, 25, 0), c.deadlineAtMillis)
+        assertEquals(1, c.matched.size)
+
+        val cancelNow = BathAutoCancelPolicy.evaluateShower(
+            showerTrades,
+            anchor,
+            15,
+            millis(2026, 12, 29, 18, 25, 0),
+            zone,
+        )
+        assertTrue(cancelNow is BathAutoCancelPolicy.Decision.CancelNow)
     }
 
     @Test
-    fun `吹风机模式出现第二笔无论金额是否为零均立即取消`() {
+    fun `洗完澡模式服务端时钟超前本机时钳位到当前时刻`() {
         val anchor = millis(2026, 12, 29, 18, 0, 0)
-        val t1 = trade("开元校区第二浴池", -0.26, "2026-12-29 18:05:00")
-        val t2NonZero = trade("开元校区第二浴池", -0.30, "2026-12-29 18:10:00")
-        val t2Zero = trade("开元校区第二浴池", 0.00, "2026-12-29 18:10:00")
-
-        val nonZeroDecision = BathAutoCancelPolicy.evaluateHairdryer(listOf(t1, t2NonZero), anchor, zone)
-        assertTrue(nonZeroDecision is BathAutoCancelPolicy.Decision.CancelNow)
-        assertEquals(2, nonZeroDecision.matched.size)
-
-        val zeroDecision = BathAutoCancelPolicy.evaluateHairdryer(listOf(t1, t2Zero), anchor, zone)
-        assertTrue(zeroDecision is BathAutoCancelPolicy.Decision.CancelNow)
-        assertEquals(2, zeroDecision.matched.size)
+        val now = millis(2026, 12, 29, 18, 10, 0)
+        val futureTrade = listOf(trade("浴室", -0.30, "2026-12-29 18:20:00"))
+        val decision = BathAutoCancelPolicy.evaluateShower(futureTrade, anchor, 15, now, zone)
+        assertTrue(decision is BathAutoCancelPolicy.Decision.Countdown)
+        val c = decision as BathAutoCancelPolicy.Decision.Countdown
+        assertEquals(now, c.detectedAtMillis)
+        assertEquals(now + 15 * 60_000L, c.deadlineAtMillis)
     }
 
     @Test
     fun `预约后倒计时模式按锚点与时长判定倒计时和到期取消`() {
         val anchor = millis(2026, 12, 29, 18, 0, 0)
         val before = BathAutoCancelPolicy.evaluateCountdown(
-            anchorAtMillis = anchor,
+            baseAtMillis = anchor,
             countdownMinutes = 45,
             nowMillis = millis(2026, 12, 29, 18, 20, 0),
         )
@@ -106,14 +115,14 @@ class BathAutoCancelPolicyTest {
         )
 
         val exact = BathAutoCancelPolicy.evaluateCountdown(
-            anchorAtMillis = anchor,
+            baseAtMillis = anchor,
             countdownMinutes = 45,
             nowMillis = millis(2026, 12, 29, 18, 45, 0),
         )
         assertTrue(exact is BathAutoCancelPolicy.Decision.CancelNow)
 
         val custom = BathAutoCancelPolicy.evaluateCountdown(
-            anchorAtMillis = anchor,
+            baseAtMillis = anchor,
             countdownMinutes = 12,
             nowMillis = millis(2026, 12, 29, 18, 13, 0),
         )
@@ -121,12 +130,13 @@ class BathAutoCancelPolicyTest {
     }
 
     @Test
-    fun `双模式超时判断差异`() {
+    fun `双模式超时判断差异含洗完澡已触发倒计时不被短时段截断`() {
         val anchor = millis(2026, 12, 29, 18, 0, 0)
         assertFalse(
             BathAutoCancelPolicy.isMonitorExpired(
-                mode = BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE,
+                mode = BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN,
                 anchorAtMillis = anchor,
+                existingDetectedAtMillis = 0L,
                 orderDate = "2026-12-29",
                 beginTime = "00:00",
                 endTime = "23:59",
@@ -136,8 +146,9 @@ class BathAutoCancelPolicyTest {
         )
         assertTrue(
             BathAutoCancelPolicy.isMonitorExpired(
-                mode = BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE,
+                mode = BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN,
                 anchorAtMillis = anchor,
+                existingDetectedAtMillis = 0L,
                 orderDate = "2026-12-29",
                 beginTime = "00:00",
                 endTime = "23:59",
@@ -147,8 +158,9 @@ class BathAutoCancelPolicyTest {
         )
         assertTrue(
             BathAutoCancelPolicy.isMonitorExpired(
-                mode = BathAutoCancelPolicy.Mode.HAIRDRYER_TRADE,
+                mode = BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN,
                 anchorAtMillis = anchor,
+                existingDetectedAtMillis = 0L,
                 orderDate = "2026-12-29",
                 beginTime = "18:00",
                 endTime = "18:30",
@@ -156,7 +168,20 @@ class BathAutoCancelPolicyTest {
                 zone = zone,
             ),
         )
-        //预约后倒计时不被短时段提前截断，且长自定义倒计时会保留 30 分钟容错期。
+        //洗完澡模式已检出第 1 笔进入倒计时后不被短时段提前截断。
+        assertFalse(
+            BathAutoCancelPolicy.isMonitorExpired(
+                mode = BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN,
+                anchorAtMillis = anchor,
+                existingDetectedAtMillis = millis(2026, 12, 29, 18, 25, 0),
+                orderDate = "2026-12-29",
+                beginTime = "18:00",
+                endTime = "18:30",
+                countdownMinutes = 60,
+                nowMillis = millis(2026, 12, 29, 19, 20, 0),
+                zone = zone,
+            ),
+        )
         assertFalse(
             BathAutoCancelPolicy.isMonitorExpired(
                 mode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
@@ -169,18 +194,6 @@ class BathAutoCancelPolicyTest {
                 zone = zone,
             ),
         )
-        assertFalse(
-            BathAutoCancelPolicy.isMonitorExpired(
-                mode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
-                anchorAtMillis = anchor,
-                orderDate = "2026-12-29",
-                beginTime = "18:00",
-                endTime = "18:30",
-                countdownMinutes = 180,
-                nowMillis = anchor + BathAutoCancelPolicy.MAX_MONITOR_WINDOW_MS - 60_000L,
-                zone = zone,
-            ),
-        )
         assertTrue(
             BathAutoCancelPolicy.isMonitorExpired(
                 mode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
@@ -196,14 +209,14 @@ class BathAutoCancelPolicyTest {
     }
 
     @Test
-    fun `倒计时分钟数校验支持预设与自定义边界并回退默认值`() {
-        assertEquals(listOf(30, 45, 60, 90), BathAutoCancelPolicy.PRESET_COUNTDOWN_MINUTES)
-        assertEquals(1, BathAutoCancelPolicy.sanitizeMinutes(1))
-        assertEquals(30, BathAutoCancelPolicy.sanitizeMinutes(30))
-        assertEquals(45, BathAutoCancelPolicy.sanitizeMinutes(45))
-        assertEquals(180, BathAutoCancelPolicy.sanitizeMinutes(180))
-        assertEquals(45, BathAutoCancelPolicy.sanitizeMinutes(0))
-        assertEquals(45, BathAutoCancelPolicy.sanitizeMinutes(181))
+    fun `双模式预设与自定义边界及默认值回退`() {
+        assertEquals(listOf(30, 45, 60, 90), BathAutoCancelPolicy.presetMinutesFor(BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN))
+        assertEquals(listOf(10, 15, 20, 30), BathAutoCancelPolicy.presetMinutesFor(BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN))
+        assertEquals(45, BathAutoCancelPolicy.sanitizeMinutes(0, BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN))
+        assertEquals(15, BathAutoCancelPolicy.sanitizeMinutes(0, BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN))
+        assertEquals(15, BathAutoCancelPolicy.sanitizeMinutes(181, BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN))
+        assertEquals(1, BathAutoCancelPolicy.sanitizeMinutes(1, BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN))
+        assertEquals(180, BathAutoCancelPolicy.sanitizeMinutes(180, BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN))
         assertTrue(BathAutoCancelPolicy.isValidCustomMinutes(1))
         assertTrue(BathAutoCancelPolicy.isValidCustomMinutes(75))
         assertTrue(BathAutoCancelPolicy.isValidCustomMinutes(180))
