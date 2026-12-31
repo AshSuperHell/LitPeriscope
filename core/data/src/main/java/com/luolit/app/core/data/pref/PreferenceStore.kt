@@ -335,7 +335,9 @@ class PreferenceStore(context: Context) {
 
     var bathAutoCancelGuideSeen: Boolean
         get() = str(KEY_BATH_AUTO_CANCEL_GUIDE_SEEN, "off") == "on"
-        set(value) = prefs.edit { putString(KEY_BATH_AUTO_CANCEL_GUIDE_SEEN, if (value) "on" else "off") }
+        set(value) = prefs.edit(commit = true) {
+            putString(KEY_BATH_AUTO_CANCEL_GUIDE_SEEN, if (value) "on" else "off")
+        }
 
     var ssoAutoBlockedReason: String
         get() = str(KEY_SSO_AUTO_BLOCKED)

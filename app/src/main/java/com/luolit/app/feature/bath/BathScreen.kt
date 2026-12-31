@@ -156,6 +156,7 @@ fun BathScreen(
 
     AutoCancelGuideDialog(
         visible = showModeGuide,
+        requireCountdown = !state.autoCancelGuideSeen,
         onConfirm = {
             showModeGuide = false
             actions.markAutoCancelGuideSeen()
@@ -855,11 +856,17 @@ private fun ManageWaterDevicesSheet(
 @Composable
 private fun AutoCancelGuideDialog(
     visible: Boolean,
+    requireCountdown: Boolean,
     onConfirm: () -> Unit,
 ) {
-    var secondsLeft by remember(visible) { mutableStateOf(if (visible) 2 else 0) }
+    var secondsLeft by remember(visible) {
+        mutableStateOf(if (visible && requireCountdown) 2 else 0)
+    }
     LaunchedEffect(visible) {
-        if (!visible) return@LaunchedEffect
+        if (!visible || !requireCountdown) {
+            secondsLeft = 0
+            return@LaunchedEffect
+        }
         secondsLeft = 2
         while (secondsLeft > 0) {
             delay(1_000L)
