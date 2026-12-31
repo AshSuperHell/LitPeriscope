@@ -1,5 +1,6 @@
 package com.luolit.app.data
 
+import com.luolit.app.core.data.campus.BathAutoCancelPolicy
 import com.luolit.app.core.data.campus.BathService
 import com.luolit.app.data.Store
 import com.luolit.app.data.campus.BathController
@@ -338,5 +339,63 @@ class BathServiceTest {
         assertEquals("", store.bathDismissedOrderNo)
 
         store.clearBath()
+    }
+
+    @Test
+    fun `自动取消运行态按订单键同单保留换单重置并在 clearBath 清空`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = Store(ctx)
+        store.clearBath()
+
+        val first = BathService.ActiveOrder(
+            orderNo = "ORD-301",
+            bathroomCode = "109",
+            bathroomName = "开元校区第二浴池",
+            orderDate = "2026-12-29 18:00:00",
+            beginTime = "00:00",
+            endTime = "23:59",
+            verificationCode = "123456",
+            verificationType = "六位预约码",
+        )
+        BathController.resolveAndPersistActiveOrder(store, first, allowClearCached = false, revealDismissed = false)
+        store.bathAutoCancelMatchedCount = 1
+        store.bathAutoCancelDetectedAt = 1_700_000_000_000L
+        store.bathAutoCancelStatus = "countdown"
+
+        //同单刷新保留运行态。
+        BathController.resolveAndPersistActiveOrder(store, first, allowClearCached = false, revealDismissed = false)
+        assertEquals(1, store.bathAutoCancelMatchedCount)
+        assertEquals(1_700_000_000_000L, store.bathAutoCancelDetectedAt)
+        assertEquals("countdown", store.bathAutoCancelStatus)
+
+        //换单刷新重置运行态。
+        val second = first.copy(orderNo = "ORD-302", verificationCode = "654321")
+        BathController.resolveAndPersistActiveOrder(store, second, allowClearCached = false, revealDismissed = false)
+        assertEquals("ORD-302", store.bathAutoCancelOrderKey)
+        assertEquals(0, store.bathAutoCancelMatchedCount)
+        assertEquals(0L, store.bathAutoCancelDetectedAt)
+        assertEquals("", store.bathAutoCancelStatus)
+
+        store.preference.bathAutoCancelMode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN.key
+        store.preference.bathAutoCancelMinutes = 60
+        store.preference.bathAutoCancelShowerMinutes = 20
+        store.preference.bathAutoCancelGuideSeen = true
+        val orderState = BathController.read(store)
+        assertEquals(BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN, orderState.autoCancelMode)
+        assertEquals(60, orderState.autoCancelMinutes)
+        assertTrue(orderState.autoCancelGuideSeen)
+        assertEquals(store.bathActiveOrderAt, orderState.activeOrderAt)
+        assertTrue(orderState.activeOrderAt > 0L)
+
+        store.preference.bathAutoCancelMode = BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN.key
+        val showerState = BathController.read(store)
+        assertEquals(BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN, showerState.autoCancelMode)
+        assertEquals(20, showerState.autoCancelMinutes)
+
+        store.clearBath()
+        store.preference.resetSessionScoped()
+        store.preference.bathAutoCancelGuideSeen = false
+        assertEquals("", store.bathAutoCancelOrderKey)
+        assertEquals(0L, store.bathActiveOrderAt)
     }
 }

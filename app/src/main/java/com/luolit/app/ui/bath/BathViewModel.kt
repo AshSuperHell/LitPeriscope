@@ -3,8 +3,10 @@ package com.luolit.app.ui.bath
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.luolit.app.core.data.campus.BathAutoCancelPolicy
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.campus.BathController
+import com.luolit.app.data.settings.NotifyController
 import com.luolit.app.feature.bath.BathActions
 import com.luolit.app.feature.bath.BathMapper
 import com.luolit.app.feature.bath.BathUiState
@@ -21,6 +23,7 @@ import java.time.LocalTime
 //这里唯一自己管的是时钟：「还剩 22 分钟」必须随时间自己走，不然停在页面上半小时还是那四个字。
 class BathViewModel(
     private val controller: BathController,
+    private val notify: NotifyController,
 ) : ViewModel() {
 
     private val clock: Flow<Unit> = flow {
@@ -31,8 +34,13 @@ class BathViewModel(
     }
 
     val ui: StateFlow<BathUiState> =
-        combine(controller.ui, clock) { raw, _ -> map(raw) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), map(controller.ui.value))
+        combine(controller.ui, notify.ui, clock) { raw, notifyUi, _ ->
+            map(raw, notifyUi.keepAliveOn)
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            map(controller.ui.value, notify.ui.value.keepAliveOn),
+        )
 
     val actions: BathActions = object : BathActions {
         override fun selectBathroom(code: String) = controller.selectBathroom(code)
@@ -65,14 +73,27 @@ class BathViewModel(
         override fun bindDevice(poscode: String) = controller.bindDevice(poscode)
 
         override fun unbindDevice(poscode: String) = controller.unbindDevice(poscode)
+
+        override fun setAutoCancelEnabled(on: Boolean) = controller.setAutoCancelEnabled(on)
+
+        override fun setAutoCancelMode(mode: BathAutoCancelPolicy.Mode) = controller.setAutoCancelMode(mode)
+
+        override fun enableKeepAliveAndAutoCancel() = controller.enableKeepAliveAndAutoCancel()
+
+        override fun setAutoCancelMinutes(minutes: Int) = controller.setAutoCancelMinutes(minutes)
+
+        override fun checkAutoCancelNow() = controller.checkAutoCancelNow()
+
+        override fun markAutoCancelGuideSeen() = controller.markAutoCancelGuideSeen()
     }
 
-    private fun map(raw: com.luolit.app.model.BathUiState): BathUiState =
+    private fun map(raw: com.luolit.app.model.BathUiState, keepAliveOn: Boolean): BathUiState =
         BathMapper.of(
             raw = raw,
             today = LocalDate.now(),
             nowMinute = BathMapper.nowMinuteOf(LocalTime.now()),
             nowMillis = System.currentTimeMillis(),
+            keepAliveOn = keepAliveOn,
         )
 
     companion object {
@@ -81,7 +102,7 @@ class BathViewModel(
         fun factory(container: AppContainer) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                BathViewModel(container.bath) as T
+                BathViewModel(container.bath, container.notify) as T
         }
     }
 }

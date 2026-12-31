@@ -1,5 +1,6 @@
 package com.luolit.app.feature.bath
 
+import com.luolit.app.core.data.campus.BathAutoCancelPolicy
 import com.luolit.app.core.data.campus.BathService
 import com.luolit.app.core.data.campus.WaterValveService
 import com.luolit.app.model.BathUiState as RawBathUiState
@@ -471,5 +472,128 @@ class BathMapperTest {
         val ui = BathMapper.of(raw, today, noon, nowMillis = now)
         assertNull(ui.activeValve)
         assertFalse(ui.boundDevices.single().isActive)
+    }
+
+    @Test
+    fun `自动取消双倒计时模式状态文案与操作标记`() {
+        val now = 1_000_000_000L
+        assertEquals(
+            "",
+            BathMapper.autoCancelStatusOf(RawBathUiState(autoCancelOn = false), keepAliveOn = true, nowMillis = now),
+        )
+        assertEquals(
+            "后台保活未开启",
+            BathMapper.autoCancelStatusOf(RawBathUiState(autoCancelOn = true), keepAliveOn = false, nowMillis = now),
+        )
+        assertEquals(
+            "预约后 45 分钟自动取消",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(
+                    autoCancelOn = true,
+                    autoCancelMode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
+                    autoCancelMinutes = 45,
+                ),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        val active = order()
+        assertEquals(
+            "约 30 分钟后自动取消",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(
+                    autoCancelOn = true,
+                    autoCancelMode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
+                    autoCancelMinutes = 45,
+                    activeOrder = active,
+                    activeOrderAt = now - 15 * 60_000L,
+                ),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        assertEquals(
+            "约 1 小时 15 分后自动取消",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(
+                    autoCancelOn = true,
+                    autoCancelMode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
+                    autoCancelMinutes = 90,
+                    activeOrder = active,
+                    activeOrderAt = now - 15 * 60_000L,
+                ),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        assertEquals(
+            "即将自动取消",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(
+                    autoCancelOn = true,
+                    autoCancelMode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
+                    autoCancelMinutes = 45,
+                    activeOrder = active,
+                    activeOrderAt = now - 45 * 60_000L,
+                ),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        assertEquals(
+            "洗完澡后 15 分钟自动取消",
+            BathMapper.autoCancelStatusOf(
+                RawBathUiState(
+                    autoCancelOn = true,
+                    autoCancelMode = BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN,
+                    autoCancelMinutes = 15,
+                ),
+                keepAliveOn = true,
+                nowMillis = now,
+            ),
+        )
+        val waitingShowerRaw = RawBathUiState(
+            autoCancelOn = true,
+            autoCancelMode = BathAutoCancelPolicy.Mode.SHOWER_COUNTDOWN,
+            autoCancelMinutes = 15,
+            activeOrder = active,
+        )
+        assertEquals("等待第 1 笔浴室流水", BathMapper.autoCancelStatusOf(waitingShowerRaw, keepAliveOn = true, nowMillis = now))
+        val waitingShowerUi = BathMapper.of(waitingShowerRaw, today, noon, nowMillis = now, keepAliveOn = true)
+        assertTrue(waitingShowerUi.autoCancelCanCheckTrades)
+        assertFalse(waitingShowerUi.autoCancelCanRetry)
+
+        val showerCountdownRaw = waitingShowerRaw.copy(autoCancelDetectedAt = now - 5 * 60_000L)
+        assertEquals(
+            "已洗完澡 · 约 10 分钟后自动取消",
+            BathMapper.autoCancelStatusOf(showerCountdownRaw, keepAliveOn = true, nowMillis = now),
+        )
+        val showerCountdownUi = BathMapper.of(showerCountdownRaw, today, noon, nowMillis = now, keepAliveOn = true)
+        assertFalse(showerCountdownUi.autoCancelCanCheckTrades)
+        assertFalse(showerCountdownUi.autoCancelCanRetry)
+
+        val showerRetryRaw = showerCountdownRaw.copy(autoCancelStatus = "network-gate")
+        assertEquals("需切移动数据执行取消", BathMapper.autoCancelStatusOf(showerRetryRaw, keepAliveOn = true, nowMillis = now))
+        assertTrue(BathMapper.of(showerRetryRaw, today, noon, nowMillis = now, keepAliveOn = true).autoCancelCanRetry)
+
+        val orderRetryRaw = RawBathUiState(
+            autoCancelOn = true,
+            autoCancelMode = BathAutoCancelPolicy.Mode.ORDER_COUNTDOWN,
+            autoCancelMinutes = 45,
+            activeOrder = active,
+            activeOrderAt = now - 50 * 60_000L,
+            autoCancelStatus = "network-gate",
+        )
+        assertEquals("需切移动数据执行取消", BathMapper.autoCancelStatusOf(orderRetryRaw, keepAliveOn = true, nowMillis = now))
+        assertTrue(BathMapper.of(orderRetryRaw, today, noon, nowMillis = now, keepAliveOn = true).autoCancelCanRetry)
+        assertFalse(BathMapper.of(orderRetryRaw, today, noon, nowMillis = now, keepAliveOn = true).autoCancelCanCheckTrades)
+
+        val pollErrRaw = waitingShowerRaw.copy(autoCancelStatus = "network-gate")
+        assertEquals("需切移动数据查流水", BathMapper.autoCancelStatusOf(pollErrRaw, keepAliveOn = true, nowMillis = now))
+        assertFalse(BathMapper.of(pollErrRaw, today, noon, nowMillis = now, keepAliveOn = true).autoCancelCanRetry)
+        assertTrue(BathMapper.of(pollErrRaw, today, noon, nowMillis = now, keepAliveOn = true).autoCancelCanCheckTrades)
+
+        assertTrue(BathMapper.lastCheckLabelOf(now).startsWith("上次检查 "))
+        assertEquals("", BathMapper.lastCheckLabelOf(0L))
     }
 }

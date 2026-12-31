@@ -24,6 +24,7 @@ object AppNotifier {
     private const val CHECKIN_NOTIFICATION_ID = 2002
     private const val BATH_NOTIFICATION_ID = 2003
     private const val UPDATE_NOTIFICATION_ID = 2004
+    private const val BATH_AUTO_CANCEL_NOTIFICATION_ID = 2005
 
     fun canPostNotifications(context: Context): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
@@ -161,6 +162,25 @@ object AppNotifier {
         runCatching {
             context.getSystemService(NotificationManager::class.java)?.cancel(BATH_NOTIFICATION_ID)
         }
+    }
+
+    fun notifyBathAutoCanceled(context: Context, roomName: String) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        val label = roomName.trim().ifBlank { "浴室预约" }
+        val text = "$label · 吹风机倒计时结束已自动取消"
+        val notification = NotificationCompat.Builder(context, CHANNEL_BATH)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("已自动取消浴室预约码")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openAppIntent(context, "bath", 1009))
+            .build()
+        nm.notify(BATH_AUTO_CANCEL_NOTIFICATION_ID, notification)
     }
 
     fun notifyCheckin(context: Context, title: String, text: String) {

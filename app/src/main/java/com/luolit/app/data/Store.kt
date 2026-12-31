@@ -353,6 +353,40 @@ class Store(private val context: Context) {
         get() = str(KEY_BATH_ACTIVE_ORDER_NO)
         set(value) = prefs.edit { putString(KEY_BATH_ACTIVE_ORDER_NO, value) }
 
+    var bathActiveOrderAt: Long
+        get() = num(KEY_BATH_ACTIVE_ORDER_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_BATH_ACTIVE_ORDER_AT, value) }
+
+    var bathAutoCancelOrderKey: String
+        get() = str(KEY_BATH_AUTO_CANCEL_ORDER_KEY)
+        set(value) = prefs.edit { putString(KEY_BATH_AUTO_CANCEL_ORDER_KEY, value) }
+
+    var bathAutoCancelMatchedCount: Int
+        get() = num(KEY_BATH_AUTO_CANCEL_MATCHED_COUNT, 0L).toInt()
+        set(value) = prefs.edit { putInt(KEY_BATH_AUTO_CANCEL_MATCHED_COUNT, value) }
+
+    var bathAutoCancelDetectedAt: Long
+        get() = num(KEY_BATH_AUTO_CANCEL_DETECTED_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_BATH_AUTO_CANCEL_DETECTED_AT, value) }
+
+    var bathAutoCancelLastCheckAt: Long
+        get() = num(KEY_BATH_AUTO_CANCEL_LAST_CHECK_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_BATH_AUTO_CANCEL_LAST_CHECK_AT, value) }
+
+    var bathAutoCancelStatus: String
+        get() = str(KEY_BATH_AUTO_CANCEL_STATUS)
+        set(value) = prefs.edit { putString(KEY_BATH_AUTO_CANCEL_STATUS, value) }
+
+    fun clearBathAutoCancelRuntime() {
+        prefs.edit {
+            remove(KEY_BATH_AUTO_CANCEL_ORDER_KEY)
+            remove(KEY_BATH_AUTO_CANCEL_MATCHED_COUNT)
+            remove(KEY_BATH_AUTO_CANCEL_DETECTED_AT)
+            remove(KEY_BATH_AUTO_CANCEL_LAST_CHECK_AT)
+            remove(KEY_BATH_AUTO_CANCEL_STATUS)
+        }
+    }
+
     var bathLocalRetained: Boolean
         get() = bool(KEY_BATH_LOCAL_RETAINED, false)
         set(value) = prefs.edit { putBoolean(KEY_BATH_LOCAL_RETAINED, value) }
@@ -435,6 +469,12 @@ class Store(private val context: Context) {
             remove(KEY_BATH_ACTIVE_SLOT)
             remove(KEY_BATH_ACTIVE_DATE)
             remove(KEY_BATH_ACTIVE_ORDER_NO)
+            remove(KEY_BATH_ACTIVE_ORDER_AT)
+            remove(KEY_BATH_AUTO_CANCEL_ORDER_KEY)
+            remove(KEY_BATH_AUTO_CANCEL_MATCHED_COUNT)
+            remove(KEY_BATH_AUTO_CANCEL_DETECTED_AT)
+            remove(KEY_BATH_AUTO_CANCEL_LAST_CHECK_AT)
+            remove(KEY_BATH_AUTO_CANCEL_STATUS)
             remove(KEY_BATH_LOCAL_RETAINED)
             remove(KEY_BATH_DISMISSED_ORDER_NO)
             remove(KEY_BATH_NOTIFIED_KEY)
@@ -773,6 +813,12 @@ class Store(private val context: Context) {
         const val KEY_BATH_ACTIVE_SLOT = "bathActiveSlot"
         const val KEY_BATH_ACTIVE_DATE = "bathActiveDate"
         const val KEY_BATH_ACTIVE_ORDER_NO = "bathActiveOrderNo"
+        const val KEY_BATH_ACTIVE_ORDER_AT = "bathActiveOrderAt"
+        const val KEY_BATH_AUTO_CANCEL_ORDER_KEY = "bathAutoCancelOrderKey"
+        const val KEY_BATH_AUTO_CANCEL_MATCHED_COUNT = "bathAutoCancelMatchedCount"
+        const val KEY_BATH_AUTO_CANCEL_DETECTED_AT = "bathAutoCancelDetectedAt"
+        const val KEY_BATH_AUTO_CANCEL_LAST_CHECK_AT = "bathAutoCancelLastCheckAt"
+        const val KEY_BATH_AUTO_CANCEL_STATUS = "bathAutoCancelStatus"
         const val KEY_BATH_LOCAL_RETAINED = "bathLocalRetained"
         const val KEY_BATH_DISMISSED_ORDER_NO = "bathDismissedOrderNo"
         const val KEY_BATH_NOTIFIED_KEY = "bathNotifiedKey"

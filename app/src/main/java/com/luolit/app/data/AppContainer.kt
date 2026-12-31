@@ -142,7 +142,14 @@ class AppContainer(val store: Store) {
     }
 
     val bath: BathController by lazy {
-        BathController(store, events, gate, appScope, card)
+        BathController(
+            store = store,
+            events = events,
+            gate = gate,
+            scope = appScope,
+            card = card,
+            onEnableKeepAlive = { notify.setKeepAlive(true) },
+        )
     }
 
     val sso: SsoController by lazy {
