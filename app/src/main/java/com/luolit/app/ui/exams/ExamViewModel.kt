@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.luolit.app.core.data.sync.SyncChannel
+import com.luolit.app.core.model.ScheduleWeeks
 import com.luolit.app.data.AppContainer
 import com.luolit.app.data.edu.EduController
 import com.luolit.app.data.exams.ExamController
@@ -38,7 +39,7 @@ class ExamViewModel(
             isRefreshing = eduState.refreshing,
             readOnly = eduState.readOnly,
             error = eduState.error,
-            weeks = eduState.snapshot?.data?.weeks.orEmpty(),
+            weeks = ScheduleWeeks.pad(eduState.snapshot?.data?.weeks.orEmpty()),
         )
     }.stateIn(
         scope = viewModelScope,

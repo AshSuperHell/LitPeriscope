@@ -320,9 +320,6 @@ internal fun weekCursorStep(
     return DayCursor(w, day)
 }
 
-internal fun dayMaxWeekOf(lastLessonWeekIndex: Int, cursorWeek: Int): Int =
-    maxOf(lastLessonWeekIndex, cursorWeek).coerceAtLeast(0)
-
 internal fun todayCursorOf(pages: List<ScheduleWeekPageUi>): DayCursor? {
     pages.forEachIndexed { w, page ->
         val d = page.days.indexOfFirst { it.isToday }

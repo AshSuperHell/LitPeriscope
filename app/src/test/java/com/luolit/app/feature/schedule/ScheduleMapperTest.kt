@@ -101,6 +101,7 @@ class ScheduleMapperTest {
                     week(2, listOf(lesson(0), lesson(2, course = "高等数学", start = "14:30", end = "16:10", startSection = 5, endSection = 6))),
                 ),
             ),
+            weekIndex = 1,
         )
         assertEquals("整周都保留 7 天", 7, state.days.size)
         assertEquals(1, state.days[0].lessons.size)
@@ -124,46 +125,54 @@ class ScheduleMapperTest {
                     ),
                 ),
             ),
+            weekIndex = 1,
         )
         val courses = state.days[0].lessons.map { it.course }
         assertEquals(listOf("早课", "下午课"), courses)
     }
 
     @Test
-    fun `周次越界的下标会被拉回来`() {
-        val snap = snapshot(weeks = listOf(week(1, emptyList()), week(2, emptyList())))
-        assertEquals(1, stateOf(snap, weekIndex = 99).weekIndex)
+    fun `周次默认补齐到 19 周且越界下标会被拉回来`() {
+        val snap = snapshot(weeks = listOf(week(1, emptyList()), week(2, emptyList(), offsetWeeks = 1)))
+        assertEquals(19, stateOf(snap).weeks.size)
+        assertEquals(18, stateOf(snap, weekIndex = 99).weekIndex)
         assertEquals(0, stateOf(snap, weekIndex = -3).weekIndex)
     }
 
     @Test
-    fun `本周按教学周序号判定而不是下标`() {
+    fun `本周按当前日期与教学周序号判定而不是下标`() {
         val snap = snapshot(
-            weeks = listOf(week(8, emptyList()), week(9, emptyList()), week(10, emptyList())),
+            weeks = listOf(
+                week(8, emptyList(), offsetWeeks = 0),
+                week(9, emptyList(), offsetWeeks = 1),
+                week(10, emptyList(), offsetWeeks = 2),
+            ),
             currentWeek = 9,
         )
-        assertEquals(1, stateOf(snap, weekIndex = 1).let { state ->
+        val todayInWeek9 = monday.plusWeeks(1)
+        assertEquals(8, stateOf(snap, weekIndex = 8, today = todayInWeek9).let { state ->
             state.weeks.indexOfFirst { it.badge == "本周" }
         })
-        assertTrue(stateOf(snap, weekIndex = 1).isCurrentWeek)
-        assertFalse(stateOf(snap, weekIndex = 0).isCurrentWeek)
+        assertTrue(stateOf(snap, weekIndex = 8, today = todayInWeek9).isCurrentWeek)
+        assertFalse(stateOf(snap, weekIndex = 7, today = todayInWeek9).isCurrentWeek)
     }
 
     @Test
-    fun `不在本周的周次靠含今天来标注`() {
+    fun `教务周序号滞后时仍按含今天日期标注本周`() {
         val snap = snapshot(
             weeks = listOf(week(1, emptyList()), week(2, emptyList(), offsetWeeks = 1)),
             currentWeek = 2,
         )
-        val state = stateOf(snap, weekIndex = 0)
-        assertEquals("含今天", state.weeks[0].badge)
-        assertEquals("本周", state.weeks[1].badge)
+        val state = stateOf(snap, weekIndex = 0, today = monday)
+        assertEquals("本周", state.weeks[0].badge)
+        assertEquals("", state.weeks[1].badge)
+        assertTrue(state.isCurrentWeek)
     }
 
     @Test
     fun `正在上课只有今天且落在起止时间内才成立`() {
         val snap = snapshot(weeks = listOf(week(2, listOf(lesson(0)))))
-        val ongoing = stateOf(snap, nowMinute = 9 * 60 + 30).days[0].lessons.single()
+        val ongoing = stateOf(snap, weekIndex = 1, nowMinute = 9 * 60 + 30).days[0].lessons.single()
         assertTrue(ongoing.ongoing)
         assertFalse(ongoing.done)
     }
@@ -171,7 +180,7 @@ class ScheduleMapperTest {
     @Test
     fun `下课后变成已上完`() {
         val snap = snapshot(weeks = listOf(week(2, listOf(lesson(0)))))
-        val done = stateOf(snap, nowMinute = 11 * 60).days[0].lessons.single()
+        val done = stateOf(snap, weekIndex = 1, nowMinute = 11 * 60).days[0].lessons.single()
         assertFalse(done.ongoing)
         assertTrue(done.done)
     }
@@ -179,7 +188,7 @@ class ScheduleMapperTest {
     @Test
     fun `上课前一秒既不是进行中也不是已上完`() {
         val snap = snapshot(weeks = listOf(week(2, listOf(lesson(0)))))
-        val before = stateOf(snap, nowMinute = 9 * 60 - 1).days[0].lessons.single()
+        val before = stateOf(snap, weekIndex = 1, nowMinute = 9 * 60 - 1).days[0].lessons.single()
         assertFalse(before.ongoing)
         assertFalse(before.done)
     }
@@ -187,14 +196,14 @@ class ScheduleMapperTest {
     @Test
     fun `别的日子不会因为时间过了就标成已上完`() {
         val snap = snapshot(weeks = listOf(week(2, listOf(lesson(2)))))
-        val other = stateOf(snap, nowMinute = 23 * 60).days[2].lessons.single()
+        val other = stateOf(snap, weekIndex = 1, nowMinute = 23 * 60).days[2].lessons.single()
         assertFalse(other.ongoing)
         assertFalse(other.done)
     }
 
     @Test
     fun `整周没课时仍然给出 7 天`() {
-        val state = stateOf(snapshot(weeks = listOf(week(2, emptyList()))))
+        val state = stateOf(snapshot(weeks = listOf(week(2, emptyList()))), weekIndex = 1)
         assertEquals("放假也要看清是放了一整周", 7, state.days.size)
         assertTrue(state.days.all { it.isEmpty })
         assertEquals(0, state.lessonCount)
@@ -265,7 +274,10 @@ class ScheduleMapperTest {
     @Test
     fun `副标题给出当前周与节数`() {
         val snap = snapshot(
-            weeks = listOf(week(1, emptyList()), week(2, listOf(lesson(0), lesson(0, course = "高等数学", start = "14:30", end = "16:10", startSection = 5, endSection = 6)))),
+            weeks = listOf(
+                week(1, emptyList()),
+                week(2, listOf(lesson(0), lesson(0, course = "高等数学", start = "14:30", end = "16:10", startSection = 5, endSection = 6))),
+            ),
         )
         assertEquals("第 2 周 · 2 节", scheduleSubtitleOf(stateOf(snap, weekIndex = 1)))
         assertEquals("第 1 周 · 没有课", scheduleSubtitleOf(stateOf(snap, weekIndex = 0)))
@@ -277,14 +289,6 @@ class ScheduleMapperTest {
     }
 
     @Test
-    fun `空周文案区分只读与在线`() {
-        val online = stateOf(snapshot(weeks = listOf(week(2, emptyList()))))
-        val cached = stateOf(snapshot(weeks = listOf(week(2, emptyList()))), readOnly = true)
-        assertTrue("在线时该怀疑放假", emptyWeekMessage(online).contains("放假"))
-        assertTrue("只读时该怀疑没同步", emptyWeekMessage(cached).contains("同步"))
-    }
-
-    @Test
     fun `加载中透传到状态里`() {
         val state = scheduleUiStateOf(snapshot = null, weekIndex = 0, isLoading = true, isRefreshing = true)
         assertTrue(state.isLoading)
@@ -293,11 +297,11 @@ class ScheduleMapperTest {
 
     @Test
     fun `周视图智能 5 或 7 列按周末是否有课决定`() {
-        val weekdayOnly = stateOf(snapshot(weeks = listOf(week(2, listOf(lesson(0), lesson(4))))))
+        val weekdayOnly = stateOf(snapshot(weeks = listOf(week(2, listOf(lesson(0), lesson(4))))), weekIndex = 1)
         assertEquals("周末无课时收起为 5 列", 5, weekdayOnly.visibleGridDays.size)
         assertEquals(listOf(1, 2, 3, 4, 5), weekdayOnly.visibleGridDays.map { it.weekday })
 
-        val withWeekend = stateOf(snapshot(weeks = listOf(week(2, listOf(lesson(0), lesson(5))))))
+        val withWeekend = stateOf(snapshot(weeks = listOf(week(2, listOf(lesson(0), lesson(5))))), weekIndex = 1)
         assertEquals("周六有课时展开为 7 列", 7, withWeekend.visibleGridDays.size)
     }
 
@@ -309,7 +313,7 @@ class ScheduleMapperTest {
 
         val dayState = scheduleUiStateOf(
             snapshot = snapshot(weeks = listOf(week(2, listOf(lesson(0))))),
-            weekIndex = 0,
+            weekIndex = 1,
             viewMode = ScheduleViewMode.Day,
             today = monday,
             nowMinute = 9 * 60,
@@ -334,6 +338,7 @@ class ScheduleMapperTest {
                     ),
                 ),
             ),
+            weekIndex = 1,
         )
         val lessons = state.days.flatMap { it.lessons }
         assertEquals("@XC207", lessons[0].shortPlace)
@@ -358,45 +363,37 @@ class ScheduleMapperTest {
     }
 
     @Test
-    fun `左右滑切周往后最多到最后一个有课的周`() {
+    fun `左右滑切周可滑完补齐后的全部 19 周`() {
         val snap = snapshot(
             weeks = listOf(
                 week(1, listOf(lesson(0))),
                 week(2, listOf(lesson(1)), offsetWeeks = 1),
-                week(3, emptyList(), offsetWeeks = 2),
-                week(4, emptyList(), offsetWeeks = 3),
             ),
         )
         val first = stateOf(snap, weekIndex = 0)
-        assertEquals(1, first.lastLessonWeekIndex)
-        assertEquals(1, first.maxSwipeWeekIndex)
-        assertEquals(4, first.weekPages.size)
+        assertEquals(18, first.maxSwipeWeekIndex)
+        assertEquals(19, first.weekPages.size)
         assertEquals(first.days, first.weekPages[0].days)
         assertEquals(first.monthLabel, first.weekPages[0].monthLabel)
         assertFalse("第一周不能再往前", first.canSwipeToPreviousWeek)
         assertTrue(first.canSwipeToNextWeek)
 
-        val last = stateOf(snap, weekIndex = 1)
-        assertEquals(1, last.maxSwipeWeekIndex)
-        assertEquals(last.days, last.weekPages[1].days)
-        assertEquals(last.monthLabel, last.weekPages[1].monthLabel)
-        assertTrue(last.canSwipeToPreviousWeek)
-        assertFalse("最后一个有课的周不能再滑进空周", last.canSwipeToNextWeek)
+        val second = stateOf(snap, weekIndex = 1)
+        assertTrue("有课周之后仍可滑进补齐空周", second.canSwipeToNextWeek)
+        assertTrue(second.canSwipeToPreviousWeek)
 
-        //从下拉选到了后面的空周：能滑回去，不能继续往后
-        val beyond = stateOf(snap, weekIndex = 3)
-        assertEquals(3, beyond.maxSwipeWeekIndex)
-        assertTrue(beyond.canSwipeToPreviousWeek)
-        assertFalse(beyond.canSwipeToNextWeek)
+        val last = stateOf(snap, weekIndex = 18)
+        assertEquals(18, last.maxSwipeWeekIndex)
+        assertTrue(last.canSwipeToPreviousWeek)
+        assertFalse("第 19 周不能再往后", last.canSwipeToNextWeek)
     }
 
     @Test
-    fun `整学期没课或没有课表时哪边都滑不动`() {
+    fun `整学期没课仍可滑完 19 周 没有课表时哪边都滑不动`() {
         val empty = stateOf(snapshot(weeks = listOf(week(1, emptyList()), week(2, emptyList(), offsetWeeks = 1))))
-        assertEquals(-1, empty.lastLessonWeekIndex)
-        assertEquals(0, empty.maxSwipeWeekIndex)
-        assertEquals(2, empty.weekPages.size)
-        assertFalse(empty.canSwipeToNextWeek)
+        assertEquals(18, empty.maxSwipeWeekIndex)
+        assertEquals(19, empty.weekPages.size)
+        assertTrue(empty.canSwipeToNextWeek)
         assertFalse(empty.canSwipeToPreviousWeek)
 
         val none = stateOf(null)
@@ -404,5 +401,37 @@ class ScheduleMapperTest {
         assertTrue(none.weekPages.isEmpty())
         assertFalse(none.canSwipeToNextWeek)
         assertFalse(none.canSwipeToPreviousWeek)
+    }
+
+    @Test
+    fun `日期超出教学周范围时进入假期状态并支持切看具体周`() {
+        val snap = snapshot(
+            weeks = (1..16).map { no -> week(no, listOf(lesson(0)), offsetWeeks = no - 1) },
+            currentWeek = 16,
+        )
+        val vacationDay = monday.plusWeeks(19)
+        val holiday = stateOf(snap, weekIndex = -1, today = vacationDay)
+        assertTrue(holiday.isHoliday)
+        assertTrue(holiday.showingHoliday)
+        assertEquals(-1, holiday.weekIndex)
+        assertEquals(19, holiday.weeks.size)
+        assertEquals("已放假", scheduleSubtitleOf(holiday))
+        assertTrue(holiday.weeks.none { it.badge == "本周" })
+        assertFalse(holiday.canSwipeToPreviousWeek)
+        assertFalse(holiday.canSwipeToNextWeek)
+
+        val browsing = stateOf(snap, weekIndex = 2, today = vacationDay)
+        assertTrue(browsing.isHoliday)
+        assertFalse(browsing.showingHoliday)
+        assertEquals(2, browsing.weekIndex)
+        assertFalse(browsing.isCurrentWeek)
+        assertTrue(browsing.canSwipeToPreviousWeek)
+        assertTrue(browsing.canSwipeToNextWeek)
+
+        val inTerm = stateOf(snap, weekIndex = -1, today = monday)
+        assertFalse(inTerm.isHoliday)
+        assertFalse(inTerm.showingHoliday)
+        assertEquals(0, inTerm.weekIndex)
+        assertTrue(inTerm.isCurrentWeek)
     }
 }

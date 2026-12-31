@@ -757,10 +757,36 @@ class OverviewMapperTest {
         }
         val s = state(snapshot = snapshot(weeks = weeks, currentWeek = 9))
         val card = s.cards.filterIsInstance<OverviewCardUi.Semester>().single()
-        assertEquals(16, card.progress.total)
+        assertEquals(19, card.progress.total)
         assertEquals(9, card.progress.currentNo)
-        assertEquals(16, card.loads.size)
+        assertEquals(19, card.loads.size)
         assertEquals("2026-2027-S1", card.shortTerm)
+    }
+
+    @Test
+    fun `第 17 周在 16 周原始数据下仍能正确定位学期进度`() {
+        val weeks = (1..16).map { no ->
+            week(no = no, monday = LocalDate.of(2026, 9, 7).plusWeeks((no - 1).toLong()).toString())
+        }
+        val dayInWeek17 = LocalDate.of(2026, 9, 7).plusWeeks(16).plusDays(1)
+        val s = overviewUiStateOf(
+            snapshot = snapshot(weeks = weeks, currentWeek = 16),
+            layout = OverviewLayout.Default,
+            nameMode = NameMode.Real,
+            nickname = "",
+            card = CardUiState(),
+            power = PowerUiState(),
+            bath = BathUiState(),
+            checkin = CheckinUiState(),
+            manualExams = emptyList(),
+            today = dayInWeek17,
+            nowMinute = minute(8, 0),
+            nowMillis = 0L,
+        )
+        val card = s.cards.filterIsInstance<OverviewCardUi.Semester>().single()
+        assertEquals(19, card.progress.total)
+        assertEquals(17, card.progress.currentNo)
+        assertEquals(19, card.loads.size)
     }
 
     @Test

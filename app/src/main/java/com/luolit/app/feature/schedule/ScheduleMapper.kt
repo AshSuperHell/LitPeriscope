@@ -2,6 +2,7 @@ package com.luolit.app.feature.schedule
 
 import com.luolit.app.core.model.CourseColor
 import com.luolit.app.core.model.Lesson
+import com.luolit.app.core.model.ScheduleWeeks
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.core.model.Week
 import com.luolit.app.core.model.mdLabel
@@ -19,7 +20,7 @@ fun scheduleUiStateOf(
     nowMinute: Int = nowMinuteOf(),
 ): ScheduleUiState {
     val data = snapshot?.data
-    val weeks = data?.weeks.orEmpty()
+    val weeks = ScheduleWeeks.pad(data?.weeks.orEmpty())
     if (weeks.isEmpty()) {
         return ScheduleUiState(
             isLoading = isLoading,
@@ -32,10 +33,11 @@ fun scheduleUiStateOf(
         )
     }
 
-    val index = weekIndex.coerceIn(0, weeks.lastIndex)
-    val week = weeks[index]
+    val currentWeekIndex = ScheduleWeeks.currentWeekIndexOf(weeks, data?.currentWeek ?: 0, today)
+    val isHoliday = currentWeekIndex < 0
+    val showingHoliday = isHoliday && weekIndex < 0
     val todayIso = today.toString()
-    val currentNo = data?.currentWeek ?: 0
+    val currentNo = weeks.getOrNull(currentWeekIndex)?.no ?: 0
     val weekPages = weeks.map { w ->
         ScheduleWeekPageUi(
             no = w.no,
@@ -43,6 +45,32 @@ fun scheduleUiStateOf(
             days = w.toDayUis(todayIso = todayIso, nowMinute = nowMinute),
         )
     }
+    val weekUis = weeks.map { w -> w.toWeekUi(currentNo = currentNo, todayIso = todayIso) }
+
+    if (showingHoliday) {
+        return ScheduleUiState(
+            isLoading = isLoading,
+            isRefreshing = isRefreshing,
+            readOnly = readOnly,
+            termLabel = data?.term?.label.orEmpty(),
+            weeks = weekUis,
+            weekIndex = ScheduleWeeks.HOLIDAY_WEEK_INDEX,
+            weekPages = weekPages,
+            isCurrentWeek = false,
+            viewMode = viewMode,
+            nowMinute = nowMinute,
+            error = error,
+            isHoliday = true,
+            showingHoliday = true,
+        )
+    }
+
+    val index = if (!isHoliday && weekIndex == ScheduleWeeks.HOLIDAY_WEEK_INDEX) {
+        currentWeekIndex
+    } else {
+        weekIndex.coerceIn(0, weeks.lastIndex)
+    }
+    val week = weeks[index]
     val currentPage = weekPages[index]
 
     return ScheduleUiState(
@@ -50,18 +78,19 @@ fun scheduleUiStateOf(
         isRefreshing = isRefreshing,
         readOnly = readOnly,
         termLabel = data?.term?.label.orEmpty(),
-        weeks = weeks.map { w -> w.toWeekUi(currentNo = currentNo, todayIso = todayIso) },
+        weeks = weekUis,
         weekIndex = index,
         weekRange = week.rangeLabel(),
         monthLabel = currentPage.monthLabel,
         days = currentPage.days,
         weekPages = weekPages,
         lessonCount = week.lessons.size,
-        isCurrentWeek = week.no == currentNo,
+        isCurrentWeek = !isHoliday && index == currentWeekIndex,
         viewMode = viewMode,
         nowMinute = nowMinute,
         error = error,
-        lastLessonWeekIndex = weeks.indexOfLast { it.lessons.isNotEmpty() },
+        isHoliday = isHoliday,
+        showingHoliday = false,
     )
 }
 
@@ -141,10 +170,3 @@ private fun Lesson.toLessonUi(isToday: Boolean, nowMinute: Int): ScheduleLessonU
 }
 
 fun nowMinuteOf(now: java.time.LocalTime = java.time.LocalTime.now()): Int = now.hour * 60 + now.minute
-
-fun emptyWeekMessage(state: ScheduleUiState): String =
-    if (state.readOnly) {
-        "本地缓存里这一周没有排课，也可能是还没同步过。"
-    } else {
-        "可能放假，或者课表还没下发。"
-    }

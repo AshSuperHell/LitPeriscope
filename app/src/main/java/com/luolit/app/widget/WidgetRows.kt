@@ -4,6 +4,7 @@ import android.content.Context
 import com.luolit.app.core.data.FileSnapshotStorage
 import com.luolit.app.core.model.CourseColor
 import com.luolit.app.core.model.Lesson
+import com.luolit.app.core.model.ScheduleWeeks
 import com.luolit.app.core.model.TimetableData
 import java.io.File
 import java.time.DayOfWeek
@@ -316,7 +317,8 @@ object WidgetRows {
     private fun findWeekNo(data: TimetableData?, day: LocalDate): Int {
         if (data == null) return 0
         val target = day.toString()
-        val week = data.weeks.firstOrNull { week ->
+        val weeks = ScheduleWeeks.pad(data.weeks)
+        val week = weeks.firstOrNull { week ->
             week.days.any { it.date == target } || week.lessons.any { it.date == target }
         }
         return week?.no ?: data.currentWeek

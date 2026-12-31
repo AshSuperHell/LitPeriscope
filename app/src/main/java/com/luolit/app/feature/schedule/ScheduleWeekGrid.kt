@@ -95,7 +95,6 @@ internal fun ScheduleWeekGridCard(
     canPrevious: Boolean,
     canNext: Boolean,
     axisState: WeekAxisState,
-    emptyWeekMessage: String,
     nowMinute: Int,
     onWeekSelected: (Int) -> Unit,
     onLessonClick: (ScheduleLessonUi, ScheduleDayUi) -> Unit,
@@ -256,7 +255,6 @@ internal fun ScheduleWeekGridCard(
                         afternoonFraction = afternoonFraction,
                         nowFraction = nowFraction,
                         isLandscape = isLandscape,
-                        emptyWeekMessage = emptyWeekMessage,
                         onLessonClick = onLessonClick,
                     )
                 }
@@ -273,7 +271,6 @@ private fun WeekGridPageBody(
     afternoonFraction: Float?,
     nowFraction: Float?,
     isLandscape: Boolean,
-    emptyWeekMessage: String,
     onLessonClick: (ScheduleLessonUi, ScheduleDayUi) -> Unit,
 ) {
     val scheme = MochiTheme.colorScheme
@@ -359,17 +356,12 @@ private fun WeekGridPageBody(
                     tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
                 )
                 Text(
-                    text = "这一周没有排课",
+                    text = "本周没课",
                     style = emph(
                         MochiTheme.textStyles.subhead.copy(textAlign = TextAlign.Center),
                         FontWeight.Medium,
                     ),
                     color = scheme.onSurface,
-                )
-                Text(
-                    text = emptyWeekMessage,
-                    style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
-                    color = scheme.onSurfaceVariant,
                 )
             }
         }

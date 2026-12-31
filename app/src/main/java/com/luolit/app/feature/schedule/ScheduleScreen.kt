@@ -98,7 +98,9 @@ fun ScheduleScreen(
     onOpenSchoolCalendar: () -> Unit = {},
 ) {
     var wasActive by remember { mutableStateOf(isActive) }
-    val latestIsCurrentWeek by rememberUpdatedState(state.isCurrentWeek)
+    val latestIsAtDefault by rememberUpdatedState(
+        if (state.isHoliday) state.showingHoliday else state.isCurrentWeek,
+    )
     val latestHasWeeks by rememberUpdatedState(state.weeks.isNotEmpty())
     val latestOnBackToThisWeek by rememberUpdatedState(onBackToThisWeek)
     val reduceMotion = mochiReduceMotion()
@@ -108,14 +110,14 @@ fun ScheduleScreen(
         val resetWeek = shouldResetWeekOnLeave(
             wasShown = wasActive,
             isShown = isActive,
-            isCurrentWeek = latestIsCurrentWeek,
+            isCurrentWeek = latestIsAtDefault,
             hasWeeks = latestHasWeeks,
         )
         wasActive = isActive
         if (leftPage) {
             if (!reduceMotion) delay(LEAVE_RESET_DELAY_MS)
             dayCursorState.reset()
-            if (resetWeek && !latestIsCurrentWeek && latestHasWeeks) {
+            if (resetWeek && !latestIsAtDefault && latestHasWeeks) {
                 latestOnBackToThisWeek()
             }
         }
@@ -161,22 +163,31 @@ private fun ScheduleContent(
 ) {
     val refreshing = rememberUpdatedState(state.isRefreshing)
     var selectedLesson by remember { mutableStateOf<SelectedLesson?>(null) }
-    val weekAxisState = rememberWeekAxisState(state.weekIndex)
+    val weekAxisState = rememberWeekAxisState(state.weekIndex.coerceAtLeast(0))
 
     LaunchedEffect(state.weekIndex) {
-        dayCursorState.cursor = syncDayCursor(
-            cursor = dayCursorState.cursor,
-            incomingWeek = state.weekIndex,
-            pendingWeeks = dayCursorState.pendingWeeks,
-        )
+        if (state.weekIndex < 0) {
+            dayCursorState.reset()
+        } else {
+            dayCursorState.cursor = syncDayCursor(
+                cursor = dayCursorState.cursor,
+                incomingWeek = state.weekIndex,
+                pendingWeeks = dayCursorState.pendingWeeks,
+            )
+        }
     }
-    val dayCursor = resolveDayCursor(dayCursorState.cursor, state.weekIndex, state.weekPages)
+    val dayCursor = if (state.showingHoliday) {
+        null
+    } else {
+        resolveDayCursor(dayCursorState.cursor, state.weekIndex, state.weekPages)
+    }
     val todayCursor = remember(state.weekPages) { todayCursorOf(state.weekPages) }
     val daySwipe = rememberDaySwipeState()
     val stripSwipe = rememberDaySwipeState()
     val isDayMode = state.viewMode == ScheduleViewMode.Day
     val backToToday = isDayMode && todayCursor != null
-    val showBackButton = if (backToToday) dayCursor != todayCursor else !state.isCurrentWeek
+    val showBackButton = !state.isHoliday &&
+        if (backToToday) dayCursor != todayCursor else !state.isCurrentWeek
     val selectWeekExplicitly: (Int) -> Unit = { index ->
         dayCursorState.reset()
         onWeekSelected(index)
@@ -317,6 +328,17 @@ private fun LazyListScope.scheduleItems(
         )
     }
 
+    if (state.showingHoliday) {
+        item(key = "holiday") {
+            MochiEmptyState(
+                title = "已放假",
+                message = "祝你有个愉快的假期！",
+                icon = { LitIcon(LitIcons.Sun, size = 44.dp) },
+            )
+        }
+        return
+    }
+
     when (state.viewMode) {
         ScheduleViewMode.Week -> {
             val pages = state.weekPages.ifEmpty {
@@ -336,7 +358,6 @@ private fun LazyListScope.scheduleItems(
                     canPrevious = state.canSwipeToPreviousWeek,
                     canNext = state.canSwipeToNextWeek,
                     axisState = weekAxisState,
-                    emptyWeekMessage = emptyWeekMessage(state),
                     nowMinute = state.nowMinute,
                     onWeekSelected = onWeekSelected,
                     onLessonClick = onLessonClick,
@@ -348,7 +369,7 @@ private fun LazyListScope.scheduleItems(
         ScheduleViewMode.Day -> {
             val cursor = dayCursor ?: return
             val pages = state.weekPages
-            val maxWeek = dayMaxWeekOf(state.lastLessonWeekIndex, cursor.week)
+            val maxWeek = pages.lastIndex.coerceAtLeast(0)
             val prevDay = dayCursorStep(cursor, -1, pages, maxWeek)
             val nextDay = dayCursorStep(cursor, 1, pages, maxWeek)
             val prevWeek = weekCursorStep(cursor, -1, pages, maxWeek)
@@ -412,7 +433,7 @@ private fun ScheduleControlRow(
     onBackToThisWeek: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val current = state.weeks.getOrNull(state.weekIndex)
+    val current = if (state.showingHoliday) null else state.weeks.getOrNull(state.weekIndex)
     val items = remember(state.weeks) {
         state.weeks.map { week ->
             MochiItem(
@@ -469,7 +490,7 @@ private fun ScheduleControlRow(
                     expanded = false
                     onWeekSelected(index)
                 },
-                selectedIndex = state.weekIndex,
+                selectedIndex = if (state.showingHoliday) -1 else state.weekIndex,
                 behavior = dropdownBehavior,
                 menuWidth = WEEK_MENU_WIDTH,
                 buttonMinHeight = CONTROL_HEIGHT,
@@ -482,7 +503,11 @@ private fun ScheduleControlRow(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = current?.let { "第 ${it.no} 周" } ?: "选择周次",
+                                text = when {
+                                    state.showingHoliday -> "已放假"
+                                    current != null -> "第 ${current.no} 周"
+                                    else -> "选择周次"
+                                },
                                 style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
                                 maxLines = 1,
                                 softWrap = false,
@@ -877,8 +902,11 @@ private fun courseColor(index: Int, ongoing: Boolean): Color {
 
 fun scheduleSubtitleOf(state: ScheduleUiState): String = when {
     state.weeks.isEmpty() -> state.termLabel.ifBlank { "还没有课表数据" }
-    state.lessonCount == 0 -> "第 ${state.weeks[state.weekIndex].no} 周 · 没有课"
-    else -> "第 ${state.weeks[state.weekIndex].no} 周 · ${state.lessonCount} 节"
+    state.showingHoliday -> "已放假"
+    else -> {
+        val no = state.weeks.getOrNull(state.weekIndex)?.no ?: return state.termLabel.ifBlank { "还没有课表数据" }
+        if (state.lessonCount == 0) "第 $no 周 · 没有课" else "第 $no 周 · ${state.lessonCount} 节"
+    }
 }
 
 @Preview(name = "课表 · 周视图浅色", showBackground = true, widthDp = 411, heightDp = 891)
@@ -917,6 +945,26 @@ private fun ScheduleScreenDarkPreview() {
     LitTheme(darkTheme = true, dynamicColor = false) {
         ScheduleScreen(
             state = previewScheduleState,
+            onWeekSelected = {},
+            onViewModeSelected = {},
+            onBackToThisWeek = {},
+            onRefresh = {},
+            onOpenSettings = {},
+        )
+    }
+}
+
+@Preview(name = "课表 · 假期状态", showBackground = true, widthDp = 411, heightDp = 891)
+@Composable
+private fun ScheduleScreenHolidayPreview() {
+    LitTheme(darkTheme = false, dynamicColor = false) {
+        ScheduleScreen(
+            state = previewScheduleState.copy(
+                weekIndex = -1,
+                isCurrentWeek = false,
+                isHoliday = true,
+                showingHoliday = true,
+            ),
             onWeekSelected = {},
             onViewModeSelected = {},
             onBackToThisWeek = {},
@@ -1027,7 +1075,6 @@ private val previewScheduleState = ScheduleUiState(
     isCurrentWeek = true,
     viewMode = ScheduleViewMode.Week,
     nowMinute = 10 * 60 + 20,
-    lastLessonWeekIndex = 1,
     days = previewWeek2Days,
     weekPages = listOf(
         ScheduleWeekPageUi(no = 1, monthLabel = "8月", days = previewWeek1Days),

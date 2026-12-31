@@ -6,6 +6,7 @@ import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.core.data.sync.SyncCard
 import com.luolit.app.core.data.sync.SyncChannel
+import com.luolit.app.core.model.ScheduleWeeks
 import com.luolit.app.core.model.shouldAutoRefreshOnStart
 import com.luolit.app.core.model.Snapshot
 import com.luolit.app.data.AppEvents
@@ -478,7 +479,7 @@ class EduController(
                 snapshot = snapshot,
                 readOnly = snapshot != null && (!hasEduSession || store.session.eduCachePending),
                 lastSyncAt = store.dataAt,
-                weekIndex = snapshot?.let(::weekIndexOfToday) ?: it.weekIndex,
+                weekIndex = snapshot?.let { weekIndexOfToday(it) } ?: it.weekIndex,
             )
         }
     }
@@ -504,7 +505,7 @@ class EduController(
 
 
     fun setWeek(index: Int) = _ui.update {
-        val size = it.snapshot?.data?.weeks?.size ?: 0
+        val size = ScheduleWeeks.pad(it.snapshot?.data?.weeks.orEmpty()).size
         if (size == 0) it else it.copy(weekIndex = index.coerceIn(0, size - 1))
     }
 
@@ -516,14 +517,11 @@ class EduController(
 
         private const val CHECKIN_STALE_MS = 30 * 60 * 1000L
 
-        fun weekIndexOfToday(snapshot: Snapshot?): Int {
+        fun weekIndexOfToday(snapshot: Snapshot?, today: LocalDate = LocalDate.now()): Int {
             val data = snapshot?.data ?: return 0
-            if (data.weeks.isEmpty()) return 0
-            val byCurrent = data.weeks.indexOfFirst { it.no == data.currentWeek }
-            if (byCurrent >= 0) return byCurrent
-            val today = LocalDate.now().toString()
-            val byDate = data.weeks.indexOfFirst { week -> week.days.any { it.date == today } }
-            return if (byDate >= 0) byDate else 0
+            val weeks = ScheduleWeeks.pad(data.weeks)
+            if (weeks.isEmpty()) return 0
+            return ScheduleWeeks.currentWeekIndexOf(weeks, data.currentWeek, today)
         }
     }
 }
