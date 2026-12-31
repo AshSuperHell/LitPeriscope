@@ -150,7 +150,7 @@ internal fun aboutSection(
         SettingsRowUi.Action(
             key = "about-app",
             title = "洛理Lite",
-            subtitle = "github.com/AshSuperHell/LitPeriscope",
+            subtitle = "github.com/open-lit/lit-koi",
             onClick = actions::openRepository,
         ),
         SettingsRowUi.Action(

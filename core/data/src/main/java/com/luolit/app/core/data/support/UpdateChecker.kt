@@ -17,7 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * GitHub Releases 决定版本、说明和摘要；Gitee 只提供同版本的备用下载。
  *
  * 仓库地址：
- * - GitHub：https://github.com/AshSuperHell/LitPeriscope
+ * - GitHub：https://github.com/open-lit/lit-koi
  * - Gitee 镜像：https://gitee.com/ashsuperhell/lit_-periscope
  * 直接拉 release 列表，按 tag 里的版本号选出最大的那条：
  * - GET https://gitee.com/api/v5/repos/{owner}/{repo}/releases?page=1&per_page=100
@@ -50,8 +50,8 @@ data class UpdateInfo(
 
 object UpdateChecker {
 
-    private const val GITHUB_OWNER = "AshSuperHell"
-    private const val GITHUB_REPO = "LitPeriscope"
+    private const val GITHUB_OWNER = "open-lit"
+    private const val GITHUB_REPO = "lit-koi"
     private const val GITEE_OWNER = "ashsuperhell"
     private const val GITEE_REPO = "lit_-periscope"
 

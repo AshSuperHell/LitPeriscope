@@ -7,8 +7,8 @@ import kotlinx.coroutines.withContext
 
 object AnnouncementService {
 
-    private const val OWNER = "AshSuperHell"
-    private const val REPO = "LitPeriscope"
+    private const val OWNER = "open-lit"
+    private const val REPO = "lit-koi"
     private const val FILE = "ANNOUNCEMENT.md"
 
     const val API_URL =

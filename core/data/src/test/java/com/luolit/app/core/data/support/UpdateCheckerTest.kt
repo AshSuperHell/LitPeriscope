@@ -273,7 +273,7 @@ class UpdateCheckerTest {
         )
         val github = updateInfo(
             version = "v2.5.7",
-            apkUrl = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.7/app-release.apk",
+            apkUrl = "https://github.com/open-lit/lit-koi/releases/download/v2.5.7/app-release.apk",
             pageUrl = UpdateChecker.RELEASES_PAGE,
             notes = "GitHub 说明",
         )
@@ -299,7 +299,7 @@ class UpdateCheckerTest {
         )
         val github = updateInfo(
             version = "v2.5.7",
-            apkUrl = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.7/app-release.apk",
+            apkUrl = "https://github.com/open-lit/lit-koi/releases/download/v2.5.7/app-release.apk",
             pageUrl = UpdateChecker.RELEASES_PAGE,
         )
 
@@ -385,7 +385,7 @@ class UpdateCheckerTest {
 
     @Test
     fun `github 下载链接由官方直连优先`() {
-        val raw = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.6/app-release.apk"
+        val raw = "https://github.com/open-lit/lit-koi/releases/download/v2.5.6/app-release.apk"
         val candidates = UpdateChecker.downloadCandidates(raw)
         assertTrue(candidates.size >= 2)
         assertEquals(raw, candidates.first())
@@ -395,7 +395,7 @@ class UpdateCheckerTest {
     @Test
     fun `下载候选保留 GitHub 直链优先并包含镜像`() {
         val gitee = "https://gitee.com/ashsuperhell/lit_-periscope/releases/download/v2.5.8/app-release.apk"
-        val github = "https://github.com/AshSuperHell/LitPeriscope/releases/download/v2.5.8/app-release.apk"
+        val github = "https://github.com/open-lit/lit-koi/releases/download/v2.5.8/app-release.apk"
         val expanded = UpdateChecker.expandDownloadCandidates(listOf(github, gitee))
         assertEquals(github, expanded.first())
         assertEquals(gitee, expanded.last())
@@ -413,13 +413,13 @@ class UpdateCheckerTest {
     fun `从 releases latest 跳转头提取 tag`() {
         assertEquals(
             "v2.5.6",
-            UpdateChecker.extractTagFromLocation("https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.6"),
+            UpdateChecker.extractTagFromLocation("https://github.com/open-lit/lit-koi/releases/tag/v2.5.6"),
         )
         assertEquals(
             "v2.5.6",
-            UpdateChecker.extractTagFromLocation("https://github.com/AshSuperHell/LitPeriscope/releases/tag/v2.5.6?ref=latest"),
+            UpdateChecker.extractTagFromLocation("https://github.com/open-lit/lit-koi/releases/tag/v2.5.6?ref=latest"),
         )
-        assertNull(UpdateChecker.extractTagFromLocation("https://github.com/AshSuperHell/LitPeriscope/releases"))
+        assertNull(UpdateChecker.extractTagFromLocation("https://github.com/open-lit/lit-koi/releases"))
     }
 
     @Test

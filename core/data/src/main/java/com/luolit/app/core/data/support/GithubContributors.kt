@@ -39,7 +39,7 @@ data class GithubContributorsResult(
 object GithubContributors {
 
     private const val API =
-        "https://api.github.com/repos/AshSuperHell/LitPeriscope/contributors?per_page=100"
+        "https://api.github.com/repos/open-lit/lit-koi/contributors?per_page=100"
     private const val CACHE_FILE_NAME = "github-contributors.json"
     private const val AVATAR_DIR_NAME = "github-avatars"
     internal const val CACHE_MS = 6 * 60 * 60 * 1000L
