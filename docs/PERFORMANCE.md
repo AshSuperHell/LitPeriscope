@@ -9,9 +9,9 @@
 **方法**：
 
 ```bash
-adb shell dumpsys gfxinfo com.luolit.lite reset
+adb shell dumpsys gfxinfo com.openlit.litkoi reset
 # 上下滑动三次
-adb shell dumpsys gfxinfo com.luolit.lite | sed -n '5,16p'
+adb shell dumpsys gfxinfo com.openlit.litkoi | sed -n '5,16p'
 ```
 
 **数据**（同一台机器、同一组手势）：

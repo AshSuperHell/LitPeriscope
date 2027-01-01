@@ -31,7 +31,7 @@ android {
         // 包名与 namespace 解耦：namespace 决定 R / BuildConfig 的包路径（代码里的
         // `com.luolit.app`），applicationId 只决定安装后的身份。改名不需要动代码，
         // 也不需要为老用户做数据迁移——旧包保持原样，新包是全新安装。
-        applicationId = "com.luolit.lite"
+        applicationId = "com.openlit.litkoi"
         minSdk = 26
         targetSdk = 37
         // 版本号只在 gradle.properties 里定义一次，发布 tag 必须与之相同；

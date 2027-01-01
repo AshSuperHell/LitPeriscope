@@ -883,8 +883,8 @@ adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
 想在没有登录态时看深色界面，直接改偏好（debug 包可 `run-as`）：
 
 ```bash
-adb shell run-as com.luolit.lite sed -i s/Light/Dark/ shared_prefs/litkb.xml
-adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是启动时读的
+adb shell run-as com.openlit.litkoi sed -i s/Light/Dark/ shared_prefs/litkb.xml
+adb shell am force-stop com.openlit.litkoi   # 改完必须重启进程，prefs 是启动时读的
 ```
 
 
@@ -944,7 +944,7 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
 
 ### 7.2 包名与 namespace 分离
 
-`namespace = com.luolit.app` 决定 R / BuildConfig / 资源类的包路径，`applicationId = com.luolit.lite`
+`namespace = com.luolit.app` 决定 R / BuildConfig / 资源类的包路径，`applicationId = com.openlit.litkoi`
 决定安装身份。两者解耦后改包名只动一行 build 配置，不用改任何 Kotlin 代码、不用做数据迁移：
 旧包按旧 id 留在设备上，新包是全新安装（`Store` 的偏好与快照都从头开始）。
 

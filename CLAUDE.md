@@ -21,7 +21,7 @@
 **只读访问教务接口，不修改任何教务数据。**
 
 - 版本号唯一来源：`gradle.properties` 的 `luolit.versionName` / `luolit.versionCode`，代码只读 `BuildConfig`。
-- `namespace = com.luolit.app`（R / BuildConfig 包路径），`applicationId = com.luolit.lite`（安装身份），两者刻意分离。
+- `namespace = com.luolit.app`（R / BuildConfig 包路径），`applicationId = com.openlit.litkoi`（安装身份），两者刻意分离。
 
 ## 构建与测试
 
