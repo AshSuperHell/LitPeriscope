@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.luolit.app.core.data"
+    namespace = "com.openlit.litkoi.core.data"
     compileSdk = 37
     compileSdkMinor = 2
 

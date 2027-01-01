@@ -8,11 +8,11 @@
 # 否则 Snapshot 落盘/读盘会在 release 包里抛 SerializationException。
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.**
--keep,includedescriptorclasses class com.luolit.app.**$$serializer { *; }
--keepclassmembers class com.luolit.app.** {
+-keep,includedescriptorclasses class com.openlit.litkoi.**$$serializer { *; }
+-keepclassmembers class com.openlit.litkoi.** {
     *** Companion;
 }
--keepclasseswithmembers class com.luolit.app.** {
+-keepclasseswithmembers class com.openlit.litkoi.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 
@@ -38,7 +38,7 @@
 
 # ---- 桌面小组件 -------------------------------------------------------------
 # AppWidgetProvider 由系统按类名实例化，成员方法由框架回调，保留方法名便于排查线上问题。
--keep class com.luolit.app.widget.** { *; }
+-keep class com.openlit.litkoi.widget.** { *; }
 
 # Glance 在 release 下会**静默不渲染**：`updateAll` 返回成功、没有任何异常，
 # 但 `provideGlance` 一次都不进，桌面上只剩 `initialLayout` 那个转圈占位。

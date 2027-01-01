@@ -30,18 +30,18 @@ jobs:
 
       - name: 解码签名文件
         env:
-          KEYSTORE_BASE64: ${{ secrets.LUOLIT_KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.LITKOI_KEYSTORE_BASE64 }}
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::tag 发版必须配置 LUOLIT_KEYSTORE_BASE64，拒绝发布未签名 APK"
+            echo "::error::tag 发版必须配置 LITKOI_KEYSTORE_BASE64，拒绝发布未签名 APK"
             exit 1
           fi
           if [ -n "$KEYSTORE_BASE64" ]; then
             mkdir -p .ci-secrets
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d > .ci-secrets/luoli.jks
-            echo "LUOLIT_KEYSTORE_FILE=$PWD/.ci-secrets/luoli.jks" >> "$GITHUB_ENV"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > .ci-secrets/lit-koi.jks
+            echo "LITKOI_KEYSTORE_FILE=$PWD/.ci-secrets/lit-koi.jks" >> "$GITHUB_ENV"
           else
-            echo "警告：未配置 LUOLIT_KEYSTORE_BASE64，手动构建将产出未签名包"
+            echo "警告：未配置 LITKOI_KEYSTORE_BASE64，手动构建将产出未签名包"
           fi
 
       - name: 单元测试与 lint
@@ -53,9 +53,9 @@ jobs:
 
       - name: 构建 release APK
         env:
-          LUOLIT_KEYSTORE_PASSWORD: ${{ secrets.LUOLIT_KEYSTORE_PASSWORD }}
-          LUOLIT_KEY_ALIAS: ${{ secrets.LUOLIT_KEY_ALIAS }}
-          LUOLIT_KEY_PASSWORD: ${{ secrets.LUOLIT_KEY_PASSWORD }}
+          LITKOI_KEYSTORE_PASSWORD: ${{ secrets.LITKOI_KEYSTORE_PASSWORD }}
+          LITKOI_KEY_ALIAS: ${{ secrets.LITKOI_KEY_ALIAS }}
+          LITKOI_KEY_PASSWORD: ${{ secrets.LITKOI_KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleRelease --no-daemon --console=plain
@@ -86,7 +86,7 @@ jobs:
       - name: 上传产物
         uses: actions/upload-artifact@v6
         with:
-          name: luolit-apk-${{ github.run_number }}
+          name: litkoi-apk-${{ github.run_number }}
           path: app/build/outputs/apk/release/*.apk
           retention-days: 14
 

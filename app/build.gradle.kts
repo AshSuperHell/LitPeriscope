@@ -22,22 +22,22 @@ val litToolsDir: File? = run {
 }
 
 android {
-    namespace = "com.luolit.app"
+    namespace = "com.openlit.litkoi"
     compileSdk = 37
     compileSdkMinor = 2
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
         // 包名与 namespace 解耦：namespace 决定 R / BuildConfig 的包路径（代码里的
-        // `com.luolit.app`），applicationId 只决定安装后的身份。改名不需要动代码，
+        // `com.openlit.litkoi`），applicationId 只决定安装后的身份。改名不需要动代码，
         // 也不需要为老用户做数据迁移——旧包保持原样，新包是全新安装。
         applicationId = "com.openlit.litkoi"
         minSdk = 26
         targetSdk = 37
         // 版本号只在 gradle.properties 里定义一次，发布 tag 必须与之相同；
         // 缺失时直接构建失败，不用回退值静默产出错误版本。
-        versionCode = providers.gradleProperty("luolit.versionCode").get().toInt()
-        versionName = providers.gradleProperty("luolit.versionName").get()
+        versionCode = providers.gradleProperty("litkoi.versionCode").get().toInt()
+        versionName = providers.gradleProperty("litkoi.versionName").get()
 
     }
 
@@ -45,8 +45,8 @@ android {
      * 签名配置：**密钥永远不进版本库**。
      *
      * 读取顺序：
-     *  1. 环境变量 `LUOLIT_KEYSTORE_FILE` / `LUOLIT_KEYSTORE_PASSWORD` /
-     *     `LUOLIT_KEY_ALIAS` / `LUOLIT_KEY_PASSWORD` —— Gitee Go 构建时把 .jks 解码到
+     *  1. 环境变量 `LITKOI_KEYSTORE_FILE` / `LITKOI_KEYSTORE_PASSWORD` /
+     *     `LITKOI_KEY_ALIAS` / `LITKOI_KEY_PASSWORD` —— Gitee Go 构建时把 .jks 解码到
      *     工作目录，用流水线变量注入，仓库里不留任何证书；
      *  2. 本机 `keystore.properties`（老位置，留着兼容）；
      *  3. 工作区根的 `../LocalDevelopment/secrets/keystore.properties` —— 密钥与密码都收在那。
@@ -62,7 +62,7 @@ android {
         keystorePropsFile?.inputStream()?.use { load(it) }
     }
     // 环境变量优先：CI 里密钥落在临时目录，给的是绝对路径
-    val storeFilePath = System.getenv("LUOLIT_KEYSTORE_FILE")
+    val storeFilePath = System.getenv("LITKOI_KEYSTORE_FILE")
         ?: keystoreProps.getProperty("storeFile")
     val hasKeystore = storeFilePath != null
 
@@ -70,7 +70,7 @@ android {
         if (hasKeystore) {
             create("local") {
                 /*
-                 * properties 里写的是相对路径（`keystore/luoli.jks` 或 `luoli.jks`），
+                 * properties 里写的是相对路径（`keystore/lit-koi.jks` 或 `lit-koi.jks`），
                  * 必须相对 **properties 文件所在目录** 解析 —— 那两份 properties 在不同目录，
                  * 用 rootProject 解析会把移出仓库后的密钥指向一个不存在的位置。
                  */
@@ -80,10 +80,10 @@ android {
                 } else {
                     (keystorePropsFile?.parentFile ?: rootProject.projectDir).resolve(storeFilePath)
                 }
-                storePassword = System.getenv("LUOLIT_KEYSTORE_PASSWORD")
+                storePassword = System.getenv("LITKOI_KEYSTORE_PASSWORD")
                     ?: keystoreProps.getProperty("storePassword")
-                keyAlias = System.getenv("LUOLIT_KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias")
-                keyPassword = System.getenv("LUOLIT_KEY_PASSWORD")
+                keyAlias = System.getenv("LITKOI_KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias")
+                keyPassword = System.getenv("LITKOI_KEY_PASSWORD")
                     ?: keystoreProps.getProperty("keyPassword")
                 enableV1Signing = false
                 enableV2Signing = true

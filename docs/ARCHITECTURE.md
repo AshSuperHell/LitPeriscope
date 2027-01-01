@@ -50,7 +50,7 @@
 ## 2. 分层与包职责
 
 ```
-com.luolit.app
+com.openlit.litkoi
 ├── LitApplication.kt  进程入口：创建唯一的 AppContainer（手写 DI，不引 Hilt）
 ├── data/           app 侧存储、业务编排与平台能力
 │   ├── AppContainer.kt     依赖容器：Store + 事件通道 + 账号代际 + 各 Controller
@@ -157,7 +157,7 @@ Gradle 模块依赖方向是 **app → core:data → core:model**，以及 **app
 
 - **`feature/` 为什么不拆模块**：每个页面都要读好几个 Controller 的 `StateFlow`，拆成模块后要么
   给每个 Controller 建一遍端口接口，要么让 `:feature:*` 依赖 `:app`（反向）。边界改用
-  `FeatureBoundaryTest` 守（`feature/` 下任何文件不许 `import com.luolit.app.data`），
+  `FeatureBoundaryTest` 守（`feature/` 下任何文件不许 `import com.openlit.litkoi.data`），
   等模块边界真能带来编译期收益（并行开发、单独出包）再拆。
 
 - `core:model` 不依赖 Android UI、app 或网络；
@@ -238,8 +238,8 @@ NativeApp
 非本周/非今天在其左侧出现「回到本周」或「回到今天」胶囊，预留槽位避免周次胶囊跳动或缩放）、卡片外的页边距仍然切标签。
 
 - **周视图**：外层课表卡片、左侧月份与时间纵轴、水平分隔线全部静止，只有右侧日期表头与课表列在裁剪视口内沿连续横轴左右滑动（左滑下一周、右滑上一周），
-  实现在 `app/src/main/java/com/luolit/app/feature/schedule/ScheduleWeekSwipe.kt` 与 `ScheduleWeekGrid.kt`。
-- **日视图**：不做 1:1 坐标平移，采用「识别 → 提交」的离散横滑（实现在 `app/src/main/java/com/luolit/app/feature/schedule/ScheduleDaySwipe.kt` 与 `ScheduleWeekGrid.kt`）：
+  实现在 `app/src/main/java/com/openlit/litkoi/feature/schedule/ScheduleWeekSwipe.kt` 与 `ScheduleWeekGrid.kt`。
+- **日视图**：不做 1:1 坐标平移，采用「识别 → 提交」的离散横滑（实现在 `app/src/main/java/com/openlit/litkoi/feature/schedule/ScheduleDaySwipe.kt` 与 `ScheduleWeekGrid.kt`）：
   - **日卡片（含下方最小 `420.dp` 延伸区）横滑 = 切日**：按可见日步进（工作日总显示，周末有课或为今天才显示，无课周末跳过）；
     越过周首/周尾跨到相邻周的尾/首可见日。拖动中卡片壳微幅呼吸缩放，内容随拖拽方向做聚焦压缩（`scale` + 偏移 `TransformOrigin` + 柔和变暗），
     并配 `MochiHaptics`（`IosLike`）越阈值与提交触感；松手后以 `DayCursor(week, day)` 为 `targetState` 做方向性景深聚焦切换
@@ -782,7 +782,7 @@ Compose UI 既不依赖 `androidx.compose.material3`，也不依赖 `androidx.co
 约定：
 
 - 图标名只在 `LitIcons` 里写一次，页面里不出现字符串字面量。写错名字在 debug 包里会抛异常，**release 包里什么也不画**，
-  所以 `app/src/test/java/com/luolit/app/icon/LitIconsTest.kt` 对着图标库真实目录逐个核对，把这类错误挡在构建阶段。
+  所以 `app/src/test/java/com/openlit/litkoi/icon/LitIconsTest.kt` 对着图标库真实目录逐个核对，把这类错误挡在构建阶段。
 - 选中态用实心、未选中用描边（iOS 习惯）：`MochiTabItem` 同时给 `selectedIcon` 和 `icon` 两个槽位，
   `LitIcon(..., filled = true)` 切到 `MochiIconStyle.Filled`。
 - `ProvideLitIcons` 把 Mochi 组件**内部**画的几个符号（搜索框放大镜、列表行 ›、返回箭头、清除按钮、勾）
@@ -919,7 +919,7 @@ adb shell am force-stop com.openlit.litkoi   # 改完必须重启进程，prefs 
 ### 7.1 版本号规范
 
 语义化三段式，只写数字，日期不进版本号：MAJOR 用于不兼容的大改、MINOR 用于新增功能、PATCH 用于修复。
-`gradle.properties` 的 `luolit.versionName` 存裸数字 `x.y.z`，GitHub tag 写成 `vx.y.z`；
+`gradle.properties` 的 `litkoi.versionName` 存裸数字 `x.y.z`，GitHub tag 写成 `vx.y.z`；
 `versionCode = MAJOR*10000 + MINOR*100 + PATCH`（`1.2.3 → 10203`），随版本号单调递增。
 
 「检查更新」＝ GitHub Releases 的 tag ⟷ 包内 `versionName` 比版本号。两者**必须同源**，
@@ -929,7 +929,7 @@ adb shell am force-stop com.openlit.litkoi   # 改完必须重启进程，prefs 
 
 | 环节 | 机制 |
 |---|---|
-| 版本号定义 | `gradle.properties` 的 `luolit.versionName` / `luolit.versionCode`，代码里只读 `BuildConfig` |
+| 版本号定义 | `gradle.properties` 的 `litkoi.versionName` / `litkoi.versionCode`，代码里只读 `BuildConfig` |
 | 发布前校验 | `checkVersionTag` 任务（`assembleRelease` 前置），格式不合规或 tag 与版本号不一致都直接失败 |
 | 选最新 release | `parseReleases` 对合规 tag（`v a.b.c`）取**版本号最大**的一条；数组顺序与 `created_at` 不参与 |
 | 同版本次序 | 重复发布同号 tag 时取发行时间更新的、带 APK 的那条 |
@@ -944,7 +944,7 @@ adb shell am force-stop com.openlit.litkoi   # 改完必须重启进程，prefs 
 
 ### 7.2 包名与 namespace 分离
 
-`namespace = com.luolit.app` 决定 R / BuildConfig / 资源类的包路径，`applicationId = com.openlit.litkoi`
+`namespace = com.openlit.litkoi` 决定 R / BuildConfig / 资源类的包路径，`applicationId = com.openlit.litkoi`
 决定安装身份。两者解耦后改包名只动一行 build 配置，不用改任何 Kotlin 代码、不用做数据迁移：
 旧包按旧 id 留在设备上，新包是全新安装（`Store` 的偏好与快照都从头开始）。
 

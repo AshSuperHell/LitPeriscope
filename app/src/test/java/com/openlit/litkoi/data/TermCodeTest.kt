@@ -1,0 +1,75 @@
+package com.openlit.litkoi.data
+
+import com.openlit.litkoi.core.model.TermCode
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TermCodeTest {
+
+    @Test
+    fun `六位数字与横线写法归一到同一个键`() {
+        assertEquals("2026-2027-S1", TermCode.key("202601"))
+        assertEquals("2026-2027-S1", TermCode.key("2026-2027-1"))
+        assertEquals("2025-2026-S2", TermCode.key("202502"))
+        assertEquals("2025-2026-S2", TermCode.key("2025-2026-2"))
+    }
+
+    @Test
+    fun `秋季学期从八月延续到次年一月`() {
+        assertEquals("202501", TermCode.ofDate(LocalDate.of(2025, 8, 1)))
+        assertEquals("202501", TermCode.ofDate(LocalDate.of(2025, 12, 25)))
+        assertEquals("202501", TermCode.ofDate(LocalDate.of(2026, 1, 22)))
+        assertEquals("202501", TermCode.ofDate(LocalDate.of(2026, 1, 31)))
+    }
+
+    @Test
+    fun `春季学期从二月到七月`() {
+        assertEquals("202502", TermCode.ofDate(LocalDate.of(2026, 2, 1)))
+        assertEquals("202502", TermCode.ofDate(LocalDate.of(2026, 7, 15)))
+    }
+
+    @Test
+    fun `六月末的考试属于当学年第二学期而不是下一学年`() {
+        val code = TermCode.ofDate(LocalDate.of(2025, 6, 30))
+        assertEquals("202402", code)
+        assertEquals("2024-2025 学年第二学期", TermCode.label(code))
+    }
+
+    @Test
+    fun `春季学期的起始日算在次年二月`() {
+        assertEquals(LocalDate.of(2024, 8, 1), TermCode.startOf("202401"))
+        assertEquals(LocalDate.of(2025, 2, 1), TermCode.startOf("202402"))
+        assertEquals(LocalDate.of(2026, 2, 1), TermCode.startOf("202502"))
+        assertEquals(TermCode.startOf("202502"), TermCode.startOf("2025-2026-2"))
+    }
+
+    @Test
+    fun `筛选胶囊用极简学期标签`() {
+        assertEquals("25–26 秋", TermCode.chipLabel("202501"))
+        assertEquals("25–26 春", TermCode.chipLabel("202502"))
+        assertEquals("25–26 春", TermCode.chipLabel("2025-2026-2"))
+        assertEquals("26–27 秋", TermCode.chipLabel("202601"))
+        assertEquals("26–27 秋", TermCode.chipLabel("2026-2027-S1"))
+        assertEquals("未知", TermCode.chipLabel("未知"))
+    }
+
+    @Test
+    fun `反推出来的学期落在自己的起止区间内`() {
+        for (date in listOf(
+            LocalDate.of(2024, 12, 19),
+            LocalDate.of(2025, 1, 10),
+            LocalDate.of(2025, 6, 30),
+            LocalDate.of(2026, 1, 22),
+            LocalDate.of(2026, 7, 1),
+        )) {
+            val code = TermCode.ofDate(date)
+            val start = TermCode.startOf(code)!!
+            val nextStart = start.plusMonths(6)
+            assertEquals("起始日反推应回到同一个学期", code, TermCode.ofDate(start))
+            assertTrue("$date 早于 $code 的起始日 $start", !date.isBefore(start))
+            assertTrue("$date 超出 $code 的区间 $nextStart", date.isBefore(nextStart))
+        }
+    }
+}

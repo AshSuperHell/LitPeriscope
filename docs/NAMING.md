@@ -123,7 +123,7 @@
 ## 6. 包与可见性
 
 ```
-com.luolit.app
+com.openlit.litkoi
 ├── data/          Controller + 平台能力（依赖 Android）
 ├── model/         UI 状态模型（零 Android 依赖，可纯 JVM 单测）
 ├── feature/<x>/   独立功能切片：Screen + Mapper + UiState + ViewModel
@@ -133,7 +133,7 @@ com.luolit.app
 └── login/         内置 WebView 登录
 ```
 
-- `feature/*` **不许** `import com.luolit.app.data`（`FeatureBoundaryTest` 守着）。需要存储时由 ViewModel 注入端口。
+- `feature/*` **不许** `import com.openlit.litkoi.data`（`FeatureBoundaryTest` 守着）。需要存储时由 ViewModel 注入端口。
 - 默认可见性 `internal` 或 `private`；`public` 只在**跨模块**需要时使用。
 - 一个包里的类互相引用是正常的；跨包引用要能说清为什么。
 
@@ -155,7 +155,7 @@ com.luolit.app
 
 ## 8. 机器检查
 
-`app/src/test/java/com/luolit/app/NamingConventionTest.kt` 扫描源码，守下面几条。
+`app/src/test/java/com/openlit/litkoi/NamingConventionTest.kt` 扫描源码，守下面几条。
 **这些是硬约束，违反就红**：
 
 1. 源码目录里不存在 `.java` 文件。

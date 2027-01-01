@@ -26,7 +26,7 @@ import uuid
 from pathlib import Path
 
 API_BASE = "https://gitee.com/api/v5"
-USER_AGENT = "luolit-release-sync"
+USER_AGENT = "litkoi-release-sync"
 RETRYABLE_HTTP_STATUSES = {408, 429, 500, 502, 503, 504}
 UPLOAD_MAX_ATTEMPTS = 2
 UPLOAD_BACKOFF_SECONDS = (5, 15)
@@ -46,7 +46,7 @@ def build_multipart(
     content_type: str = "application/vnd.android.package-archive",
 ) -> tuple[bytes, str]:
     """构造 multipart/form-data 请求体与对应的 Content-Type 头。"""
-    boundary = f"----LuolitBoundary{uuid.uuid4().hex}"
+    boundary = f"----LitkoiBoundary{uuid.uuid4().hex}"
     chunks: list[bytes] = []
 
     for name, value in fields.items():

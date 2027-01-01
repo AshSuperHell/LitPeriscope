@@ -33,7 +33,7 @@
 洛阳理工学院教务客户端。Kotlin 能力层（`core/`）+ Jetpack Compose 原生界面（Mochi）+ Glance 桌面小组件。
 **只读访问教务接口，不修改任何教务数据。**
 
-当前 `versionName` 见 `gradle.properties` 的 `luolit.versionName`（唯一来源，别在别处写死）。
+当前 `versionName` 见 `gradle.properties` 的 `litkoi.versionName`（唯一来源，别在别处写死）。
 
 ## 构建与测试
 
@@ -53,7 +53,7 @@ Windows PowerShell 把 `./gradlew` 换成 `.\gradlew.bat`；插件的 `--console
 
 ```
 LocalDevelopment/
-├── secrets/       # keystore.properties + keystore/luoli.jks（签名密钥，别复制回仓库）
+├── secrets/       # keystore.properties + keystore/lit-koi.jks（签名密钥，别复制回仓库）
 ├── vendor/        # mochi-compose 组件库源码，只作查阅，不参与构建
 ├── screenshots/   # 历史界面截图
 ├── builds/        # 已发布的历史 APK
@@ -73,7 +73,7 @@ LocalDevelopment/
 |---|---|
 | `NamingConventionTest` | 无 `.java`、文件名 PascalCase、无 `I` 前缀、无 `Manager/Helper/Util` 后缀、`model` 下 `*UiState` |
 | `MochiUiConventionTest` | 不许 `import androidx.compose.material*` |
-| `FeatureBoundaryTest` | `feature/` 不许 `import com.luolit.app.data` |
+| `FeatureBoundaryTest` | `feature/` 不许 `import com.openlit.litkoi.data` |
 | `EventConsumerTest` | `AppEvents` 有人 `emit(` 就必须有 `collect` |
 | `PushedPageEntryTest` | 每个推入页都要有可达入口 |
 | `SettingsActionsWiringTest` | `SettingsActions` 的每个方法在 `feature/settings/` 里都有调用点（**先剥掉 `PreviewActions`** —— 那里的 `= Unit` 会让零调用看起来像有引用） |
@@ -101,10 +101,10 @@ LocalDevelopment/
 
 | 变量 | 内容 |
 |---|---|
-| `LUOLIT_KEYSTORE_BASE64` | `luoli.jks` 的 base64（`base64 -w0 luoli.jks`） |
-| `LUOLIT_KEYSTORE_PASSWORD` | keystore 密码 |
-| `LUOLIT_KEY_ALIAS` | `luolit` |
-| `LUOLIT_KEY_PASSWORD` | key 密码（与 keystore 相同） |
+| `LITKOI_KEYSTORE_BASE64` | `lit-koi.jks` 的 base64（`base64 -w0 lit-koi.jks`） |
+| `LITKOI_KEYSTORE_PASSWORD` | keystore 密码 |
+| `LITKOI_KEY_ALIAS` | `litkoi` |
+| `LITKOI_KEY_PASSWORD` | key 密码（与 keystore 相同） |
 
 少配签名变量不会失败，只是产出未签名包。
 **任何情况下都不要把 `.jks` 或密码提交进仓库** —— `.gitignore` 只是兜底，不是许可。
@@ -136,9 +136,9 @@ GITEE_TOKEN="$(cat DevFile/secrets/gitee-token)" \
 - **只有维护者打 tag。** 协作者推分支、开 PR，`v*` tag 由发版人一个人打。
   GitHub 的 Write 权限本身允许推 tag，要限制就在 Settings → Rules → Rulesets
   新建 tag ruleset，目标 `v*`，只允许管理员创建。
-- **版本号归当次发版人，Agent 不得自行决定。** `luolit.versionName` / `versionCode` 一次提交改完；
+- **版本号归当次发版人，Agent 不得自行决定。** `litkoi.versionName` / `versionCode` 一次提交改完；
   两个人同时改必然冲突，也必然有一个 tag 对不上 `checkVersionTag`。
-- **签名密钥不在任何人的本机流转。** 只以 base64 存在 Secrets；协作者本地不需要 `luoli.jks`，
+- **签名密钥不在任何人的本机流转。** 只以 base64 存在 Secrets；协作者本地不需要 `lit-koi.jks`，
   也不需要知道密码。fork 来的 PR 拿不到 Secrets，这是 GitHub 默认行为，别去关。
 - **并发发版靠 tag 唯一性排队**：后推的 tag 会被远端拒绝，不需要额外加锁。
 - **想测但不发版**：在 Actions 里手动 `Run workflow`（`workflow_dispatch`），

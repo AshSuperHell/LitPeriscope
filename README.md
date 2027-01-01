@@ -4,7 +4,7 @@
 
 洛阳理工学院教务客户端。采用 **Kotlin 能力层 + Jetpack Compose（mochi-compose）原生表现层 + Glance 桌面小组件**架构，只读访问教务接口，不修改任何教务数据。
 
-> 当前版本见 `gradle.properties` 的 `luolit.versionName`（唯一来源，本文不重复写）。
+> 当前版本见 `gradle.properties` 的 `litkoi.versionName`（唯一来源，本文不重复写）。
 >
 > 界面状态：旧 Web 主界面与 M3E 主题已删除，**界面全部原生**：底部 5 个标签页（概览 / 课表 / 学业 / 成绩 / 校园生活），推入页含设置、澡堂、签到与查寝、充电桩与校历。登录页采用原生表单 + 离屏 WebView 完成统一认证与滑块，并保留网页登录兜底 —— 学校页面随时会改。
 
@@ -161,7 +161,7 @@
 ## 仓库结构
 
 ```
-app/src/main/java/com/luolit/app/
+app/src/main/java/com/openlit/litkoi/
 ├── data/       # app 侧存储、业务编排与平台能力
 │   ├── AppContainer.kt    # 手写 DI 容器
 │   ├── Store.kt           # 缓存数据门面

@@ -116,7 +116,7 @@
              否则两个一模一样的「课表」图标，用户根本不知道该拖哪个。 -->
         <!-- 课表小组件（双列）：窄了单列、宽了并排两列 -->
         <receiver
-            android:name="com.luolit.app.widget.ScheduleWidgetReceiver"
+            android:name="com.openlit.litkoi.widget.ScheduleWidgetReceiver"
             android:exported="true"
             android:label="@string/widget_schedule_dual">
             <intent-filter>
@@ -129,7 +129,7 @@
 
         <!-- 课表小组件（单列）：尺寸固定，永远一列 -->
         <receiver
-            android:name="com.luolit.app.widget.ScheduleSingleWidgetReceiver"
+            android:name="com.openlit.litkoi.widget.ScheduleSingleWidgetReceiver"
             android:exported="true"
             android:label="@string/widget_schedule_single">
             <intent-filter>
@@ -142,42 +142,42 @@
 
         <!-- 统一身份后台保活定期探针（AlarmManager 接收器 + 兼容旧版 JobScheduler 迁移） -->
         <receiver
-            android:name="com.luolit.app.notify.KeepAliveReceiver"
+            android:name="com.openlit.litkoi.notify.KeepAliveReceiver"
             android:exported="false" />
 
         <service
-            android:name="com.luolit.app.notify.KeepAliveProbeJob"
+            android:name="com.openlit.litkoi.notify.KeepAliveProbeJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- 课前 15 分钟提醒闹钟接收器 -->
         <receiver
-            android:name="com.luolit.app.notify.ClassReminderReceiver"
+            android:name="com.openlit.litkoi.notify.ClassReminderReceiver"
             android:exported="false" />
 
         <!-- 考勤日 20:35 智能查寝提醒闹钟接收器 -->
         <receiver
-            android:name="com.luolit.app.notify.CheckinReminderReceiver"
+            android:name="com.openlit.litkoi.notify.CheckinReminderReceiver"
             android:exported="false" />
 
         <!-- 澡堂预约码通知栏「取消预约」动作接收器 -->
         <receiver
-            android:name="com.luolit.app.notify.BathNotificationActionReceiver"
+            android:name="com.openlit.litkoi.notify.BathNotificationActionReceiver"
             android:exported="false" />
 
         <!-- 澡堂预约码自动取消轮询闹钟接收器 -->
         <receiver
-            android:name="com.luolit.app.notify.BathAutoCancelReceiver"
+            android:name="com.openlit.litkoi.notify.BathAutoCancelReceiver"
             android:exported="false" />
 
         <!-- 应用更新下载通知栏「取消下载」动作接收器 -->
         <receiver
-            android:name="com.luolit.app.notify.UpdateNotificationActionReceiver"
+            android:name="com.openlit.litkoi.notify.UpdateNotificationActionReceiver"
             android:exported="false" />
 
         <!-- 开机/改时区/权限变更后重排课前提醒与保活探针 -->
         <receiver
-            android:name="com.luolit.app.notify.BootReceiver"
+            android:name="com.openlit.litkoi.notify.BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

@@ -47,7 +47,7 @@
 
 - **一条规则写清三件事**：为什么、对应哪个文件/函数、怎么验证（测试或 `grep`）。
 - **行号会漂，函数名和路径不会**。引用源码优先写文件名 + 函数名，不写行号。
-- **不重复版本号**。版本唯一来源是 `gradle.properties` 的 `luolit.versionName`，文档里只写「见该文件」。
+- **不重复版本号**。版本唯一来源是 `gradle.properties` 的 `litkoi.versionName`，文档里只写「见该文件」。
 - **不复制规则**。`AGENTS.md` 是约束唯一入口，`CLAUDE.md` 只做索引；其他文档引用它，不重写一遍。
 - **历史与现状分家**：已修内容进 `HISTORY.md`，性能基线进 `PERFORMANCE.md`，`DEFECTS.md` 只留现在不对的东西。
 
@@ -57,7 +57,7 @@
 `docs/README.md` 覆盖 `docs/` 下所有文档。改完文档后跑：
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests "com.luolit.app.DocLinkTest"
+./gradlew :app:testDebugUnitTest --tests "com.openlit.litkoi.DocLinkTest"
 ```
 
 它不能判断语义是否过期（行号会漂、函数名不会），也不能替代架构约束单测

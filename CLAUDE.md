@@ -20,8 +20,8 @@
 洛阳理工学院教务客户端（洛理Lite）。Kotlin 能力层 + Jetpack Compose（Mochi）+ Glance 桌面小组件。
 **只读访问教务接口，不修改任何教务数据。**
 
-- 版本号唯一来源：`gradle.properties` 的 `luolit.versionName` / `luolit.versionCode`，代码只读 `BuildConfig`。
-- `namespace = com.luolit.app`（R / BuildConfig 包路径），`applicationId = com.openlit.litkoi`（安装身份），两者刻意分离。
+- 版本号唯一来源：`gradle.properties` 的 `litkoi.versionName` / `litkoi.versionCode`，代码只读 `BuildConfig`。
+- `namespace = com.openlit.litkoi`（R / BuildConfig 包路径），`applicationId = com.openlit.litkoi`（安装身份），两者刻意分离。
 
 ## 构建与测试
 
@@ -35,13 +35,13 @@
 Windows PowerShell 用 `.\gradlew.bat`。跑单个测试类：
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests "com.luolit.app.NamingConventionTest"
+./gradlew :app:testDebugUnitTest --tests "com.openlit.litkoi.NamingConventionTest"
 ```
 
 ## 架构（只记方向）
 
 `:app` → `:core:data` → `:core:model`；`:app` → `:core:designsystem`。反向依赖不允许。
-`feature/` 是 `:app` 内的包，不是 Gradle 模块；`feature/` 不许 `import com.luolit.app.data`。
+`feature/` 是 `:app` 内的包，不是 Gradle 模块；`feature/` 不许 `import com.openlit.litkoi.data`。
 细节、导航、三种存储、扩展点全部在 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 ## 发版
