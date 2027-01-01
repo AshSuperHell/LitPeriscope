@@ -265,6 +265,7 @@ private fun CalendarMonthCard(
                     maxLines = 1,
                     modifier = Modifier.width(WeekColumnWidth),
                 )
+                WeekDateDivider(height = 16.dp)
                 WeekdayHeaders.forEachIndexed { index, label ->
                     Text(
                         text = label,
@@ -351,6 +352,7 @@ private fun CalendarWeekRow(
             maxLines = 1,
             modifier = Modifier.width(WeekColumnWidth),
         )
+        WeekDateDivider(height = 24.dp)
         row.days.forEach { cell ->
             val date = cell.date
             if (date == null) {
@@ -420,6 +422,16 @@ private fun CalendarWeekRow(
             }
         }
     }
+}
+
+@Composable
+private fun WeekDateDivider(height: androidx.compose.ui.unit.Dp) {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(height)
+            .background(MochiTheme.colorScheme.outlineVariant),
+    )
 }
 
 private fun buildSelectedDateLabel(
