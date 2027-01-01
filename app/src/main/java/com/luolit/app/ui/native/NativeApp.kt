@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
+import com.luolit.app.feature.attendance.AttendanceActions
+import com.luolit.app.feature.attendance.AttendanceUiState
 import com.luolit.app.feature.bath.BathActions
 import com.luolit.app.feature.bath.BathScreen
 import com.luolit.app.feature.bath.BathUiState
@@ -113,6 +115,8 @@ fun NativeApp(
     bathActions: BathActions,
     checkinState: CheckinUiState,
     checkinActions: CheckinActions,
+    attendanceState: AttendanceUiState,
+    attendanceActions: AttendanceActions,
     chargerState: ChargerListUiState,
     chargerDetailState: ChargerDetailUiState,
     chargerActions: ChargerActions,
@@ -269,10 +273,15 @@ fun NativeApp(
             }
 
             route == CheckinRoute -> {
-                LaunchedEffect(Unit) { checkinActions.refresh() }
+                LaunchedEffect(Unit) {
+                    checkinActions.refresh()
+                    attendanceActions.refresh()
+                }
                 CheckinScreen(
                     state = checkinState,
                     actions = checkinActions,
+                    attendanceState = attendanceState,
+                    attendanceActions = attendanceActions,
                 )
             }
 
@@ -372,10 +381,12 @@ fun NativeApp(
                             LaunchedEffect(Unit) {
                                 bathActions.refresh()
                                 checkinActions.refresh()
+                                attendanceActions.refresh()
                             }
                             CampusScreen(
                                 bathState = bathState,
                                 checkinState = checkinState,
+                                attendanceState = attendanceState,
                                 onOpenBath = { nav.push(BathRoute) },
                                 onOpenCheckin = { nav.push(CheckinRoute) },
                                 onOpenChargers = { nav.push(ChargersRoute) },
@@ -384,6 +395,7 @@ fun NativeApp(
                                 onRefresh = {
                                     bathActions.refresh()
                                     checkinActions.refresh()
+                                    attendanceActions.refresh()
                                 },
                             )
                         }

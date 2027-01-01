@@ -36,6 +36,8 @@ class LogoutScopeTest {
         store.session.cookie = "JSESSIONID=JW"
         store.session.cardCookie = "JSESSIONID=CARD"
         store.session.zhydCookie = "JSESSIONID=POWER"
+        store.session.xsfwCookie = "JSESSIONID=XSFW; _WEU=CHECKIN"
+        store.session.attendanceCookie = "JSESSIONID=XSFW; _WEU=ATTENDANCE"
         store.powerBuilding = "子衿公寓"
         store.powerRoom = "子衿楼-220"
         store.powerKwh = "116.07"
@@ -57,6 +59,8 @@ class LogoutScopeTest {
         assertTrue(store.session.cookie.isBlank())
         assertTrue(store.session.cardCookie.isBlank())
         assertTrue(store.session.zhydCookie.isBlank())
+        assertTrue(store.session.xsfwCookie.isBlank())
+        assertTrue("退出统一身份要清掉签到会话", store.session.attendanceCookie.isBlank())
         assertTrue(store.powerRoom.isBlank())
         assertTrue(store.powerKwh.isBlank())
         assertEquals(PowerUiState(), container.power.ui.value)
@@ -80,6 +84,7 @@ class LogoutScopeTest {
         assertTrue(store.preference.checkinReminderOn)
         assertTrue(store.preference.classReminderOn)
         assertTrue(store.preference.keepAliveOn)
+        assertTrue("只退出教务不应清掉签到会话", store.session.attendanceCookie.isNotBlank())
     }
 
     @Test
@@ -92,6 +97,7 @@ class LogoutScopeTest {
 
         assertFalse("退出统一身份后查寝提醒必须关掉", store.preference.checkinReminderOn)
         assertEquals(0L, store.preference.checkinReminderNextAt)
+        assertTrue("退出统一身份后签到会话也要清掉", store.session.attendanceCookie.isBlank())
     }
 
     @Test
@@ -100,6 +106,7 @@ class LogoutScopeTest {
         vm.fullLogout()
 
         assertTrue(store.session.cookie.isBlank())
+        assertTrue("完全退出要清掉签到会话", store.session.attendanceCookie.isBlank())
         assertTrue(store.preference.davUser.isBlank())
         assertFalse(store.preference.davHasPassword)
         assertEquals(Phase.NeedLogin, container.edu.ui.value.phase)

@@ -11,6 +11,8 @@ import com.luolit.app.core.model.Week
 import com.luolit.app.core.model.WeekDay
 import com.luolit.app.model.BathUiState
 import com.luolit.app.model.CardUiState
+import com.luolit.app.model.AttendanceTaskUiState
+import com.luolit.app.model.AttendanceUiState
 import com.luolit.app.model.CheckinUiState
 import com.luolit.app.model.NameMode
 import com.luolit.app.model.PowerUiState
@@ -97,6 +99,7 @@ class OverviewMapperTest {
         power: PowerUiState = PowerUiState(),
         bath: BathUiState = BathUiState(),
         checkin: CheckinUiState = CheckinUiState(),
+        attendance: AttendanceUiState = AttendanceUiState(),
         manualExams: List<Exam> = emptyList(),
         nowMinute: Int = minute(8, 0),
         readOnly: Boolean = false,
@@ -114,6 +117,7 @@ class OverviewMapperTest {
         power = power,
         bath = bath,
         checkin = checkin,
+        attendance = attendance,
         manualExams = manualExams,
         isLoading = isLoading,
         isRefreshing = isRefreshing,
@@ -635,6 +639,54 @@ class OverviewMapperTest {
         val card = s.cards.filterIsInstance<OverviewCardUi.Checkin>().single()
         assertTrue(card.signed)
         assertEquals("已签到", card.statusText)
+    }
+
+    @Test
+    fun `只有签到数据时也画合并卡并显示签到状态`() {
+        val attendance = AttendanceUiState(
+            bound = true,
+            loaded = true,
+            tasks = listOf(
+                AttendanceTaskUiState(
+                    rwbh = "R1",
+                    title = "元旦打卡",
+                    todayNeeded = true,
+                    inWindow = true,
+                ),
+            ),
+        )
+        val s = state(attendance = attendance)
+        val card = s.cards.filterIsInstance<OverviewCardUi.Checkin>().single()
+        assertEquals("", card.statusText)
+        assertEquals("待签到", card.attendanceStatusText)
+        assertFalse(card.signed)
+    }
+
+    @Test
+    fun `查寝与签到同时存在时合并卡两块都有`() {
+        val attendance = AttendanceUiState(
+            bound = true,
+            loaded = true,
+            tasks = listOf(
+                AttendanceTaskUiState(
+                    rwbh = "R1",
+                    title = "元旦打卡",
+                    todayNeeded = true,
+                    inWindow = true,
+                    signed = true,
+                    signedAt = "17:48:20",
+                ),
+            ),
+        )
+        val s = state(
+            checkin = CheckinUiState(bound = true, loaded = true, hasQd = true, qdsj = "21:03"),
+            attendance = attendance,
+        )
+        val card = s.cards.filterIsInstance<OverviewCardUi.Checkin>().single()
+        assertEquals("已签到", card.statusText)
+        assertEquals("已签到", card.attendanceStatusText)
+        assertTrue(card.attendanceSigned)
+        assertEquals("17:48:20", card.attendanceAt)
     }
 
     @Test

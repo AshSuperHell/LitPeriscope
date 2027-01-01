@@ -5,7 +5,7 @@ enum class OverviewSection(val label: String) {
     Card("校园卡余额"),
     Power("寝室电费"),
     Bath("澡堂用水码"),
-    Checkin("智能查寝"),
+    Checkin("签到与查寝"),
     Exams("考试倒计时"),
     Homework("待完成作业"),
     Semester("学期进度"),

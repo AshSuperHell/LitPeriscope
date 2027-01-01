@@ -11,6 +11,7 @@ import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.icon.LitSettingsButton
 import com.luolit.app.core.designsystem.theme.LitTheme
+import com.luolit.app.feature.attendance.AttendanceUiState
 import com.luolit.app.feature.bath.BathUiState
 import com.luolit.app.feature.checkin.CheckinUiState
 import kotlinx.coroutines.flow.first
@@ -28,13 +29,16 @@ fun CampusScreen(
     onOpenChargers: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    attendanceState: AttendanceUiState = AttendanceUiState(),
     onRefresh: (() -> Unit)? = null,
     onOpenSchoolCalendar: () -> Unit = {},
 ) {
-    val busy = rememberUpdatedState(bathState.busy || checkinState.busy)
+    val busy = rememberUpdatedState(
+        bathState.busy || checkinState.busy || attendanceState.busy || attendanceState.signingTask != null,
+    )
     MochiLazyLargeTitleScaffold(
         title = "校园生活",
-        subtitle = "充电、用水、查寝与校历",
+        subtitle = "充电、用水、签到与校历",
         modifier = modifier,
         actions = { LitSettingsButton(onClick = onOpenSettings) },
         onRefresh = onRefresh?.let { refresh ->
@@ -54,6 +58,7 @@ fun CampusScreen(
         campusItems(
             bathState = bathState,
             checkinState = checkinState,
+            attendanceState = attendanceState,
             onOpenBath = onOpenBath,
             onOpenCheckin = onOpenCheckin,
             onOpenChargers = onOpenChargers,
@@ -65,12 +70,13 @@ fun CampusScreen(
 private fun LazyListScope.campusItems(
     bathState: BathUiState,
     checkinState: CheckinUiState,
+    attendanceState: AttendanceUiState,
     onOpenBath: () -> Unit,
     onOpenCheckin: () -> Unit,
     onOpenChargers: () -> Unit,
     onOpenSchoolCalendar: () -> Unit,
 ) {
-    val rows = CampusMapper.of(bathState, checkinState)
+    val rows = CampusMapper.of(bathState, checkinState, attendanceState)
     item(key = "campus") {
         MochiListSection {
             MochiListRow(

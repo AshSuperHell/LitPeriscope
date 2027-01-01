@@ -114,6 +114,13 @@ class SessionStore(context: Context) {
     val xsfwBound: Boolean get() = XsfwService.hasSession(xsfwCookie)
 
 
+    var attendanceCookie: String
+        get() = secret(KEY_ATTENDANCE_COOKIE)
+        set(value) { writeSecret(KEY_ATTENDANCE_COOKIE, value) }
+
+    val attendanceBound: Boolean get() = XsfwService.hasSession(attendanceCookie)
+
+
     var zhydCookie: String
         get() = secret(KEY_ZHYD_COOKIE)
         set(value) { writeSecret(KEY_ZHYD_COOKIE, value) }
@@ -133,6 +140,10 @@ class SessionStore(context: Context) {
         writeSecret(KEY_XSFW_COOKIE, "")
     }
 
+    fun clearAttendance() {
+        writeSecret(KEY_ATTENDANCE_COOKIE, "")
+    }
+
     fun clearZhyd() {
         writeSecret(KEY_ZHYD_COOKIE, "")
     }
@@ -142,7 +153,7 @@ class SessionStore(context: Context) {
     }
 
     fun clearAll() {
-        clearSecrets(listOf(KEY_COOKIE, KEY_CARD_COOKIE, KEY_XSFW_COOKIE, KEY_ZHYD_COOKIE)) {
+        clearSecrets(listOf(KEY_COOKIE, KEY_CARD_COOKIE, KEY_XSFW_COOKIE, KEY_ATTENDANCE_COOKIE, KEY_ZHYD_COOKIE)) {
             remove(KEY_EXPIRED)
             remove(KEY_EDU_CACHE_PENDING)
             remove(KEY_EDU_EVER_LOGGED_IN)
@@ -231,6 +242,7 @@ class SessionStore(context: Context) {
         const val KEY_CARD_EVER_BOUND = "cardEverBound"
         const val KEY_CAS_FINGERPRINT = "casFingerprint"
         const val KEY_XSFW_COOKIE = "xsfwCookie"
+        const val KEY_ATTENDANCE_COOKIE = "attendanceCookie"
         const val KEY_ZHYD_COOKIE = "zhydCookie"
     }
 }

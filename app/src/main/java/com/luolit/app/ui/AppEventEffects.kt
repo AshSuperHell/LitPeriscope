@@ -15,6 +15,7 @@ import com.luolit.app.data.AppContainer
 import com.luolit.app.data.AppEvent
 import com.luolit.app.login.CardPayWebActivity
 import com.luolit.app.login.CheckinWebActivity
+import com.luolit.app.ui.attendance.AttendanceViewModel
 import com.luolit.app.ui.checkin.CheckinViewModel
 import java.io.File
 import ui.feice.mochi.basic.MochiToastState
@@ -23,6 +24,7 @@ import ui.feice.mochi.basic.MochiToastState
 internal fun AppEventEffects(
     container: AppContainer,
     checkinVm: CheckinViewModel,
+    attendanceVm: AttendanceViewModel,
     toastState: MochiToastState,
 ) {
     val context = LocalContext.current
@@ -31,6 +33,12 @@ internal fun AppEventEffects(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         checkinVm.onWebResult(result.resultCode == Activity.RESULT_OK)
+    }
+
+    val attendanceWebLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        attendanceVm.onWebResult(result.resultCode == Activity.RESULT_OK)
     }
 
     val bathWebLauncher = rememberLauncherForActivityResult(
@@ -64,6 +72,13 @@ internal fun AppEventEffects(
                 is AppEvent.OpenWeb -> when (event.tag) {
                     "checkin" -> checkinWebLauncher.launch(
                         Intent(context, CheckinWebActivity::class.java),
+                    )
+
+                    "attendance" -> attendanceWebLauncher.launch(
+                        Intent(context, CheckinWebActivity::class.java)
+                            .putExtra(CheckinWebActivity.EXTRA_URL, event.url)
+                            .putExtra(CheckinWebActivity.EXTRA_TITLE, "官方签到")
+                            .putExtra(CheckinWebActivity.EXTRA_ATTENDANCE_MODE, true),
                     )
 
                     "bath" -> bathWebLauncher.launch(

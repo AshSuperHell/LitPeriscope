@@ -80,6 +80,8 @@ LocalDevelopment/
 | `CourseColorConsistencyTest` | 同一门课在课表页与小组件颜色一致 |
 | `SettingsMapperTest` | 设置项副标题 ≤ 14 汉字（超出会折行、撑高整组行高） |
 | `DocLinkTest` | 文档里的相对链接能打开、完整源码路径存在、`docs/README.md` 覆盖所有文档 |
+| `AttendanceServiceTest` | 签到接口字段与提交参数按抓包夹具解析、坐标取最近点、签到 cookie 与查寝分开 |
+| `AttendanceMapperTest` | 今日签到状态、按钮可用性、范围外允许签到与非定位任务走官方页 |
 
 ### 发版
 

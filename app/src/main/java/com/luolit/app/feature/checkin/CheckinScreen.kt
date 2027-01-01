@@ -28,6 +28,9 @@ import androidx.core.content.ContextCompat
 import com.luolit.app.core.designsystem.icon.LitIcon
 import com.luolit.app.core.designsystem.icon.LitIcons
 import com.luolit.app.core.designsystem.theme.LitTheme
+import com.luolit.app.feature.attendance.AttendanceActions
+import com.luolit.app.feature.attendance.AttendanceUiState
+import com.luolit.app.feature.attendance.attendanceItems
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.basic.MochiButton
@@ -47,15 +50,25 @@ import ui.feice.mochi.theme.MochiTheme
 fun CheckinScreen(
     state: CheckinUiState,
     actions: CheckinActions,
+    attendanceState: AttendanceUiState = AttendanceUiState(),
+    attendanceActions: AttendanceActions? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val busy = rememberUpdatedState(state.busy || state.signing)
+    val attendance = attendanceActions ?: PreviewAttendanceActions
+    val busy = rememberUpdatedState(
+        state.busy || state.signing || attendanceState.busy || attendanceState.signingTask != null,
+    )
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         //授权则立即定位，拒绝也交由 Controller 给出明确提示，避免静默无反应
         actions.locateNow()
+    }
+    val attendanceLocationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        attendance.locateNow()
     }
     val onLocateClick: () -> Unit = {
         if (hasLocationPermission(context)) {
@@ -69,12 +82,25 @@ fun CheckinScreen(
             )
         }
     }
+    val onAttendanceLocateClick: () -> Unit = {
+        if (hasLocationPermission(context)) {
+            attendance.locateNow()
+        } else {
+            attendanceLocationLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
 
     MochiLazyCompactTitleScaffold(
-        title = "查寝",
+        title = "签到",
         modifier = modifier,
         navigationIcon = { MochiBackButton() },
         onRefresh = {
+            attendance.refresh()
             actions.refresh()
             val started = withTimeoutOrNull(1_500) {
                 snapshotFlow { busy.value }.first { it }
@@ -86,7 +112,24 @@ fun CheckinScreen(
             }
         },
     ) {
-        checkinItems(state = state, actions = actions, onLocateClick = onLocateClick)
+        if (!state.bound && !attendanceState.bound) {
+            item(key = "checkin-unbound") {
+                MochiEmptyState(
+                    title = "还没绑定统一身份",
+                    message = "签到与查寝用的是校园卡那份登录。到「设置 → 账户 → 统一身份」绑一次就行。",
+                    icon = { LitIcon(LitIcons.Card, size = 40.dp) },
+                )
+            }
+        } else {
+            attendanceItems(
+                state = attendanceState,
+                actions = attendance,
+                onLocateClick = onAttendanceLocateClick,
+            )
+            if (state.bound) {
+                checkinItems(state = state, actions = actions, onLocateClick = onLocateClick)
+            }
+        }
     }
 }
 
@@ -109,31 +152,10 @@ private fun LazyListScope.checkinItems(
 ) {
     val message = state.message
 
-    if (!state.bound) {
-        if (message != null) {
-            item(key = "checkin-message") {
-                MochiListSection {
-                    MochiListRow(
-                        title = message,
-                        subtitle = if (state.messageErr) "再试一次，或者下拉刷新看看现在的状态" else null,
-                        leading = { LitIcon(if (state.messageErr) LitIcons.Warning else LitIcons.Success) },
-                        onClick = actions::dismissMessage,
-                    )
-                }
-            }
-        }
-        item(key = "checkin-unbound") {
-            MochiEmptyState(
-                title = "还没绑定统一身份",
-                message = "查寝用的是校园卡那份登录。到「设置 → 账户 → 统一身份」绑一次就行。",
-                icon = { LitIcon(LitIcons.Card, size = 40.dp) },
-            )
-        }
-        return
-    }
+    if (!state.bound) return
 
     item(key = "checkin-status") {
-        MochiListSection(header = "今日状态") {
+        MochiListSection(header = "查寝状态") {
             if (message != null) {
                 MochiListRow(
                     title = message,
@@ -154,7 +176,7 @@ private fun LazyListScope.checkinItems(
     }
 
     item(key = "checkin-location") {
-        MochiListSection(header = "签到位置", footer = CheckinMapper.footerOf(state)) {
+        MochiListSection(header = "查寝位置", footer = CheckinMapper.footerOf(state)) {
             if (state.distanceMeters != null) {
                 MochiListRow(
                     title = state.nearestName.ifBlank { "最近签到点" },
@@ -301,6 +323,14 @@ private object PreviewCheckinActions : CheckinActions {
     override fun locateNow() = Unit
     override fun refresh() = Unit
     override fun openOfficial() = Unit
+    override fun dismissMessage() = Unit
+}
+
+private object PreviewAttendanceActions : AttendanceActions {
+    override fun refresh() = Unit
+    override fun locateNow() = Unit
+    override fun sign(rwbh: String) = Unit
+    override fun openOfficial(rwbh: String?) = Unit
     override fun dismissMessage() = Unit
 }
 

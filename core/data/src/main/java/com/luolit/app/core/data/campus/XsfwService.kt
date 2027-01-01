@@ -314,10 +314,10 @@ object XsfwService {
         }
     }
 
-    fun httpStatusException(code: Int): ApiException = when {
-        code == 401 || code == 403 -> ApiException(true, "查寝登录已失效（HTTP $code）")
-        isTransientGatewayCode(code) -> ApiException(false, "查寝服务高峰拥堵（HTTP $code），请稍后重试")
-        else -> ApiException(false, "查寝服务返回 HTTP $code")
+    fun httpStatusException(code: Int, serviceLabel: String = "查寝"): ApiException = when {
+        code == 401 || code == 403 -> ApiException(true, "${serviceLabel}登录已失效（HTTP $code）")
+        isTransientGatewayCode(code) -> ApiException(false, "${serviceLabel}服务高峰拥堵（HTTP $code），请稍后重试")
+        else -> ApiException(false, "${serviceLabel}服务返回 HTTP $code")
     }
 
     private fun isTransientGatewayCode(code: Int): Boolean = code == 502 || code == 503 || code == 504
@@ -459,22 +459,24 @@ object XsfwService {
         }
     }
 
-    private fun postForm(
+    internal fun postJsonWithCookie(
         url: String,
         cookie: String,
         jsonParams: String,
+        referer: String = CHECKIN_PAGE_URL,
+        serviceLabel: String = "查寝",
         retryOnGatewayError: Boolean = false,
         logAuthError: Boolean = true,
-    ): String {
+    ): Pair<String, String> {
         if (!hasSession(cookie)) {
-            throw ApiException(true, "查寝未登录")
+            throw ApiException(true, "${serviceLabel}未登录")
         }
         val body = LitHttp.text("data=" + URLEncoder.encode(jsonParams, "UTF-8"), "text/plain;charset=UTF-8")
         val request = LitHttp.request(
             url = url,
             method = "POST",
             body = body,
-            headers = API_HEADERS + mapOf("Cookie" to cookie),
+            headers = API_HEADERS + mapOf("Referer" to referer, "Cookie" to cookie),
         )
         var attempt = 0
         while (true) {
@@ -493,29 +495,45 @@ object XsfwService {
                                 "body=${AuthLog.sanitizeMessage(snippet)}",
                         )
                     }
-                    throw ApiException(true, "查寝登录已失效")
+                    throw ApiException(true, "${serviceLabel}登录已失效")
                 }
                 if (code !in 200..299) {
                     AuthLog.record("XsfwService", "post http-err code=$code ms=$ms")
                     if (retryOnGatewayError && isTransientGatewayCode(code) && attempt == 0) {
                         return@use null
                     }
-                    throw httpStatusException(code)
+                    throw httpStatusException(code, serviceLabel)
                 }
                 val text = resp.body.string()
                 if (text.contains(CAS_HOST) || !text.trimStart().startsWith("{")) {
                     if (logAuthError) {
                         AuthLog.record("XsfwService", "post non-json code=$code ms=$ms keys=${AuthLog.cookieKeys(cookie)}")
                     }
-                    throw ApiException(true, "查寝登录已失效")
+                    throw ApiException(true, "${serviceLabel}登录已失效")
                 }
-                text
+                text to mergeSetCookie(cookie, resp.headers("Set-Cookie"))
             }
             if (result != null) return result
             attempt++
             Thread.sleep(GATEWAY_RETRY_DELAY_MS)
         }
     }
+
+    private fun postForm(
+        url: String,
+        cookie: String,
+        jsonParams: String,
+        retryOnGatewayError: Boolean = false,
+        logAuthError: Boolean = true,
+    ): String = postJsonWithCookie(
+        url = url,
+        cookie = cookie,
+        jsonParams = jsonParams,
+        referer = CHECKIN_PAGE_URL,
+        serviceLabel = "查寝",
+        retryOnGatewayError = retryOnGatewayError,
+        logAuthError = logAuthError,
+    ).first
 
     private fun transformLat(x: Double, y: Double): Double {
         var r = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * sqrt(abs(x))

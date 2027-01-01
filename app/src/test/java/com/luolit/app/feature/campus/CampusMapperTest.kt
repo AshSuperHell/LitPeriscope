@@ -1,5 +1,7 @@
 package com.luolit.app.feature.campus
 
+import com.luolit.app.feature.attendance.AttendanceTaskUi
+import com.luolit.app.feature.attendance.AttendanceUiState
 import com.luolit.app.feature.bath.ActiveOrderUi
 import com.luolit.app.feature.bath.BathUiState
 import com.luolit.app.feature.bath.BathroomUi
@@ -7,13 +9,17 @@ import com.luolit.app.feature.checkin.CheckinUiState
 import com.luolit.app.feature.checkin.SignMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 //「校园生活」两个入口：都只占一行，状态收进行尾值，避免带副标题时右侧箭头与标题错位。
 class CampusMapperTest {
 
-    private fun rows(bath: BathUiState = BathUiState(), checkin: CheckinUiState = CheckinUiState()) =
-        CampusMapper.of(bath, checkin).associateBy { it.key }
+    private fun rows(
+        bath: BathUiState = BathUiState(),
+        checkin: CheckinUiState = CheckinUiState(),
+        attendance: AttendanceUiState = AttendanceUiState(),
+    ) = CampusMapper.of(bath, checkin, attendance).associateBy { it.key }
 
     @Test
     fun `两个入口都在且用水服务已改名`() {
@@ -119,5 +125,61 @@ class CampusMapperTest {
         val row = rows(checkin = CheckinUiState(bound = false, statusText = "当前不可签到"))
             .getValue("campus-checkin")
         assertNull(row.value)
+    }
+
+    @Test
+    fun `合并入口同时显示查寝与签到摘要`() {
+        val attendance = AttendanceUiState(
+            bound = true,
+            loaded = true,
+            tasks = listOf(
+                AttendanceTaskUi(
+                    rwbh = "R1",
+                    title = "元旦打卡",
+                    timeRange = "11:00 - 23:00",
+                    methodLabel = "定位签到",
+                    statusText = "待签到",
+                    statusDetail = "",
+                    canSign = true,
+                    nativeLocationOnly = true,
+                    inRange = true,
+                    buttonLabel = "一键签到",
+                    buttonEnabled = true,
+                ),
+            ),
+        )
+        val row = rows(
+            checkin = CheckinUiState(
+                bound = true,
+                loaded = true,
+                statusText = "未到时段",
+            ),
+            attendance = attendance,
+        ).getValue("campus-checkin")
+        assertEquals("签到与查寝", row.title)
+        assertEquals("查寝未到 · 签到待签", row.value)
+    }
+
+    @Test
+    fun `只有签到时入口也能显示状态`() {
+        val attendance = AttendanceUiState(
+            bound = true,
+            loaded = true,
+            tasks = listOf(
+                AttendanceTaskUi(
+                    rwbh = "R1",
+                    title = "元旦打卡",
+                    timeRange = "11:00 - 23:00",
+                    methodLabel = "定位签到",
+                    statusText = "已签到",
+                    statusDetail = "",
+                    signed = true,
+                    buttonLabel = "今天已签到",
+                ),
+            ),
+        )
+        val row = rows(attendance = attendance).getValue("campus-checkin")
+        assertEquals("签到与查寝", row.title)
+        assertTrue(row.value == "签到已签")
     }
 }

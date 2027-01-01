@@ -327,6 +327,7 @@ class DavStoreTest {
         val store = Store(context)
         store.session.zhydCookie = "JSESSIONID=ZHYD"
         store.session.xsfwCookie = "JSESSIONID=XSFW"
+        store.session.attendanceCookie = "JSESSIONID=ATT"
         store.powerBuilding = "开元 2 号楼"
         store.powerRoom = "2-305"
         store.powerKwh = "42.30"
@@ -372,5 +373,6 @@ class DavStoreTest {
         assertEquals("已签到", target.checkinLastStatus)
         assertEquals("导入电费不能带入会话 cookie", "", target.session.zhydCookie)
         assertEquals("导入查寝不能带入会话 cookie", "", target.session.xsfwCookie)
+        assertEquals("导入签到不能带入会话 cookie", "", target.session.attendanceCookie)
     }
 }

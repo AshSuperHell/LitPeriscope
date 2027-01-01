@@ -99,7 +99,7 @@ object SettingsMapper {
                 add(
                     SettingsRowUi.Action(
                         key = "life-checkin",
-                        title = "智能查寝",
+                        title = "签到与查寝",
                         onClick = onOpenCheckin,
                     ),
                 )

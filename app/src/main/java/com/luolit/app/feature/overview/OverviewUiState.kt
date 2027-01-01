@@ -104,6 +104,9 @@ sealed interface OverviewCardUi {
         val signed: Boolean,
         val signedAt: String,
         val distance: String,
+        val attendanceStatusText: String = "",
+        val attendanceSigned: Boolean = false,
+        val attendanceAt: String = "",
     ) : OverviewCardUi {
         override val section: OverviewSection get() = OverviewSection.Checkin
     }

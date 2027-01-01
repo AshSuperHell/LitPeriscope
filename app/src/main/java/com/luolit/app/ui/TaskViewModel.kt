@@ -89,7 +89,10 @@ open class TaskViewModel(
                 container.power.fetch()
             }
         },
-        onRefreshCheckin = { container.checkin.refreshStatus() },
+        onRefreshCheckin = {
+            container.checkin.refreshStatus()
+            container.attendance.refreshStatus()
+        },
         canAutoLoginEdu = container.eduAuth::canAutoLogin,
         onTick = container.refresh::refresh,
     )
@@ -143,6 +146,7 @@ open class TaskViewModel(
             container.resetSessionBusy()
         }
         container.checkin.reset()
+        container.attendance.reset()
         store.preference.checkinReminderOn = false
         store.preference.checkinReminderNextAt = 0L
         runCatching { CheckinReminderScheduler.sync(store.appContext, store) }
@@ -163,6 +167,7 @@ open class TaskViewModel(
             return
         }
         container.checkin.reset()
+        container.attendance.reset()
         container.exams.reload()
         container.card.reset()
         container.power.reset()
@@ -244,6 +249,7 @@ open class TaskViewModel(
         container.power.reload()
         container.bath.reload()
         container.checkin.reload()
+        container.attendance.reload()
         container.appearance.reload()
         container.refresh.refresh()
         container.notify.reload()

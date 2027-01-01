@@ -13,6 +13,7 @@ import com.luolit.app.feature.overview.OverviewUiState
 import com.luolit.app.feature.overview.nowMinuteOf
 import com.luolit.app.feature.overview.overviewUiStateOf
 import com.luolit.app.model.AppearanceUiState
+import com.luolit.app.model.AttendanceUiState
 import com.luolit.app.model.BathUiState
 import com.luolit.app.model.CardUiState
 import com.luolit.app.model.CheckinUiState
@@ -37,6 +38,7 @@ class OverviewViewModel(
     power: Flow<PowerUiState>,
     bath: Flow<BathUiState>,
     checkin: Flow<CheckinUiState>,
+    attendance: Flow<AttendanceUiState> = flowOf(AttendanceUiState()),
     manualExams: Flow<List<Exam>>,
     layout: Flow<OverviewLayout>,
     appearance: Flow<AppearanceUiState>,
@@ -62,6 +64,7 @@ class OverviewViewModel(
         val power: PowerUiState,
         val bath: BathUiState,
         val checkin: CheckinUiState,
+        val attendance: AttendanceUiState,
     )
 
     private data class MiscPart(
@@ -73,7 +76,7 @@ class OverviewViewModel(
     private val eduPart: Flow<EduPart> = combine(edu, layout) { e, l -> EduPart(e, l) }
 
     private val campusPart: Flow<CampusPart> =
-        combine(card, power, bath, checkin) { c, p, b, k -> CampusPart(c, p, b, k) }
+        combine(card, power, bath, checkin, attendance) { c, p, b, k, a -> CampusPart(c, p, b, k, a) }
 
     private val miscPart: Flow<MiscPart> =
         combine(manualExams, appearance, homework) { e, a, h -> MiscPart(e, a, h) }
@@ -93,6 +96,7 @@ class OverviewViewModel(
             power = campus.power,
             bath = campus.bath,
             checkin = campus.checkin,
+            attendance = campus.attendance,
             manualExams = misc.exams,
             homeworks = misc.homework.items,
             ignoredHomeworkIds = misc.homework.ignoredIds,
@@ -129,6 +133,7 @@ class OverviewViewModel(
                 power = container.power.ui,
                 bath = container.bath.ui,
                 checkin = container.checkin.ui,
+                attendance = container.attendance.ui,
                 manualExams = container.exams.manual,
                 layout = layout,
                 appearance = container.appearance.ui,
@@ -148,6 +153,7 @@ class OverviewViewModel(
                     //避免首次或 xsfwCookie 刚被清时下拉跳过查寝导致一直不更新。
                     if (container.store.hasCampusIdentity()) {
                         container.checkin.refreshStatus()
+                        container.attendance.refreshStatus()
                     }
                 },
             ) as T

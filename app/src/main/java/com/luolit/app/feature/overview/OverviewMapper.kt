@@ -30,6 +30,7 @@ fun overviewUiStateOf(
     power: com.luolit.app.model.PowerUiState,
     bath: com.luolit.app.model.BathUiState,
     checkin: com.luolit.app.model.CheckinUiState,
+    attendance: com.luolit.app.model.AttendanceUiState = com.luolit.app.model.AttendanceUiState(),
     manualExams: List<Exam>,
     homeworks: List<ChaoxingHomework> = emptyList(),
     ignoredHomeworkIds: Set<String> = emptySet(),
@@ -60,6 +61,7 @@ fun overviewUiStateOf(
         power = power,
         bath = bath,
         checkin = checkin,
+        attendance = attendance,
         manualExams = manualExams,
         homeworks = homeworks,
         ignoredHomeworkIds = ignoredHomeworkIds,
@@ -117,6 +119,7 @@ private fun buildCards(
     power: com.luolit.app.model.PowerUiState,
     bath: com.luolit.app.model.BathUiState,
     checkin: com.luolit.app.model.CheckinUiState,
+    attendance: com.luolit.app.model.AttendanceUiState,
     manualExams: List<Exam>,
     homeworks: List<ChaoxingHomework>,
     ignoredHomeworkIds: Set<String>,
@@ -154,8 +157,8 @@ private fun buildCards(
         out += buildBath(bath = bath, today = today, nowMinute = nowMinute)
     }
 
-    if (checkin.bound && checkin.loaded) {
-        out += buildCheckin(checkin)
+    if ((checkin.bound && checkin.loaded) || (attendance.bound && attendance.loaded)) {
+        out += buildCheckin(checkin, attendance)
     }
 
     val exams = upcomingExams(
@@ -493,16 +496,47 @@ private fun parseStrictMinute(hhmm: String): Int? {
 }
 
 
-private fun buildCheckin(checkin: com.luolit.app.model.CheckinUiState): OverviewCardUi.Checkin {
+private fun buildCheckin(
+    checkin: com.luolit.app.model.CheckinUiState,
+    attendance: com.luolit.app.model.AttendanceUiState,
+): OverviewCardUi.Checkin {
     val distance = checkin.distanceMeters?.let { meters ->
         val name = checkin.nearestName.ifBlank { "签到点" }
         "距 $name $meters 米"
     }.orEmpty()
+    val attendanceText = if (attendance.bound && attendance.loaded) {
+        when {
+            attendance.tasks.isEmpty() -> "今日无任务"
+            attendance.tasks.any { it.canSign } -> "待签到"
+            attendance.tasks.all { it.signed || !it.todayNeeded || it.finished || it.blockedByLeave } ->
+                if (attendance.tasks.any { it.signed }) "已签到" else "无需签到"
+            attendance.tasks.any { it.signed } -> "部分已签"
+            else -> attendance.tasks.first().let { task ->
+                when {
+                    task.finished -> "任务已结束"
+                    task.signed -> "已签到"
+                    !task.todayNeeded -> "今日无需签到"
+                    !task.inWindow -> "未到时段"
+                    else -> "待签到"
+                }
+            }
+        }
+    } else {
+        ""
+    }
+    val attendanceAt = attendance.tasks.firstOrNull { it.signed }?.signedAt.orEmpty()
     return OverviewCardUi.Checkin(
-        statusText = checkin.statusText.ifBlank { if (checkin.hasQd || checkin.isZcgs) "已签到" else "今天还没签到" },
-        signed = checkin.hasQd || checkin.isZcgs,
+        statusText = if (checkin.bound && checkin.loaded) {
+            checkin.statusText.ifBlank { if (checkin.hasQd || checkin.isZcgs) "已签到" else "今天还没签到" }
+        } else {
+            ""
+        },
+        signed = checkin.bound && checkin.loaded && (checkin.hasQd || checkin.isZcgs),
         signedAt = checkin.qdsj,
         distance = distance,
+        attendanceStatusText = attendanceText,
+        attendanceSigned = attendance.tasks.any { it.signed },
+        attendanceAt = attendanceAt,
     )
 }
 

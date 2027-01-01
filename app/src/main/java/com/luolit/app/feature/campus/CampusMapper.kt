@@ -1,5 +1,7 @@
 package com.luolit.app.feature.campus
 
+import com.luolit.app.feature.attendance.AttendanceMapper
+import com.luolit.app.feature.attendance.AttendanceUiState
 import com.luolit.app.feature.bath.BathUiState
 import com.luolit.app.feature.checkin.CheckinUiState
 
@@ -26,19 +28,54 @@ object CampusMapper {
         )
     }
 
-    fun checkinRow(state: CheckinUiState): CampusEntryUi {
+    fun checkinRow(
+        state: CheckinUiState,
+        attendance: AttendanceUiState = AttendanceUiState(),
+    ): CampusEntryUi {
         val value = when {
-            !state.bound -> null
+            !state.bound && !attendance.bound -> null
+            attendance.bound -> combinedValue(state, attendance)
+            !state.bound -> AttendanceMapper.summaryOf(attendance)
             state.signed && state.signedAt.isNotBlank() -> "${state.signedAt} 已签到"
             else -> state.statusText.takeIf { it.isNotBlank() }
         }
         return CampusEntryUi(
             key = "campus-checkin",
-            title = "智能查寝",
+            title = "签到与查寝",
             value = value,
         )
     }
 
-    fun of(bath: BathUiState, checkin: CheckinUiState): List<CampusEntryUi> =
-        listOf(bathRow(bath), checkinRow(checkin))
+    private fun combinedValue(checkin: CheckinUiState, attendance: AttendanceUiState): String? {
+        val parts = buildList {
+            if (checkin.bound) {
+                val text = when {
+                    checkin.signed -> "已签"
+                    !checkin.loaded -> null
+                    else -> shortOf(checkin.statusText)
+                }
+                text?.let { add("查寝$it") }
+            }
+            AttendanceMapper.summaryOf(attendance)?.let { add("签到${shortOf(it)}") }
+        }
+        return parts.joinToString(" · ").takeIf { it.isNotBlank() }
+    }
+
+    private fun shortOf(text: String): String = when (text.trim()) {
+        "可立即签到", "待签到" -> "待签"
+        "已签到" -> "已签"
+        "未到时段" -> "未到"
+        "今日无需签到", "今日无任务" -> "无任务"
+        "离校请假", "已请假" -> "请假"
+        "不在名单" -> "无名单"
+        "非考勤日" -> "无考勤"
+        else -> text.trim()
+    }
+
+    fun of(
+        bath: BathUiState,
+        checkin: CheckinUiState,
+        attendance: AttendanceUiState = AttendanceUiState(),
+    ): List<CampusEntryUi> =
+        listOf(bathRow(bath), checkinRow(checkin, attendance))
 }

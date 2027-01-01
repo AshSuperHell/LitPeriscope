@@ -28,6 +28,7 @@ import com.luolit.app.ui.AppEventEffects
 import com.luolit.app.ui.LoginLaunchEffects
 import com.luolit.app.ui.RechargeSheetHost
 import com.luolit.app.ui.TaskViewModel
+import com.luolit.app.ui.attendance.AttendanceViewModel
 import com.luolit.app.ui.bath.BathViewModel
 import com.luolit.app.ui.charger.ChargerViewModel
 import com.luolit.app.ui.checkin.CheckinViewModel
@@ -109,6 +110,8 @@ class MainActivity : ComponentActivity() {
             val bathState by bathVm.ui.collectAsState()
             val checkinVm: CheckinViewModel = viewModel(factory = CheckinViewModel.factory(container))
             val checkinState by checkinVm.ui.collectAsState()
+            val attendanceVm: AttendanceViewModel = viewModel(factory = AttendanceViewModel.factory(container))
+            val attendanceState by attendanceVm.ui.collectAsState()
             val chargerVm: ChargerViewModel = viewModel(factory = ChargerViewModel.factory(container))
             val chargerState by chargerVm.ui.collectAsState()
             val chargerDetailState by chargerVm.detail.collectAsState()
@@ -136,7 +139,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val toastState = rememberMochiToastState()
-            AppEventEffects(container, checkinVm, toastState)
+            AppEventEffects(container, checkinVm, attendanceVm, toastState)
 
             LitTheme(
                 darkTheme = appearance.dark,
@@ -167,6 +170,8 @@ class MainActivity : ComponentActivity() {
                                 bathActions = bathVm.actions,
                                 checkinState = checkinState,
                                 checkinActions = checkinVm.actions,
+                                attendanceState = attendanceState,
+                                attendanceActions = attendanceVm.actions,
                                 chargerState = chargerState,
                                 chargerDetailState = chargerDetailState,
                                 chargerActions = chargerVm.actions,

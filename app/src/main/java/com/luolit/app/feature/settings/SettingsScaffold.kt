@@ -334,7 +334,7 @@ internal fun SettingsScaffold(
         visible = confirmLogoutSso,
         onDismissRequest = { confirmLogoutSso = false },
         title = "退出统一身份账户？",
-        message = "将清除统一身份登录信息、密码与校园卡、寝室电费、澡堂、查寝数据。" +
+        message = "将清除统一身份登录信息、密码与校园卡、寝室电费、澡堂、签到与查寝数据。" +
             "教务账号不受影响。",
         actions = persistentListOf(
             MochiDialogAction(

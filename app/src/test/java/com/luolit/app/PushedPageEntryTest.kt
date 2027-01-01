@@ -37,6 +37,7 @@ class PushedPageEntryTest {
         val text = nativeApp.readText()
         assertTrue("进澡堂页应触发一次 refresh", text.contains("bathActions.refresh()"))
         assertTrue("进查寝页应触发一次 refresh", text.contains("checkinActions.refresh()"))
+        assertTrue("进签到页应触发一次 refresh", text.contains("attendanceActions.refresh()"))
         assertTrue("进充电桩页应触发一次 refresh", text.contains("chargerActions.refreshIfStale()"))
     }
 
@@ -55,7 +56,8 @@ class PushedPageEntryTest {
 
         val rows = mapper.readText()
         assertTrue("缺少澡堂入口行", rows.contains("\"campus-bath\""))
-        assertTrue("缺少查寝入口行", rows.contains("\"campus-checkin\""))
+        assertTrue("缺少签到与查寝入口行", rows.contains("\"campus-checkin\""))
+        assertTrue("合并入口应包含今日签到", rows.contains("AttendanceMapper.summaryOf"))
     }
 
     @Test

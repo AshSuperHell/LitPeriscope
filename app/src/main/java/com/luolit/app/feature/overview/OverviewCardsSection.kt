@@ -601,35 +601,67 @@ internal fun CheckinCard(card: OverviewCardUi.Checkin, onOpenTarget: (OverviewTa
                 .litCardPadding()
                 .tapToActivate { onOpenTarget(OverviewTarget.Checkin) },
         ) {
-            LitCardTitle("智能查寝")
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LitIcon(
-                    name = if (card.signed) LitIcons.Success else LitIcons.Pending,
-                    size = 22.dp,
-                    tint = if (card.signed) scheme.primary else scheme.onSurfaceVariant,
-                    filled = card.signed,
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = card.statusText,
-                        style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            LitCardTitle("签到与查寝")
+            if (card.statusText.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LitIcon(
+                        name = if (card.signed) LitIcons.Success else LitIcons.Pending,
+                        size = 22.dp,
+                        tint = if (card.signed) scheme.primary else scheme.onSurfaceVariant,
+                        filled = card.signed,
                     )
-                    val sub = listOf(card.signedAt, card.distance)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · ")
-                    if (sub.isNotBlank()) {
-                        Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = sub,
-                            style = MochiTheme.textStyles.footnote,
-                            color = scheme.onSurfaceVariant,
+                            text = "查寝 · ${card.statusText}",
+                            style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val sub = listOf(card.signedAt, card.distance)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                        if (sub.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = sub,
+                                style = MochiTheme.textStyles.footnote,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            if (card.attendanceStatusText.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LitIcon(
+                        name = if (card.attendanceSigned) LitIcons.Success else LitIcons.Pending,
+                        size = 22.dp,
+                        tint = if (card.attendanceSigned) scheme.primary else scheme.onSurfaceVariant,
+                        filled = card.attendanceSigned,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "今日签到 · ${card.attendanceStatusText}",
+                            style = emph(MochiTheme.textStyles.body, FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (card.attendanceAt.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = card.attendanceAt,
+                                style = MochiTheme.textStyles.footnote,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

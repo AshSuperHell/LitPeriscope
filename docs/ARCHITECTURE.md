@@ -2,7 +2,7 @@
 
 > 适用于 `lit-koi`（洛鲤 · 洛阳理工学院教务客户端）。
 > 本文回答四个问题：代码怎么分层、依赖往哪边走、新功能该往哪加、现在欠了什么。
-> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除，全部页面原生（含充电桩、澡堂、查寝）。
+> 注：旧 Web 主界面、Vue 源码与 Neo 主题实现已删除，全部页面原生（含充电桩、澡堂、签到与查寝）。
 > 学校登录页仍保留 WebView。
 > 剩余工作与已知缺陷见 `docs/ROADMAP.md`、`docs/DEFECTS.md`，命名规则（文件 / 类型后缀 / 函数动词表）见 `docs/NAMING.md`。
 
@@ -63,6 +63,7 @@ com.luolit.app
 │   ├── XsfwWebSession.kt / ZhydWebSession.kt   统一身份换票后的 WebView 会话
 │   ├── DeviceLocation.kt
 │   ├── checkin/CheckinController.kt  智能查寝：状态、定位、签到（自有 StateFlow）
+│   ├── attendance/AttendanceController.kt  今日签到：任务、状态、定位、一键签到（独立 cookie）
 │   ├── exams/ExamController.kt       手动考试：排序规则与落盘
 │   ├── dav/DavController.kt          WebDAV 同步的界面侧编排
 │   ├── edu/                         教务刷新与登录失效
@@ -93,13 +94,14 @@ com.luolit.app
 │   ├── exams/             ExamsScreen / Mapper / UiState
 │   ├── grades/            GradesScreen / Mapper / UiState / GradesViewModel
 │   ├── campus/            CampusScreen / CampusMapper（校园生活入口）
-│   ├── checkin/           CheckinScreen / Mapper / UiState
+│   ├── checkin/           CheckinScreen / Mapper / UiState（与今日签到合并的「签到」页）
+│   ├── attendance/        AttendanceSection / Mapper / UiState
 │   ├── bath/              BathScreen / Mapper / UiState
 │   ├── charger/           ChargerScreen / ChargerDetailScreen / Mapper / UiState
 │   └── settings/          SettingsScreen / Mapper / UiState
 ├── ui/             原生表现层的公共部分与 ViewModel
 │   ├── native/            Mochi 导航壳（NativeApp：MochiTabScaffold + MochiNavHost）
-│   ├── overview/ schedule/ exams/ checkin/ bath/ charger/ settings/
+│   ├── overview/ schedule/ exams/ checkin/ attendance/ bath/ charger/ settings/
 │   │                      各页 ViewModel：只转发 Controller 的状态与意图
 │   ├── TaskViewModel.kt   跨页共享的界面状态与生命周期动作
 │   └── AutoRefreshScheduler.kt  定时刷新
@@ -113,7 +115,7 @@ core/
 │   ├── jw/                 DataService（一次刷新 = 一个 Snapshot）、JwAuth、手动考试、周次锚点、登录日志
 │   ├── card/               CardApi、充值、CardStatusService（只读卡状态查询）
 │   ├── charger/            ChargerService（cdj.topwayzk.com 公开只读接口）
-│   ├── campus/             洗浴、WaterValveService（远程水阀）、电费、查寝、用电预测
+│   ├── campus/             洗浴、WaterValveService（远程水阀）、电费、查寝、AttendanceService（今日签到）、用电预测
 │   ├── sync/               WebDav 客户端、同步包与冲突判定
 │   ├── support/            更新检查 / 公告读取
 │   ├── pref/               PreferenceStore：主题、排布、提醒开关、WebDAV 配置
@@ -134,7 +136,7 @@ core/
 | 存什么 | 位置 | 退出登录时 |
 |---|---|---|
 | 主题、页面/卡片排布、提醒开关、WebDAV 配置 | `PreferenceStore` | 保留（设备偏好），只重置与账号相关的开关 |
-| 教务/校园卡/查寝/电费 cookie、账号信息、自动登录凭证 | `SessionStore` | 全清 |
+| 教务/校园卡/查寝/签到/电费 cookie、账号信息、自动登录凭证 | `SessionStore` | 全清 |
 | 快照、手动考试、余额、电费、浴室、查寝记录 | `Store` | 全清 |
 
 三者共用同一个 `litkb` SharedPreferences 文件，所以老用户升级不需要迁移数据。
@@ -198,7 +200,7 @@ NativeApp
       ├─ "setting/<page>"           设置分组页（账户 / 外观 / 概览卡片 / 页面设置 / 提醒 / 自动刷新 / 网盘同步 / 诊断 / 关于）
       ├─ "bath"                     用水服务
       ├─ "school-calendar"          校历
-      ├─ "checkin"                  查寝详情
+      ├─ "checkin"                  签到与查寝详情（今日签到 + 智能查寝）
       ├─ "chargers"                 充电桩列表
       └─ "charger/<id>"             充电桩详情
 ```
@@ -636,6 +638,21 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 `res/xml/network_security_config.xml` 用白名单只给这两个域开口，其余仍是 `cleartextTrafficPermitted="false"`。
 **不做全局放开**：教务和更新检查走 https，没有理由让别的域名也能明文传输。
 
+#### 今日签到：与查寝合并页面，但角色 cookie 分开
+
+学工门户 `xsfw.sec.lit.edu.cn` 下有两个子系统：查寝 `swmzncqapp` 与今日签到 `swmqdzsapp`。
+两者共用同一套 CAS 登录态与 `xsfwHost`，但每个子系统会改写各自的 `_WEU` 角色 cookie；
+所以 `SessionStore` 把 `xsfwCookie`（查寝）和 `attendanceCookie`（签到）分开加密保存，
+退出统一身份或清数据时一起清掉，不能互相覆盖。
+
+- `AttendanceService` 负责签到接口：`MobileCommon/getSelRoleConfig.do` 选角色后依次调用
+  `MobileJrqdController/getJrqdList.do` 与 `getTodaySignInInfo.do`，提交走 `doSignIn.do`；
+  二维码 / 拍照 / 附加信息任务在应用内只展示状态并跳官方 `#/jrqdxq?RWBH=...`，只有纯定位任务走原生一键签到。
+- 坐标与查寝一致用百度 BD09，校验与提交字段 `SFFWN/DDDM/DDMC/QDJD/QDWD/RWBH` 照官方页面实现；
+  `SFFWWQD=1` 的任务允许在范围外提交，`SFFWWQD=0` 时超出范围直接中止。
+- 页面入口合并为「签到与查寝」一个详情页（路由仍是 `checkin`），里面依次是今日签到与智能查寝两块；
+  校园生活行尾与概览卡同时汇总两边状态，查寝 20:35 提醒保持不变，签到暂不加独立闹钟。
+
 ### 3.10 跨设备同步：为什么走 WebDAV，以及为什么不传凭据
 
 这一块替换掉了 v1.1 之前的「扫码同步」。旧做法是把**教务 cookie 本身**编码进二维码，另一台设备扫一下就沿用同一条会话。它有两个绕不过去的问题：
@@ -658,13 +675,13 @@ WebDAV 把三类业务数据分别存到用户网盘（见 `SyncChannel`）。
 已有远端文件使用强 ETag 条件写入，新文件使用 `If-None-Match: *`。
 遇到 HTTP 409 或 412 重新读取并合并。缺少强 ETag 时，每个安装实例只写自己独有的文件，读取时合并主文件和各实例文件。
 网盘数据统计也按这些文件合并后的状态显示。安装实例标识保存在不参与系统备份的本地目录。
-成绩、余额、电费、澡堂、查寝、会话与密码留在本机。不同教务账号的课表跳过同步。
+成绩、余额、电费、澡堂、签到、查寝、会话与密码留在本机。不同教务账号的课表跳过同步。
 
 课表可供不登录教务的设备只读浏览。教务刷新只标记查询时段内已消失的课程。
 
 #### 传输层：一个 OkHttp 客户端到底
 
-全应用只有一个 HTTP 出口 `LitHttp`（OkHttp 5）。教务、校园卡、一卡通、水电、查寝、WebDAV、
+全应用只有一个 HTTP 出口 `LitHttp`（OkHttp 5）。教务、校园卡、一卡通、水电、签到、查寝、WebDAV、
 更新检查走它，连接池与 HTTP/2 复用，gzip 透明解压。
 
 历史上有两段弯路，都记在这里免得再走回去：
@@ -874,7 +891,7 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
 
 ## 6. 测试策略
 
-- 纯逻辑（课表时间轴、学期进度、每周课量、下次上课、考试倒计时、学期代码、版本比较、考试解析、手动考试校验与合并、成绩筛选范围、校园卡首页解析与卡片文案、卡状态解析、水阀服务、充电桩状态解析）走 JUnit 直测，不碰 Android 框架。
+- 纯逻辑（课表时间轴、学期进度、每周课量、下次上课、考试倒计时、学期代码、版本比较、考试解析、手动考试校验与合并、成绩筛选范围、校园卡首页解析与卡片文案、卡状态解析、水阀服务、充电桩状态解析、今日签到任务解析与映射）走 JUnit 直测，不碰 Android 框架；签到接口 JSON 解析用 Robolectric 夹具覆盖真实抓包结构。
 - 涉及资源与 Context 的走 Robolectric（当前只缓存了 sdk 35 的 `android-all`，`@Config(sdk = [35])`）。
 - **有状态的场景**（登录态失效 → 只读）也让 `TaskViewModel` 在 Robolectric 里跑：用真实的 `Store` 造
   「有缓存 + 无 cookie + 失效标记」的现场，断言阶段、只读标记、写操作是否被拦、刷新是否改成拉登录。
@@ -945,7 +962,7 @@ adb shell am force-stop com.luolit.lite   # 改完必须重启进程，prefs 是
   推入路由；`feature/<name>/` 建 `Screen` / `Mapper` / `UiState` 三件套；`ui/<name>/` 建 ViewModel。
   数据从 `UiState` 取，不新增网络调用。
   - 若这个页面**不是**标签页、而是「某张卡或某个入口才进得去」，别忘了兜底入口：
-    澡堂要 `activeOrder != null`、查寝要 `bound && loaded`，可用户恰恰没订单、没绑定时才最需要进去。
+    澡堂要 `activeOrder != null`、查寝与签到要 `bound && loaded`，可用户恰恰没订单、没绑定时才最需要进去。
     `PushedPageEntryTest` 守着路由分支与 `refresh()` 调用。
   - 推入页的 `when` 分支必须 `LaunchedEffect(Unit) { refresh() }`，Controller 初始是空状态。
   - 想让它出现在标签栏：在 `NavPage` 里加一项，`NativeApp` 的 `when (pages.getOrNull(index))`

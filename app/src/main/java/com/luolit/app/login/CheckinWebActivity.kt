@@ -24,6 +24,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import com.luolit.app.core.data.campus.AttendanceService
 import com.luolit.app.core.data.campus.XsfwService
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.jw.AuthLog
@@ -37,7 +38,15 @@ import java.util.concurrent.Executors
 class CheckinWebActivity : ComponentActivity() {
 
     private var checkinMode = true
-    private val logTag: String get() = if (checkinMode) "CheckinWeb" else "CampusWeb"
+    private var attendanceMode = false
+    private val logTag: String
+        get() = when {
+            attendanceMode -> "AttendanceWeb"
+            checkinMode -> "CheckinWeb"
+            else -> "CampusWeb"
+        }
+    private val sessionCookieUrl: String
+        get() = if (attendanceMode) AttendanceService.SERVICE_URL else XsfwService.SERVICE_URL
     private var web: WebView? = null
     private var updatedCookie = false
     private var queuedCookie: String? = null
@@ -59,8 +68,13 @@ class CheckinWebActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         checkinMode = intent.getBooleanExtra(EXTRA_CHECKIN_MODE, true)
-        val pageUrl = intent.getStringExtra(EXTRA_URL) ?: XsfwService.CHECKIN_PAGE_URL
-        val pageTitle = intent.getStringExtra(EXTRA_TITLE) ?: "智能查寝"
+        attendanceMode = intent.getBooleanExtra(EXTRA_ATTENDANCE_MODE, false)
+        val pageUrl = intent.getStringExtra(EXTRA_URL) ?: if (attendanceMode) {
+            AttendanceService.PAGE_URL
+        } else {
+            XsfwService.CHECKIN_PAGE_URL
+        }
+        val pageTitle = intent.getStringExtra(EXTRA_TITLE) ?: if (attendanceMode) "官方签到" else "智能查寝"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -127,10 +141,10 @@ class CheckinWebActivity : ComponentActivity() {
 
         root.addView(
             TextView(this).apply {
-                text = if (checkinMode) {
-                    "已自动放行本页定位权限；完成后点右上角「完成」即可回传登录态并刷新查寝状态"
-                } else {
-                    "已用现有登录态打开官方页；完成后点右上角「完成」返回并刷新"
+                text = when {
+                    attendanceMode -> "已自动放行本页定位权限；完成后点右上角「完成」即可回传登录态并刷新签到状态"
+                    checkinMode -> "已自动放行本页定位权限；完成后点右上角「完成」即可回传登录态并刷新查寝状态"
+                    else -> "已用现有登录态打开官方页；完成后点右上角「完成」返回并刷新"
                 }
                 textSize = 12f
                 setTextColor(hintColor)
@@ -149,7 +163,7 @@ class CheckinWebActivity : ComponentActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             setGeolocationEnabled(true)
-            if (!checkinMode) {
+            if (!checkinMode && !attendanceMode) {
                 userAgentString = userAgentString + " MicroMessenger/8.0.50.2701(0x2800323F) " +
                     "NetType/WIFI Language/zh_CN"
             }
@@ -185,11 +199,11 @@ class CheckinWebActivity : ComponentActivity() {
                     maybeFillCas()
                     return
                 }
-                if (checkinMode && host.equals(XsfwService.HOST, ignoreCase = true)) {
-                    val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
+                if ((checkinMode || attendanceMode) && host.equals(XsfwService.HOST, ignoreCase = true)) {
+                    val cookie = CookieManager.getInstance().getCookie(sessionCookieUrl)
                     if (XsfwService.hasSession(cookie)) {
-                        persistCheckinSession(cookie!!)
-                        AuthLog.record("CheckinWeb", "session captured keys=${AuthLog.cookieKeys(cookie)}")
+                        persistSession(cookie!!)
+                        AuthLog.record(logTag, "session captured keys=${AuthLog.cookieKeys(cookie)}")
                     }
                 }
             }
@@ -206,7 +220,7 @@ class CheckinWebActivity : ComponentActivity() {
         setContentView(root)
         applyBarAppearance(night)
 
-        if (checkinMode && !DeviceLocation.hasPermission(this)) {
+        if ((checkinMode || attendanceMode) && !DeviceLocation.hasPermission(this)) {
             locationPermissionLauncher.launch(
                 arrayOf(
                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -215,7 +229,7 @@ class CheckinWebActivity : ComponentActivity() {
             )
         }
 
-        if (checkinMode) {
+        if (checkinMode || attendanceMode) {
             AuthLog.record(logTag, "open xsfw WebView")
         } else {
             AuthLog.record(logTag, "open webview url=${AuthLog.sanitizeUrl(pageUrl)}")
@@ -243,9 +257,9 @@ class CheckinWebActivity : ComponentActivity() {
     }
 
     private fun finishWithResult() {
-        if (checkinMode && SchoolWebHosts.isHttpsHost(web?.url, XsfwService.HOST)) {
-            val cookie = CookieManager.getInstance().getCookie(XsfwService.SERVICE_URL)
-            if (cookie != null && XsfwService.hasSession(cookie)) persistCheckinSession(cookie)
+        if ((checkinMode || attendanceMode) && SchoolWebHosts.isHttpsHost(web?.url, XsfwService.HOST)) {
+            val cookie = CookieManager.getInstance().getCookie(sessionCookieUrl)
+            if (cookie != null && XsfwService.hasSession(cookie)) persistSession(cookie)
         }
         io.execute {
             runOnUiThread {
@@ -268,7 +282,7 @@ class CheckinWebActivity : ComponentActivity() {
         )
     }
 
-    private fun persistCheckinSession(cookie: String) {
+    private fun persistSession(cookie: String) {
         val creds = pendingSsoCreds
         if (cookie == queuedCookie && creds == null) return
         queuedCookie = cookie
@@ -279,9 +293,15 @@ class CheckinWebActivity : ComponentActivity() {
                 if (creds != null) {
                     kotlinx.coroutines.runBlocking { container.sso.saveCredentials(creds) }
                 }
-                container.store.session.xsfwCookie = cookie
+                if (attendanceMode) {
+                    container.store.session.attendanceCookie = cookie
+                } else {
+                    container.store.session.xsfwCookie = cookie
+                }
             }.onSuccess { runOnUiThread { updatedCookie = true } }
-                .onFailure { AuthLog.record(logTag, "保存查寝会话失败：${it.message}") }
+                .onFailure {
+                    AuthLog.record(logTag, "保存${if (attendanceMode) "签到" else "查寝"}会话失败：${it.message}")
+                }
         }
     }
 
@@ -299,16 +319,16 @@ class CheckinWebActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (checkinMode) isCheckinActive = true
+        if (checkinMode && !attendanceMode) isCheckinActive = true
     }
 
     override fun onPause() {
-        if (checkinMode) isCheckinActive = false
+        if (checkinMode && !attendanceMode) isCheckinActive = false
         super.onPause()
     }
 
     override fun onDestroy() {
-        if (checkinMode) isCheckinActive = false
+        if (checkinMode && !attendanceMode) isCheckinActive = false
         //让已经排队的会话保存完成。
         io.shutdown()
         web?.destroy()
@@ -324,5 +344,7 @@ class CheckinWebActivity : ComponentActivity() {
         const val EXTRA_TITLE = "official_title"
 
         const val EXTRA_CHECKIN_MODE = "official_checkin_mode"
+
+        const val EXTRA_ATTENDANCE_MODE = "official_attendance_mode"
     }
 }

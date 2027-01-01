@@ -733,6 +733,7 @@ class Store(private val context: Context) {
 
     fun clearCheckin() {
         session.clearXsfw()
+        session.clearAttendance()
         commitDeletion {
             remove(KEY_CHECKIN_REMINDER_LAST_DATE)
             remove(KEY_CHECKIN_LAST_DATE)

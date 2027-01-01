@@ -2,6 +2,7 @@ package com.luolit.app.data
 
 import android.content.res.Configuration
 import com.luolit.app.core.data.sync.SyncChannel
+import com.luolit.app.data.attendance.AttendanceController
 import com.luolit.app.data.campus.BathController
 import com.luolit.app.data.campus.CampusCoordinator
 import com.luolit.app.data.campus.CardController
@@ -66,6 +67,7 @@ class AppContainer(val store: Store) {
                 card.reload()
                 power.reload()
                 checkin.reload()
+                attendance.reload()
                 edu.reloadFromStore()
                 eduAuth.reload()
                 sso.reload()
@@ -103,6 +105,7 @@ class AppContainer(val store: Store) {
         card.resetBusy()
         power.resetBusy()
         checkin.resetBusy()
+        attendance.resetBusy()
         bath.resetBusy()
         homework.resetBusy()
         sso.resetBusy()
@@ -111,6 +114,10 @@ class AppContainer(val store: Store) {
 
     val checkin: CheckinController by lazy {
         CheckinController(store, events, gate, appScope)
+    }
+
+    val attendance: AttendanceController by lazy {
+        AttendanceController(store, events, gate, appScope)
     }
 
     val chargers: ChargerController by lazy {
@@ -160,6 +167,7 @@ class AppContainer(val store: Store) {
                 power.reset()
                 bath.reset()
                 checkin.reset()
+                attendance.reset()
                 homework.reset()
                 edu.reloadFromStore()
             }

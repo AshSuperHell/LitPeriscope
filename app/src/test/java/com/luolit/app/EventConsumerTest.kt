@@ -90,6 +90,19 @@ class EventConsumerTest {
     }
 
     @Test
+    fun `签到的 OpenWeb 事件有对应页面`() {
+        val text = requireConsumer()
+        assertTrue(
+            "事件消费方应处理 tag == \"attendance\" 的 OpenWeb 事件",
+            text.contains("\"attendance\" ->"),
+        )
+        assertTrue(
+            "处理 attendance 事件时应走签到模式保存独立 cookie",
+            text.contains("CheckinWebActivity.EXTRA_ATTENDANCE_MODE"),
+        )
+    }
+
+    @Test
     fun `外部链接事件有消费方拉起浏览器`() {
         val text = requireConsumer()
         assertTrue(
