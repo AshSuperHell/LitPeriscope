@@ -162,7 +162,6 @@ fun CasLoginPage(
                     )
                     MochiListRow(
                         title = "记住密码",
-                        subtitle = "本机加密保存",
                         trailing = {
                             MochiSwitch(
                                 checked = rememberPassword,
