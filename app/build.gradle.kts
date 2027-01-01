@@ -85,6 +85,9 @@ android {
                 keyAlias = System.getenv("LUOLIT_KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias")
                 keyPassword = System.getenv("LUOLIT_KEY_PASSWORD")
                     ?: keystoreProps.getProperty("keyPassword")
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
