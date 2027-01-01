@@ -29,11 +29,16 @@ jobs:
 
       - name: 准备 Android SDK
         run: |
-          if [ -d "$ANDROID_HOME/platforms/android-37.2" ] && [ -d "$ANDROID_HOME/build-tools/37.0.0" ]; then
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "::error::未找到 ANDROID_HOME / ANDROID_SDK_ROOT"
+            exit 1
+          fi
+          if [ -d "$SDK_ROOT/platforms/android-37.2" ] && [ -d "$SDK_ROOT/build-tools/37.0.0" ]; then
             echo "Android SDK 37.2 / build-tools 37.0.0 已存在"
             exit 0
           fi
-          SDKMGR=$(find "$ANDROID_HOME" -path '*/cmdline-tools/*/bin/sdkmanager' -type f 2>/dev/null | sort -V | tail -n 1)
+          SDKMGR=$(find "$SDK_ROOT" -path '*/cmdline-tools/*/bin/sdkmanager' -type f 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$SDKMGR" ]; then
             echo "::error::runner 缺少 Android SDK 37.2 或 build-tools 37.0.0，且找不到 sdkmanager"
             exit 1
