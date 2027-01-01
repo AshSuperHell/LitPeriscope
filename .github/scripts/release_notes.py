@@ -33,7 +33,7 @@ SUBJECT_RE = re.compile(r"^(?P<type>[A-Za-z]+)(?:\((?P<scope>[^)]*)\))?\s*[:：]
 
 
 def run(*args: str) -> str:
-    return subprocess.check_output(args, text=True, encoding="utf-8").strip()
+    return subprocess.check_output(args, text=True, encoding="utf-8", stderr=subprocess.DEVNULL).strip()
 
 
 def previous_tag(tag: str) -> str | None:
