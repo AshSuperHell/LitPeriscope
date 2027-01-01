@@ -31,10 +31,20 @@ jobs:
       - name: 解码签名文件
         env:
           KEYSTORE_BASE64: ${{ secrets.LITKOI_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.LITKOI_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.LITKOI_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.LITKOI_KEY_PASSWORD }}
         run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::tag 发版必须配置 LITKOI_KEYSTORE_BASE64，拒绝发布未签名 APK"
-            exit 1
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            missing=()
+            [ -z "$KEYSTORE_BASE64" ] && missing+=("LITKOI_KEYSTORE_BASE64")
+            [ -z "$KEYSTORE_PASSWORD" ] && missing+=("LITKOI_KEYSTORE_PASSWORD")
+            [ -z "$KEY_ALIAS" ] && missing+=("LITKOI_KEY_ALIAS")
+            [ -z "$KEY_PASSWORD" ] && missing+=("LITKOI_KEY_PASSWORD")
+            if [ "${#missing[@]}" -gt 0 ]; then
+              echo "::error::tag 发版缺少签名 Secrets：${missing[*]}"
+              exit 1
+            fi
           fi
           if [ -n "$KEYSTORE_BASE64" ]; then
             mkdir -p .ci-secrets
@@ -43,6 +53,20 @@ jobs:
           else
             echo "警告：未配置 LITKOI_KEYSTORE_BASE64，手动构建将产出未签名包"
           fi
+
+      - name: 准备 Android SDK
+        run: |
+          if [ -d "$ANDROID_HOME/platforms/android-37.2" ] && [ -d "$ANDROID_HOME/build-tools/37.0.0" ]; then
+            echo "Android SDK 37.2 / build-tools 37.0.0 已存在"
+            exit 0
+          fi
+          SDKMGR=$(find "$ANDROID_HOME" -path '*/cmdline-tools/*/bin/sdkmanager' -type f 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$SDKMGR" ]; then
+            echo "::error::runner 缺少 Android SDK 37.2 或 build-tools 37.0.0，且找不到 sdkmanager"
+            exit 1
+          fi
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" "platforms;android-37.2" "build-tools;37.0.0"
 
       - name: 单元测试与 lint
         run: |
