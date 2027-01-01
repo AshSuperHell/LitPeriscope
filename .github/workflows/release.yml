@@ -139,17 +139,17 @@ jobs:
           body_path: release-notes.md
           prerelease: ${{ contains(github.ref_name, '-') }}
 
-      - name: 同步 Gitee Release
+      - name: 同步 CNB Release
         if: startsWith(github.ref, 'refs/tags/')
         timeout-minutes: 15
         env:
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-          GITEE_REPO: ${{ vars.GITEE_REPO }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ vars.CNB_REPO }}
           GITHUB_SHA: ${{ github.sha }}
         run: |
-          if [ -z "$GITEE_TOKEN" ] || [ -z "$GITEE_REPO" ]; then
-            echo "::warning::未配置 GITEE_TOKEN 或仓库变量 GITEE_REPO，跳过 Gitee 同步"
+          if [ -z "$CNB_TOKEN" ] || [ -z "$CNB_REPO" ]; then
+            echo "::warning::未配置 CNB_TOKEN 或仓库变量 CNB_REPO，跳过 CNB 同步"
             exit 0
           fi
-          python3 .github/scripts/sync_gitee_release.py "$GITHUB_REF_NAME" \
+          python3 .github/scripts/sync_cnb_release.py "$GITHUB_REF_NAME" \
             app/build/outputs/apk/release/app-release.apk release-notes.md

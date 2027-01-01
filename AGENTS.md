@@ -110,11 +110,11 @@ LocalDevelopment/
 **任何情况下都不要把 `.jks` 或密码提交进仓库** —— `.gitignore` 只是兜底，不是许可。
 
 GitHub Release 入口只有 GitHub Actions：推 `v*` tag 触发 `.github/workflows/release.yml`。
-Gitee Release 在同一个 workflow 的 `同步 Gitee Release` 步骤自动同步：
-- 仓库 Secret `GITEE_TOKEN`：Gitee 私人令牌（需要仓库写权限与 Release 权限）
-- 仓库 Variable `GITEE_REPO`：目标 Gitee 仓库，格式 `owner/repo`
+CNB Release 在同一个 workflow 的 `同步 CNB Release` 步骤自动同步：
+- 仓库 Secret `CNB_TOKEN`：CNB 访问令牌（需要 `repo-code:rw` 与 `repo-release:rw`）
+- 仓库 Variable `CNB_REPO`：目标 CNB 仓库，格式 `owner/repo`（当前 `open-lit-org/lit-koi`）
 - 未配置时会发 warning 并跳过，不影响 GitHub Release
-- 跨境上传偶发超时不影响已发布的 GitHub Release，可在本地补传：
+- 同步失败不影响已发布的 GitHub Release，可在本地补传：
 
 ```bash
 # 本地构建并签名 release APK（签名变量见 DEVICE-SETUP.md）
@@ -122,17 +122,17 @@ Gitee Release 在同一个 workflow 的 `同步 Gitee Release` 步骤自动同�
 
 # 生成与 GitHub Release 相同的说明
 TAG=vX.Y.Z
-python3 .github/scripts/release_notes.py "$TAG" > /tmp/gitee-notes.md
+python3 .github/scripts/release_notes.py "$TAG" > /tmp/cnb-notes.md
 
-# 推 main/tag 到 Gitee，创建 Release 并上传 APK
-GITEE_TOKEN="$(cat ../LocalDevelopment/secrets/gitee-token)" \
-GITEE_REPO="open-lit/lit-koi" \
-  python3 .github/scripts/sync_gitee_release.py "$TAG" \
-  app/build/outputs/apk/release/app-release.apk /tmp/gitee-notes.md
+# 推 main/tag 到 CNB，创建 Release 并上传 APK
+CNB_TOKEN="$(cat ../LocalDevelopment/secrets/cnb-token)" \
+CNB_REPO="open-lit-org/lit-koi" \
+  python3 .github/scripts/sync_cnb_release.py "$TAG" \
+  app/build/outputs/apk/release/app-release.apk /tmp/cnb-notes.md
 ```
 
-脚本幂等：Release 已存在会复用，旧附件按同名替换；上传后会校验 Gitee 上的附件确实落地。
-仓库与 Issue 在 GitHub；客户端使用官方 GitHub Releases 确认版本与 APK 摘要，Gitee 仅提供备用下载。
+脚本幂等：Release 已存在会复用，旧附件按同名替换；上传后会校验 CNB 上的附件确实落地。
+仓库与 Issue 在 GitHub；客户端使用官方 GitHub Releases 确认版本与 APK 摘要，CNB 仅提供备用下载。
 
 ### 多人协作
 

@@ -267,13 +267,7 @@ class UpdateCheckerTest {
     )
 
     @Test
-    fun `同版本保留 GitHub 的发布信息并附加镜像下载地址`() = runBlocking {
-        val gitee = updateInfo(
-            version = "v2.5.7",
-            apkUrl = "https://gitee.com/open-lit/lit-koi/releases/download/v2.5.7/app-release.apk",
-            pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
-            notes = "",
-        )
+    fun `官方结果附加同版本 CNB 镜像下载地址`() = runBlocking {
         val github = updateInfo(
             version = "v2.5.7",
             apkUrl = "https://github.com/open-lit/lit-koi/releases/download/v2.5.7/app-release.apk",
@@ -281,107 +275,53 @@ class UpdateCheckerTest {
             notes = "GitHub 说明",
         )
 
-        val merged = UpdateChecker.resolveLatest(
-            fetchGitee = { gitee },
-            fetchGithub = { github },
-        )
+        val merged = UpdateChecker.resolveLatest(fetchGithub = { github })
 
         assertEquals("v2.5.7", merged?.version)
         assertEquals(github.apkUrl, merged?.apkUrl)
         assertEquals(UpdateChecker.RELEASES_PAGE, merged?.pageUrl)
         assertEquals("GitHub 说明", merged?.notes)
-        assertEquals(listOf(github.apkUrl!!, gitee.apkUrl!!), merged?.downloadUrls)
+        assertEquals(
+            listOf(
+                github.apkUrl!!,
+                "https://cnb.cool/open-lit-org/lit-koi/-/releases/download/v2.5.7/app-release.apk",
+            ),
+            merged?.downloadUrls,
+        )
     }
 
     @Test
-    fun `Gitee 版本落后于 GitHub 时返回 GitHub 新版且不挂旧包`() = runBlocking {
-        val gitee = updateInfo(
-            version = "v2.2.3",
-            apkUrl = "https://gitee.com/open-lit/lit-koi/releases/download/v2.2.3/app-release.apk",
-            pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
+    fun `beta 版本同样附加 CNB 镜像地址`() = runBlocking {
+        val github = updateInfo(
+            version = "v3.0.0-beta.1",
+            apkUrl = "https://github.com/open-lit/lit-koi/releases/download/v3.0.0-beta.1/app-release.apk",
+            pageUrl = UpdateChecker.RELEASES_PAGE,
         )
+        val merged = UpdateChecker.resolveLatest(fetchGithub = { github })
+        assertEquals(
+            listOf(
+                github.apkUrl!!,
+                "https://cnb.cool/open-lit-org/lit-koi/-/releases/download/v3.0.0-beta.1/app-release.apk",
+            ),
+            merged?.downloadUrls,
+        )
+    }
+
+    @Test
+    fun `没有官方摘要时不挂 CNB 镜像`() = runBlocking {
         val github = updateInfo(
             version = "v2.5.7",
             apkUrl = "https://github.com/open-lit/lit-koi/releases/download/v2.5.7/app-release.apk",
             pageUrl = UpdateChecker.RELEASES_PAGE,
-        )
-
-        val merged = UpdateChecker.resolveLatest(
-            fetchGitee = { gitee },
-            fetchGithub = { github },
-        )
-
-        assertEquals("v2.5.7", merged?.version)
+        ).copy(apkSha256 = null)
+        val merged = UpdateChecker.resolveLatest(fetchGithub = { github })
         assertEquals(listOf(github.apkUrl!!), merged?.downloadUrls)
-        assertEquals(UpdateChecker.RELEASES_PAGE, merged?.pageUrl)
-    }
-
-    @Test
-    fun `GitHub 成功后 Gitee 超时会取消镜像查询`() = runBlocking {
-        val github = updateInfo(
-            version = "v2.5.7",
-            apkUrl = "https://github.com/x/v2.5.7.apk",
-            pageUrl = UpdateChecker.RELEASES_PAGE,
-        )
-        var mirrorCancelled = false
-
-        val merged = UpdateChecker.resolveLatest(
-            fetchGithub = { github },
-            fetchGitee = {
-                try {
-                    delay(5_000)
-                    updateInfo("v2.5.8", "https://gitee.com/x/v2.5.8.apk", UpdateChecker.GITEE_RELEASES_PAGE)
-                } catch (e: CancellationException) {
-                    mirrorCancelled = true
-                    throw e
-                }
-            },
-            secondaryGraceMs = 80L,
-        )
-
-        assertEquals("v2.5.7", merged?.version)
-        assertEquals(github.apkUrl, merged?.apkUrl)
-        assertTrue("超时后应取消镜像协程", mirrorCancelled)
-    }
-
-    @Test
-    fun `Gitee 失败时自动回退 GitHub`() = runBlocking {
-        val github = updateInfo(
-            version = "v2.5.7",
-            apkUrl = "https://github.com/x/v2.5.7.apk",
-            pageUrl = UpdateChecker.RELEASES_PAGE,
-        )
-
-        val merged = UpdateChecker.resolveLatest(
-            fetchGitee = { throw IllegalStateException("Gitee 暂时限制访问") },
-            fetchGithub = { github },
-        )
-
-        assertEquals(github, merged)
     }
 
     @Test(expected = IllegalStateException::class)
-    fun `GitHub 失败时不能采信镜像`() { runBlocking {
-        val gitee = updateInfo(
-            version = "v2.5.7",
-            apkUrl = "https://gitee.com/x/v2.5.7.apk",
-            pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
-        )
-
-        UpdateChecker.resolveLatest(
-            fetchGitee = { gitee },
-            fetchGithub = { throw IllegalStateException("GitHub 超时") },
-        )
-
-    } }
-
-    @Test(expected = IllegalStateException::class)
-    fun `双源都失败时抛出异常`() {
+    fun `GitHub 失败时抛出异常`() {
         runBlocking {
-            UpdateChecker.resolveLatest(
-                fetchGitee = { throw IllegalStateException("Gitee 失败") },
-                fetchGithub = { throw IllegalStateException("GitHub 失败") },
-            )
+            UpdateChecker.resolveLatest(fetchGithub = { throw IllegalStateException("GitHub 失败") })
         }
     }
 
@@ -396,19 +336,19 @@ class UpdateCheckerTest {
     }
 
     @Test
-    fun `下载候选保留 GitHub 直链优先并包含镜像`() {
-        val gitee = "https://gitee.com/open-lit/lit-koi/releases/download/v2.5.8/app-release.apk"
+    fun `下载候选保留 GitHub 直链优先并包含 CNB 镜像`() {
+        val cnb = "https://cnb.cool/open-lit-org/lit-koi/-/releases/download/v2.5.8/app-release.apk"
         val github = "https://github.com/open-lit/lit-koi/releases/download/v2.5.8/app-release.apk"
-        val expanded = UpdateChecker.expandDownloadCandidates(listOf(github, gitee))
+        val expanded = UpdateChecker.expandDownloadCandidates(listOf(github, cnb))
         assertEquals(github, expanded.first())
-        assertEquals(gitee, expanded.last())
+        assertEquals(cnb, expanded.last())
         assertTrue(expanded.size >= 3)
         assertTrue(expanded.subList(1, expanded.lastIndex).all { it.endsWith(github) && it != github })
     }
 
     @Test
     fun `非 github 下载链接不拼接镜像前缀`() {
-        val raw = "https://gitee.com/x/releases/download/v1.0.0/app-release.apk"
+        val raw = "https://cnb.cool/open-lit-org/lit-koi/-/releases/download/v1.0.0/app-release.apk"
         assertEquals(listOf(raw), UpdateChecker.downloadCandidates(raw))
     }
 

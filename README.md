@@ -10,8 +10,8 @@
 
 仓库：`open-lit/lit-koi` · <https://github.com/open-lit/lit-koi>
 
-> 代码与 Issue 在 GitHub；更新版本与安装包摘要由官方 GitHub Releases 确认，Gitee 镜像（`open-lit/lit-koi`）提供备用下载。
-> 发版入口是 GitHub Actions；Gitee Release 由同一 workflow 自动同步，也可用本地命令补传（流程见 [`AGENTS.md`](AGENTS.md)）。
+> 代码与 Issue 在 GitHub；更新版本与安装包摘要由官方 GitHub Releases 确认，CNB 镜像（`open-lit-org/lit-koi`）提供备用下载。
+> 发版入口是 GitHub Actions；CNB Release 由同一 workflow 自动同步，也可用本地命令补传（流程见 [`AGENTS.md`](AGENTS.md)）。
 
 ## 快速开始
 
@@ -151,7 +151,7 @@
 - **数据只在本机**。课表/考试/成绩缓存、校园卡余额、外观偏好都写在应用私有目录；
   账号密码只在开启自动登录时保存，用 Android Keystore 的 AES-GCM 加密后才落盘，可随时清除。
 - **没有自有服务器**。网络出口只有学校官方接口、超星学习通（经学校统一身份认证免登读取作业）、
-  GitHub / Gitee（检查更新与公告）、公开的充电桩接口 `cdj.topwayzk.com`（只读查询站点与实时插座状态）和你自己配置的 WebDAV，
+  GitHub / CNB（检查更新与公告）、公开的充电桩接口 `cdj.topwayzk.com`（只读查询站点与实时插座状态）和你自己配置的 WebDAV，
   项目不接收任何上报，也没有埋点与统计。
 - **WebDAV 同步范围**包括课表、手动考试与外观设置。登录凭据和 Cookie 留在本机。
 - **校园卡/电费充值不经手支付**：App 只负责拉起农行掌银的 H5 支付页，卡号与金额都不落库。

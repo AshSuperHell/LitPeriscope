@@ -14,14 +14,14 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * GitHub Releases 决定版本、说明和摘要；Gitee 只提供同版本的备用下载。
+ * GitHub Releases 决定版本、说明和摘要；CNB 只提供同版本的备用下载。
  *
  * 仓库地址：
  * - GitHub：https://github.com/open-lit/lit-koi
- * - Gitee 镜像：https://gitee.com/open-lit/lit-koi
+ * - CNB 镜像：https://cnb.cool/open-lit-org/lit-koi
  * 直接拉 release 列表，按 tag 里的版本号选出最大的那条：
- * - GET https://gitee.com/api/v5/repos/{owner}/{repo}/releases?page=1&per_page=100
  * - GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=100
+ * - CNB 只作为同版本 APK 的备用下载地址，不参与版本和摘要判定
  *
  * 只做「检查 + 提供下载链接」，不做静默安装——APK 下载完成后由用户确认交给系统安装器。
  */
@@ -36,7 +36,7 @@ data class UpdateInfo(
     val apkUrl: String?,
     val pageUrl: String,
     val publishedAt: String,
-    /** 备用 APK 直链（例如主源为 Gitee 时附带 GitHub 原链）。 */
+    /** 备用 APK 直链（同版本 CNB 镜像，仍用 GitHub 摘要校验）。 */
     val fallbackApkUrls: List<String> = emptyList(),
     val apkSha256: String? = null,
 ) {
@@ -52,24 +52,18 @@ object UpdateChecker {
 
     private const val GITHUB_OWNER = "open-lit"
     private const val GITHUB_REPO = "lit-koi"
-    private const val GITEE_OWNER = "open-lit"
-    private const val GITEE_REPO = "lit-koi"
+    private const val CNB_OWNER = "open-lit-org"
+    private const val CNB_REPO = "lit-koi"
 
     // per_page 取上限 100：只看前 10 条的话，历史 release 攒多了以后
     // 真正最大的那个 tag 可能压根不在第一页里，于是「按 tag 最大」直接失效。
     private const val GITHUB_API =
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases?per_page=100"
-    private const val GITEE_API =
-        "https://gitee.com/api/v5/repos/$GITEE_OWNER/$GITEE_REPO/releases?page=1&per_page=100"
-
     const val RELEASES_PAGE = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
-    const val GITEE_RELEASES_PAGE = "https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases"
+    const val MIRROR_RELEASES_PAGE = "https://cnb.cool/$CNB_OWNER/$CNB_REPO/-/releases"
     private const val LATEST_REDIRECT_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
     /** 仓库主页：关于页点「洛鲤」跳这里。 */
     const val REPOSITORY = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO"
-
-    /** 官方结果返回后，镜像地址最多等这么久。 */
-    private const val SECONDARY_GRACE_MS = 3_000L
 
     // 短超时并跟随重定向：国内无代理时 GitHub 偶发阻断，不让用户干等。
     private val client by lazy {
@@ -165,15 +159,6 @@ object UpdateChecker {
         )
     }
 
-    /** 仅查询 Gitee 国内直连源。 */
-    private suspend fun latestFromGitee(includePrerelease: Boolean): UpdateInfo? = withContext(Dispatchers.IO) {
-        val body = get(GITEE_API, GITEE_RELEASES_PAGE, "Gitee")
-        if (runCatching { json.parseToJsonElement(body) as JsonArray }.getOrNull() == null) {
-            throw IllegalStateException("Gitee 接口返回了无效 JSON")
-        }
-        parseReleases(body = body, releasesPage = GITEE_RELEASES_PAGE, includePrerelease = includePrerelease)
-    }
-
     /** 正式版本与 APK 摘要只取自官方 GitHub API。 */
     private suspend fun latestFromGithub(includePrerelease: Boolean): UpdateInfo? = withContext(Dispatchers.IO) {
         val body = get(GITHUB_API, RELEASES_PAGE, "GitHub", httpClient = checkClient)
@@ -191,7 +176,7 @@ object UpdateChecker {
     }
 
     /**
-     * 拉取最新正式 release，官方已确认该安装包时才读取备用下载地址。
+     * 拉取最新 release，官方已确认该安装包时才附加 CNB 镜像下载地址。
      *
      * 「最新」的判定：**tag 里版本号最大的那条**（规则见 [parseReleases]）。
      * 正式渠道忽略预发布；测试版渠道（[includePrerelease] = true）把 beta/rc 也纳入比较，
@@ -200,35 +185,24 @@ object UpdateChecker {
      * 返回 null 表示官方没有可用 release；官方失败时抛异常。
      */
     suspend fun latest(includePrerelease: Boolean = false): UpdateInfo? = withContext(Dispatchers.IO) {
-        resolveLatest(
-            fetchGitee = { latestFromGitee(includePrerelease) },
-            fetchGithub = { latestFromGithub(includePrerelease) },
-        )
+        resolveLatest(fetchGithub = { latestFromGithub(includePrerelease) })
     }
 
-    /** 同版本镜像只补充下载地址，摘要和版本仍来自 GitHub。 */
+    /** 官方结果只补充同版本的 CNB 镜像下载地址；摘要和版本仍来自 GitHub。 */
     internal suspend fun resolveLatest(
-        fetchGitee: suspend () -> UpdateInfo?,
         fetchGithub: suspend () -> UpdateInfo?,
-        secondaryGraceMs: Long = SECONDARY_GRACE_MS,
     ): UpdateInfo? {
         val official = fetchGithub() ?: return null
         if (official.apkUrl == null || official.apkSha256 == null) return official
-        val mirror = withTimeoutOrNull(secondaryGraceMs) {
-            try {
-                fetchGitee()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-        }
-        val mirrorUrl = mirror?.apkUrl?.takeIf {
-            compareVersions(mirror.version, official.version) == 0 &&
-                it.startsWith("$GITEE_RELEASES_PAGE/download/") &&
-                it.substringAfterLast('/') == official.apkUrl.substringAfterLast('/')
-        }
-        return official.copy(fallbackApkUrls = listOfNotNull(mirrorUrl))
+        val mirrorUrl = cnbMirrorUrl(official.version, official.apkUrl) ?: return official
+        return official.copy(fallbackApkUrls = listOf(mirrorUrl))
+    }
+
+    private fun cnbMirrorUrl(version: String, apkUrl: String): String? {
+        if (parseSemver(version) == null) return null
+        val filename = apkUrl.substringAfterLast('/').takeIf { it == "app-release.apk" } ?: return null
+        val tag = java.net.URLEncoder.encode(version.trim(), "UTF-8").replace("+", "%20")
+        return "$MIRROR_RELEASES_PAGE/download/$tag/$filename"
     }
 
     /**
