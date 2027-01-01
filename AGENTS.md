@@ -86,7 +86,7 @@ LocalDevelopment/
 ### 发版
 
 ```bash
-# 1. 改 gradle.properties 的 versionName / versionCode（版本号由开发者给定，禁止自行拟定；code = 主*10000 + 次*100 + 修订）
+# 1. 改 gradle.properties 的 versionName / versionCode（版本号由开发者给定，禁止自行拟定；code 规则见 gradle.properties 注释）
 # 2. 在 .github/release-notes/ 写 vX.Y.Z.md：按「新增功能 / 修复的问题 / 调整的机制」写清用户可见的变化
 # 3. 提交版本号与更新日志，工作区保持干净
 # 4. git tag vX.Y.Z   ← 必须与 versionName 同源，checkVersionTag 会挡

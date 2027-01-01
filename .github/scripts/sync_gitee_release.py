@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -236,6 +237,7 @@ def ensure_release(
     body_text: str,
     target_commitish: str,
     token: str,
+    prerelease: bool = False,
 ) -> int:
     q = urllib.parse.urlencode({"access_token": token})
     encoded_tag = urllib.parse.quote(tag, safe="")
@@ -255,7 +257,7 @@ def ensure_release(
         "tag_name": tag,
         "name": tag,
         "body": body_text or f"发布 {tag}",
-        "prerelease": False,
+        "prerelease": prerelease,
         "target_commitish": target_commitish or "main",
     }
     c_status, c_data = api_json(
@@ -541,7 +543,8 @@ def main() -> int:
     try:
         login = resolve_login(token, owner)
         push_git_refs(repo, tag, branch, login, token)
-        release_id = ensure_release(owner, repo_name, tag, notes_text, commitish, token)
+        prerelease = bool(re.search(r"-(?:beta|rc)\.[0-9]+$", tag))
+        release_id = ensure_release(owner, repo_name, tag, notes_text, commitish, token, prerelease)
         replace_attachment(owner, repo_name, release_id, apk_path, token)
     except Exception as exc:
         print(sanitize(str(exc), token), file=sys.stderr)

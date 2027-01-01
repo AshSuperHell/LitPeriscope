@@ -918,9 +918,10 @@ adb shell am force-stop com.openlit.litkoi   # 改完必须重启进程，prefs 
 
 ### 7.1 版本号规范
 
-语义化三段式，只写数字，日期不进版本号：MAJOR 用于不兼容的大改、MINOR 用于新增功能、PATCH 用于修复。
-`gradle.properties` 的 `litkoi.versionName` 存裸数字 `x.y.z`，GitHub tag 写成 `vx.y.z`；
-`versionCode = MAJOR*10000 + MINOR*100 + PATCH`（`1.2.3 → 10203`），随版本号单调递增。
+语义化版本，不带 `v` 前缀、不带日期：MAJOR 用于不兼容的大改、MINOR 用于新增功能、PATCH 用于修复；
+测试版支持 `x.y.z-beta.N` / `x.y.z-rc.N`（N 为 1..49），GitHub tag 写成 `vx.y.z` 或 `vx.y.z-beta.N`。
+`versionCode` 公式：`base=(MAJOR*10000+MINOR*100+PATCH)*100`，稳定版= `base`，`beta.N = base-100+N`，`rc.N = base-50+N`。
+`checkVersionTag` 会校验 `versionName` 格式、MINOR/PATCH 范围、`versionCode` 是否等于公式值，以及 tag 与版本号一致。
 
 「检查更新」＝ GitHub Releases 的 tag ⟷ 包内 `versionName` 比版本号。两者**必须同源**，
 否则会出现「远端比包内新 → 提示更新 → 下载的还是同一个包 → 装完再提示」的死循环。

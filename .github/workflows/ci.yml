@@ -46,6 +46,9 @@ jobs:
           yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
           "$SDKMGR" "platforms;android-37.2" "build-tools;37.0.0"
 
+      - name: 校验版本号
+        run: ./gradlew checkVersionTag --no-daemon --console=plain
+
       - name: 单元测试与 lint
         run: |
           chmod +x ./gradlew

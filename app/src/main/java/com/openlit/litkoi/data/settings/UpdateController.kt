@@ -9,6 +9,8 @@ import com.openlit.litkoi.core.data.support.UpdateChecker
 import com.openlit.litkoi.core.data.support.UpdateDownloader
 import com.openlit.litkoi.core.data.support.UpdateInfo
 import com.openlit.litkoi.core.data.support.compareVersions
+import com.openlit.litkoi.core.data.support.isPrereleaseVersion
+import com.openlit.litkoi.core.data.support.versionCodeOf
 import com.openlit.litkoi.data.AppEvent
 import com.openlit.litkoi.data.AppEvents
 import com.openlit.litkoi.data.Store
@@ -98,7 +100,7 @@ class UpdateController(
         checkJob = scope.launch {
             val nowMs = System.currentTimeMillis()
             val result = try {
-                val info = fetchLatest()
+                val info = fetchLatest(currentVersion)
                 when {
                     info == null -> UpdateCheckOutcome.NoRelease
                     compareVersions(info.version, currentVersion) > 0 -> UpdateCheckOutcome.HasUpdate(info)
@@ -149,8 +151,8 @@ class UpdateController(
         }
     }
 
-    private suspend fun fetchLatest(): UpdateInfo? = try {
-        UpdateChecker.latest()
+    private suspend fun fetchLatest(currentVersion: String): UpdateInfo? = try {
+        UpdateChecker.latest(includePrerelease = isPrereleaseVersion(currentVersion))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -408,12 +410,9 @@ class UpdateController(
             ?: throw ApiException(false, "无法验证安装包签名或读取包信息")
         if (archive.packageName != packageName) throw ApiException(false, "安装包包名不匹配")
         val version = release.version.trim().removePrefix("v").removePrefix("V")
-        val parts = version.takeIf { it.matches(Regex("\\d+\\.\\d+\\.\\d+")) }
-            ?.split('.')?.mapNotNull(String::toIntOrNull).orEmpty()
-        val expectedCode = parts.takeIf { it.size == 3 && it[0] >= 0 && it[1] in 0..99 && it[2] in 0..99 }
-            ?.let { it[0] * 10_000L + it[1] * 100L + it[2] }
+        val expectedCode = versionCodeOf(release.version)
         val archiveCode = PackageInfoCompat.getLongVersionCode(archive)
-        if (archive.versionName != version || archiveCode != expectedCode ||
+        if (expectedCode == null || archive.versionName != version || archiveCode != expectedCode ||
             archiveCode <= PackageInfoCompat.getLongVersionCode(installed)
         ) throw ApiException(false, "安装包版本与官方发布不匹配或不是升级")
         val currentSigning = signers(installed)

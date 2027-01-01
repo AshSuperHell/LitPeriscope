@@ -18,7 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
  *
  * 仓库地址：
  * - GitHub：https://github.com/open-lit/lit-koi
- * - Gitee 镜像：https://gitee.com/ashsuperhell/lit_-periscope
+ * - Gitee 镜像：https://gitee.com/open-lit/lit-koi
  * 直接拉 release 列表，按 tag 里的版本号选出最大的那条：
  * - GET https://gitee.com/api/v5/repos/{owner}/{repo}/releases?page=1&per_page=100
  * - GET https://api.github.com/repos/{owner}/{repo}/releases?per_page=100
@@ -52,8 +52,8 @@ object UpdateChecker {
 
     private const val GITHUB_OWNER = "open-lit"
     private const val GITHUB_REPO = "lit-koi"
-    private const val GITEE_OWNER = "ashsuperhell"
-    private const val GITEE_REPO = "lit_-periscope"
+    private const val GITEE_OWNER = "open-lit"
+    private const val GITEE_REPO = "lit-koi"
 
     // per_page 取上限 100：只看前 10 条的话，历史 release 攒多了以后
     // 真正最大的那个 tag 可能压根不在第一页里，于是「按 tag 最大」直接失效。
@@ -87,9 +87,6 @@ object UpdateChecker {
         "https://cdn.gh-proxy.com/",
         "https://gh.ddlc.top/",
     )
-
-    /** 规范版本 tag：`v1.2.3` / `1.2.3`（`v` 可省、可大写）。只有它参与「谁是最新版」。 */
-    private val SEMVER_TAG = Regex("^[vV]?(\\d+)\\.(\\d+)\\.(\\d+)$")
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -128,7 +125,7 @@ object UpdateChecker {
             url = LATEST_REDIRECT_URL,
             method = "GET",
             headers = mapOf(
-                "User-Agent" to "Luo-lit-update-checker",
+                "User-Agent" to "Litkoi-update-checker",
                 "Referer" to RELEASES_PAGE,
             ),
         )
@@ -169,21 +166,22 @@ object UpdateChecker {
     }
 
     /** 仅查询 Gitee 国内直连源。 */
-    private suspend fun latestFromGitee(): UpdateInfo? = withContext(Dispatchers.IO) {
+    private suspend fun latestFromGitee(includePrerelease: Boolean): UpdateInfo? = withContext(Dispatchers.IO) {
         val body = get(GITEE_API, GITEE_RELEASES_PAGE, "Gitee")
         if (runCatching { json.parseToJsonElement(body) as JsonArray }.getOrNull() == null) {
             throw IllegalStateException("Gitee 接口返回了无效 JSON")
         }
-        parseReleases(body = body, releasesPage = GITEE_RELEASES_PAGE)
+        parseReleases(body = body, releasesPage = GITEE_RELEASES_PAGE, includePrerelease = includePrerelease)
     }
 
     /** 正式版本与 APK 摘要只取自官方 GitHub API。 */
-    private suspend fun latestFromGithub(): UpdateInfo? = withContext(Dispatchers.IO) {
+    private suspend fun latestFromGithub(includePrerelease: Boolean): UpdateInfo? = withContext(Dispatchers.IO) {
         val body = get(GITHUB_API, RELEASES_PAGE, "GitHub", httpClient = checkClient)
         if (runCatching { json.parseToJsonElement(body) as JsonArray }.getOrNull() == null) {
             throw IllegalStateException("GitHub 接口返回了无效 JSON")
         }
-        val release = parseReleases(body = body, releasesPage = RELEASES_PAGE) ?: return@withContext null
+        val release = parseReleases(body = body, releasesPage = RELEASES_PAGE, includePrerelease = includePrerelease)
+            ?: return@withContext null
         val validUrl = release.apkUrl?.takeIf {
             release.apkSha256 != null &&
                 it.startsWith("$RELEASES_PAGE/download/${release.version}/") &&
@@ -196,14 +194,15 @@ object UpdateChecker {
      * 拉取最新正式 release，官方已确认该安装包时才读取备用下载地址。
      *
      * 「最新」的判定：**tag 里版本号最大的那条**（规则见 [parseReleases]）。
-     * 预发布（`prerelease=true`）不参与，避免把测试包推给正式用户。
+     * 正式渠道忽略预发布；测试版渠道（[includePrerelease] = true）把 beta/rc 也纳入比较，
+     * 但仍按 SemVer 选择最高版本，正式版发布后会自动盖过同系列 beta/rc。
      *
-     * 返回 null 表示官方没有正式 release；官方失败时抛异常。
+     * 返回 null 表示官方没有可用 release；官方失败时抛异常。
      */
-    suspend fun latest(): UpdateInfo? = withContext(Dispatchers.IO) {
+    suspend fun latest(includePrerelease: Boolean = false): UpdateInfo? = withContext(Dispatchers.IO) {
         resolveLatest(
-            fetchGitee = { latestFromGitee() },
-            fetchGithub = { latestFromGithub() },
+            fetchGitee = { latestFromGitee(includePrerelease) },
+            fetchGithub = { latestFromGithub(includePrerelease) },
         )
     }
 
@@ -233,16 +232,22 @@ object UpdateChecker {
     }
 
     /**
-     * 把 tag 归一到裸三段式：`v1.2.3` / `V1.2.3` → `1.2.3`；
+     * 把 tag 归一到规范版本：`v1.2.3` → `1.2.3`，`v2.7.0-beta.1` → `2.7.0-beta.1`；
      * 不合规的（`1.0-20261107`、`luo-lit-v0.6-20261106`、`1.2`、`v1.1-beta`）→ null。
      *
-     * 之所以要「合规才参与」：历史 tag 混着日期、前缀、项目名，拿它们比大小只会比出笑话
-     * （`1.2-20261110` 在字符串上大于 `1.10.0`）。版本高低只认三段式，别的写法一律不参赛。
+     * 历史 tag 混着日期、前缀、项目名，版本高低只认 docs/ARCHITECTURE 的版本规范。
      */
-    internal fun strictTagVersion(tag: String): String? {
-        val m = SEMVER_TAG.matchEntire(tag.trim()) ?: return null
-        return "${m.groupValues[1]}.${m.groupValues[2]}.${m.groupValues[3]}"
-    }
+    internal fun strictTagVersion(tag: String): String? =
+        parseSemver(tag)?.let { version ->
+            buildString {
+                append(version.major).append('.').append(version.minor).append('.').append(version.patch)
+                when (version.channel) {
+                    VersionChannel.BETA -> append("-beta.").append(version.preNumber)
+                    VersionChannel.RC -> append("-rc.").append(version.preNumber)
+                    VersionChannel.STABLE -> Unit
+                }
+            }
+        }
 
     /**
      * 解析 GitHub releases 响应，选出「最新版」。
@@ -263,20 +268,33 @@ object UpdateChecker {
      * 抽成纯函数是为了能直接喂真实响应做单测——之前「选最新」的逻辑只存在于
      * 单测里自己写的一份副本，于是线上 tag 与 APK 版本号对不上时没人发现。
      */
-    internal fun parseReleases(body: String, releasesPage: String = RELEASES_PAGE): UpdateInfo? {
+    internal fun parseReleases(
+        body: String,
+        releasesPage: String = RELEASES_PAGE,
+        includePrerelease: Boolean = false,
+    ): UpdateInfo? {
         val arr = runCatching { json.parseToJsonElement(body) as JsonArray }.getOrNull()
             ?: return null
 
-        val items = arr.mapNotNull { it as? JsonObject }
-            // 预发布（如 0.1-20261105 这种测试包）不推荐给正式用户
-            .filter { it.flag("prerelease") != true && it.flag("draft") != true }
-        if (items.isEmpty()) return null
+        val rawItems = arr.mapNotNull { it as? JsonObject }
+            .filter { it.flag("draft") != true }
+        if (rawItems.isEmpty()) return null
 
         fun tagOf(obj: JsonObject): String =
             runCatching {
                 obj["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     .ifBlank { obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty() }
             }.getOrDefault("")
+
+        val items = rawItems.filter { obj ->
+            if (includePrerelease) {
+                true
+            } else {
+                // 正式用户不接收 prerelease 标记，也不接收带 -beta/-rc 的 tag（双保险）
+                obj.flag("prerelease") != true && parseSemver(tagOf(obj))?.isPrerelease != true
+            }
+        }
+        if (items.isEmpty()) return null
 
         fun createdAtOf(obj: JsonObject): Long = runCatching {
             // GitHub 的 release 同时给 published_at 与 created_at，优先发布时刻
@@ -353,7 +371,7 @@ object UpdateChecker {
             method = "GET",
             headers = mapOf(
                 "Accept" to accept,
-                "User-Agent" to "Luo-lit-update-checker",
+                "User-Agent" to "Litkoi-update-checker",
                 "Referer" to referer,
             ),
         )
@@ -378,24 +396,86 @@ object UpdateChecker {
 // 版本号比较
 // ---------------------------------------------------------------------------
 
+enum class VersionChannel { BETA, RC, STABLE }
+
+data class ParsedVersion(
+    val major: Int,
+    val minor: Int,
+    val patch: Int,
+    val channel: VersionChannel = VersionChannel.STABLE,
+    val preNumber: Int = 0,
+) {
+    val isPrerelease: Boolean get() = channel != VersionChannel.STABLE
+
+    /** base 为稳定版预留 100 个号，beta 用 1..49，rc 用 51..99。 */
+    val versionCode: Long
+        get() {
+            val base = (major.toLong() * 10_000L + minor.toLong() * 100L + patch.toLong()) * 100L
+            return when (channel) {
+                VersionChannel.STABLE -> base
+                VersionChannel.BETA -> base - 100L + preNumber
+                VersionChannel.RC -> base - 50L + preNumber
+            }
+        }
+
+    fun compareTo(other: ParsedVersion): Int {
+        if (major != other.major) return major.compareTo(other.major)
+        if (minor != other.minor) return minor.compareTo(other.minor)
+        if (patch != other.patch) return patch.compareTo(other.patch)
+        val rank = { c: VersionChannel ->
+            when (c) {
+                VersionChannel.BETA -> 0
+                VersionChannel.RC -> 1
+                VersionChannel.STABLE -> 2
+            }
+        }
+        val byChannel = rank(channel).compareTo(rank(other.channel))
+        if (byChannel != 0) return byChannel
+        if (channel == VersionChannel.STABLE) return 0
+        return preNumber.compareTo(other.preNumber)
+    }
+}
+
+private val PARSED_VERSION_TAG = Regex(
+    "^[vV]?(\\d+)\\.(\\d+)\\.(\\d+)(?:-(beta|rc)\\.(\\d+))?$",
+    RegexOption.IGNORE_CASE,
+)
+
+fun parseSemver(value: String): ParsedVersion? {
+    val m = PARSED_VERSION_TAG.matchEntire(value.trim()) ?: return null
+    val major = m.groupValues[1].toIntOrNull() ?: return null
+    val minor = m.groupValues[2].toIntOrNull() ?: return null
+    val patch = m.groupValues[3].toIntOrNull() ?: return null
+    if (major < 0 || minor !in 0..99 || patch !in 0..99) return null
+    val channelRaw = m.groupValues[4].lowercase()
+    val preText = m.groupValues[5]
+    val channel = when (channelRaw) {
+        "beta" -> VersionChannel.BETA
+        "rc" -> VersionChannel.RC
+        else -> VersionChannel.STABLE
+    }
+    val pre = if (preText.isEmpty()) 0 else (preText.toIntOrNull() ?: return null)
+    if (channel != VersionChannel.STABLE && pre !in 1..49) return null
+    return ParsedVersion(major, minor, patch, channel, pre)
+}
+
+/** 版本名对应的 versionCode；非规范格式返回 null。 */
+fun versionCodeOf(version: String): Long? = parseSemver(version)?.versionCode
+
+/** 当前安装版本是否走测试版更新渠道。 */
+fun isPrereleaseVersion(version: String): Boolean = parseSemver(version)?.isPrerelease == true
+
 /**
  * 比较两个版本号，返回 >0 表示 [a] 比 [b] 新。
  *
- * 当前版本形如 `1.1.1`（见 gradle.properties 的语义化约定：主.次.修订），
- * 同时兼容历史遗留的 `1.0-20261107`（主版本 + 日期）与 `release-1.0` 这类写法——
- * 老用户装的是带日期的包，升级上来必须能正确判定「谁更新」。
- *
- * 处理规则：
- *  1. 先剥掉开头的 `v` / `V` 前缀 —— tag 常写成 `v1.1.1`，
- *     而 BuildConfig 里是 `1.1.1`，不剥的话首段会拿 "v1" 和 "1" 做字符串比较。
- *  2. 按 `.` `-` `_` 切段，逐段比较：纯数字按数值比，非数字按字符串比。
- *  3. 段数不同时，短的一方视为更旧（`1.1` < `1.1.1`）。
- *
- * 之所以不改成「严格三段式解析」：一旦远端存在不合规的历史 tag，
- * 严格解析会直接抛错，用户就再也收不到更新提示了。宽容比较的代价只是
- * 极端命名下可能判错，那比彻底失效好。
+ * 规范版本按 SemVer 比较：`2.7.0-beta.1 < 2.7.0-beta.2 < 2.7.0-rc.1 < 2.7.0`。
+ * 同时兼容历史遗留的 `1.0-20261107`（主版本 + 日期）这类写法：解析失败时退回旧的按段比较。
  */
 fun compareVersions(a: String, b: String): Int {
+    val pa = parseSemver(a)
+    val pb = parseSemver(b)
+    if (pa != null && pb != null) return pa.compareTo(pb)
+
     fun parts(v: String): List<String> =
         v.trim()
             .removePrefix("v")
@@ -403,11 +483,11 @@ fun compareVersions(a: String, b: String): Int {
             .split('.', '-', '_')
             .filter { it.isNotEmpty() }
 
-    val pa = parts(a)
-    val pb = parts(b)
-    for (i in 0 until maxOf(pa.size, pb.size)) {
-        val x = pa.getOrNull(i) ?: return -1
-        val y = pb.getOrNull(i) ?: return 1
+    val xa = parts(a)
+    val xb = parts(b)
+    for (i in 0 until maxOf(xa.size, xb.size)) {
+        val x = xa.getOrNull(i) ?: return -1
+        val y = xb.getOrNull(i) ?: return 1
         val nx = x.toLongOrNull()
         val ny = y.toLongOrNull()
         val cmp = if (nx != null && ny != null) nx.compareTo(ny) else x.compareTo(y)

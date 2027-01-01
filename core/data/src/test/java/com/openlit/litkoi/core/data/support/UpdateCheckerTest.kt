@@ -1,12 +1,15 @@
 package com.openlit.litkoi.core.data.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.openlit.litkoi.core.data.support.UpdateChecker
 import com.openlit.litkoi.core.data.support.UpdateInfo
 import com.openlit.litkoi.core.data.support.compareVersions
+import com.openlit.litkoi.core.data.support.isPrereleaseVersion
+import com.openlit.litkoi.core.data.support.versionCodeOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -267,7 +270,7 @@ class UpdateCheckerTest {
     fun `同版本保留 GitHub 的发布信息并附加镜像下载地址`() = runBlocking {
         val gitee = updateInfo(
             version = "v2.5.7",
-            apkUrl = "https://gitee.com/ashsuperhell/lit_-periscope/releases/download/v2.5.7/app-release.apk",
+            apkUrl = "https://gitee.com/open-lit/lit-koi/releases/download/v2.5.7/app-release.apk",
             pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
             notes = "",
         )
@@ -294,7 +297,7 @@ class UpdateCheckerTest {
     fun `Gitee 版本落后于 GitHub 时返回 GitHub 新版且不挂旧包`() = runBlocking {
         val gitee = updateInfo(
             version = "v2.2.3",
-            apkUrl = "https://gitee.com/ashsuperhell/lit_-periscope/releases/download/v2.2.3/app-release.apk",
+            apkUrl = "https://gitee.com/open-lit/lit-koi/releases/download/v2.2.3/app-release.apk",
             pageUrl = UpdateChecker.GITEE_RELEASES_PAGE,
         )
         val github = updateInfo(
@@ -394,7 +397,7 @@ class UpdateCheckerTest {
 
     @Test
     fun `下载候选保留 GitHub 直链优先并包含镜像`() {
-        val gitee = "https://gitee.com/ashsuperhell/lit_-periscope/releases/download/v2.5.8/app-release.apk"
+        val gitee = "https://gitee.com/open-lit/lit-koi/releases/download/v2.5.8/app-release.apk"
         val github = "https://github.com/open-lit/lit-koi/releases/download/v2.5.8/app-release.apk"
         val expanded = UpdateChecker.expandDownloadCandidates(listOf(github, gitee))
         assertEquals(github, expanded.first())
@@ -428,5 +431,66 @@ class UpdateCheckerTest {
         assertEquals("v2.5.6", info.version)
         assertNull(info.apkUrl)
         assertTrue(info.pageUrl.endsWith("/releases/tag/v2.5.6"))
+    }
+
+    @Test
+    fun `beta 与 rc 版本按 SemVer 排序`() {
+        assertTrue(compareVersions("2.7.0-beta.1", "2.6.2") > 0)
+        assertTrue(compareVersions("2.7.0-beta.2", "2.7.0-beta.1") > 0)
+        assertTrue(compareVersions("2.7.0-rc.1", "2.7.0-beta.9") > 0)
+        assertTrue(compareVersions("2.7.0", "2.7.0-rc.9") > 0)
+        assertTrue(compareVersions("2.7.0", "2.7.0-beta.1") > 0)
+        assertEquals(0, compareVersions("v2.7.0-beta.1", "2.7.0-beta.1"))
+    }
+
+    @Test
+    fun `beta 与 rc 的 versionCode 落在稳定版之前`() {
+        assertEquals(2_069_901L, versionCodeOf("2.7.0-beta.1"))
+        assertEquals(2_069_949L, versionCodeOf("2.7.0-beta.49"))
+        assertEquals(2_069_951L, versionCodeOf("2.7.0-rc.1"))
+        assertEquals(2_069_999L, versionCodeOf("2.7.0-rc.49"))
+        assertEquals(2_070_000L, versionCodeOf("2.7.0"))
+        assertEquals(2_060_300L, versionCodeOf("2.6.3"))
+        assertNull(versionCodeOf("2.7.0-beta.50"))
+        assertNull(versionCodeOf("2.7.0-beta"))
+        assertNull(versionCodeOf("2.100.0"))
+    }
+
+    @Test
+    fun `测试版渠道开关只影响预发布检查`() {
+        assertTrue(isPrereleaseVersion("2.7.0-beta.1"))
+        assertTrue(isPrereleaseVersion("v2.7.0-rc.1"))
+        assertFalse(isPrereleaseVersion("2.7.0"))
+        assertEquals("2.7.0-beta.1", UpdateChecker.strictTagVersion("v2.7.0-beta.1"))
+        assertEquals("2.7.0-rc.1", UpdateChecker.strictTagVersion("V2.7.0-rc.1"))
+    }
+
+    @Test
+    fun `正式渠道过滤 beta tag 测试渠道可以拿到 beta`() {
+        val body = "[" + release("v2.6.2", "2026-12-01T10:00:00+08:00") + "," +
+            release("v2.7.0-beta.1", "2026-12-20T10:00:00+08:00", prerelease = true) + "]"
+        assertEquals("v2.6.2", UpdateChecker.parseReleases(body)?.version)
+        assertEquals(
+            "v2.7.0-beta.1",
+            UpdateChecker.parseReleases(body, includePrerelease = true)?.version,
+        )
+        val unflaggedBeta = "[" + release("v2.6.2", "2026-12-01T10:00:00+08:00") + "," +
+            release("v2.7.0-beta.1", "2026-12-20T10:00:00+08:00") + "]"
+        assertEquals("v2.6.2", UpdateChecker.parseReleases(unflaggedBeta)?.version)
+    }
+
+    @Test
+    fun `测试渠道正式版会覆盖同系列 beta`() {
+        val beta = pick(
+            release("v2.7.0-beta.2", "2026-12-20T10:00:00+08:00", prerelease = true),
+            release("v2.7.0", "2026-12-21T10:00:00+08:00"),
+        )
+        assertEquals("v2.7.0", beta?.version)
+        val body = "[" + release("v2.7.0-beta.2", "2026-12-20T10:00:00+08:00", prerelease = true) + "," +
+            release("v2.7.0", "2026-12-21T10:00:00+08:00") + "]"
+        assertEquals(
+            "v2.7.0",
+            UpdateChecker.parseReleases(body, includePrerelease = true)?.version,
+        )
     }
 }

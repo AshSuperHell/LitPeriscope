@@ -65,7 +65,7 @@ def main() -> int:
     tag = sys.argv[1]
     prev = sys.argv[2] if len(sys.argv) > 2 else previous_tag(tag)
     repo = os.environ.get("GITHUB_REPOSITORY", "open-lit/lit-koi")
-    if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+    if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|rc)\.[0-9]+)?", tag):
         notes = Path(__file__).resolve().parents[1] / "release-notes" / f"{tag}.md"
         if notes.is_file():
             print(notes.read_text(encoding="utf-8").rstrip())

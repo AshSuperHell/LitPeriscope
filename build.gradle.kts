@@ -20,7 +20,7 @@ plugins {
  */
 tasks.register("checkVersionTag") {
     group = "verification"
-    description = "校验 litkoi.versionName 是语义化版本，且与 git tag 一致"
+    description = "校验 litkoi.versionName / versionCode 规则，且与 git tag 一致"
 
     doLast {
         if (providers.gradleProperty("litkoi.skipVersionCheck").getOrElse("false").toBoolean()) {
@@ -28,13 +28,46 @@ tasks.register("checkVersionTag") {
             return@doLast
         }
         val version = providers.gradleProperty("litkoi.versionName").getOrElse("")
-
-        val semver = Regex("""\d+\.\d+\.\d+""")
-        if (!semver.matches(version)) {
+        val match = Regex("""(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)\.(\d+))?""").matchEntire(version)
+            ?: throw GradleException(
+                "litkoi.versionName（${version.ifEmpty { "空" }}）格式不对。\n" +
+                    "请写成 MAJOR.MINOR.PATCH 或 MAJOR.MINOR.PATCH-beta.N / -rc.N，不要带 v 前缀或日期。",
+            )
+        val major = match.groupValues[1].toLongOrNull()
+        val minor = match.groupValues[2].toIntOrNull()
+        val patch = match.groupValues[3].toIntOrNull()
+        val channel = match.groupValues[4].lowercase()
+        val pre = match.groupValues[5].toIntOrNull() ?: 0
+        if (major == null || major < 0 || minor == null || minor !in 0..99 || patch == null || patch !in 0..99) {
+            throw GradleException("litkoi.versionName（$version）的 MINOR / PATCH 必须在 0..99。")
+        }
+        if (channel.isNotEmpty() && pre !in 1..49) {
+            throw GradleException("litkoi.versionName（$version）的 beta / rc 序号必须在 1..49。")
+        }
+        if (major.toString() != match.groupValues[1] ||
+            minor.toString() != match.groupValues[2] ||
+            patch.toString() != match.groupValues[3] ||
+            (channel.isNotEmpty() && pre.toString() != match.groupValues[5])
+        ) {
+            throw GradleException("litkoi.versionName（$version）不能带前导零。")
+        }
+        val base = (major * 10_000L + minor * 100L + patch) * 100L
+        val expectedCode = when (channel) {
+            "beta" -> base - 100L + pre
+            "rc" -> base - 50L + pre
+            else -> base
+        }
+        val configuredCode = providers.gradleProperty("litkoi.versionCode").getOrElse("").toLongOrNull()
+            ?: throw GradleException("litkoi.versionCode 不是数字。")
+        if (configuredCode !in 1..2_100_000_000L || expectedCode > 2_100_000_000L) {
+            throw GradleException("litkoi.versionCode（$configuredCode）超出 Android 允许范围 1..2100000000。")
+        }
+        // 2.6.2 是新公式启用前的最后一个测试版本；下一个版本起必须按公式填写 versionCode。
+        val legacy = version == "2.6.2" && configuredCode == 20_602L
+        if (!legacy && configuredCode != expectedCode) {
             throw GradleException(
-                "litkoi.versionName（${version.ifEmpty { "空" }}）不是语义化版本号。\n" +
-                    "请写成三段式数字（如 1.1.1），不要带 v 前缀或日期；" +
-                    "大版本不兼容升 MAJOR，功能更新升 MINOR，优化与修复升 PATCH。",
+                "litkoi.versionCode（$configuredCode）与 versionName（$version）不匹配，应为 $expectedCode。\n" +
+                    "规则：base=(MAJOR*10000+MINOR*100+PATCH)*100；稳定版=base，beta.N=base-100+N，rc.N=base-50+N。",
             )
         }
 
