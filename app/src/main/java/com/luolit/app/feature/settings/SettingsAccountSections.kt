@@ -19,29 +19,18 @@ internal fun accountSection(
         if (who.isNotBlank()) {
             add(SettingsRowUi.Info(key = "account-who", title = who))
         }
-        //只展示不能点的那一版，用户知道「失效了」却没有任何入口能修好。
+        //统一认证一次登录换取教务、校园卡、电费与查寝会话，只留一个入口。
         add(
             SettingsRowUi.Action(
-                key = "account-edu",
-                title = "教务账户",
+                key = "account-unified",
+                title = "统一身份认证",
                 value = when {
-                    account.eduLoggedIn -> "已登录"
-                    account.expired -> "登录已失效"
+                    account.eduLoggedIn && account.cardLoggedIn -> "已登录"
+                    account.expired || account.cardExpired -> "登录已失效"
+                    account.eduLoggedIn || account.cardLoggedIn -> "部分已登录"
                     else -> "未登录"
                 },
                 onClick = actions::requestLogin,
-            ),
-        )
-        add(
-            SettingsRowUi.Action(
-                key = "account-card",
-                title = "统一身份认证",
-                value = when {
-                    account.cardLoggedIn -> "已绑定"
-                    account.cardExpired -> "已失效"
-                    else -> "未绑定"
-                },
-                onClick = actions::bindCard,
             ),
         )
         account.lastSyncAt.takeIf { it > 0L }?.let { at ->

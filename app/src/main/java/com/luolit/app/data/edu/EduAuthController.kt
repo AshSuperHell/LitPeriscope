@@ -1,12 +1,9 @@
 package com.luolit.app.data.edu
 
 import com.luolit.app.core.data.jw.AuthLog
-import com.luolit.app.core.data.jw.CaptchaSolver
-import com.luolit.app.core.data.jw.JwAuth
 import com.luolit.app.core.data.net.ApiException
 import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.AppEvents
-import com.luolit.app.data.CaptchaOcr
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.EduWebSession
@@ -27,20 +24,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-//教务是图片验证码，JwAuth.login 能当场跑完识别并给出 「账号或密码错」的结论；统一身份的 CAS 只能存着等下次用，存错密码要到掉线那天才发现。
+//教务统一走学校 CAS：存一次统一身份凭证，教务会话失效时由这里换票续期。
 class EduAuthController internal constructor(
     private val store: Store,
     private val events: AppEvents,
     private val gate: SessionGate,
     private val scope: CoroutineScope,
-    private val loginJw: suspend (String, String) -> JwAuth.Session = { user, pass ->
-        withContext(Dispatchers.IO) {
-            JwAuth.login(user, pass, CaptchaSolver { jpeg -> CaptchaOcr.recognize(store.appContext, jpeg) })
-        }
-    },
-    private val loadEduCreds: suspend () -> SecretStore.Credentials? = {
-        withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
-    },
     private val hasCasTgc: () -> Boolean = { CasSso.hasTgc(CasSso.readIdsCookie()) },
     private val obtainCasEduSession: suspend () -> String? = { EduWebSession.obtain(store.appContext) },
     private val tryCasAutoLogin: suspend () -> CasAutoAuth.Result = {
@@ -60,20 +49,14 @@ class EduAuthController internal constructor(
         fun hasAutoLogin(
             store: Store,
             hasCasTgc: () -> Boolean = { CasSso.hasTgc(CasSso.readIdsCookie()) },
-        ): Boolean {
-            if (store.session.secrets.has(SecretStore.Scope.Edu) && EduAutoLogin.canAttempt(store)) return true
-            return store.session.eduExpected && (hasCasTgc() || CasAutoAuth.canAttempt(store))
-        }
+        ): Boolean = store.session.eduExpected && (hasCasTgc() || CasAutoAuth.canAttempt(store))
 
         fun read(store: Store): AutoLoginUiState {
-            val hasCreds = store.session.secrets.has(SecretStore.Scope.Edu) ||
-                (
-                    store.session.eduExpected &&
-                        (store.session.secrets.has(SecretStore.Scope.Sso) || CasSso.hasTgc(CasSso.readIdsCookie()))
-                    )
+            val hasCreds = store.session.eduExpected &&
+                (store.session.secrets.has(SecretStore.Scope.Sso) || CasSso.hasTgc(CasSso.readIdsCookie()))
             return AutoLoginUiState(
                 enabled = hasCreds,
-                blockedReason = store.preference.eduAutoBlockedReason,
+                blockedReason = store.preference.ssoAutoBlockedReason,
             )
         }
     }
@@ -92,43 +75,6 @@ class EduAuthController internal constructor(
     }
 
     fun canAutoLogin(): Boolean = hasAutoLogin(store, hasCasTgc)
-
-    fun saveAndVerify(account: String, password: String) {
-        val user = account.trim()
-        if (user.isEmpty() || password.isEmpty()) {
-            _ui.update { it.copy(error = "学号和密码都要填") }
-            return
-        }
-        if (_ui.value.busy) return
-        val gen = gate.current()
-        _ui.update { it.copy(busy = true, error = null) }
-        scope.launch {
-            try {
-                val session = loginJw(user, password)
-                if (!gate.isCurrent(gen)) return@launch
-                val saved = withContext(Dispatchers.IO) {
-                    store.session.secrets.remember(SecretStore.Scope.Edu, user, password)
-                }
-                if (!saved) {
-                    _ui.update { it.copy(busy = false, error = "登录成功，但这台机器存不了密码") }
-                    return@launch
-                }
-                if (!gate.isCurrent(gen)) return@launch
-                store.session.startEduSession(session.cookie)
-                gate.bump()
-                EduAutoLogin.clear(store)
-                _ui.update { read(store).copy(busy = false, error = null) }
-                events.toast("教务账号密码已加密存本机，掉线会自动重登")
-                onLoginSucceeded()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (!gate.isCurrent(gen)) return@launch
-                val message = (e as? ApiException)?.message ?: e.message ?: "教务登录没成功"
-                _ui.update { it.copy(busy = false, error = message) }
-            }
-        }
-    }
 
     suspend fun autoLoginMissing() {
         if (!canAutoLogin() || store.session.cookie.isNotBlank()) return
@@ -155,7 +101,6 @@ class EduAuthController internal constructor(
             AuthLog.record(
                 "EduAuto",
                 "retry skip eduExpected=${store.session.eduExpected} " +
-                    "hasEdu=${store.session.secrets.has(SecretStore.Scope.Edu)} " +
                     "hasSso=${store.session.secrets.has(SecretStore.Scope.Sso)} " +
                     "hasTgc=${hasCasTgc()} blocked=${store.preference.ssoAutoBlockedReason}",
             )
@@ -207,70 +152,52 @@ class EduAuthController internal constructor(
     }
 
     private suspend fun renewSession(gen: Int): RenewOutcome {
-        var jwError: String? = null
-        if (store.session.secrets.has(SecretStore.Scope.Edu)) {
-            val creds = loadEduCreds()
-            if (creds != null) {
-                try {
-                    val session = EduAutoLogin.attempt(store, { gate.isCurrent(gen) }, creds) {
-                        loginJw(it.account, it.password)
-                    }
-                    if (session != null) return RenewOutcome.Success(session.cookie, "jw-auth")
-                    jwError = store.preference.eduAutoBlockedReason.takeIf { it.isNotBlank() }
-                        ?.let(CasAutoAuth::blockedMessage)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    AuthLog.record("EduAuto", "jw-auth failed msg=${e.message}")
-                    jwError = (e as? ApiException)?.message ?: e.message ?: "教务自动登录失败"
-                }
-            }
-        }
-        if (gate.isCurrent(gen) && store.session.eduExpected &&
-            (hasCasTgc() || store.session.secrets.has(SecretStore.Scope.Sso))
+        if (!gate.isCurrent(gen) || !store.session.eduExpected ||
+            !(hasCasTgc() || store.session.secrets.has(SecretStore.Scope.Sso))
         ) {
-            var candidate = if (hasCasTgc()) obtainCasEduSession() else null
-            var viaAuto = false
-            if (candidate.isNullOrBlank()) {
-                val casRes = tryCasAutoLogin()
-                onSsoChanged()
-                when (casRes) {
-                    is CasAutoAuth.Result.Success -> {
-                        candidate = obtainCasEduSession()
-                        viaAuto = true
-                    }
-                    is CasAutoAuth.Result.DynamicCodeRequired -> {
-                        AuthLog.record("EduAuto", "cas need-2fa msg=${casRes.message}")
-                        return RenewOutcome.Failure(casRes.message)
-                    }
-                    is CasAutoAuth.Result.BadCredentials -> {
-                        AuthLog.record("EduAuto", "cas bad-creds msg=${casRes.message}")
-                        return RenewOutcome.Failure(casRes.message)
-                    }
-                    is CasAutoAuth.Result.Failed -> {
-                        AuthLog.record("EduAuto", "cas failed msg=${casRes.message}")
-                        return RenewOutcome.Failure(casRes.message)
-                    }
-                    is CasAutoAuth.Result.Skipped -> {
-                        AuthLog.record("EduAuto", "cas skipped reason=${casRes.reason}")
-                        return RenewOutcome.Failure(jwError ?: casRes.reason)
-                    }
-                }
-            }
-            if (!candidate.isNullOrBlank()) {
-                return try {
-                    verifyEduCookie(candidate)
-                    RenewOutcome.Success(candidate, if (viaAuto) "cas-auto" else "cas-tgc")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    AuthLog.record("EduAuto", "cas verify failed msg=${e.message}")
-                    RenewOutcome.Failure((e as? ApiException)?.message ?: "教务会话验证失败")
-                }
-            }
-            return RenewOutcome.Failure(jwError ?: "教务自动登录未获取到会话")
+            return RenewOutcome.Failure("教务自动登录失败")
         }
-        return RenewOutcome.Failure(jwError ?: "教务自动登录失败")
+        var candidate = if (hasCasTgc()) obtainCasEduSession() else null
+        var viaAuto = false
+        if (candidate.isNullOrBlank()) {
+            val casRes = tryCasAutoLogin()
+            onSsoChanged()
+            when (casRes) {
+                is CasAutoAuth.Result.Success -> {
+                    candidate = obtainCasEduSession()?.takeIf { it.isNotBlank() }
+                        ?: casRes.session.edu.takeIf { it.isNotBlank() }
+                    viaAuto = true
+                }
+                is CasAutoAuth.Result.DynamicCodeRequired -> {
+                    AuthLog.record("EduAuto", "cas need-2fa msg=${casRes.message}")
+                    return RenewOutcome.Failure(casRes.message)
+                }
+                is CasAutoAuth.Result.BadCredentials -> {
+                    AuthLog.record("EduAuto", "cas bad-creds msg=${casRes.message}")
+                    return RenewOutcome.Failure(casRes.message)
+                }
+                is CasAutoAuth.Result.Failed -> {
+                    AuthLog.record("EduAuto", "cas failed msg=${casRes.message}")
+                    return RenewOutcome.Failure(casRes.message)
+                }
+                is CasAutoAuth.Result.Skipped -> {
+                    AuthLog.record("EduAuto", "cas skipped reason=${casRes.reason}")
+                    return RenewOutcome.Failure(casRes.reason)
+                }
+            }
+        }
+        if (!candidate.isNullOrBlank()) {
+            return try {
+                verifyEduCookie(candidate)
+                RenewOutcome.Success(candidate, if (viaAuto) "cas-auto" else "cas-tgc")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AuthLog.record("EduAuto", "cas verify failed msg=${e.message}")
+                RenewOutcome.Failure((e as? ApiException)?.message ?: "教务会话验证失败")
+            }
+        }
+        return RenewOutcome.Failure("教务自动登录未获取到会话")
     }
 
     fun reset() {

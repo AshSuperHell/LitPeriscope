@@ -5,12 +5,8 @@ import android.app.job.JobScheduler
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.luolit.app.core.data.jw.AuthLog
-import com.luolit.app.core.data.jw.JwAuth
-import com.luolit.app.core.data.net.ApiException
-import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.Store
-import com.luolit.app.data.edu.EduAutoLogin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -36,23 +32,6 @@ class PowerAlertAndKeepAliveTest {
     fun reset() {
         context.getSharedPreferences("litkb", Context.MODE_PRIVATE).edit().clear().commit()
         store.clearAll()
-    }
-
-    @Test
-    fun `教务密码错误熔断后不会再次提交直到手动恢复`() = runBlocking {
-        val credentials = SecretStore.Credentials("student", "sample")
-        var attempts = 0
-        val login: suspend (SecretStore.Credentials) -> JwAuth.Session = {
-            attempts++
-            throw ApiException(false, "学号或密码错误", credentialsRejected = true)
-        }
-        val failure = runCatching { EduAutoLogin.attempt(store, { true }, credentials, login) }.exceptionOrNull()
-        assertTrue(failure is ApiException)
-        assertFalse(EduAutoLogin.canAttempt(Store(context), System.currentTimeMillis() + 24 * 60 * 60_000L))
-        EduAutoLogin.attempt(Store(context), { true }, credentials, login)
-        assertEquals(1, attempts)
-        EduAutoLogin.clear(store)
-        assertTrue(EduAutoLogin.canAttempt(Store(context)))
     }
 
     @Test

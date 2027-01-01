@@ -17,7 +17,7 @@ import com.luolit.app.core.designsystem.theme.LitTheme
 import com.luolit.app.data.StoreGradesRepository
 import com.luolit.app.feature.grades.GradesScreen
 import com.luolit.app.feature.grades.GradesViewModel
-import com.luolit.app.login.LoginActivity
+import com.luolit.app.login.CasLoginActivity
 import com.luolit.app.model.Phase
 import com.luolit.app.ui.TaskViewModel
 import com.luolit.app.ui.settings.AppearanceViewModel
@@ -44,12 +44,11 @@ class NativeUiActivity : ComponentActivity() {
             val loginLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult(),
             ) { result ->
-                val cookie = if (result.resultCode == RESULT_OK) {
-                    result.data?.getStringExtra(LoginActivity.RESULT_COOKIE)
+                if (result.resultCode == RESULT_OK) {
+                    vm.onUnifiedLoginResult()
                 } else {
-                    null
+                    vm.onLoginResult(null)
                 }
-                vm.onLoginResult(cookie)
             }
 
             LaunchedEffect(eduState.snapshot, eduState.phase, eduState.readOnly) {
@@ -58,7 +57,7 @@ class NativeUiActivity : ComponentActivity() {
             LaunchedEffect(loginRequest) {
                 if (loginRequest > 0L) {
                     gradesVm.consumeLoginRequest()
-                    loginLauncher.launch(Intent(this@NativeUiActivity, LoginActivity::class.java))
+                    loginLauncher.launch(Intent(this@NativeUiActivity, CasLoginActivity::class.java))
                 }
             }
 

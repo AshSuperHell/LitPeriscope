@@ -100,7 +100,6 @@ class OnboardingController(
                 store.powerAt > 0L ||
                 store.bathLastAt > 0L ||
                 store.checkinLastAt > 0L ||
-                session.secrets.has(SecretStore.Scope.Edu) ||
                 session.secrets.has(SecretStore.Scope.Sso) ||
                 pref.davUser.isNotBlank() ||
                 pref.davHasPassword ||

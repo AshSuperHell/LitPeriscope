@@ -73,7 +73,7 @@
 
 - **不加 `I` 前缀**：`GradesRepository` 而不是 `IGradesRepository`。Kotlin 的接口和类在调用点没有区别，
   前缀只会让 `import` 变长。
-- **单方法接口用 `fun interface`**：`CaptchaSolver`、`DavTransport`。这样调用点能写 lambda，
+- **单方法接口用 `fun interface`**：`DavTransport`。这样调用点能写 lambda，
   测试里也不必造一个匿名对象。
 - 接口名用**名词**，不要用动词短语：`SnapshotStorage` 而不是 `StorageProvider`。
 

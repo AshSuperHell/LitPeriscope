@@ -12,7 +12,6 @@ data class CardUiState(
     val at: Long = 0L,
     val busy: Boolean = false,
     val error: String? = null,
-    val bindRequest: Long = 0L,
     val canRecharge: Boolean = false,
     val recharging: Boolean = false,
     val rechargeError: String? = null,

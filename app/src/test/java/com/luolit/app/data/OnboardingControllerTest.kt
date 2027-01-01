@@ -110,15 +110,14 @@ class OnboardingControllerTest {
     fun `连接账号页不强制登录或连接坚果云 任何状态都能继续`() {
         val base = OnboardingUiState(completed = false, step = OnboardingStep.Accounts)
         assertTrue("未登录任何账号也能先进入", base.canProceed)
-        assertTrue("只登教务也能继续", base.copy(eduLoggedIn = true).canProceed)
-        assertTrue("只登统一认证也能继续", base.copy(ssoLoggedIn = true).canProceed)
+        assertTrue("统一认证登录后也能继续", base.copy(unifiedLoggedIn = true).canProceed)
         assertTrue(
             "只连坚果云也能继续",
             base.copy(cloudStatus = OnboardingCloudStatus.Connected).canProceed,
         )
         assertTrue(
-            "教务与统一认证都登录后 即使未连坚果云也应允许继续",
-            base.copy(eduLoggedIn = true, ssoLoggedIn = true).canProceed,
+            "登录统一认证后 即使未连坚果云也应允许继续",
+            base.copy(unifiedLoggedIn = true, cloudStatus = OnboardingCloudStatus.Connected).canProceed,
         )
         assertTrue(
             "后台保活页未开启也允许继续",

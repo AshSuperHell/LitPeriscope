@@ -3,9 +3,7 @@ package com.luolit.app.data.edu
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.luolit.app.core.data.jw.AuthLog
-import com.luolit.app.core.data.jw.JwAuth
 import com.luolit.app.core.data.net.ApiException
-import com.luolit.app.core.data.security.SecretStore
 import com.luolit.app.data.AppEvents
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
@@ -51,10 +49,6 @@ class EduAuthAndKeepAliveTest {
         secretPrefs.edit().putString("credentials.sso", "opaque-sso").commit()
     }
 
-    private fun seedEduSecret() {
-        secretPrefs.edit().putString("credentials.edu", "opaque-edu").commit()
-    }
-
     @Test
     fun `走 CAS 登录教务仅存 Scope_Sso 时 canAutoLogin 为 true 且 retryWithAuto 经 TGC 续期并触发刷新`() = runTest {
         seedSsoSecret()
@@ -70,8 +64,6 @@ class EduAuthAndKeepAliveTest {
             events = AppEvents(),
             gate = SessionGate(),
             scope = this,
-            loginJw = { _, _ -> error("should not use jw login") },
-            loadEduCreds = { null },
             hasCasTgc = { true },
             obtainCasEduSession = {
                 casObtainCalls++
@@ -198,62 +190,6 @@ class EduAuthAndKeepAliveTest {
         )
         assertFalse(auth.canAutoLogin())
         assertEquals("skip", KeepAliveProbeJob.probeEdu(context, store, hasCasTgc = { true }))
-    }
-
-    @Test
-    fun `同时具备教务自有凭证与 CAS 时优先走 JwAuth 并在失败后回退 CAS`() = runTest {
-        seedEduSecret()
-        seedSsoSecret()
-        store.session.eduEverLoggedIn = true
-        store.session.sessionExpired = true
-        var jwCalls = 0
-        var casCalls = 0
-
-        val authOk = EduAuthController(
-            store = store,
-            events = AppEvents(),
-            gate = SessionGate(),
-            scope = this,
-            loadEduCreds = { SecretStore.Credentials("2024001", "pwd") },
-            loginJw = { _, _ ->
-                jwCalls++
-                JwAuth.Session("JSESSIONID=jw-ok")
-            },
-            hasCasTgc = { true },
-            obtainCasEduSession = {
-                casCalls++
-                "JSESSIONID=cas-fallback"
-            },
-            verifyEduCookie = { },
-            ioDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
-        )
-        authOk.retryWithAuto()
-        advanceUntilIdle()
-        assertEquals(1, jwCalls)
-        assertEquals(0, casCalls)
-        assertEquals("JSESSIONID=jw-ok", store.session.cookie)
-
-        store.session.expireEduSession()
-        store.preference.eduAutoLastOkAt = System.currentTimeMillis() - 21 * 60_000L
-        val probeState = KeepAliveProbeJob.probeEdu(
-            context = context,
-            store = store,
-            loadEduCreds = { SecretStore.Credentials("2024001", "pwd") },
-            loginJw = { _, _ ->
-                jwCalls++
-                throw ApiException(false, "验证码识别失败")
-            },
-            hasCasTgc = { true },
-            obtainCasEdu = {
-                casCalls++
-                "JSESSIONID=cas-fallback"
-            },
-            verifyCookie = { },
-        )
-        assertEquals(2, jwCalls)
-        assertEquals(1, casCalls)
-        assertEquals("renewed", probeState)
-        assertEquals("JSESSIONID=cas-fallback", store.session.cookie)
     }
 
     @Test

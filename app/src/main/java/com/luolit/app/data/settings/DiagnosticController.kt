@@ -66,7 +66,6 @@ class DiagnosticController(
         return DiagnosticUiState(
             eduSession = store.session.cookie.isNotBlank(),
             ssoSession = store.session.cardCookie.isNotBlank(),
-            eduCredential = store.session.secrets.has(SecretStore.Scope.Edu),
             ssoCredential = store.session.secrets.has(SecretStore.Scope.Sso),
             autoLoginToday = todayCount,
             autoLoginTotal = store.preference.ssoAutoTotalAttempts,

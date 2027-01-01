@@ -4,7 +4,6 @@ data class DiagnosticUiState(
     val versionName: String = "",
     val eduSession: Boolean = false,
     val ssoSession: Boolean = false,
-    val eduCredential: Boolean = false,
     val ssoCredential: Boolean = false,
     val autoLoginToday: Int = 0,
     val autoLoginTotal: Int = 0,

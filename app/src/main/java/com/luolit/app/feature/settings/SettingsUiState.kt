@@ -195,9 +195,6 @@ interface SettingsActions {
     fun dismissUpdate()
     fun requestLogin()
 
-    //合成一个「登录」按钮的话，用户会以为登一次两个都有了，而实际上余额卡会不会刷新，取决于这个单独的绑定动作。
-    fun bindCard()
-
     //手动重试自动登录：被动态码熔断后 canAttempt 会一直 false，没按钮用户只能重新存凭证。
     fun retrySsoAutoLogin()
 

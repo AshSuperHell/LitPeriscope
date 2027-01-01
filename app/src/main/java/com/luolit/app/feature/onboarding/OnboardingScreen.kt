@@ -123,7 +123,7 @@ fun OnboardingScreen(
     }
 
     LaunchedEffect(loginReturnTick) {
-        if (pendingAccountFlow == AccountFlow.Edu || pendingAccountFlow == AccountFlow.Sso) {
+        if (pendingAccountFlow == AccountFlow.Unified) {
             pendingAccountFlow = null
         }
     }
@@ -186,21 +186,14 @@ fun OnboardingScreen(
                     OnboardingStep.Welcome -> WelcomePage()
                     OnboardingStep.Privacy -> PrivacyPage(onBack = actions::back)
                     OnboardingStep.Accounts -> AccountsPage(
-                        eduLoggedIn = state.eduLoggedIn,
-                        ssoLoggedIn = state.ssoLoggedIn,
+                        loggedIn = state.unifiedLoggedIn,
                         cloudStatus = state.cloudStatus,
                         busyFlow = pendingAccountFlow,
                         onBack = actions::back,
-                        onLoginEdu = {
+                        onLoginUnified = {
                             if (pendingAccountFlow == null && !davSheetOpen) {
-                                pendingAccountFlow = AccountFlow.Edu
-                                actions.loginEdu()
-                            }
-                        },
-                        onLoginSso = {
-                            if (pendingAccountFlow == null && !davSheetOpen) {
-                                pendingAccountFlow = AccountFlow.Sso
-                                actions.loginSso()
+                                pendingAccountFlow = AccountFlow.Unified
+                                actions.loginUnified()
                             }
                         },
                         onOpenCloud = {
@@ -262,7 +255,7 @@ fun OnboardingScreen(
     }
 }
 
-internal enum class AccountFlow { Edu, Sso, Cloud }
+internal enum class AccountFlow { Unified, Cloud }
 
 
 @Composable

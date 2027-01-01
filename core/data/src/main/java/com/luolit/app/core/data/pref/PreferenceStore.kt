@@ -347,22 +347,6 @@ class PreferenceStore(context: Context) {
         get() = num(KEY_SSO_AUTO_FAIL_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_SSO_AUTO_FAIL_AT, value) }
 
-    var eduAutoBlockedReason: String
-        get() = str("eduAutoBlockedReason")
-        set(value) = prefs.edit(commit = true) { putString("eduAutoBlockedReason", value) }
-
-    var eduAutoLastFailAt: Long
-        get() = num("eduAutoLastFailAt", 0L)
-        set(value) = prefs.edit(commit = true) { putLong("eduAutoLastFailAt", value) }
-
-    var eduAutoLastOkAt: Long
-        get() = num("eduAutoLastOkAt", 0L)
-        set(value) = prefs.edit(commit = true) { putLong("eduAutoLastOkAt", value) }
-
-    var eduAutoFailureCount: Int
-        get() = num("eduAutoFailureCount", 0L).toInt()
-        set(value) = prefs.edit(commit = true) { putLong("eduAutoFailureCount", value.toLong()) }
-
     var ssoAutoLastOkAt: Long
         get() = num(KEY_SSO_AUTO_OK_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_SSO_AUTO_OK_AT, value) }

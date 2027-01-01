@@ -99,7 +99,7 @@ class SsoController(
                             store.clearCard()
                             store.clearPower()
                             store.clearCheckin()
-                            if (!store.session.secrets.has(SecretStore.Scope.Edu)) store.session.clearCookie()
+                            store.session.clearCookie()
                         }
                         WebSession.clearAndAwait()
                         persistCredentials(credentials, saveGeneration)

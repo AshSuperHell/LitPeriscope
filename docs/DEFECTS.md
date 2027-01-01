@@ -246,8 +246,8 @@ S1–S6 都在「一个 `luolit-sync.json`」这个前提上打补丁。这个�
 **但「字段没人读」不等于「字段无害」**（D11 的教训）：`payRequest` 在「没人读」和
 「挡住第二次充值」之间同时成立。判据要问「谁**写**它、谁**清**它」，不是只问「谁读它」。
 
-**绑卡同理**：`bindRequest` 由 `MainActivity` 订阅，`onBindCard = container.card::requestBind`
-→ 拉起 `CardLoginActivity`。
+**统一认证登录同理**：`GradesViewModel.requestLogin()` 由 `LoginLaunchEffects` 订阅 →
+拉起 `CasLoginActivity`（网页兜底走 `CardLoginActivity`）。
 
 **保活是独立链路，不属于定时刷新。**
 `keepAliveOn` 默认开启，界面在设置 → 账户 → 后台保活与新手向导（关闭前二次确认），

@@ -54,13 +54,11 @@ import androidx.compose.runtime.setValue
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AccountsPage(
-    eduLoggedIn: Boolean,
-    ssoLoggedIn: Boolean,
+    loggedIn: Boolean,
     cloudStatus: OnboardingCloudStatus,
     busyFlow: AccountFlow?,
     onBack: () -> Unit,
-    onLoginEdu: () -> Unit,
-    onLoginSso: () -> Unit,
+    onLoginUnified: () -> Unit,
     onOpenCloud: () -> Unit,
     onSkipCloud: () -> Unit,
 ) {
@@ -90,28 +88,13 @@ internal fun AccountsPage(
         icon = LitIcons.School,
         iconBg = scheme.primaryContainer.copy(alpha = 0.45f),
         iconTint = scheme.onPrimaryContainer,
-        title = "教务系统",
-        subtitle = "查看课表、成绩与考试",
-        done = eduLoggedIn,
-        doneLabel = "已登录",
-        actionLabel = "登录",
-        actionEnabled = busyFlow == null,
-        onAction = onLoginEdu,
-    )
-
-    Spacer(Modifier.height(12.dp))
-
-    AccountConnectCard(
-        icon = LitIcons.Card,
-        iconBg = TealAccent.copy(alpha = 0.18f),
-        iconTint = TealIconTint,
         title = "学校统一认证",
-        subtitle = "查看校园卡与寝室电费",
-        done = ssoLoggedIn,
+        subtitle = "登录后获取课表、成绩、校园卡、电费与查寝",
+        done = loggedIn,
         doneLabel = "已登录",
         actionLabel = "登录",
         actionEnabled = busyFlow == null,
-        onAction = onLoginSso,
+        onAction = onLoginUnified,
     )
 
     Spacer(Modifier.height(12.dp))
@@ -207,14 +190,10 @@ internal fun AccountsPage(
         }
     }
 
-    if (!eduLoggedIn || !ssoLoggedIn) {
-        val pending = buildList {
-            if (!eduLoggedIn) add("教务系统")
-            if (!ssoLoggedIn) add("学校统一认证")
-        }
+    if (!loggedIn) {
         Spacer(Modifier.height(14.dp))
         Text(
-            text = "暂未登录：${pending.joinToString("、")}，可以先点下一步，之后在设置中补登。",
+            text = "暂未登录学校统一认证，可以先点下一步，之后在设置中补登。",
             style = MochiTheme.textStyles.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),

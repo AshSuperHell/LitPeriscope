@@ -10,18 +10,13 @@ import com.luolit.app.core.data.campus.ZhydService
 import com.luolit.app.core.data.card.CardApi
 import com.luolit.app.core.data.card.CardService
 import com.luolit.app.core.data.jw.AuthLog
-import com.luolit.app.core.data.jw.CaptchaSolver
-import com.luolit.app.core.data.jw.JwAuth
 import com.luolit.app.core.data.net.ApiException
-import com.luolit.app.core.data.security.SecretStore
-import com.luolit.app.data.CaptchaOcr
 import com.luolit.app.data.CasAutoAuth
 import com.luolit.app.data.CasSso
 import com.luolit.app.data.EduWebSession
 import com.luolit.app.data.Store
 import com.luolit.app.data.XsfwWebSession
 import com.luolit.app.data.ZhydWebSession
-import com.luolit.app.data.edu.EduAutoLogin
 import com.luolit.app.data.hasCampusIdentity
 import com.luolit.app.login.CheckinWebActivity
 import java.time.Instant
@@ -68,7 +63,7 @@ class KeepAliveProbeJob : JobService() {
         watchdogJob?.cancel()
         watchdogJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                runProbe(appContext, store, source = if (expedited) "follow-up" else "watchdog", autoTimeoutMs = 18_000L)
+                runProbe(appContext, store, source = if (expedited) "follow-up" else "watchdog", autoTimeoutMs = 60_000L)
             } finally {
                 jobFinished(params, false)
             }
@@ -105,7 +100,7 @@ class KeepAliveProbeJob : JobService() {
             context: Context,
             store: Store,
             source: String = "manual",
-            autoTimeoutMs: Long = 18_000L,
+            autoTimeoutMs: Long = 60_000L,
         ): ProbeResult = probeMutex.withLock {
             val appContext = context.applicationContext
             AuthLog.attach(appContext)
@@ -192,17 +187,9 @@ class KeepAliveProbeJob : JobService() {
         internal suspend fun probeEdu(
             context: Context,
             store: Store,
-            autoTimeoutMs: Long = 18_000L,
+            autoTimeoutMs: Long = 60_000L,
             verifyCookie: suspend (String) -> Unit = { cookie ->
                 withContext(Dispatchers.IO) { EduWebSession.verify(cookie) }
-            },
-            loadEduCreds: suspend () -> SecretStore.Credentials? = {
-                withContext(Dispatchers.IO) { store.session.secrets.load(SecretStore.Scope.Edu) }
-            },
-            loginJw: suspend (String, String) -> JwAuth.Session = { user, pass ->
-                withContext(Dispatchers.IO) {
-                    JwAuth.login(user, pass, CaptchaSolver { jpeg -> CaptchaOcr.recognize(context, jpeg) })
-                }
             },
             hasCasTgc: () -> Boolean = { CasSso.hasTgc(CasSso.readIdsCookie()) },
             obtainCasEdu: suspend () -> String? = { EduWebSession.obtain(context) },
@@ -263,52 +250,22 @@ class KeepAliveProbeJob : JobService() {
                     if ((err as? ApiException)?.auth != true) return@withEduRenewLock "net-err"
                 }
 
-                val hasEduCreds = store.session.secrets.has(SecretStore.Scope.Edu)
                 val eduExpected = store.session.eduExpected
-                if (!eduExpected && !hasEduCreds && existing.isBlank()) {
+                if (!eduExpected && existing.isBlank()) {
                     return@withEduRenewLock "skip"
                 }
 
-                var jwFailureState: String? = null
-                if (hasEduCreds) {
-                    val creds = loadEduCreds()
-                    if (creds != null) {
-                        val jwRes = try {
-                            val session = EduAutoLogin.attempt(store, ::isCurrent, creds) {
-                                loginJw(it.account, it.password).also { session -> verifyCookie(session.cookie) }
-                            }
-                            Result.success(session?.cookie)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Result.failure(e)
-                        }
-                        val freshCookie = jwRes.getOrNull()
-                        if (freshCookie != null) {
-                            withContext(Dispatchers.IO) {
-                                if (isCurrent()) store.session.renewEduSession(freshCookie)
-                            }
-                            return@withEduRenewLock "auto-relogin"
-                        }
-                        val msg = jwRes.exceptionOrNull()?.message.orEmpty()
-                        AuthLog.record("KeepAlive", "edu jw-auth failed msg=$msg")
-                        jwFailureState = when (store.preference.eduAutoBlockedReason) {
-                            CasAutoAuth.BLOCKED_BAD_CREDENTIALS -> "bad-creds"
-                            CasAutoAuth.BLOCKED_DYNAMIC_CODE -> "need-2fa"
-                            else -> if (jwRes.isFailure) "auto-failed" else "deferred"
-                        }
-                    }
-                }
-
                 if (!isCurrent()) return@withEduRenewLock "skip"
-                val canTryCas = hasCasTgc() || store.session.secrets.has(SecretStore.Scope.Sso)
+                val canTryCas = hasCasTgc() || store.session.secrets.has(com.luolit.app.core.data.security.SecretStore.Scope.Sso)
                 if (!canTryCas) {
-                    if (jwFailureState in setOf("bad-creds", "need-2fa", null) &&
-                        (existing.isNotBlank() || latest.isNotBlank())
-                    ) {
-                        expireIfCurrent()
+                    if (existing.isNotBlank() || latest.isNotBlank()) expireIfCurrent()
+                    return@withEduRenewLock if (store.preference.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_DYNAMIC_CODE) {
+                        "need-2fa"
+                    } else if (store.preference.ssoAutoBlockedReason == CasAutoAuth.BLOCKED_BAD_CREDENTIALS) {
+                        "bad-creds"
+                    } else {
+                        "expired"
                     }
-                    return@withEduRenewLock jwFailureState ?: "expired"
                 }
 
                 val hasTgc = hasCasTgc()
@@ -317,7 +274,8 @@ class KeepAliveProbeJob : JobService() {
                 if (renewed.isNullOrBlank()) {
                     when (val res = tryCasAutoLogin()) {
                         is CasAutoAuth.Result.Success -> {
-                            renewed = obtainCasEdu()
+                            renewed = obtainCasEdu()?.takeIf { it.isNotBlank() }
+                                ?: res.session.edu.takeIf { it.isNotBlank() }
                             viaAuto = true
                         }
                         is CasAutoAuth.Result.DynamicCodeRequired -> {

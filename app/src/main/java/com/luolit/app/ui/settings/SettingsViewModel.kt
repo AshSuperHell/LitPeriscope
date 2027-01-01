@@ -35,7 +35,6 @@ class SettingsViewModel(
     private val container: AppContainer,
     private val versionName: String,
     private val onRequestLogin: () -> Unit,
-    private val onBindCard: () -> Unit,
     private val onLogoutEdu: () -> Unit,
     private val onLogoutSso: () -> Unit,
     private val onFullLogout: () -> Unit,
@@ -191,7 +190,6 @@ class SettingsViewModel(
         override fun dismissUpdate() = container.update.dismiss()
 
         override fun requestLogin() = onRequestLogin()
-        override fun bindCard() = onBindCard()
         override fun retrySsoAutoLogin() = container.campus.retryAutoLogin()
 
         override fun logoutEdu() = onLogoutEdu()
@@ -213,7 +211,6 @@ class SettingsViewModel(
             pageLayout: StateFlow<PageLayout>,
             pageWriter: PageLayoutWriter,
             onRequestLogin: () -> Unit,
-            onBindCard: () -> Unit,
             onLogoutEdu: () -> Unit,
             onLogoutSso: () -> Unit,
             onFullLogout: () -> Unit,
@@ -223,7 +220,6 @@ class SettingsViewModel(
                 container = container,
                 versionName = versionOf(container),
                 onRequestLogin = onRequestLogin,
-                onBindCard = onBindCard,
                 onLogoutEdu = onLogoutEdu,
                 onLogoutSso = onLogoutSso,
                 onFullLogout = onFullLogout,

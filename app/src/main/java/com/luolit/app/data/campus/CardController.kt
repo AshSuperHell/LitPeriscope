@@ -75,7 +75,6 @@ class CardController(
 
     fun reload(keepBusy: Boolean = false) = _ui.update {
         read(store).copy(
-            bindRequest = it.bindRequest,
             busy = if (keepBusy) it.busy else false,
             recharging = it.recharging,
             rechargeError = it.rechargeError,
@@ -105,10 +104,6 @@ class CardController(
         _ui.update { it.copy(busy = false, recharging = false, tradesBusy = false, statusBusy = false) }
     }
 
-
-    fun requestBind() = _ui.update { it.copy(bindRequest = it.bindRequest + 1) }
-
-    fun consumeBindRequest() = _ui.update { it.copy(bindRequest = 0L) }
 
     private fun idsKeysInWebView(): String = AuthLog.cookieKeys(CasSso.readIdsCookie())
 

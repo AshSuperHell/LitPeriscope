@@ -80,13 +80,14 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- 统一认证登录：原生表单 + 离屏 WebView 完成 CAS 并换取各子系统会话 -->
         <activity
-            android:name=".login.LoginActivity"
+            android:name=".login.CasLoginActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- 校园卡绑定：一校通走学校统一身份认证，登录页有验证码，只能 WebView 人工登 -->
+        <!-- 网页登录兜底：可见 WebView 人工完成统一认证与各子系统换票 -->
         <activity
             android:name=".login.CardLoginActivity"
             android:exported="false"

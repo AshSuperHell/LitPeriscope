@@ -98,8 +98,6 @@ class MainActivity : ComponentActivity() {
                     pageWriter = vm,
                     //登录请求必须和成绩页走同一个计数器。
                     onRequestLogin = gradesVm::requestLogin,
-                    //登录只能拉起 Activity，由用户自己完成。
-                    onBindCard = container.card::requestBind,
                     onLogoutEdu = vm::logoutEdu,
                     onLogoutSso = vm::logoutSso,
                     onFullLogout = vm::fullLogout,
@@ -120,7 +118,6 @@ class MainActivity : ComponentActivity() {
                 factory = OnboardingViewModel.factory(
                     container = container,
                     onRequestLogin = gradesVm::requestLogin,
-                    onBindCard = container.card::requestBind,
                 ),
             )
             val onboardingState by onboardingVm.ui.collectAsState()

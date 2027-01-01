@@ -38,24 +38,24 @@ class SecretStoreTest {
 
     @Test
     fun `损坏密文读取时返回 null 并自清理`() {
-        prefs.edit().putString("credentials.edu", "not-valid-base64").commit()
+        prefs.edit().putString("credentials.sso", "not-valid-base64").commit()
 
         val store = SecretStore(context)
-        assertTrue(store.has(SecretStore.Scope.Edu))
-        assertNull(store.load(SecretStore.Scope.Edu))
-        assertFalse(store.has(SecretStore.Scope.Edu))
+        assertTrue(store.has(SecretStore.Scope.Sso))
+        assertNull(store.load(SecretStore.Scope.Sso))
+        assertFalse(store.has(SecretStore.Scope.Sso))
     }
 
     @Test
-    fun `forgetAll 同时清除 Sso 与 Edu 凭证`() {
+    fun `forgetAll 清除 Sso 凭证与遗留键`() {
         prefs.edit()
             .putString("credentials.sso", "a")
-            .putString("credentials.edu", "b")
+            .putString("credentials", "legacy")
             .commit()
 
         val store = SecretStore(context)
         store.forgetAll()
         assertFalse(store.has(SecretStore.Scope.Sso))
-        assertFalse(store.has(SecretStore.Scope.Edu))
+        assertFalse(prefs.contains("credentials"))
     }
 }

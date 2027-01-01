@@ -47,7 +47,6 @@ class OpenSourceNoticesTest {
             "kotlinx.serialization" to "serialization",
             "kotlinx.collections.immutable" to "immutable",
             "OkHttp" to "okhttp",
-            "ONNX Runtime" to "onnxruntime",
             "Robolectric" to "robolectric",
             "JUnit 4" to "junit",
         )

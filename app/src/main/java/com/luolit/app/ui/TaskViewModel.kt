@@ -111,12 +111,35 @@ open class TaskViewModel(
 
     open fun onLoginResult(cookie: String?) = container.edu.onLoginResult(cookie)
 
+    //统一登录成功后各子系统都已写入新会话，这里把对应页面一起唤醒，避免只刷新其中一块。
+    open fun onUnifiedLoginResult() {
+        val cookie = store.session.cookie
+        if (cookie.isNotBlank()) {
+            container.edu.onLoginResult(cookie)
+        } else {
+            container.edu.reloadFromStore()
+            container.edu.refresh(silent = true)
+        }
+        val cardCookie = store.session.cardCookie
+        if (cardCookie.isNotBlank()) {
+            container.campus.onCookie(cardCookie)
+        } else {
+            container.card.reload()
+            container.power.reload()
+        }
+        container.checkin.refreshStatus()
+        container.attendance.refreshStatus()
+        container.homework.loadIfDue(force = true)
+        container.sso.reload()
+        container.eduAuth.reset()
+        container.refresh.refresh()
+    }
+
     //只清教务凭据，保留本地课表和各项提醒。
     open fun logoutEdu() {
         AuthLog.record("Lifecycle", "logoutEdu")
         gate.bump()
         try {
-            store.session.secrets.forget(SecretStore.Scope.Edu)
             store.session.clearCookie()
             store.session.userName = ""
             store.session.userId = ""

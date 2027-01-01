@@ -35,12 +35,7 @@ internal fun diagnosticSection(
             SettingsRowUi.Info(
                 key = "diag-creds",
                 title = "本机凭证",
-                value = when {
-                    diagnostic.eduCredential && diagnostic.ssoCredential -> "两个都存了"
-                    diagnostic.eduCredential -> "只存了教务"
-                    diagnostic.ssoCredential -> "只存了统一身份"
-                    else -> "都没存"
-                },
+                value = if (diagnostic.ssoCredential) "已存统一身份凭证" else "未保存",
             ),
         )
         add(

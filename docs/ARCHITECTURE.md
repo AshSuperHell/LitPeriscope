@@ -44,7 +44,7 @@
 | 序列化 | kotlinx-serialization（快照 / 同步包 / 教务 JSON 校验） | 编译期生成，无反射；`org.json` 只留在「结构不稳定的爬虫字段」上 |
 | 并发 | kotlinx-coroutines（`Semaphore` 限流 + `async` 并发） | 刷新是 N 个独立请求，串行纯属浪费 |
 | 安全 | Android Keystore AES-256/GCM | cookie 与密码不落明文；Keystore 不可用时降级明文而不是丢弃会话 |
-| 验证码 | ONNX Runtime 1.22（full 版） | int8 模型含 `ConvInteger`，mobile 版缺该算子；1.32 的 arm64 库 36MB，1.22 只有 18MB（APK 内 6.6MB），两者都 16KB 页对齐 |
+| 滑块验证 | 本地 `CasSliderSolver` + 离屏 WebView | 不引 ONNX；统一认证登录时识别 TianAiCaptcha 滑块 |
 | 测试 | JUnit4 + Robolectric 4.18 + MockWebServer 3 | 纯 JVM 跑，不依赖真机；网络层用 MockWebServer 断言方法名与响应体 |
 
 ## 2. 分层与包职责
@@ -58,8 +58,9 @@ com.luolit.app
 │   ├── SessionGate.kt      账号代际，登录/退出 +1，在飞的刷新据此作废
 │   ├── Store.kt            缓存数据门面：快照、手动考试、余额、电费、浴室、查寝记录
 │   ├── StoreGradesRepository.kt  成绩仓库适配器（把 Store + DataService 接成端口）
-│   ├── CaptchaOcr.kt       验证码识别（ONNX + 模型 assets，属于平台能力，不进 core:data）
-│   ├── CasSso.kt / CasAutoAuth.kt / CasSliderSolver.kt   WebView 登录流程
+│   ├── CasSso.kt / CasAutoAuth.kt / CasLoginController.kt / CasSliderSolver.kt   CAS 登录与统一会话换取
+│   ├── CasLoginScripts.kt  离屏 WebView 注入脚本（填表 / 滑块 / 动态码）
+│   ├── CampusSessionSaver.kt  把一次登录拿到的各子系统会话写回 SessionStore
 │   ├── XsfwWebSession.kt / ZhydWebSession.kt   统一身份换票后的 WebView 会话
 │   ├── DeviceLocation.kt
 │   ├── checkin/CheckinController.kt  智能查寝：状态、定位、签到（自有 StateFlow）
@@ -68,7 +69,7 @@ com.luolit.app
 │   ├── dav/DavController.kt          WebDAV 同步的界面侧编排
 │   ├── edu/                         教务刷新与登录失效
 │   │   ├── EduController.kt          一次刷新 = 一个 Snapshot
-│   │   ├── EduAuthController.kt      教务自有登录口（自动登录）
+│   │   ├── EduAuthController.kt      教务 CAS 续期（自动登录）
 │   │   └── RefreshLabels.kt          刷新结果的措辞
 │   ├── settings/                    偏好、提醒、刷新、诊断、更新
 │   │   ├── AppearanceController.kt   深浅 / 动态取色 / 液态玻璃 / 称呼
@@ -112,7 +113,7 @@ core/
 ├── model/          课表/考试/成绩快照模型、学期代码、绩点与成绩范围纯逻辑
 ├── data/
 │   ├── net/                LitHttp（唯一 HTTP 出口，OkHttp 5）、LitApi（教务接口 + 登录失效判定）、ApiException
-│   ├── jw/                 DataService（一次刷新 = 一个 Snapshot）、JwAuth、手动考试、周次锚点、登录日志
+│   ├── jw/                 DataService（一次刷新 = 一个 Snapshot）、手动考试、周次锚点、登录日志
 │   ├── card/               CardApi、充值、CardStatusService（只读卡状态查询）
 │   ├── charger/            ChargerService（cdj.topwayzk.com 公开只读接口）
 │   ├── campus/             洗浴、WaterValveService（远程水阀）、电费、查寝、AttendanceService（今日签到）、用电预测
@@ -160,7 +161,7 @@ Gradle 模块依赖方向是 **app → core:data → core:model**，以及 **app
   等模块边界真能带来编译期收益（并行开发、单独出包）再拆。
 
 - `core:model` 不依赖 Android UI、app 或网络；
-- `core:data` 不 import `ui` 或 app 基础设施；平台能力（WebView 登录、ONNX 验证码识别）留在 app，通过端口注入；
+- `core:data` 不 import `ui` 或 app 基础设施；平台能力（WebView 登录）留在 app，通过端口注入；
 - 快照模型、学期代码、成绩统计与文件读写只在 `core:model` / `core:data` 有唯一实现，app 侧不再保留类型别名或转发入口，直接 import 核心模块；
 - 成绩页不直接发网络请求，经 `GradesRepository`；其余页面的数据由 `data/` 下各域 Controller 编排，界面只消费 `StateFlow`；
 - 小组件不解析教务原始 JSON，只读 `Store` 落盘的 `snapshot.json`，经 `FileSnapshotStorage`
@@ -591,7 +592,7 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 <span name="showbalanceid">余额：10.62  元</span>      ← 兜底
 ```
 
-据此分工：`CardLoginActivity` 只负责登录并交出 cookie，`CardService` 负责带 cookie 取数与解析
+据此分工：`CasLoginActivity`（原生表单 + 离屏 WebView）负责统一认证并换取全部子系统会话，`CardLoginActivity` 作为网页兜底；`CardService` 只负责带 cookie 取数与解析
 （`CardApi.parse`）。这样做的三个好处：
 
 1. **刷新不必再开网页**：一次普通 GET，比拉 WebView 便宜得多；
@@ -634,8 +635,8 @@ GET http://ecard.lit.edu.cn/homesso/openHomePage
 
 #### 明文流量
 
-`ecard` 与 `ids` 都只有 http 入口，而 `AndroidManifest` 原本全局禁明文。
-`res/xml/network_security_config.xml` 用白名单只给这两个域开口，其余仍是 `cleartextTrafficPermitted="false"`。
+`ecard`、`ids`、`zhyd` 与超星学习通的 SSO 跳转都只有 http 入口，而 `AndroidManifest` 原本全局禁明文。
+`res/xml/network_security_config.xml` 用白名单只给这些域开口，其余仍是 `cleartextTrafficPermitted="false"`。
 **不做全局放开**：教务和更新检查走 https，没有理由让别的域名也能明文传输。
 
 #### 今日签到：与查寝合并页面，但角色 cookie 分开
@@ -869,9 +870,7 @@ Mochi 的指示器才会跟着请求收放，而不是调用完立刻收起。
 
 ### 模拟器（x86_64 AVD）调试
 
-`abiFilters` 按 buildType 分开：**release 只有 `arm64-v8a`，debug 额外带 `x86_64`**。
-
-原因：`onnxruntime` 的 AAR 同时带四种 ABI，全带上发布包会翻倍。但 x86_64 的 AVD 能装上只含 arm64 的包（系统不校验 ABI），直到 `System.loadLibrary("onnxruntime4j_jni")` 时才找不到对应架构的 `.so`，进程直接 `SIGSEGV`——tombstone 里只有一帧 `/memfd:exec (deleted)`、无符号，看起来像玄学崩溃，实际只是 ABI 不对。debug 多带一份 x86_64 解决，代价是 debug 包约 40MB（多一份 21.9MB 的 x86_64 库）；release 只带 arm64，约 13.4MiB。
+登录验证码改成离屏 WebView 滑块识别后不再依赖原生 ONNX 库，APK 不再包含额外 `.so`，直接安装 debug 包到模拟器即可。
 
 ```bash
 # 起模拟器（pixel37 = Android 17 / API 37 / x86_64）

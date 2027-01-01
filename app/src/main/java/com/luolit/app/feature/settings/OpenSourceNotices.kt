@@ -67,13 +67,6 @@ val OPEN_SOURCE_LIBRARIES: List<OpenSourceLibrary> = listOf(
         url = "https://square.github.io/okhttp",
     ),
     OpenSourceLibrary(
-        name = "ONNX Runtime",
-        author = "Microsoft",
-        license = "MIT",
-        role = "登录验证码的本地识别",
-        url = "https://onnxruntime.ai",
-    ),
-    OpenSourceLibrary(
         name = "Robolectric",
         author = "Robolectric 贡献者",
         license = "MIT",

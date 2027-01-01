@@ -46,11 +46,3 @@
 # 只是这次坏得没有声音。Glance 用反射装配会话与状态定义，整套保留。
 -keep class androidx.glance.** { *; }
 -dontwarn androidx.glance.**
-
-# ---- ONNX Runtime（验证码识别）---------------------------------------------
-# libonnxruntime4j_jni.so 在 native 里用 FindClass/GetMethodID 按**类名**找
-# OnnxTensor / TensorInfo 等类型，Java 侧没有直接调用点。R8 会把它们删掉或改名，
-# native 侧拿到 null class 后直接 SIGABRT（GetMethodID 里 abort），catch 不住。
-# release 包启动时自动登录一跑 OCR 就闪退，就是这条。
--keep class ai.onnxruntime.** { *; }
--dontwarn ai.onnxruntime.**

@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.stateIn
 class OnboardingViewModel(
     private val container: AppContainer,
     private val onRequestLogin: () -> Unit,
-    private val onBindCard: () -> Unit,
 ) : ViewModel() {
 
     private val initial = buildUiState()
@@ -54,8 +53,7 @@ class OnboardingViewModel(
         OnboardingUiState(
             completed = progress.completed,
             step = OnboardingStep.of(progress.step),
-            eduLoggedIn = session.loggedIn,
-            ssoLoggedIn = session.cardBound,
+            unifiedLoggedIn = session.loggedIn && session.cardBound,
             cloudStatus = cloudStatus,
             dav = dav,
             notify = prefs.notify,
@@ -75,8 +73,7 @@ class OnboardingViewModel(
         override fun back() = container.onboarding.back()
         override fun complete() = container.onboarding.complete()
 
-        override fun loginEdu() = onRequestLogin()
-        override fun loginSso() = onBindCard()
+        override fun loginUnified() = onRequestLogin()
         override fun skipCloud() = container.onboarding.skipCloud()
 
         override fun setDavPreset(preset: DavPreset) = container.dav.applyPreset(preset)
@@ -112,8 +109,7 @@ class OnboardingViewModel(
         return OnboardingUiState(
             completed = progress.completed,
             step = OnboardingStep.of(progress.step),
-            eduLoggedIn = session.loggedIn,
-            ssoLoggedIn = session.cardBound,
+            unifiedLoggedIn = session.loggedIn && session.cardBound,
             cloudStatus = cloudStatus,
             dav = dav,
             notify = container.notify.ui.value,
@@ -131,11 +127,10 @@ class OnboardingViewModel(
         fun factory(
             container: AppContainer,
             onRequestLogin: () -> Unit,
-            onBindCard: () -> Unit,
         ) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                OnboardingViewModel(container, onRequestLogin, onBindCard) as T
+                OnboardingViewModel(container, onRequestLogin) as T
         }
     }
 }

@@ -28,8 +28,7 @@ enum class OnboardingCloudStatus {
 data class OnboardingUiState(
     val completed: Boolean = true,
     val step: OnboardingStep = OnboardingStep.Welcome,
-    val eduLoggedIn: Boolean = false,
-    val ssoLoggedIn: Boolean = false,
+    val unifiedLoggedIn: Boolean = false,
     val cloudStatus: OnboardingCloudStatus = OnboardingCloudStatus.NotConnected,
     val dav: DavUiState = DavUiState(),
     val notify: NotifyUiState = NotifyUiState(),
@@ -44,8 +43,7 @@ interface OnboardingActions {
     fun back()
     fun complete()
 
-    fun loginEdu()
-    fun loginSso()
+    fun loginUnified()
     fun skipCloud()
 
     fun setDavPreset(preset: DavPreset)

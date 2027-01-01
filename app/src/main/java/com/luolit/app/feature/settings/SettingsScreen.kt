@@ -215,7 +215,6 @@ private object PreviewActions : SettingsActions {
     override fun openAnnouncement() = Unit
     override fun dismissUpdate() = Unit
     override fun requestLogin() = Unit
-    override fun bindCard() = Unit
     override fun retrySsoAutoLogin() = Unit
     override fun logoutEdu() = Unit
     override fun logoutSso() = Unit

@@ -10,7 +10,6 @@ class SecretStore(context: Context) {
 
     enum class Scope(internal val key: String) {
         Sso("credentials.sso"),
-        Edu("credentials.edu"),
     }
 
     private val prefs = context.applicationContext
@@ -57,7 +56,7 @@ class SecretStore(context: Context) {
     fun forgetAll() {
         val removed = prefs.edit()
             .remove(Scope.Sso.key)
-            .remove(Scope.Edu.key)
+            .remove(KEY_LEGACY_EDU)
             .remove(KEY_LEGACY)
             .commit()
         if (!removed) throw IOException("无法清除本地凭证")
@@ -79,5 +78,6 @@ class SecretStore(context: Context) {
     private companion object {
         const val PREFS = "litkb-secret"
         const val KEY_LEGACY = "credentials"
+        const val KEY_LEGACY_EDU = "credentials.edu"
     }
 }

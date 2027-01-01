@@ -55,7 +55,7 @@ class CampusCoordinator(
             val res = CasAutoAuth.tryAutoLoginIfEnabled(
                 context = store.appContext,
                 store = store,
-                timeoutMs = 18_000L,
+                timeoutMs = 60_000L,
                 bypassCooldown = true,
                 force = true,
             )

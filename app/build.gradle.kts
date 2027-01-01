@@ -39,14 +39,6 @@ android {
         versionCode = providers.gradleProperty("luolit.versionCode").get().toInt()
         versionName = providers.gradleProperty("luolit.versionName").get()
 
-        /*
-         * onnxruntime 的 AAR 带四个 ABI，全带上包体直接翻倍。对外发布的包只面向 arm64 真机，
-         * 其余 ABI（armeabi-v7a / x86 / x86_64）一律裁掉，只保留 arm64-v8a。
-         * debug 额外带 x86_64 给模拟器用，见下面 buildTypes.debug。
-         */
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
     }
 
     /**
@@ -110,19 +102,6 @@ android {
             if (hasKeystore) {
                 signingConfig = signingConfigs.getByName("local")
             }
-
-            /*
-             * 模拟器调试：x86_64 的 AVD 装得上 arm64 的包（系统不校验），但
-             * `System.loadLibrary("onnxruntime4j_jni")` 时找不到对应架构的 .so，
-             * 进程直接 SIGSEGV（tombstone 里只有 `/memfd:exec` 一帧、无符号，
-             * 看起来像玄学崩溃，其实只是 ABI 不对）。debug 多带一份 x86_64 解决。
-             *
-             * 代价：多一份 21.9MB 的 x86_64 库，debug 包约 40MB。release 不受影响，仍然只有 arm64-v8a。
-             */
-            ndk {
-                abiFilters.clear()
-                abiFilters += listOf("arm64-v8a", "x86_64")
-            }
         }
         release {
             // 开 R8：包体约省一半，顺带做标识符混淆；规则见 proguard-rules.pro
@@ -169,14 +148,6 @@ android {
 
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
-        /*
-         * 让 .so 走传统打包（压缩进 APK、安装时解压）。
-         * 默认的 uncompressed 模式会把 libonnxruntime.so 原样塞进包里（ORT 1.22 约 18MB），
-         * 压缩后 6.6MB —— 这是 release 包能压到 13.4MiB 的关键一步。
-         */
-        jniLibs {
-            useLegacyPackaging = true
-        }
     }
 }
 
@@ -207,7 +178,6 @@ dependencies {
     implementation(libs.glance.appwidget)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

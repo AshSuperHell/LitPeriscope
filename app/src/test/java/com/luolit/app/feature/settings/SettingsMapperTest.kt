@@ -81,7 +81,6 @@ class SettingsMapperTest {
         override fun openAnnouncement() = Unit
         override fun dismissUpdate() = Unit
         override fun requestLogin() = Unit
-        override fun bindCard() = Unit
         override fun retrySsoAutoLogin() = Unit
         override fun logoutEdu() = Unit
         override fun logoutSso() = Unit
@@ -126,34 +125,31 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `统一身份过期不能被教务的登录态盖住`() {
-        val rows = sections(
+    fun `统一认证一次登录换取全部会话 只有一块会话时不冒充已登录`() {
+        val partial = sections(
             account = SettingsUiState.AccountUi(eduLoggedIn = true, cardLoggedIn = false),
         )
-        assertEquals("教务是活的", "已登录", rows.valuesOf("account-edu"))
-        assertEquals("统一身份单独列，不能跟着说已登录", "未绑定", rows.valuesOf("account-card"))
+        assertEquals("部分已登录", partial.valuesOf("account-unified"))
+        val full = sections(
+            account = SettingsUiState.AccountUi(eduLoggedIn = true, cardLoggedIn = true),
+        )
+        assertEquals("已登录", full.valuesOf("account-unified"))
     }
 
     @Test
-    fun `教务失效时文案说的失效而不是未登录`() {
+    fun `登录失效时文案说的失效而不是未登录`() {
         val rows = sections(
             account = SettingsUiState.AccountUi(eduLoggedIn = false, expired = true),
         )
-        assertEquals("登录已失效", rows.valuesOf("account-edu"))
+        assertEquals("登录已失效", rows.valuesOf("account-unified"))
     }
 
     @Test
-    fun `教务账户行自己就是登录入口`() {
-        //只展示不能点的那一版，用户知道「失效了」却没有任何入口能修好。
+    fun `统一认证行自己就是登录入口`() {
         var loginRequested = false
-        var cardRequested = false
         val actions = object : SettingsActions by noop {
             override fun requestLogin() {
                 loginRequested = true
-            }
-
-            override fun bindCard() {
-                cardRequested = true
             }
         }
         val rows = sections(
@@ -161,12 +157,10 @@ class SettingsMapperTest {
             actions = actions,
         )
         assertNull("不该再有单独的登录行", rows.row("account-login"))
-        val edu = rows.row("account-edu") as SettingsRowUi.Action
-        assertEquals("失效的事实由账户行自己说", "登录已失效", edu.value)
-        edu.onClick()
-        assertTrue("点教务账户去登录页", loginRequested)
-        (rows.row("account-card") as SettingsRowUi.Action).onClick()
-        assertTrue("点统一身份认证去绑卡页", cardRequested)
+        val unified = rows.row("account-unified") as SettingsRowUi.Action
+        assertEquals("失效的事实由账户行自己说", "登录已失效", unified.value)
+        unified.onClick()
+        assertTrue("点统一认证去登录页", loginRequested)
     }
 
 
@@ -717,7 +711,7 @@ class SettingsMapperTest {
     fun `没有解绑校园卡这一行，退出统一身份时一起清`() {
         val bound = sections(account = SettingsUiState.AccountUi(cardLoggedIn = true))
         assertNull("没有「解绑校园卡」这个说法", bound.row("account-card-unbind"))
-        assertEquals("统一身份认证", (bound.row("account-card") as SettingsRowUi.Action).title)
+        assertEquals("统一身份认证", (bound.row("account-unified") as SettingsRowUi.Action).title)
     }
 
 
@@ -785,9 +779,9 @@ class SettingsMapperTest {
     @Test
     fun `诊断只说有没有凭证，不出现学号`() {
         val rows = sections(
-            diagnostic = DiagnosticUiState(eduCredential = true, ssoCredential = false),
+            diagnostic = DiagnosticUiState(ssoCredential = true),
         )
-        assertEquals("只存了教务", (rows.row("diag-creds") as SettingsRowUi.Info).value)
+        assertEquals("已存统一身份凭证", (rows.row("diag-creds") as SettingsRowUi.Info).value)
     }
 
     @Test
@@ -1060,28 +1054,28 @@ class SettingsMapperTest {
 
     @Test
     fun `统一身份那一行必须点得动`() {
-        var bound = false
+        var loginRequested = false
         val actions = object : SettingsActions by noop {
-            override fun bindCard() {
-                bound = true
+            override fun requestLogin() {
+                loginRequested = true
             }
         }
         val rows = SettingsMapper.sectionsFor(
             SettingsPage.Account,
-            SettingsUiState(account = SettingsUiState.AccountUi(eduLoggedIn = true)),
+            SettingsUiState(account = SettingsUiState.AccountUi()),
             NOW,
             actions,
         ).flatMap { it.rows }
-        val row = rows.first { it.key == "account-card" } as SettingsRowUi.Action
-        assertEquals("未绑定时说未绑定", "未绑定", row.value)
+        val row = rows.first { it.key == "account-unified" } as SettingsRowUi.Action
+        assertEquals("未登录时说明未登录", "未登录", row.value)
         row.onClick()
-        assertTrue("点了要真的去绑卡，不能是空实现", bound)
+        assertTrue("点了要真的去登录，不能是空实现", loginRequested)
     }
 
     @Test
-    fun `统一身份失效与从没绑过说的不是同一句`() {
-        val fresh = sections(account = SettingsUiState.AccountUi(cardLoggedIn = false))
-        assertEquals("未绑定", fresh.valuesOf("account-card"))
+    fun `统一身份失效与从未登录说的不是同一句`() {
+        val fresh = sections(account = SettingsUiState.AccountUi(eduLoggedIn = false, cardLoggedIn = false))
+        assertEquals("未登录", fresh.valuesOf("account-unified"))
 
         val expired = sections(
             account = SettingsUiState.AccountUi(
@@ -1090,22 +1084,22 @@ class SettingsMapperTest {
                 lastSyncAt = NOW - 3 * 60 * 60 * 1000L,
             ),
         )
-        assertEquals("已失效", expired.valuesOf("account-card"))
+        assertEquals("登录已失效", expired.valuesOf("account-unified"))
 
-        val ok = sections(account = SettingsUiState.AccountUi(cardLoggedIn = true))
-        assertEquals("已绑定", ok.valuesOf("account-card"))
+        val ok = sections(account = SettingsUiState.AccountUi(eduLoggedIn = true, cardLoggedIn = true))
+        assertEquals("已登录", ok.valuesOf("account-unified"))
     }
 
     @Test
-    fun `账户页和总览页说同一个教务状态`() {
+    fun `账户页和分页入口说同一个统一认证状态`() {
         val account = SettingsUiState.AccountUi(eduLoggedIn = false, expired = true)
-        val flat = sections(account = account).valuesOf("account-edu")
+        val flat = sections(account = account).valuesOf("account-unified")
         val paged = SettingsMapper.sectionsFor(
             SettingsPage.Account,
             SettingsUiState(account = account),
             NOW,
             noop,
-        ).flatMap { it.rows }.first { it.key == "account-edu" }
+        ).flatMap { it.rows }.first { it.key == "account-unified" }
         assertEquals("同一个状态两处说法必须一致", flat, (paged as SettingsRowUi.Action).value)
     }
 

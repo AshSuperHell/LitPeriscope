@@ -409,7 +409,6 @@ class EduController(
             events.toast("无法保存教务会话，请重试")
             return
         }
-        EduAutoLogin.clear(store)
         onSessionChanged()
         runCatching { KeepAliveScheduler.sync(store.appContext, store) }
         events.toast("登录成功")
