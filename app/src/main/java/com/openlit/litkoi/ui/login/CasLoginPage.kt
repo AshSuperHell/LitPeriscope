@@ -1,6 +1,7 @@
 package com.openlit.litkoi.ui.login
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -145,30 +146,32 @@ fun CasLoginPage(
     ) {
         item(key = "cas-form") {
             MochiListSection(header = "学校统一身份认证") {
-                MochiListTextFieldRow(
-                    value = account,
-                    onValueChange = { account = it },
-                    label = "学号 / 工号",
-                    placeholder = "统一身份认证账号",
-                )
-                MochiListTextFieldRow(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = "密码",
-                    placeholder = "统一身份认证密码",
-                    secure = true,
-                )
-                MochiListRow(
-                    title = "记住密码",
-                    subtitle = "本机加密保存",
-                    trailing = {
-                        MochiSwitch(
-                            checked = rememberPassword,
-                            onCheckedChange = { rememberPassword = it },
-                            enabled = !busy,
-                        )
-                    },
-                )
+                Column(Modifier.fillMaxWidth()) {
+                    MochiListTextFieldRow(
+                        value = account,
+                        onValueChange = { account = it },
+                        label = "学号",
+                        placeholder = "学号 / 工号",
+                    )
+                    MochiListTextFieldRow(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = "密码",
+                        placeholder = "统一身份认证密码",
+                        secure = true,
+                    )
+                    MochiListRow(
+                        title = "记住密码",
+                        subtitle = "本机加密保存",
+                        trailing = {
+                            MochiSwitch(
+                                checked = rememberPassword,
+                                onCheckedChange = { rememberPassword = it },
+                                enabled = !busy,
+                            )
+                        },
+                    )
+                }
             }
         }
 
@@ -187,34 +190,36 @@ fun CasLoginPage(
         if (dynamicState is CasLoginState.DynamicCodeRequired) {
             item(key = "cas-dynamic") {
                 MochiListSection(header = "企业微信动态验证码") {
-                    if (dynamicState.message.isNotBlank() && dynamicState.message != "需要企业微信动态验证码") {
-                        MochiListRow(
-                            title = dynamicState.message,
-                            leading = { LitIcon(LitIcons.Warning, tint = scheme.error) },
-                        )
-                    }
-                    MochiListTextFieldRow(
-                        value = dynamicCode,
-                        onValueChange = { input ->
-                            dynamicCode = input.filter { it.isLetterOrDigit() }.take(8)
-                        },
-                        label = "动态验证码",
-                        placeholder = "在「企业微信」中查看",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        MochiButton(
-                            onClick = {
-                                val code = dynamicCode
-                                dynamicCode = ""
-                                controller.submitDynamicCode(code)
+                    Column(Modifier.fillMaxWidth()) {
+                        if (dynamicState.message.isNotBlank() && dynamicState.message != "需要企业微信动态验证码") {
+                            MochiListRow(
+                                title = dynamicState.message,
+                                leading = { LitIcon(LitIcons.Warning, tint = scheme.error) },
+                            )
+                        }
+                        MochiListTextFieldRow(
+                            value = dynamicCode,
+                            onValueChange = { input ->
+                                dynamicCode = input.filter { it.isLetterOrDigit() }.take(8)
                             },
-                            style = MochiButtonStyle.Filled,
-                            enabled = dynamicCode.isNotBlank() && !busy,
-                            minHeight = 46.dp,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(if (busy) "提交中…" else "提交验证码")
+                            label = "动态验证码",
+                            placeholder = "在「企业微信」中查看",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            MochiButton(
+                                onClick = {
+                                    val code = dynamicCode
+                                    dynamicCode = ""
+                                    controller.submitDynamicCode(code)
+                                },
+                                style = MochiButtonStyle.Filled,
+                                enabled = dynamicCode.isNotBlank() && !busy,
+                                minHeight = 46.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (busy) "提交中…" else "提交验证码")
+                            }
                         }
                     }
                 }
@@ -226,25 +231,27 @@ fun CasLoginPage(
             val message = (failedState as? CasLoginState.Failed)?.message ?: saveError.orEmpty()
             item(key = "cas-failed") {
                 MochiListSection(header = "登录未完成") {
-                    MochiListRow(
-                        title = message,
-                        leading = { LitIcon(LitIcons.Warning, tint = scheme.error) },
-                    )
-                    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        MochiButton(
-                            onClick = {
-                                if (failedState is CasLoginState.Failed) {
-                                    startLogin()
-                                } else {
-                                    (state as? CasLoginState.Success)?.let { persistAndFinish(it.session) }
-                                }
-                            },
-                            style = MochiButtonStyle.Tonal,
-                            enabled = !busy && !saving,
-                            minHeight = 44.dp,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("重试")
+                    Column(Modifier.fillMaxWidth()) {
+                        MochiListRow(
+                            title = message,
+                            leading = { LitIcon(LitIcons.Warning, tint = scheme.error) },
+                        )
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            MochiButton(
+                                onClick = {
+                                    if (failedState is CasLoginState.Failed) {
+                                        startLogin()
+                                    } else {
+                                        (state as? CasLoginState.Success)?.let { persistAndFinish(it.session) }
+                                    }
+                                },
+                                style = MochiButtonStyle.Tonal,
+                                enabled = !busy && !saving,
+                                minHeight = 44.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("重试")
+                            }
                         }
                     }
                 }
@@ -253,7 +260,12 @@ fun CasLoginPage(
 
         item(key = "cas-action") {
             MochiListSection {
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     MochiButton(
                         onClick = { startLogin() },
                         style = MochiButtonStyle.Filled,
@@ -263,8 +275,7 @@ fun CasLoginPage(
                     ) {
                         Text(if (busy || saving) "登录中…" else "登录")
                     }
-                }
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
+                    Spacer(Modifier.height(8.dp))
                     MochiButton(
                         onClick = {
                             controller.destroyQuietly()
@@ -278,22 +289,16 @@ fun CasLoginPage(
                     ) {
                         Text("改用网页登录")
                     }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.Start,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = "洛鲤为非官方项目，与洛阳理工学院官方无关。",
                         style = MochiTheme.textStyles.footnote,
                         color = scheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
                     )
                 }
-                Spacer(Modifier.height(20.dp))
             }
         }
     }
