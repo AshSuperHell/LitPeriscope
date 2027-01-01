@@ -5,7 +5,7 @@
 
 环境变量：
 - GITEE_TOKEN：Gitee 私人令牌（未配置时报错退出）
-- GITEE_REPO：目标 Gitee 仓库，默认 ashsuperhell/lit_-periscope
+- GITEE_REPO：目标 Gitee 仓库 owner/repo（默认 open-lit/lit-koi）
 - GITHUB_SHA：可选，创建 Release 时用作 target_commitish 兜底
 """
 
@@ -516,7 +516,7 @@ def main() -> int:
     apk_path = Path(sys.argv[2])
     notes_path = Path(sys.argv[3])
     token = os.environ.get("GITEE_TOKEN", "").strip()
-    repo = os.environ.get("GITEE_REPO", "ashsuperhell/lit_-periscope").strip().strip("/")
+    repo = os.environ.get("GITEE_REPO", "").strip().strip("/") or "open-lit/lit-koi"
     commitish = os.environ.get("GITHUB_SHA", "").strip() or "master"
 
     if not token:

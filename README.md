@@ -10,8 +10,8 @@
 
 仓库：`open-lit/lit-koi` · <https://github.com/open-lit/lit-koi>
 
-> 代码与 Issue 在 GitHub；更新版本与安装包摘要由官方 GitHub Releases 确认，镜像仅提供备用下载。
-> 发版入口是 GitHub Actions；Gitee Release 在发版后用本地命令同步（流程见 [`AGENTS.md`](AGENTS.md)）。
+> 代码与 Issue 在 GitHub；更新版本与安装包摘要由官方 GitHub Releases 确认，Gitee 镜像（`open-lit/lit-koi`）提供备用下载。
+> 发版入口是 GitHub Actions；Gitee Release 由同一 workflow 自动同步，也可用本地命令补传（流程见 [`AGENTS.md`](AGENTS.md)）。
 
 ## 快速开始
 

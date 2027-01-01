@@ -110,8 +110,11 @@ LocalDevelopment/
 **任何情况下都不要把 `.jks` 或密码提交进仓库** —— `.gitignore` 只是兜底，不是许可。
 
 GitHub Release 入口只有 GitHub Actions：推 `v*` tag 触发 `.github/workflows/release.yml`。
-Gitee Release **不在 Actions 里同步** —— 从 `ubuntu-latest` 跨境上传 14MB APK 到 Gitee 会超时
-（曾重试 3 次共耗 30 分钟仍无附件）；发版后在本地执行一次同步脚本即可（通常 8 秒）：
+Gitee Release 在同一个 workflow 的 `同步 Gitee Release` 步骤自动同步：
+- 仓库 Secret `GITEE_TOKEN`：Gitee 私人令牌（需要仓库写权限与 Release 权限）
+- 仓库 Variable `GITEE_REPO`：目标 Gitee 仓库，格式 `owner/repo`
+- 未配置时会发 warning 并跳过，不影响 GitHub Release
+- 跨境上传偶发超时不影响已发布的 GitHub Release，可在本地补传：
 
 ```bash
 # 本地构建并签名 release APK（签名变量见 DEVICE-SETUP.md）
@@ -122,8 +125,8 @@ TAG=vX.Y.Z
 python3 .github/scripts/release_notes.py "$TAG" > /tmp/gitee-notes.md
 
 # 推 master/tag 到 Gitee，创建 Release 并上传 APK
-# 令牌放在本地不入库的 DevFile/secrets/gitee-token，或直接 export GITEE_TOKEN
-GITEE_TOKEN="$(cat DevFile/secrets/gitee-token)" \
+GITEE_TOKEN="$(cat ../LocalDevelopment/secrets/gitee-token)" \
+GITEE_REPO="open-lit/lit-koi" \
   python3 .github/scripts/sync_gitee_release.py "$TAG" \
   app/build/outputs/apk/release/app-release.apk /tmp/gitee-notes.md
 ```
