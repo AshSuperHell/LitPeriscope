@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,6 +56,7 @@ import ui.feice.mochi.theme.MochiTheme
 
 private val WeekdayHeaders = listOf("一", "二", "三", "四", "五", "六", "日")
 private val WeekColumnWidth = 32.dp
+private val WeekGridSpacing = 4.dp
 private val DayCellShape = RoundedCornerShape(8.dp)
 
 @Composable
@@ -253,47 +256,62 @@ private fun CalendarMonthCard(
             modifier = Modifier.litCardPadding(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = "周",
-                    style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.width(WeekColumnWidth),
-                )
-                WeekDateDivider(height = 16.dp)
-                WeekdayHeaders.forEachIndexed { index, label ->
-                    Text(
-                        text = label,
-                        style = emph(
-                            MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
-                            if (index >= 5) FontWeight.Medium else FontWeight.Normal,
-                        ),
-                        color = if (index >= 5) scheme.primary else scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(1.dp)
-                    .background(scheme.outlineVariant),
-            )
+                    .drawBehind {
+                        val x = (WeekColumnWidth + WeekGridSpacing / 2).toPx()
+                        drawLine(
+                            color = scheme.outlineVariant,
+                            start = Offset(x, 0f),
+                            end = Offset(x, size.height),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(WeekGridSpacing),
+                    ) {
+                        Text(
+                            text = "周",
+                            style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.width(WeekColumnWidth),
+                        )
+                        WeekdayHeaders.forEachIndexed { index, label ->
+                            Text(
+                                text = label,
+                                style = emph(
+                                    MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
+                                    if (index >= 5) FontWeight.Medium else FontWeight.Normal,
+                                ),
+                                color = if (index >= 5) scheme.primary else scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
 
-            month.rows.forEach { row ->
-                CalendarWeekRow(
-                    row = row,
-                    selectedDate = selectedDate,
-                    examAccent = examAccent,
-                    onSelectDate = onSelectDate,
-                )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(scheme.outlineVariant),
+                    )
+
+                    month.rows.forEach { row ->
+                        CalendarWeekRow(
+                            row = row,
+                            selectedDate = selectedDate,
+                            examAccent = examAccent,
+                            onSelectDate = onSelectDate,
+                        )
+                    }
+                }
             }
 
             selectedDate?.let { date ->
@@ -336,7 +354,7 @@ private fun CalendarWeekRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(WeekGridSpacing),
     ) {
         Text(
             text = row.weekNo.toString(),
@@ -352,7 +370,6 @@ private fun CalendarWeekRow(
             maxLines = 1,
             modifier = Modifier.width(WeekColumnWidth),
         )
-        WeekDateDivider(height = 24.dp)
         row.days.forEach { cell ->
             val date = cell.date
             if (date == null) {
@@ -422,16 +439,6 @@ private fun CalendarWeekRow(
             }
         }
     }
-}
-
-@Composable
-private fun WeekDateDivider(height: androidx.compose.ui.unit.Dp) {
-    Box(
-        modifier = Modifier
-            .width(1.dp)
-            .height(height)
-            .background(MochiTheme.colorScheme.outlineVariant),
-    )
 }
 
 private fun buildSelectedDateLabel(
