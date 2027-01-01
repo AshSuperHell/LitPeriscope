@@ -90,7 +90,7 @@ LocalDevelopment/
 # 2. 在 .github/release-notes/ 写 vX.Y.Z.md：按「新增功能 / 修复的问题 / 调整的机制」写清用户可见的变化
 # 3. 提交版本号与更新日志，工作区保持干净
 # 4. git tag vX.Y.Z   ← 必须与 versionName 同源，checkVersionTag 会挡
-# 5. git push origin master && git push origin vX.Y.Z
+# 5. git push origin main && git push origin vX.Y.Z
 ```
 
 正式包由 GitHub Actions 出：推 `v*` tag 触发 `.github/workflows/release.yml`，
@@ -124,7 +124,7 @@ Gitee Release 在同一个 workflow 的 `同步 Gitee Release` 步骤自动同�
 TAG=vX.Y.Z
 python3 .github/scripts/release_notes.py "$TAG" > /tmp/gitee-notes.md
 
-# 推 master/tag 到 Gitee，创建 Release 并上传 APK
+# 推 main/tag 到 Gitee，创建 Release 并上传 APK
 GITEE_TOKEN="$(cat ../LocalDevelopment/secrets/gitee-token)" \
 GITEE_REPO="open-lit/lit-koi" \
   python3 .github/scripts/sync_gitee_release.py "$TAG" \

@@ -6,6 +6,7 @@
 环境变量：
 - GITEE_TOKEN：Gitee 私人令牌（未配置时报错退出）
 - GITEE_REPO：目标 Gitee 仓库 owner/repo（默认 open-lit/lit-koi）
+- GITEE_BRANCH：目标分支（默认 main）
 - GITHUB_SHA：可选，创建 Release 时用作 target_commitish 兜底
 """
 
@@ -157,7 +158,7 @@ def resolve_login(token: str, fallback_owner: str) -> str:
     return fallback_owner
 
 
-def push_git_refs(repo: str, tag: str, login: str, token: str) -> None:
+def push_git_refs(repo: str, tag: str, branch: str, login: str, token: str) -> None:
     remote_url = f"https://gitee.com/{repo}.git"
     with tempfile.NamedTemporaryFile("w", prefix="gitee-askpass-", delete=False) as fp:
         askpass_path = Path(fp.name)
@@ -176,11 +177,11 @@ def push_git_refs(repo: str, tag: str, login: str, token: str) -> None:
         env["GITEE_ASKPASS_USER"] = login
         env["GITEE_ASKPASS_TOKEN"] = token
 
-        # 推送 master 分支失败或超时不阻断发版（例如保护分支、历史分叉或跨境链路抖动）
+        # 推送主分支失败或超时不阻断发版（例如保护分支、历史分叉或跨境链路抖动）
         t0 = time.monotonic()
         try:
             branch_res = subprocess.run(
-                ["git", "push", remote_url, "HEAD:refs/heads/master"],
+                ["git", "push", remote_url, f"HEAD:refs/heads/{branch}"],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -189,14 +190,14 @@ def push_git_refs(repo: str, tag: str, login: str, token: str) -> None:
             if branch_res.returncode != 0:
                 msg = sanitize((branch_res.stderr or branch_res.stdout).strip(), token)
                 print(
-                    f"警告：推送 Gitee master 分支失败（{time.monotonic() - t0:.1f}s，继续推送 tag）：{msg}",
+                    f"警告：推送 Gitee {branch} 分支失败（{time.monotonic() - t0:.1f}s，继续推送 tag）：{msg}",
                     file=sys.stderr,
                 )
             else:
-                print(f"已推送 Gitee master 分支（{time.monotonic() - t0:.1f}s）")
+                print(f"已推送 Gitee {branch} 分支（{time.monotonic() - t0:.1f}s）")
         except subprocess.TimeoutExpired:
             print(
-                f"警告：推送 Gitee master 分支超时（>{PUSH_MASTER_TIMEOUT}s，继续推送 tag）",
+                f"警告：推送 Gitee {branch} 分支超时（>{PUSH_MASTER_TIMEOUT}s，继续推送 tag）",
                 file=sys.stderr,
             )
 
@@ -255,7 +256,7 @@ def ensure_release(
         "name": tag,
         "body": body_text or f"发布 {tag}",
         "prerelease": False,
-        "target_commitish": target_commitish or "master",
+        "target_commitish": target_commitish or "main",
     }
     c_status, c_data = api_json(
         "POST",
@@ -517,7 +518,8 @@ def main() -> int:
     notes_path = Path(sys.argv[3])
     token = os.environ.get("GITEE_TOKEN", "").strip()
     repo = os.environ.get("GITEE_REPO", "").strip().strip("/") or "open-lit/lit-koi"
-    commitish = os.environ.get("GITHUB_SHA", "").strip() or "master"
+    branch = os.environ.get("GITEE_BRANCH", "").strip() or "main"
+    commitish = os.environ.get("GITHUB_SHA", "").strip() or branch
 
     if not token:
         print("未配置 GITEE_TOKEN，无法同步 Gitee Release", file=sys.stderr)
@@ -538,7 +540,7 @@ def main() -> int:
 
     try:
         login = resolve_login(token, owner)
-        push_git_refs(repo, tag, login, token)
+        push_git_refs(repo, tag, branch, login, token)
         release_id = ensure_release(owner, repo_name, tag, notes_text, commitish, token)
         replace_attachment(owner, repo_name, release_id, apk_path, token)
     except Exception as exc:
