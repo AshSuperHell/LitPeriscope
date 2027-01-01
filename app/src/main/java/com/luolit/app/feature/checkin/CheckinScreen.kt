@@ -115,8 +115,8 @@ fun CheckinScreen(
         if (!state.bound && !attendanceState.bound) {
             item(key = "checkin-unbound") {
                 MochiEmptyState(
-                    title = "还没绑定统一身份",
-                    message = "签到与查寝用的是校园卡那份登录。到「设置 → 账户 → 统一身份」绑一次就行。",
+                    title = "还没登录统一身份",
+                    message = "到「设置 → 账户 → 统一身份认证」登录一次就行。",
                     icon = { LitIcon(LitIcons.Card, size = 40.dp) },
                 )
             }
@@ -129,6 +129,12 @@ fun CheckinScreen(
             if (state.bound) {
                 checkinItems(state = state, actions = actions, onLocateClick = onLocateClick)
             }
+            officialItems(
+                checkinBound = state.bound,
+                attendanceBound = attendanceState.bound,
+                actions = actions,
+                attendance = attendance,
+            )
         }
     }
 }
@@ -155,12 +161,12 @@ private fun LazyListScope.checkinItems(
     if (!state.bound) return
 
     item(key = "checkin-status") {
-        MochiListSection(header = "查寝状态") {
-            if (message != null) {
+        MochiListSection(header = "晚间查寝", footer = CheckinMapper.footerOf(state)) {
+            if (message != null && state.messageErr) {
                 MochiListRow(
                     title = message,
-                    subtitle = if (state.messageErr) "再试一次，或者下拉刷新看看现在的状态" else null,
-                    leading = { LitIcon(if (state.messageErr) LitIcons.Warning else LitIcons.Success) },
+                    subtitle = "再试一次，或者下拉刷新看看现在的状态",
+                    leading = { LitIcon(LitIcons.Warning) },
                     onClick = actions::dismissMessage,
                 )
             }
@@ -172,34 +178,28 @@ private fun LazyListScope.checkinItems(
                 )
             }
             StatusRow(state)
-        }
-    }
-
-    item(key = "checkin-location") {
-        MochiListSection(header = "查寝位置", footer = CheckinMapper.footerOf(state)) {
-            if (state.distanceMeters != null) {
-                MochiListRow(
-                    title = state.nearestName.ifBlank { "最近签到点" },
-                    subtitle = locationSubtitle(state),
-                    leading = {
-                        LitIcon(
-                            name = LitIcons.Pin,
-                            tint = when (state.inRange) {
-                                true -> MochiTheme.colorScheme.primary
-                                false -> MochiTheme.colorScheme.error
-                                null -> MochiTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    },
-                    value = when (state.inRange) {
-                        true -> "在范围内"
-                        false -> "超出范围"
-                        null -> null
-                    },
-                )
-            }
-            //未定位时也必须暴露定位入口：否则主按钮写着「先获取当前位置」却因未定位保持禁用，页面死锁
-            if (state.distanceMeters != null || (state.mode == SignMode.Location && !state.signed)) {
+            if (state.canSign && !state.signed && state.mode == SignMode.Location) {
+                if (state.distanceMeters != null) {
+                    MochiListRow(
+                        title = state.nearestName.ifBlank { "最近签到点" },
+                        subtitle = locationSubtitle(state),
+                        leading = {
+                            LitIcon(
+                                name = LitIcons.Pin,
+                                tint = when (state.inRange) {
+                                    true -> MochiTheme.colorScheme.primary
+                                    false -> MochiTheme.colorScheme.error
+                                    null -> MochiTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        },
+                        value = when (state.inRange) {
+                            true -> "在范围内"
+                            false -> "超出范围"
+                            null -> null
+                        },
+                    )
+                }
                 MochiListButton(
                     text = when {
                         state.locating -> "正在定位…"
@@ -209,16 +209,36 @@ private fun LazyListScope.checkinItems(
                     onClick = onLocateClick,
                     centered = true,
                 )
+                if (state.inRange == true) {
+                    ActionButton(state, actions)
+                }
+            } else if (!state.signed && state.loaded && CheckinMapper.buttonOpensOfficial(state)) {
+                ActionButton(state, actions)
             }
-            ActionButton(state, actions)
         }
     }
+}
 
-    if (!CheckinMapper.buttonOpensOfficial(state)) {
-        item(key = "checkin-official") {
-            MochiListSection {
+private fun LazyListScope.officialItems(
+    checkinBound: Boolean,
+    attendanceBound: Boolean,
+    actions: CheckinActions,
+    attendance: AttendanceActions,
+) {
+    if (!checkinBound && !attendanceBound) return
+    item(key = "sign-official") {
+        MochiListSection(header = "官方入口") {
+            if (attendanceBound) {
                 MochiListRow(
-                    title = "打开官方查寝页",
+                    title = "官方签到页",
+                    leading = { LitIcon(LitIcons.CheckinOfficial) },
+                    chevron = true,
+                    onClick = { attendance.openOfficial(null) },
+                )
+            }
+            if (checkinBound) {
+                MochiListRow(
+                    title = "官方查寝页",
                     leading = { LitIcon(LitIcons.CheckinOfficial) },
                     chevron = true,
                     onClick = actions::openOfficial,

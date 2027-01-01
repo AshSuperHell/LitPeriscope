@@ -51,8 +51,8 @@ internal fun LazyListScope.attendanceItems(
     if (state.tasks.isEmpty()) {
         item(key = "attendance-empty") {
             MochiListSection(header = "今日签到") {
-                if (message != null) {
-                    AttendanceMessageRow(message, state.messageErr, actions)
+                if (message != null && state.messageErr) {
+                    AttendanceMessageRow(message, actions)
                 }
                 state.error?.let { err ->
                     MochiListRow(
@@ -63,30 +63,29 @@ internal fun LazyListScope.attendanceItems(
                 }
                 MochiListRow(
                     title = "今天没有签到任务",
-                    subtitle = "有任务时会出现在这里",
+                    subtitle = "今日无需签到",
                     leading = { LitIcon(LitIcons.Checkmark) },
                 )
             }
         }
     } else {
-        state.tasks.forEachIndexed { index, task ->
-            item(key = "attendance-${task.rwbh}") {
-                MochiListSection(
-                    header = if (index == 0) "今日签到" else null,
-                    footer = task.footer,
-                ) {
-                    if (index == 0 && message != null) {
-                        AttendanceMessageRow(message, state.messageErr, actions)
-                    }
-                    if (index == 0) {
-                        state.error?.let { err ->
-                            MochiListRow(
-                                title = err,
-                                subtitle = "下拉可以重试",
-                                leading = { LitIcon(LitIcons.Warning) },
-                            )
-                        }
-                    }
+        item(key = "attendance-tasks") {
+            val footer = state.tasks.mapNotNull { it.footer?.takeIf(String::isNotBlank) }
+                .distinct()
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString("\n")
+            MochiListSection(header = "今日签到", footer = footer) {
+                if (message != null && state.messageErr) {
+                    AttendanceMessageRow(message, actions)
+                }
+                state.error?.let { err ->
+                    MochiListRow(
+                        title = err,
+                        subtitle = "下拉可以重试",
+                        leading = { LitIcon(LitIcons.Warning) },
+                    )
+                }
+                state.tasks.forEach { task ->
                     TaskStatusRow(task)
                     if (task.distanceMeters != null && task.nativeLocationOnly) {
                         MochiListRow(
@@ -120,34 +119,30 @@ internal fun LazyListScope.attendanceItems(
                             centered = true,
                         )
                     }
-                    TaskActionButton(task, state, actions)
+                    if (shouldShowTaskAction(task)) {
+                        TaskActionButton(task, state, actions)
+                    }
                 }
             }
         }
     }
+}
 
-    item(key = "attendance-official") {
-        MochiListSection {
-            MochiListRow(
-                title = "打开官方签到页",
-                leading = { LitIcon(LitIcons.CheckinOfficial) },
-                chevron = true,
-                onClick = { actions.openOfficial(null) },
-            )
-        }
-    }
+private fun shouldShowTaskAction(task: AttendanceTaskUi): Boolean {
+    if (task.signed) return false
+    if (task.buttonOpensOfficial) return task.buttonEnabled
+    return task.nativeLocationOnly && task.canSign && task.canSubmit
 }
 
 @Composable
 private fun AttendanceMessageRow(
     message: String,
-    isError: Boolean,
     actions: AttendanceActions,
 ) {
     MochiListRow(
         title = message,
-        subtitle = if (isError) "再试一次，或者下拉刷新看看现在的状态" else null,
-        leading = { LitIcon(if (isError) LitIcons.Warning else LitIcons.Success) },
+        subtitle = "再试一次，或者下拉刷新看看现在的状态",
+        leading = { LitIcon(LitIcons.Warning) },
         onClick = actions::dismissMessage,
     )
 }
