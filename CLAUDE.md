@@ -17,7 +17,7 @@
 
 ## 项目
 
-洛阳理工学院教务客户端（洛理Lite）。Kotlin 能力层 + Jetpack Compose（Mochi）+ Glance 桌面小组件。
+洛阳理工学院教务客户端（洛鲤）。Kotlin 能力层 + Jetpack Compose（Mochi）+ Glance 桌面小组件。
 **只读访问教务接口，不修改任何教务数据。**
 
 - 版本号唯一来源：`gradle.properties` 的 `litkoi.versionName` / `litkoi.versionCode`，代码只读 `BuildConfig`。

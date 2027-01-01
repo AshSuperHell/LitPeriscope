@@ -1,4 +1,4 @@
-# 洛理Lite 路线图
+# 洛鲤 路线图
 
 > 更新于 2026-12-20。这份文档回答一个问题：**还剩什么没做，按什么顺序做。**
 > 当前未修与结构债在 [`DEFECTS.md`](./DEFECTS.md)，分层与机制在 [`ARCHITECTURE.md`](./ARCHITECTURE.md)，

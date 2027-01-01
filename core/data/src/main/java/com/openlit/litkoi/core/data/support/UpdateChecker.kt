@@ -65,7 +65,7 @@ object UpdateChecker {
     const val RELEASES_PAGE = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
     const val GITEE_RELEASES_PAGE = "https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases"
     private const val LATEST_REDIRECT_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
-    /** 仓库主页：关于页点「洛理Lite」跳这里。 */
+    /** 仓库主页：关于页点「洛鲤」跳这里。 */
     const val REPOSITORY = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO"
 
     /** 官方结果返回后，镜像地址最多等这么久。 */
