@@ -95,12 +95,8 @@ android {
     buildTypes {
         debug {
             /*
-             * 也用同一把 key，不用系统默认的调试密钥。
-             *
-             * 手机/平板上早就装着 `keystore/luoli.jks` 签的包（那把也是 CN=Android Debug，
-             * 只是不是本机 `~/.android/debug.keystore` 那把）。默认调试密钥签出来的包装不上去：
-             * INSTALL_FAILED_UPDATE_INCOMPATIBLE —— 只能先卸载，登录态和缓存一起丢。
-             * keystore.properties 里的说明本来就是"以后所有版本都必须用这一把签"。
+             * 本机有正式密钥时 debug 也沿用同一把，方便直接覆盖测试；没有密钥时退回系统默认调试密钥。
+             * 换用其他 key 签出来的包无法覆盖安装（INSTALL_FAILED_UPDATE_INCOMPATIBLE）。
              */
             if (hasKeystore) {
                 signingConfig = signingConfigs.getByName("local")
