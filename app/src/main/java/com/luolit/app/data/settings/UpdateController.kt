@@ -427,7 +427,7 @@ class UpdateController(
         (if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures)
             ?.toSet().orEmpty()
 
-    /** 打开项目仓库主页（关于页点「洛理Lite」）。 */
+    /** 打开项目仓库主页（关于页点「洛鲤」）。 */
     fun openRepository() {
         events.emit(AppEvent.OpenExternal(UpdateChecker.REPOSITORY))
     }

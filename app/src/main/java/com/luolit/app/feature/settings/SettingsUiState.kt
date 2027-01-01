@@ -66,8 +66,6 @@ enum class SettingsPage(val key: String, val label: String) {
     }
 }
 
-enum class StatusDot { Ok, Expired, Missing }
-
 sealed interface SettingsRowUi {
     val key: String
     val title: String
@@ -87,7 +85,6 @@ sealed interface SettingsRowUi {
         override val title: String,
         override val subtitle: String? = null,
         val value: String? = null,
-        val statusDots: List<StatusDot> = emptyList(),
         val destructive: Boolean = false,
         val onClick: () -> Unit,
     ) : SettingsRowUi

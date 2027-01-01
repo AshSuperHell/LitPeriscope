@@ -42,33 +42,6 @@ internal fun LazyListScope.sectionsItems(sections: List<SettingsSectionUi>) {
 }
 
 @Composable
-private fun StatusDots(dots: List<StatusDot>) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        dots.forEach { dot ->
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when (dot) {
-                            StatusDot.Ok -> StatusDotGreen
-                            StatusDot.Expired -> StatusDotRed
-                            StatusDot.Missing -> StatusDotAmber
-                        },
-                    ),
-            )
-        }
-    }
-}
-
-private val StatusDotGreen = Color(0xFF34C759)
-private val StatusDotRed = Color(0xFFFF3B30)
-private val StatusDotAmber = Color(0xFFFFB020)
-
-@Composable
 private fun SettingsRowView(row: SettingsRowUi) {
     when (row) {
         is SettingsRowUi.Toggle -> MochiListRow(
@@ -91,7 +64,6 @@ private fun SettingsRowView(row: SettingsRowUi) {
             value = row.value,
             onClick = row.onClick,
             leading = { LitIconTile(row.leadingIcon()) },
-            trailing = if (row.statusDots.isEmpty()) null else ({ StatusDots(row.statusDots) }),
             destructive = row.destructive,
             chevron = true,
         )

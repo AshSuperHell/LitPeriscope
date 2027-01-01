@@ -144,7 +144,7 @@ internal fun aboutSection(
         ),
         SettingsRowUi.Action(
             key = "about-app",
-            title = "洛理Lite",
+            title = "洛鲤",
             subtitle = "github.com/open-lit/lit-koi",
             onClick = actions::openRepository,
         ),

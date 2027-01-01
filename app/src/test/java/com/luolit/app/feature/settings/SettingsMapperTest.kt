@@ -873,7 +873,7 @@ class SettingsMapperTest {
     }
 
     @Test
-    fun `首页账户入口用三个状态点表示教务、统一身份与网盘`() {
+    fun `首页账户入口不再显示状态点`() {
         val rows = home(
             SettingsUiState(
                 account = SettingsUiState.AccountUi(eduLoggedIn = true, cardLoggedIn = false),
@@ -883,10 +883,6 @@ class SettingsMapperTest {
         )
         val account = rows.first { it.key == "nav-account" } as SettingsRowUi.Action
         assertNull("一级菜单不再显示「已登录」这类文字", account.value)
-        assertEquals(
-            listOf(StatusDot.Ok, StatusDot.Missing, StatusDot.Missing),
-            account.statusDots,
-        )
     }
 
     @Test

@@ -118,7 +118,7 @@ internal fun AppEventEffects(
                             "package:${context.packageName}".toUri(),
                         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         runCatching { context.startActivity(settings) }
-                        toastState.show("请允许「洛理Lite」安装应用，然后回来再点安装")
+                        toastState.show("请允许「洛鲤」安装应用，然后回来再点安装")
                         return@collect
                     }
                     val file = File(event.path)

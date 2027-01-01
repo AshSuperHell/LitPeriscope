@@ -61,7 +61,6 @@ object SettingsMapper {
                 key = "nav-${page.key}",
                 title = page.label,
                 value = pageValue(page, state),
-                statusDots = if (page == SettingsPage.Account) accountDots(state) else emptyList(),
                 onClick = { onOpenPage(page) },
             )
         }
@@ -70,7 +69,7 @@ object SettingsMapper {
                 key = "home",
                 header = null,
                 rows = rows,
-                footer = "洛理Lite ${state.versionName}".trim().takeIf { state.versionName.isNotBlank() },
+                footer = "洛鲤 ${state.versionName}".trim().takeIf { state.versionName.isNotBlank() },
             ),
             if (!state.pages.isVisible(NavPage.Campus)) {
                 lifeSection(onOpenBath, onOpenCheckin)
@@ -150,27 +149,6 @@ object SettingsMapper {
 
         SettingsPage.Notify, SettingsPage.Refresh, SettingsPage.Dav,
         SettingsPage.About, SettingsPage.Diagnostic -> null    }
-
-    private fun accountDots(state: SettingsUiState): List<StatusDot> = listOf(
-        when {
-            state.account.eduLoggedIn -> StatusDot.Ok
-            state.account.expired -> StatusDot.Expired
-            else -> StatusDot.Missing
-        },
-        when {
-            state.account.cardLoggedIn -> StatusDot.Ok
-            state.account.cardExpired -> StatusDot.Expired
-            else -> StatusDot.Missing
-        },
-        when {
-            !state.dav.configured -> StatusDot.Missing
-            state.dav.tested == false -> StatusDot.Expired
-            else -> StatusDot.Ok
-        },
-    )
-
-
-
 
     private val TIME_FMT = DateTimeFormatter.ofPattern("H:mm")
     private val DATE_TIME_FMT = DateTimeFormatter.ofPattern("M月d日 H:mm")

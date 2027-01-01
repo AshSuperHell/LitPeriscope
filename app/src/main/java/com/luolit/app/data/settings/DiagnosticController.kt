@@ -47,7 +47,7 @@ class DiagnosticController(
             }
             val ok = runCatching {
                 val cm = store.appContext.getSystemService(ClipboardManager::class.java)
-                cm?.setPrimaryClip(ClipData.newPlainText("洛理Lite 诊断日志", text))
+                cm?.setPrimaryClip(ClipData.newPlainText("洛鲤 诊断日志", text))
                 true
             }.getOrDefault(false)
             events.toast(if (ok) "诊断日志已复制" else "这台机器不让写剪贴板")

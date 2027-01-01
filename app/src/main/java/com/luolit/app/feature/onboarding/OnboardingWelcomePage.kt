@@ -54,7 +54,7 @@ internal fun WelcomePage() {
     ) {
         Image(
             painter = painterResource(R.mipmap.ic_launcher_foreground),
-            contentDescription = "洛理Lite 图标",
+            contentDescription = "洛鲤 图标",
             modifier = Modifier.size(66.dp),
             contentScale = ContentScale.Crop,
         )
@@ -72,7 +72,7 @@ internal fun WelcomePage() {
         color = scheme.onSurface,
     )
     Text(
-        text = "洛理Lite",
+        text = "洛鲤",
         style = MochiTheme.textStyles.largeTitle.copy(
             fontSize = 48.sp,
             lineHeight = 54.sp,
